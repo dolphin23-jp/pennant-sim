@@ -5,6 +5,7 @@ import App from './App';
 import './styles.css';
 import './styles/confirm-dialog.css';
 import './styles/dashboard.css';
+import './styles/draft.css';
 import './styles/game-detail.css';
 import './styles/game-results.css';
 import './styles/manager.css';
@@ -23,6 +24,7 @@ import './styles/standings.css';
 import './styles/team-select.css';
 import './styles/title.css';
 import './styles/year-review.css';
+import './styles/graphics-upgrade.css';
 
 const root = document.getElementById('root');
 

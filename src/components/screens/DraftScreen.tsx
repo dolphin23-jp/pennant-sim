@@ -218,20 +218,12 @@ export function DraftScreen({
   const userPicks = picks.filter((pick) => pick.teamKey === playerTeam);
   return (
     <section aria-labelledby="draft-title">
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'end',
-          marginBottom: 14,
-          gap: 12,
-        }}
-      >
+      <div className="draft-hero">
         <div>
-          <h2 id="draft-title" style={{ margin: 0 }}>
+          <h2 id="draft-title" className="draft-hero__title">
             ドラフト会議
           </h2>
-          <div style={{ color: 'var(--color-text-faint)', fontSize: 12, marginTop: 4 }}>
+          <div className="draft-hero__round">
             {round === 1 ? '第1巡 入札・競合抽選' : `第${round}巡指名`}
           </div>
         </div>
