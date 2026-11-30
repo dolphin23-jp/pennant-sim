@@ -325,25 +325,15 @@
 }
 
 /* TradeScreen: offers from other clubs. */
-.trade-intro__budget,
 .trade-intro__legend {
   display: block;
-}
-
-.trade-intro__budget {
-  display: flex;
-  flex-wrap: wrap;
-  color: var(--color-text);
-  font-weight: 700;
-}
-
-.trade-intro__budget > span {
-  white-space: nowrap;
-}
-
-.trade-intro__legend {
   color: var(--color-text-faint);
   font-size: var(--text-xs);
+}
+
+/* The budget line sits inside the intro panel on the trade step. */
+.page-intro > .market-budget {
+  margin-bottom: 0;
 }
 
 .trade-offer__head {
@@ -358,6 +348,71 @@
   color: color-mix(in srgb, var(--team-color) 45%, var(--color-text) 55%);
   font-size: var(--text-sm);
   font-weight: 900;
+}
+
+/* 方針：勝負 / 再建 / 中庸 */
+.trade-offer__plan {
+  padding: 1px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.trade-offer__plan--contend {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.trade-offer__plan--rebuild {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.trade-offer__reason {
+  margin: 0 0 6px;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+/* 「成立後 余力 …」, as the markets show it after a signing. */
+.trade-offer__after {
+  margin: 0 0 10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.trade-offer__after--over {
+  color: var(--color-warning);
+}
+
+.trade-done {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.trade-done__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.trade-withdrawn {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }
 
 /* 「戦力 +2 ／ 年俸 −8,000万円 ／ 平均年齢 +3.5歳」 */
@@ -398,12 +453,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 10px;
-}
-
-.trade-offer__cash {
-  margin-bottom: 10px;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
 }
 
 .trade-side {
@@ -468,4 +517,92 @@
   .retire-table__player .roster-player-button {
     min-height: 32px;
   }
+}
+
+/* 外国人補強: the club's own foreign players, each with 自由契約. */
+.foreign-roster {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+}
+
+.foreign-roster__head {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.foreign-roster__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 900;
+}
+
+.foreign-roster__note {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.foreign-roster__note--full {
+  color: var(--color-warning);
+  font-weight: 800;
+}
+
+.foreign-roster__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Name over the details, 自由契約 beside both: one compact row on any width. */
+.foreign-roster__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name action'
+    'meta action';
+  align-items: center;
+  gap: 0 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.foreign-roster__name {
+  grid-area: name;
+  justify-self: start;
+  font-weight: 800;
+  text-align: left;
+}
+
+.foreign-roster__meta {
+  display: flex;
+  grid-area: meta;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.foreign-roster__meta > span {
+  white-space: nowrap;
+}
+
+.foreign-roster__meta > span + span::before {
+  content: '・';
+}
+
+.foreign-roster__row .ui-button {
+  grid-area: action;
+}
+
+.foreign-roster__empty {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
 }

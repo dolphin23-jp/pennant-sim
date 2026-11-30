@@ -132,7 +132,14 @@ function calibrateDraftBatter(player: Player): Player {
   };
 }
 
+/** Lineup, rotation and bullpen in one figure (the measure the owner's expectations rank
+ * clubs by). */
 export function teamStrength(team: Team): number {
+  return Math.round(teamStrengthRaw(team));
+}
+
+/** teamStrength before rounding, for comparisons finer than a whole point. */
+export function teamStrengthRaw(team: Team): number {
   const lineup = bestLineup(team).slice(0, 9);
   const batting = lineup.length
     ? lineup.reduce(
@@ -151,7 +158,7 @@ export function teamStrength(team: Team): number {
   const relief = bullpen.length
     ? bullpen.reduce((total, player) => total + calcOVR(player), 0) / bullpen.length
     : 50;
-  return Math.round(batting * 0.45 + starting * 0.3 + relief * 0.25);
+  return batting * 0.45 + starting * 0.3 + relief * 0.25;
 }
 
 export function generateDraftProspects(): Player[] {

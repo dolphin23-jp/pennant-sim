@@ -1,18 +1,26 @@
 import type { CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { formatManYen } from '../../engine';
+import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
 import type { Player, Team, TeamKey } from '../../engine';
+import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';
 import {
   contractStatus,
+  payrollAfterTrade,
   playerOverall,
   roleLabel,
+  roomText,
   signedManYen,
   signedNumber,
   tradeSummary,
 } from '../../state/offseasonView';
-import { Button, Card, EmptyState, PageIntro } from '../ui';
+import { TRADE_BALANCE } from '../../state/tradeValue';
+import { Button, Card, EmptyState, PageIntro, SectionTitle } from '../ui';
+import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
+
+/** Up to this age a player's ceiling (潜在) is part of his trade value. */
+const YOUNG_AGE = TRADE_BALANCE.upsideRates[TRADE_BALANCE.upsideRates.length - 1]!.maximumAge;
 
 function TradeSidePanel({
   label,
@@ -43,13 +51,13 @@ function TradeSidePanel({
               <span>{roleLabel(player)}</span>
               <span>{player.age}歳</span>
               <span>OVR {playerOverall(player)}</span>
+              {/* Clubs weigh a young player's room to grow, so show his ceiling too. */}
+              {player.age <= YOUNG_AGE && <span>潜在 {potentialOverall(player)}</span>}
             </div>
-            {player.salary != null && (
-              <div className="trade-side__salary">
-                <span>年俸{formatManYen(player.salary)}</span>
-                <span>（{contractStatus(player)}）</span>
-              </div>
-            )}
+            <div className="trade-side__salary">
+              <span>年俸{formatManYen(salaryOf(player))}</span>
+              <span>（{contractStatus(player)}）</span>
+            </div>
           </div>
         ))}
       </div>
@@ -90,24 +98,34 @@ function TradeSummaryLine({ team, offer }: { team: Team; offer: TradeOffer }) {
 function TradeOfferCard({
   offer,
   team,
+  finances,
   playerTeam,
   onAccept,
   onSelectPlayer,
 }: {
   offer: TradeOffer;
   team: Team;
+  finances: Finances;
   playerTeam: TeamKey;
   onAccept(offer: TradeOffer): void;
   onSelectPlayer(player: Player): void;
 }) {
   const from = TINFO[offer.fromTeam];
+  // The same 「…後 余力」 the FA and foreign markets show for a signing.
+  const roomAfter = finances.budget - payrollAfterTrade(team, offer);
   return (
     <Card ariaLabel={offer.summary}>
       <div className="trade-offer__head">
         <span className="trade-offer__from" style={{ '--team-color': from.c } as CSSProperties}>
           {from.ab}からのオファー
         </span>
+        {offer.plan && (
+          <span className={`trade-offer__plan trade-offer__plan--${offer.plan}`}>
+            方針：{CLUB_PLAN_LABEL[offer.plan]}
+          </span>
+        )}
       </div>
+      {offer.reason && <p className="trade-offer__reason">{offer.reason}</p>}
       <TradeSummaryLine team={team} offer={offer} />
       <div className="trade-offer__sides">
         <TradeSidePanel
@@ -123,9 +141,9 @@ function TradeOfferCard({
           onSelectPlayer={onSelectPlayer}
         />
       </div>
-      {offer.cash > 0 && (
-        <div className="trade-offer__cash">金銭 {formatManYen(offer.cash)}を追加で獲得</div>
-      )}
+      <p className={`trade-offer__after${roomAfter < 0 ? ' trade-offer__after--over' : ''}`}>
+        成立後 {roomText(roomAfter)}
+      </p>
       <Button
         onClick={() => onAccept(offer)}
         color={TINFO[playerTeam].c}
@@ -137,8 +155,36 @@ function TradeOfferCard({
   );
 }
 
+/** A trade made this winter, in one line: 「中日と成立：A・B ↔ C」. */
+function AcceptedTrades({ trades }: { trades: TradeOffer[] }) {
+  if (!trades.length) return null;
+  return (
+    <Card ariaLabel="成立したトレード">
+      <SectionTitle>成立したトレード</SectionTitle>
+      <ul className="trade-done">
+        {trades.map((trade) => (
+          <li key={trade.id} className="trade-done__item">
+            <span
+              className="trade-offer__from"
+              style={{ '--team-color': TINFO[trade.fromTeam].c } as CSSProperties}
+            >
+              {TINFO[trade.fromTeam].ab}
+            </span>
+            <span>
+              {trade.receive.map((player) => player.name).join('・')}を放出、
+              {trade.give.map((player) => player.name).join('・')}を獲得
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export function TradeScreen({
   offers,
+  accepted,
+  withdrawn,
   team,
   playerTeam,
   finances,
@@ -146,32 +192,31 @@ export function TradeScreen({
   onSkip,
   onSelectPlayer,
 }: {
+  /** The offers still open. */
   offers: TradeOffer[];
+  /** Trades made this winter. */
+  accepted: TradeOffer[];
+  /** Offers called off because a trade took a player they named. */
+  withdrawn: TradeOffer[];
   /** The user's club as it stands, to measure each offer against. */
   team: Team;
   playerTeam: TeamKey;
-  finances: { payroll: number; budget: number };
+  finances: Finances;
   onAccept(offer: TradeOffer): void;
   onSkip(): void;
   onSelectPlayer(player: Player): void;
 }) {
-  const room = finances.budget - finances.payroll;
+  const total = offers.length + accepted.length + withdrawn.length;
   return (
     <div className="stack">
       <PageIntro
         title="トレードの申し出"
         lead={
           <>
-            届いているオファーをまとめて比較できます。承諾するとその場でトレードが成立します。
-            <span className="trade-intro__budget">
-              <span>年俸総額 {formatManYen(finances.payroll)}</span>
-              <span>／予算 {formatManYen(finances.budget)}</span>
-              <span>
-                （{room >= 0 ? `余力 ${formatManYen(room)}` : `予算超過 ${formatManYen(-room)}`}）
-              </span>
-            </span>
+            各球団が自軍の補強ポイントと今オフの方針（勝負・再建・中庸）から考えた申し出です。このオフの申し出は
+            {total}件で、成立させても新しい申し出は届きません。
             <span className="trade-intro__legend">
-              戦力は打線・先発・救援の総合力の増減、平均年齢は獲得する選手と放出する選手の平均の差です。
+              戦力は来季の打線・先発・救援の総合力の増減、平均年齢は獲得する選手と放出する選手の平均の差です。
             </span>
           </>
         }
@@ -179,16 +224,32 @@ export function TradeScreen({
           <Button
             onClick={onSkip}
             color="var(--color-surface-muted)"
-            ariaLabel="トレードを見送ってドラフトへ進む"
+            ariaLabel={
+              accepted.length
+                ? 'トレードを終えてドラフトへ進む'
+                : 'トレードを見送ってドラフトへ進む'
+            }
           >
-            見送ってドラフトへ
+            {accepted.length ? '次へ（ドラフト）' : '見送ってドラフトへ'}
           </Button>
         }
-      />
+      >
+        <BudgetSummary finances={finances} />
+      </PageIntro>
+
+      <AcceptedTrades trades={accepted} />
+      {withdrawn.length > 0 && (
+        <p className="trade-withdrawn" role="status">
+          {withdrawn.map((offer) => TINFO[offer.fromTeam].ab).join('・')}
+          の申し出は、成立したトレードで条件が合わなくなったため取り下げられました。
+        </p>
+      )}
 
       {!offers.length ? (
         <Card>
-          <EmptyState>現時点で有力なオファーはありません。</EmptyState>
+          <EmptyState>
+            {total ? '残っている申し出はありません。' : '今オフは申し出がありませんでした。'}
+          </EmptyState>
         </Card>
       ) : (
         <div className="fill-grid">
@@ -197,6 +258,7 @@ export function TradeScreen({
               key={offer.id}
               offer={offer}
               team={team}
+              finances={finances}
               playerTeam={playerTeam}
               onAccept={onAccept}
               onSelectPlayer={onSelectPlayer}

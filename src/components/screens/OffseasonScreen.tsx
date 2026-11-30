@@ -14,6 +14,7 @@ import {
   finalizeCpuRosters,
   financeOf,
   genForeignMarket,
+  isForeignPlayer,
   openOffseason,
   renewContracts,
   settleFreeAgency,
@@ -37,7 +38,13 @@ import {
 } from '../../state/offseasonView';
 import { seasonOutcome } from '../../state/runtime';
 import type { Notice } from '../../state/storage';
-import { applyTrade, generateTradeOffers } from '../../state/offseason';
+import {
+  applyTrade,
+  generateTradeOffers,
+  releaseForeignPlayer,
+  remainingTradeOffers,
+  type TradeOffer,
+} from '../../state/offseason';
 import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
@@ -145,10 +152,15 @@ function OffseasonContent({
     foreign: [],
   });
   const [toast, setToast] = useState<SigningToastMessage | null>(null);
-  const [tradeBatch, setTradeBatch] = useState(0);
-  const [tradeOffers, setTradeOffers] = useState(() =>
-    generateTradeOffers(opened.teams, playerTeam),
-  );
+  // Foreign players the user let go (自由契約) on the foreign step.
+  const [released, setReleased] = useState<Player[]>([]);
+  // The winter's trade offers, asked for once when the trade step opens: the open ones,
+  // the ones made, and the ones a made trade called off. Nothing new comes in.
+  const [trades, setTrades] = useState<{
+    open: TradeOffer[];
+    accepted: TradeOffer[];
+    withdrawn: TradeOffer[];
+  }>({ open: [], accepted: [], withdrawn: [] });
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
   // edits) belong to the offseason's rosters, which replace the season's at completion.
@@ -242,6 +254,45 @@ function OffseasonContent({
     setSigned((current) => ({ ...current, foreign: [...current.foreign, player] }));
     setToast(signingMessage(player, playerTeam, []));
   };
+  const ownForeignPlayers = [
+    ...workTeams[playerTeam].pitchers,
+    ...workTeams[playerTeam].fielders,
+  ].filter(isForeignPlayer);
+  const releaseForeign = (player: Player) => {
+    const result = capture((context) =>
+      releaseForeignPlayer(workTeams, playerTeam, player.id, context),
+    );
+    if (!result.released) return;
+    setWorkTeams(result.teams);
+    setReleased((current) => [...current, player]);
+    // A player signed this winter and let go again is no longer one of the signings.
+    setSigned((current) => ({
+      ...current,
+      foreign: current.foreign.filter((candidate) => candidate.id !== player.id),
+    }));
+    setToast({
+      id: `release:${player.id}`,
+      text: `${player.name}を自由契約にしました。`,
+      detail: `外国人登録 ${countForeignPlayers(result.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
+    });
+  };
+  const acceptTrade = (offer: TradeOffer) => {
+    const next = capture((context) => applyTrade(workTeams, playerTeam, offer, context));
+    const others = trades.open.filter((candidate) => candidate.id !== offer.id);
+    // A stale offer (its players already moved) is dropped without a trade.
+    const accepted = next === workTeams ? trades.accepted : [...trades.accepted, offer];
+    const open = remainingTradeOffers(next, playerTeam, others);
+    setWorkTeams(next);
+    setTrades({
+      open,
+      accepted,
+      withdrawn: [
+        ...trades.withdrawn,
+        ...(next === workTeams ? [offer] : []),
+        ...others.filter((candidate) => !open.includes(candidate)),
+      ],
+    });
+  };
   const finances = {
     payroll: teamPayroll(workTeams[playerTeam]),
     budget: financeOf(workTeams[playerTeam]).budget,
@@ -332,6 +383,7 @@ function OffseasonContent({
             count: countForeignPlayers(workTeams[playerTeam]),
             limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
           }}
+          ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
           signed={signed.foreign}
           unavailableReason={unaffordable}
           onSign={signForeignPlayer}
@@ -357,7 +409,11 @@ function OffseasonContent({
             );
             setWorkTeams(traded);
             setForeignMarket(result.remaining);
-            setTradeOffers(generateTradeOffers(traded, playerTeam));
+            setTrades({
+              open: generateTradeOffers(traded, playerTeam, { outcome }),
+              accepted: [],
+              withdrawn: [],
+            });
             setToast(null);
             setPhase('trade');
           }}
@@ -366,17 +422,14 @@ function OffseasonContent({
 
       {phase === 'trade' && (
         <TradeScreen
-          offers={tradeOffers}
+          offers={trades.open}
+          accepted={trades.accepted}
+          withdrawn={trades.withdrawn}
           team={workTeams[playerTeam]}
           playerTeam={playerTeam}
           finances={finances}
           onSelectPlayer={game.selectPlayer}
-          onAccept={(offer) => {
-            const next = capture((context) => applyTrade(workTeams, playerTeam, offer, context));
-            setWorkTeams(next);
-            setTradeBatch(tradeBatch + 1);
-            setTradeOffers(generateTradeOffers(next, playerTeam, `accepted-${tradeBatch + 1}`));
-          }}
+          onAccept={acceptTrade}
           onSkip={() => {
             setWorkTeams(
               capture(
@@ -429,7 +482,7 @@ function OffseasonContent({
               renewContracts(finalized.teams, game.leagueAccumulated),
               offseasonNotices,
               events,
-              [...retired, ...departed],
+              [...retired, ...released, ...departed],
               overseas,
             );
           }}
