@@ -61,10 +61,18 @@ export function createForeignPlayerProfile(arrivalYear: number): ForeignPlayerPr
  * Korean name and a Cuban one a Latin American name. The name is drawn from the combined
  * pools when the player is generated, before his origin is known; each half keeps its
  * relative position when it moves to the origin's pool, so no extra randomness is drawn and
- * every seeded league stays exactly as it was. A name from outside the pools (an old save,
- * an edited player) is returned unchanged.
+ * every seeded league stays exactly as it was. The origin's pool is smaller than the
+ * combined one, so several drawn names land on the same name: when `isTaken` says the
+ * moved name belongs to someone else, the next name of the pool is tried (the given name
+ * first, then the surname), still without a random draw, until a free one is found; with
+ * the whole pool taken the moved name is kept (players are told apart by id). A name from
+ * outside the pools (an old save, an edited player) is returned unchanged.
  */
-export function foreignNameForOrigin(drawnName: string, origin: ForeignOrigin): string {
+export function foreignNameForOrigin(
+  drawnName: string,
+  origin: ForeignOrigin,
+  isTaken: (name: string) => boolean = () => false,
+): string {
   const [surname = '', givenName = '', ...rest] = drawnName.split(' ');
   const surnames: readonly string[] = FOREIGN_SN,
     givenNames: readonly string[] = FOREIGN_GN,
@@ -75,9 +83,17 @@ export function foreignNameForOrigin(drawnName: string, origin: ForeignOrigin): 
     Object.values(FOREIGN_NAME_POOLS).find((entry) =>
       (entry.origins as readonly string[]).includes(origin),
     ) ?? FOREIGN_NAME_POOLS.northAmerica;
-  const moved = (index: number, from: readonly string[], to: readonly string[]): string =>
-    to[Math.floor((index * to.length) / from.length)] as string;
-  return `${moved(surnameIndex, surnames, pool.surnames)} ${moved(givenNameIndex, givenNames, pool.givenNames)}`;
+  const poolSurnames: readonly string[] = pool.surnames,
+    poolGivenNames: readonly string[] = pool.givenNames,
+    movedSurname = Math.floor((surnameIndex * poolSurnames.length) / surnames.length),
+    movedGivenName = Math.floor((givenNameIndex * poolGivenNames.length) / givenNames.length),
+    nameAt = (step: number): string =>
+      `${poolSurnames[(movedSurname + Math.floor((movedGivenName + step) / poolGivenNames.length)) % poolSurnames.length]} ${poolGivenNames[(movedGivenName + step) % poolGivenNames.length]}`;
+  for (let step = 0; step < poolSurnames.length * poolGivenNames.length; step += 1) {
+    const candidate = nameAt(step);
+    if (!isTaken(candidate)) return candidate;
+  }
+  return nameAt(0);
 }
 
 export function isForeignPlayer(player: Player): boolean {

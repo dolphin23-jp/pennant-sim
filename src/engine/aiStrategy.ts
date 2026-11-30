@@ -316,19 +316,27 @@ export interface SacrificeBuntContext {
   lineupHitterValue?: number;
 }
 
+/** A sacrifice decision: how likely the manager is to bunt, and what the play-by-play says
+ * when he does and when he lets the batter swing away. The reason is picked after the roll. */
+export interface SacrificeBuntDecision {
+  rate: number;
+  attemptReason: string;
+  holdReason: string;
+}
+
 /**
  * Whether to give up an out to move the runner over, as a comparison of what the batter is
  * worth swinging away against what the base is worth: a batter weak for his lineup who
  * bunts well, above all in a one-run game late, sacrifices; a power hitter never does.
- * Returns the attempt rate and the manager's reason.
+ * Returns the attempt rate and the manager's reasons for bunting and for swinging away.
  */
 export function sacrificeBuntDecision(
   batter: Player,
   strategy: TeamStrategy,
   context: SacrificeBuntContext,
-): { rate: number; reason: string } {
+): SacrificeBuntDecision {
   if (context.outs !== 0 || context.bases[2] || (!context.bases[0] && !context.bases[1]))
-    return { rate: 0, reason: '犠打の場面ではない' };
+    return { rate: 0, attemptReason: '犠打の場面ではない', holdReason: '犠打の場面ではない' };
   const sacrifice = AT_BAT_BALANCE.sacrificeBunt;
   const reference = context.lineupHitterValue ?? sacrifice.defaultLineupHitterValue;
   const weakness = clamp(
@@ -365,19 +373,56 @@ export function sacrificeBuntDecision(
     0,
     sacrifice.maximumAttemptRate,
   );
-  const reason =
+  const attemptReason =
     context.scoreDifference <= -2
-      ? '複数点を追うため強攻を優先'
+      ? 'まず1点を返すため送りバント'
       : context.scoreDifference >= 3
-        ? '大量リードのため強攻を優先'
+        ? '着実に追加点を狙って送りバント'
         : powerVeto === 0 || weakness === 0
-          ? '打力を生かして強攻'
+          ? 'バント巧者で確実に送る'
           : lateClose
             ? '終盤の同点・1点差で確実に送る'
             : weakness >= 0.6
               ? '下位打線の好機で送りバント'
-              : '打者の犠打能力・打力・球団方針から判断';
-  return { rate, reason };
+              : '犠打能力と打順から送りバント';
+  const holdReason =
+    context.scoreDifference <= -2
+      ? '複数点を追うため強攻を優先'
+      : context.scoreDifference >= 3
+        ? 'リードを広げるため強攻'
+        : powerVeto === 0 || weakness === 0
+          ? '打力を生かして強攻'
+          : lateClose
+            ? '終盤の接戦だが打者に任せる'
+            : weakness >= 0.6
+              ? '下位打線だが強攻を選択'
+              : '打者の打力・球団方針から強攻';
+  return { rate, attemptReason, holdReason };
+}
+
+/**
+ * What the play-by-play says about a runner on first breaking for second (or a lone runner
+ * on second for third), once the manager has decided: why he went, or why he was held.
+ */
+export function stealDecisionReason(
+  target: 'second' | 'third',
+  attempted: boolean,
+  context: { inning: number; outs: number; scoreDifference: number },
+): string {
+  const lateClose = context.inning >= 7 && Math.abs(context.scoreDifference) <= 1;
+  if (attempted) {
+    if (context.scoreDifference <= -2) return '足で反撃の好機を広げる';
+    if (target === 'second' && context.outs >= 2) return '二死から得点圏へ進める';
+    if (lateClose) return target === 'second' ? '終盤接戦で次の塁を狙う' : '終盤接戦で三塁を狙う';
+    return target === 'second'
+      ? '走力と相手バッテリーを見て企図'
+      : '走力と相手バッテリーを見て三塁へ';
+  }
+  if (context.scoreDifference <= -2) return '複数点を追うため自重';
+  if (context.scoreDifference >= 3) return 'リードがあるため自重';
+  if (target === 'second' && context.outs >= 2) return '二死のため自重';
+  if (lateClose) return '終盤の接戦で自重';
+  return '走力と相手バッテリーを見て自重';
 }
 
 export function sacrificeBuntAttemptRate(

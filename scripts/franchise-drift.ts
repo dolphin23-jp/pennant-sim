@@ -35,6 +35,7 @@ import {
   type Teams,
 } from '../src/engine/index';
 import { evaluateNpbScoringTargets, NPB_SCORING_TARGETS } from './npb-targets.mjs';
+import { babip, earnedRunAverage, eraUnderTwoCount } from './season-metrics';
 
 const DEFAULT_START_YEAR = 2026;
 const DEFAULT_YEARS = 25;
@@ -317,11 +318,11 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
   );
   const qualifiedPitchers = qualifiedEntries.map(([, line]) => line);
   const reliefPitchers = pitching.filter((line) => line.gs <= 2);
-  const pitcherEra = (line: (typeof pitching)[number]): number => ratio(line.er * 27, line.ip3);
+  const pitcherEra = earnedRunAverage;
   return {
     games,
     battingAverage: round(ratio(hits, atBats), 6),
-    babip: round(ratio(hits - homeRuns, atBats - strikeouts - homeRuns), 6),
+    babip: round(babip(batting), 6),
     era: round(ratio(earnedRuns * 27, pitchingOuts), 6),
     homeRuns,
     homeRunsPerGame: round(ratio(homeRuns, games), 4),
@@ -342,7 +343,7 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
     stolenBase20PlusCount: batting.filter((line) => (line.sb ?? 0) >= 20).length,
     sacrificeBuntsPerTeam: round(sumStats(batting, 'bnt') / 12, 3),
     runsBattedIn100Plus: batting.filter((line) => line.rbi >= 100).length,
-    era200MinusCount: qualifiedPitchers.filter((line) => pitcherEra(line) <= 2).length,
+    era200MinusCount: eraUnderTwoCount(qualifiedPitchers),
     errorsPerTeam: round(errors / 12, 3),
     unearnedRunShare: round(ratio(Math.max(0, runsAllowed - earnedRuns), runsAllowed), 6),
     individualDistributions: {
@@ -360,7 +361,7 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
       pitching: {
         qualifiedPitchers: qualifiedPitchers.length,
         eraBelowOne: qualifiedPitchers.filter((line) => pitcherEra(line) < 1).length,
-        eraBelowTwo: qualifiedPitchers.filter((line) => pitcherEra(line) < 2).length,
+        eraBelowTwo: eraUnderTwoCount(qualifiedPitchers),
         eraLeader: minimum(qualifiedPitchers, pitcherEra),
         qualifiedEraByOvr: qualifiedEraByOvr(qualifiedEntries, teams),
         strikeouts180Plus: pitching.filter((line) => line.k >= 180).length,

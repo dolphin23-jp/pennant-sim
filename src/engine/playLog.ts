@@ -142,3 +142,28 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   }
   return { gameId, date, awayKey, homeKey, halves: ordered };
 }
+
+/**
+ * The runs that scored on each event of each half-inning (0 for a manager's move), read
+ * from the score after every play as the live viewer reads it: a run that scores on an
+ * error or a double play has no RBI but still changes the score.
+ */
+export function runsByEvent(log: GamePlayLog): number[][] {
+  let away = 0;
+  let home = 0;
+  const runs: number[][] = [];
+  for (const half of log.halves) {
+    const halfRuns: number[] = [];
+    for (const event of half.events) {
+      if (!('play' in event)) {
+        halfRuns.push(0);
+        continue;
+      }
+      halfRuns.push(half.isBot ? event.play.home - home : event.play.away - away);
+      away = event.play.away;
+      home = event.play.home;
+    }
+    runs.push(halfRuns);
+  }
+  return runs;
+}

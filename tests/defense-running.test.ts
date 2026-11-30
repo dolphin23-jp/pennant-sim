@@ -20,6 +20,7 @@ import {
   sacrificeBuntDecision,
   simulateGame,
   stealAttemptRate,
+  stealDecisionReason,
   strategicPitcherPlan,
   teamStrategyFor,
 } from '../src/engine';
@@ -98,6 +99,16 @@ test('失策・野選・バント失敗のプレー文', () => {
     '山田、投手の失策で出塁',
   );
   assert.match(buildDesc('山田', 'E', null, 0), /失策で出塁/);
+  // Runs that score without an RBI are still named, so the score change has its cause.
+  assert.equal(
+    buildDesc('山田', 'E', '遊ゴ', 0, { fieldingSlot: '遊撃手', runs: 2 }),
+    '山田、遊撃手の失策で出塁（2点）',
+  );
+  assert.equal(buildDesc('山田', 'DP', '遊ゴ', 0, { runs: 1 }), '山田、遊ゴ併殺打の間に1点');
+  assert.equal(buildDesc('山田', 'DP', '遊ゴ', 0, { runs: 0 }), '山田、遊ゴ併殺打');
+  assert.equal(buildDesc('山田', 'BB', null, 1, { runs: 1 }), '山田、押し出し四球で1点');
+  assert.equal(buildDesc('山田', 'HBP', null, 1, { runs: 1 }), '山田、押し出し死球で1点');
+  assert.equal(buildDesc('山田', 'BB', null, 0), '山田、四球');
   assert.equal(
     buildDesc('山田', 'GO', '遊ゴ', 0, { forceOutAt: 'second' }),
     '山田、遊ゴ（二塁封殺）',
@@ -203,11 +214,60 @@ test('送りバントは打力の低い打者ほど多く、強打者はほぼ�
     sacrificeBuntAttemptRate(weak, strategy, { ...situation, lineupHitterValue: 50 }) < weakRate,
   );
   assert.equal(
-    sacrificeBuntDecision(weak, strategy, { ...situation, inning: 8 }).reason,
+    sacrificeBuntDecision(weak, strategy, { ...situation, inning: 8 }).attemptReason,
     '終盤の同点・1点差で確実に送る',
   );
-  assert.equal(sacrificeBuntDecision(slugger, strategy, situation).reason, '打力を生かして強攻');
+  assert.equal(
+    sacrificeBuntDecision(slugger, strategy, situation).holdReason,
+    '打力を生かして強攻',
+  );
+  // Behind by three the manager usually swings away, but when he does bunt the play-by-play
+  // must not say he swung away.
+  const trailing = sacrificeBuntDecision(weak, strategy, { ...situation, scoreDifference: -3 });
+  assert.ok(trailing.rate > 0);
+  assert.equal(trailing.holdReason, '複数点を追うため強攻を優先');
+  assert.doesNotMatch(trailing.attemptReason, /強攻/);
   assert.equal(sacrificeBuntAttemptRate(weak, strategy, { ...situation, outs: 1 }), 0);
+});
+
+test('バント・盗塁の理由は、実際に企図したか見送ったかに合う', () => {
+  // Every reason for holding back names it (強攻・打者に任せる・自重); no reason for an
+  // attempt does.
+  const holdWording = /強攻|任せる|自重/;
+  configureRandom(mulberry32(20260726), () => Date.UTC(2026, 0, 1));
+  try {
+    const teams = initTeams();
+    const keys = Object.keys(teams) as Array<keyof typeof teams>;
+    const seen = { attempted: 0, held: 0 };
+    for (let index = 0; index < 240; index += 1) {
+      const home = keys[index % keys.length]!,
+        away = keys[(index + 1 + (index % 5)) % keys.length]!;
+      if (home === away) continue;
+      const game = simulateGame(home, away, teams, null, null, index, index, {}, null, null);
+      for (const decision of game.managementLog ?? []) {
+        if (decision.type === 'pitchingChange') continue;
+        seen[decision.attempted ? 'attempted' : 'held'] += 1;
+        assert.equal(
+          holdWording.test(decision.reason),
+          !decision.attempted,
+          `${decision.type} ${decision.attempted ? '企図' : '見送り'}: ${decision.reason}`,
+        );
+      }
+    }
+    assert.ok(seen.attempted > 100 && seen.held > 100, JSON.stringify(seen));
+    assert.equal(
+      stealDecisionReason('second', true, { inning: 3, outs: 0, scoreDifference: -2 }).includes(
+        '自重',
+      ),
+      false,
+    );
+    assert.equal(
+      stealDecisionReason('second', false, { inning: 3, outs: 0, scoreDifference: -2 }),
+      '複数点を追うため自重',
+    );
+  } finally {
+    resetRandom();
+  }
 });
 
 test('二死からも二盗を企図するが、無死・一死より控えめで、足の速さで差が付く', () => {

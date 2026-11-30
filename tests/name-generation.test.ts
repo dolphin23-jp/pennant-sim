@@ -11,6 +11,7 @@ import {
   SN,
 } from '../src/data';
 import {
+  claimForeignNameForOrigin,
   configureRandom,
   foreignNameForOrigin,
   generateBatter,
@@ -18,6 +19,7 @@ import {
   registerExistingNames,
   resetRandom,
 } from '../src/engine';
+import type { Team } from '../src/engine';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -106,6 +108,55 @@ test('foreign players are named from the pool of their origin', () => {
     }
     assert.ok(origins.size >= 6, 'the market draws from many origins');
   } finally {
+    resetRandom();
+  }
+});
+
+test('foreign names stay unique within a market, across markets and against the rosters', () => {
+  configureRandom(mulberry32(20260802), () => 1_700_000_000_000);
+  try {
+    registerExistingNames({});
+    const markets = Array.from({ length: 20 }, (_, year) => genForeignMarket(2026 + year));
+    const names = markets.flat().map((player) => player.name);
+    // Twenty winters of imports: nobody is handed a name another import already has.
+    assert.equal(new Set(names).size, names.length);
+
+    // A name already on a roster is never handed to a new import, however the draw lands.
+    const rostered = names.slice(0, 40);
+    const fielders = rostered.map((name, index) => ({ ...markets[0]![0]!, id: `r${index}`, name }));
+    configureRandom(mulberry32(20260802), () => 1_700_000_000_000);
+    registerExistingNames({ giants: { fielders, pitchers: [] } as unknown as Team });
+    const later = Array.from({ length: 20 }, (_, year) => genForeignMarket(2026 + year)).flat();
+    for (const player of later) assert.ok(!rostered.includes(player.name), player.name);
+  } finally {
+    resetRandom();
+  }
+});
+
+test('a taken name steps through the origin pool without a random draw', () => {
+  configureRandom(() => {
+    throw new Error('random drawn');
+  });
+  try {
+    const first = foreignNameForOrigin('トンプソン ヒョヌ', '韓国');
+    const taken = new Set([first]);
+    const second = foreignNameForOrigin('トンプソン ヒョヌ', '韓国', (name) => taken.has(name));
+    assert.notEqual(second, first);
+    const [surname, givenName] = second.split(' ');
+    assert.ok((FOREIGN_NAME_POOLS.korea.surnames as readonly string[]).includes(surname ?? ''));
+    assert.ok((FOREIGN_NAME_POOLS.korea.givenNames as readonly string[]).includes(givenName ?? ''));
+    // With the whole pool taken the moved name is kept; ids still tell the players apart.
+    assert.equal(
+      foreignNameForOrigin('トンプソン ヒョヌ', '韓国', () => true),
+      first,
+    );
+    // Claiming records the name: the same drawn name moves somewhere else the second time.
+    registerExistingNames({});
+    const claimed = claimForeignNameForOrigin('トンプソン ヒョヌ', '韓国');
+    assert.equal(claimed, first);
+    assert.notEqual(claimForeignNameForOrigin('トンプソン ヒョヌ', '韓国'), claimed);
+  } finally {
+    registerExistingNames({});
     resetRandom();
   }
 });

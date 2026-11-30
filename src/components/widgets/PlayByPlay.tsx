@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
+import { runsByEvent } from '../../engine';
 import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning } from '../../engine';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';
 
@@ -30,7 +31,16 @@ function Bases({ bases }: { bases?: [boolean, boolean, boolean] }) {
   );
 }
 
-function HalfInning({ half, log }: { half: PlayLogHalfInning; log: GamePlayLog }) {
+function HalfInning({
+  half,
+  log,
+  runs,
+}: {
+  half: PlayLogHalfInning;
+  log: GamePlayLog;
+  /** Runs scored on each event, aligned with half.events. */
+  runs: readonly number[];
+}) {
   const team = TINFO[half.battingTeam];
   return (
     <section className="pbp-half" aria-label={`${half.inning}回${half.isBot ? '裏' : '表'}`}>
@@ -50,7 +60,8 @@ function HalfInning({ half, log }: { half: PlayLogHalfInning; log: GamePlayLog }
                 <Bases bases={event.play.basesBefore} />
               </span>
               <span className="pbp-play__desc">{event.play.desc}</span>
-              {event.play.rbi > 0 && (
+              {/* Whenever the score changes, RBI or not (a run on an error or a double play). */}
+              {(runs[index] ?? 0) > 0 && (
                 <span className="pbp-play__score">
                   {TINFO[log.awayKey].ab} {event.play.away} - {event.play.home}{' '}
                   {TINFO[log.homeKey].ab}
@@ -86,6 +97,7 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
   const [watching, setWatching] = useState(false);
   const [shown, setShown] = useState(1);
   const halves = watching ? log.halves.slice(0, shown) : log.halves;
+  const runs = useMemo(() => runsByEvent(log), [log]);
   const finished = !watching || shown >= log.halves.length;
   return (
     <Card ariaLabel="プレイバイプレイ">
@@ -114,8 +126,13 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
         </div>
       </div>
       <div className="pbp-list">
-        {halves.map((half) => (
-          <HalfInning key={`${half.inning}:${half.isBot}`} half={half} log={log} />
+        {halves.map((half, index) => (
+          <HalfInning
+            key={`${half.inning}:${half.isBot}`}
+            half={half}
+            log={log}
+            runs={runs[index] ?? []}
+          />
         ))}
       </div>
       {watching && (
