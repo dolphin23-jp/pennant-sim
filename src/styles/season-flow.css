@@ -1,0 +1,583 @@
+/* The end of the season and October: the season-end card on the dashboard, the
+   postseason's game bar and series status, the series celebration, and the おまかせ
+   進行 progress and report. Team colors come in as --team-color. */
+
+/* ---- Season-end card (dashboard, once every game is played) ---- */
+.season-end {
+  --team-color: var(--color-accent);
+
+  display: grid;
+  gap: var(--space-3);
+  border-top: 4px solid var(--team-color);
+}
+
+.season-end__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.season-end__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+
+.season-end__club {
+  font-weight: 800;
+}
+
+.season-end__place {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  color: color-mix(in srgb, var(--team-color) 45%, var(--color-text) 55%);
+}
+
+.season-end__wl {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.season-end__badge {
+  padding: 1px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.season-end__badge--in {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.season-end__action {
+  min-width: 150px;
+  font-weight: 900;
+}
+
+.season-end__owner {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.season-end__owner strong {
+  color: var(--color-text);
+}
+
+.season-end__titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.season-end__titles-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.season-end__title-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 700;
+}
+
+.season-end__none {
+  color: var(--color-text-faint);
+}
+
+.season-end__leagues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-3);
+}
+
+.season-end__league-title {
+  margin: 0 0 6px;
+  font-size: var(--text-sm);
+}
+
+.season-end__table {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.season-end__row {
+  display: grid;
+  grid-template-columns: 1.6em 4.2em minmax(0, 1fr) 3.4em 3em;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.season-end__row--climax {
+  background: var(--color-surface-raised);
+}
+
+.season-end__row--own {
+  border-left-color: var(--team-color);
+  font-weight: 800;
+}
+
+.season-end__rank {
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.season-end__team {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.season-end__team:hover,
+.season-end__team:focus-visible {
+  text-decoration: underline;
+}
+
+.season-end__record {
+  text-align: right;
+}
+
+.season-end__pct,
+.season-end__gb {
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.dashboard-lead--season-over {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 640px) {
+  .season-end__action {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---- 号外 banner on phones: the headline gets the row, 紙面を開く wraps under it ---- */
+@media (max-width: 640px) {
+  .extra-banner {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .extra-banner__headline {
+    flex: 1 1 calc(100% - 72px);
+    min-width: 0;
+  }
+
+  .extra-banner__open {
+    flex: 1 1 100%;
+    font-size: var(--text-sm);
+    text-align: right;
+  }
+}
+
+/* ---- Postseason: series status and game bar ---- */
+.postseason-series__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--space-2);
+}
+
+.postseason-series__status {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.postseason-series__status--done {
+  color: var(--color-success);
+}
+
+.postseason-recorded {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.game-bar--postseason .game-bar__matchup {
+  font-size: var(--text-base);
+}
+
+@media (max-width: 640px) {
+  /* The next game stays visible above the buttons: postseason games are few and named. */
+  .game-bar--postseason .game-bar__next {
+    flex: 1 1 100%;
+  }
+
+  /* Two per row: the four postseason choices do not fit one row at 390px. */
+  .game-bar--postseason .postseason-bar__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- Series celebration ---- */
+.series-celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(4 8 6 / 62%);
+  overflow: hidden;
+}
+
+.series-celebration__card {
+  --team-color: var(--color-accent);
+
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  width: min(100%, 480px);
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  border: 1px solid var(--lamp-border);
+  border-top: 6px solid var(--team-color);
+  border-radius: var(--radius-lg);
+  background: var(--lamp-bg);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 55%);
+  color: var(--lamp-text);
+  text-align: center;
+  animation: series-celebration-in 0.45s ease-out;
+}
+
+.series-celebration__card:focus {
+  outline: none;
+}
+
+.series-celebration__eyebrow {
+  margin: 0;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.series-celebration__headline {
+  margin: 0;
+  color: #ffd166;
+  font-family: var(--font-display);
+  font-size: clamp(24px, 7vw, 36px);
+  line-height: 1.15;
+  white-space: nowrap;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 60%);
+}
+
+.series-celebration__team {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 900;
+}
+
+.series-celebration__record {
+  margin: 0 0 var(--space-2);
+  color: var(--lamp-text-muted);
+  font-size: var(--text-sm);
+}
+
+@keyframes series-celebration-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+/* ---- Confetti (widgets/Confetti.tsx) ---- */
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  top: -14px;
+  left: var(--x);
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  background: hsl(var(--hue) 85% 62%);
+  animation: confetti-fall 3.2s var(--delay) linear forwards;
+}
+
+@keyframes confetti-fall {
+  to {
+    top: 105%;
+    transform: translateX(var(--drift)) rotate(620deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+
+/* ---- おまかせ進行: progress and report ---- */
+.auto-advance__lead {
+  margin: 0 0 10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.auto-advance__progress {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-advance__status {
+  font-weight: 800;
+}
+
+.auto-advance__bar {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--color-accent);
+}
+
+.auto-advance__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+}
+
+.auto-advance__step {
+  padding: 2px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-faint);
+}
+
+.auto-advance__step--done {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.auto-advance__step--current {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+  font-weight: 800;
+}
+
+.auto-advance__spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border: 2px solid var(--color-border-strong);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: auto-advance-spin 0.9s linear infinite;
+}
+
+@keyframes auto-advance-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.auto-advance__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.auto-report {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(4 8 6 / 62%);
+}
+
+.auto-report__dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100%, 760px);
+  max-height: min(100dvh - 32px, 860px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+}
+
+.auto-report__dialog:focus {
+  outline: none;
+}
+
+.auto-report__header,
+.auto-report__footer {
+  padding: var(--space-4) var(--space-5);
+}
+
+.auto-report__header {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.auto-report__header h2 {
+  margin: 0;
+}
+
+.auto-report__lead {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.auto-report__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
+}
+
+.auto-report__footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-border);
+}
+
+.auto-report__year {
+  --team-color: var(--color-accent);
+
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--team-color);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.auto-report__year--champion {
+  border-left-color: var(--color-gold);
+}
+
+.auto-report__year-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+}
+
+.auto-report__year-title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.auto-report__result {
+  font-weight: 800;
+}
+
+.auto-report__year--champion .auto-report__result {
+  color: var(--color-gold);
+}
+
+.auto-report__record,
+.auto-report__grade {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.auto-report__lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.auto-report__line {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.auto-report__line dt {
+  color: var(--color-text-muted);
+  font-weight: 800;
+}
+
+.auto-report__line dd {
+  margin: 0;
+}
+
+.auto-report__order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auto-report__order-own {
+  color: color-mix(in srgb, var(--team-color) 45%, var(--color-text) 55%);
+  font-weight: 900;
+}
+
+.auto-report__extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .auto-report {
+    padding: 0;
+  }
+
+  .auto-report__dialog {
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .auto-report__header,
+  .auto-report__body,
+  .auto-report__footer {
+    padding-inline: var(--space-4);
+  }
+
+  .auto-report__line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

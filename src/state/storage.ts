@@ -3,11 +3,19 @@ import { migrateNarrativeEventsLenient } from '../narrative/ledger';
 import type { NarrativeEvent, NarrativeEventLedger } from '../narrative/types';
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
+  GAME_FEAT_LABEL,
+  POSTSEASON_HONOR_IDS,
+  POSTSEASON_SERIES_ORDER,
+  REGULAR_SEASON_HONOR_IDS,
   calcStandings,
   createBatterStats,
   createPitcherStats,
+  dedupeAchievements,
   ensureCatcherAttributes,
+  estimatedRuns,
+  estimatedRunsAllowed,
   ensureSpecialLevels,
+  settleSeries,
   syncSpecialsFromLevels,
   withTeamContractDefaults,
 } from '../engine';
@@ -16,12 +24,17 @@ import type {
   ManagerSeason,
   AccumulatedStats,
   AchievementEvent,
+  AllStarRecord,
   GameBoxScore,
   GamePlayLog,
   GameSummary,
   Player,
   PlayerStats,
+  PostseasonSeries,
+  PostseasonSeriesId,
+  PostseasonState,
   ScheduleGame,
+  SeasonHonorId,
   SeasonHonorRecord,
   SeasonTitleRecord,
   StandingRecord,
@@ -44,6 +57,16 @@ import {
   writeArchiveChunk,
 } from './worldArchive';
 import type { ArchiveChunkRef, WorldArchiveIndex } from './worldArchive';
+import { migrateClubChoices } from './clubChoicesMigration';
+import { normalizeTeamTactics, type TeamTactics } from '../engine/tactics';
+import {
+  OFFSEASON_PHASES,
+  type DraftProgressSnapshot,
+  type OffseasonOpening,
+  type OffseasonProgress,
+} from './offseasonProgress';
+import type { TradeOffer } from './offseason';
+import { migrateAllStarHistory, seasonAllStar } from './allStarStorage';
 
 export const LEGACY_SAVE_KEY = 'npb_sim_v3_restored';
 /** Set once the legacy single-slot save has been considered for slot 1, so clearing slot 1
@@ -75,6 +98,13 @@ export interface Notice {
   gameId?: string;
 }
 
+/** 記録ペース notices announced in one season, by notice id: each player, metric and year is
+ * announced once, even after its notice was dismissed or pushed out of the list. */
+export interface AnnouncedPace {
+  year: number;
+  ids: string[];
+}
+
 export interface ChampionLineupEntry {
   playerId: string;
   playerName: string;
@@ -94,6 +124,10 @@ export interface ChampionRecord {
   teamStats?: TeamStatLine;
   /** The champion's regular-season record, frozen at the moment of winning. */
   record?: { w: number; l: number; d: number };
+  /** The year's 交流戦 winner and its interleague record. Missing on older years. */
+  interleague?: { champion: TeamKey; w: number; l: number; d: number };
+  /** Honors nobody qualified for that year (沢村賞 該当者なし). Missing on older years. */
+  vacantHonors?: SeasonHonorId[];
 }
 
 export interface PitcherPlan {
@@ -116,6 +150,8 @@ export interface GameSaveData {
   rotN: Record<TeamKey, number>;
   lineup: Player[];
   pitcherPlan: PitcherPlan;
+  /** 作戦方針 for the user's club. Missing on saves before it: the standard setting. */
+  tactics?: TeamTactics;
   standings: Record<TeamKey, StandingRecord>;
   accumulated: AccumulatedStats;
   leagueAccumulated: AccumulatedStats;
@@ -131,6 +167,8 @@ export interface GameSaveData {
   achievementHistory: AchievementEvent[];
   /** MVP, 新人王, ベストナイン, ゴールデングラブ. Missing on saves before honors. */
   honorHistory?: SeasonHonorRecord[];
+  /** Each year's All-Star game. Missing on saves from before it: no All-Star history. */
+  allStarHistory?: AllStarRecord[];
   gameSummaries?: Record<string, GameSummary>;
   gameBoxScores?: Record<string, GameBoxScore>;
   /** Play-by-play of the user's latest games; part of the current state, never archived. */
@@ -139,9 +177,16 @@ export interface GameSaveData {
   manager?: ManagerRecord;
   /** Missing on saves before 推し選手. */
   favorites?: string[];
+  /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
+  announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
   /** Narrative events that failed validation, kept verbatim instead of blocking the save. */
   narrativeQuarantine?: unknown[];
+  /** This October's postseason as far as it has been played. Missing outside it and on
+   * saves from before it was kept. */
+  postseason?: PostseasonState;
+  /** The interactive offseason's progress. Missing outside it and on older saves. */
+  offseason?: OffseasonProgress;
   ts?: number;
   uiVersion?: number;
 }
@@ -180,6 +225,8 @@ interface SeasonArchiveChunk {
   achievementHistory: AchievementEvent[];
   /** Written only for years that have honors, so older chunks keep their revisions. */
   honorHistory?: SeasonHonorRecord[];
+  /** Written only for years with an All-Star game, likewise. */
+  allStar?: AllStarRecord;
   /** Only on chunks written before games moved to month chunks; read, never written. */
   gameSummaries?: Record<string, GameSummary>;
   gameBoxScores?: Record<string, GameBoxScore>;
@@ -442,11 +489,15 @@ export function migrateTeamsSpecialSchema(teams: Teams | null | undefined): Team
       ...team,
       park: team.park ?? TINFO[teamKey].park,
       pitchers: (team.pitchers ?? []).map((player) =>
-        syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+        migrateClubChoices(
+          syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+        ),
       ),
       fielders: (team.fielders ?? []).map((player) =>
-        ensureCatcherAttributes(
-          syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+        migrateClubChoices(
+          ensureCatcherAttributes(
+            syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+          ),
         ),
       ),
     };
@@ -533,6 +584,58 @@ function migrateYearlyStats(value: unknown): YearlyPlayerRecords {
   return output;
 }
 
+/**
+ * The generated pre-game history once left runs out of its seasons: batting lines with home
+ * runs and no runs, pitching lines with earned runs and no runs allowed. Live play can produce
+ * neither (a home run is a run; earned runs are runs), so only those generated seasons match.
+ * They get the generator's own estimate, without randomness (estimatedRuns from the rest of the
+ * batting line, estimatedRunsAllowed from earned runs), and each player's career lines take
+ * the same difference, so career and season totals stay in step. A line it has filled in no
+ * longer matches, so running it again changes nothing.
+ */
+export function withEstimatedRunsForGeneratedSeasons<
+  T extends Pick<GameSaveData, 'yearlyStats' | 'careerAccumulated' | 'leagueCareerAccumulated'>,
+>(data: T): T {
+  const added = new Map<string, { type: PlayerStats['type']; runs: number }>();
+  let yearlyStats: YearlyPlayerRecords | null = null;
+  for (const [year, records] of Object.entries(data.yearlyStats)) {
+    let changed: YearlyPlayerRecords[string] | null = null;
+    records.forEach((record, index) => {
+      const stats = record.stats;
+      const runs =
+        stats.type === 'bat'
+          ? stats.r < stats.hr
+            ? estimatedRuns(stats)
+            : null
+          : stats.r < stats.er
+            ? estimatedRunsAllowed(stats.er)
+            : null;
+      if (runs === null || runs === stats.r) return;
+      changed ??= [...records];
+      changed[index] = { ...record, stats: { ...stats, r: runs } };
+      const entry = added.get(record.playerId) ?? { type: stats.type, runs: 0 };
+      if (entry.type === stats.type) entry.runs += runs - stats.r;
+      added.set(record.playerId, entry);
+    });
+    if (changed) (yearlyStats ??= { ...data.yearlyStats })[year] = changed;
+  }
+  if (!yearlyStats) return data;
+  const withRuns = (careers: AccumulatedStats): AccumulatedStats => {
+    const next = { ...careers };
+    for (const [playerId, entry] of added) {
+      const line = next[playerId];
+      if (line && line.type === entry.type) next[playerId] = { ...line, r: line.r + entry.runs };
+    }
+    return next;
+  };
+  return {
+    ...data,
+    yearlyStats,
+    careerAccumulated: withRuns(data.careerAccumulated),
+    leagueCareerAccumulated: withRuns(data.leagueCareerAccumulated),
+  };
+}
+
 function migrateNotices(value: unknown): Notice[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap<Notice>((candidate, index) => {
@@ -597,7 +700,7 @@ function migrateAwardHistory(value: unknown): SeasonTitleRecord[] {
   });
 }
 
-const HONOR_IDS = new Set(['mvp', 'rookieOfYear', 'bestNine', 'goldenGlove']);
+const HONOR_IDS = new Set<string>([...REGULAR_SEASON_HONOR_IDS, ...POSTSEASON_HONOR_IDS]);
 
 function migrateHonorHistory(value: unknown): SeasonHonorRecord[] {
   if (!Array.isArray(value)) return [];
@@ -642,6 +745,198 @@ function migrateManager(value: unknown): ManagerRecord | undefined {
       )
     : [];
   return { trust: Math.max(0, Math.min(100, raw.trust)), expectation, history };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** One series of a stored postseason; wins and the winner are recomputed from its games. */
+function migratePostseasonSeries(
+  value: unknown,
+  id: PostseasonSeriesId,
+  year: number,
+): PostseasonSeries | null {
+  if (!isRecord(value) || !Array.isArray(value.games)) return null;
+  const { first, second, bestOf, startDate, advantage } = value;
+  if (!isValidTeamKey(first) || !isValidTeamKey(second) || first === second) return null;
+  if (typeof bestOf !== 'number' || bestOf < 1 || typeof startDate !== 'string') return null;
+  const rawGames = value.games as unknown[];
+  const boxes = migrateGameBoxScores(
+    Object.fromEntries(
+      rawGames.flatMap((game) =>
+        isRecord(game) && typeof game.id === 'string' ? [[game.id, game.box]] : [],
+      ),
+    ),
+  );
+  const games: PostseasonSeries['games'] = [];
+  for (const game of rawGames) {
+    if (!isRecord(game) || typeof game.id !== 'string' || !boxes[game.id]) return null;
+    const { home, away, homeScore, awayScore } = game;
+    if (!isValidTeamKey(home) || !isValidTeamKey(away)) return null;
+    if (typeof homeScore !== 'number' || typeof awayScore !== 'number') return null;
+    if (typeof game.game !== 'number' || typeof game.date !== 'string') return null;
+    games.push({
+      id: game.id,
+      game: game.game,
+      date: game.date,
+      home,
+      away,
+      homeScore,
+      awayScore,
+      winner: homeScore === awayScore ? null : homeScore > awayScore ? home : away,
+      box: boxes[game.id]!,
+    });
+  }
+  const events = Array.isArray(value.narrativeEvents) ? value.narrativeEvents : [];
+  return settleSeries({
+    id,
+    first,
+    second,
+    bestOf,
+    advantage: typeof advantage === 'number' ? advantage : 0,
+    startDate,
+    games,
+    narrativeEvents: migrateNarrativeEventsLenient({ [year]: events }).ledger[year] ?? [],
+    firstWins: 0,
+    secondWins: 0,
+    winner: null,
+    finished: false,
+  });
+}
+
+/** A postseason in progress; anything unreadable starts the postseason over instead. */
+function migratePostseasonState(value: unknown): PostseasonState | undefined {
+  if (!isRecord(value) || typeof value.year !== 'number' || !Number.isInteger(value.year))
+    return undefined;
+  const year = value.year;
+  const seeds = (candidate: unknown) =>
+    Array.isArray(candidate) &&
+    candidate.length === 3 &&
+    candidate.every(isValidTeamKey) &&
+    new Set(candidate).size === 3
+      ? (candidate as [TeamKey, TeamKey, TeamKey])
+      : null;
+  const central = seeds(value.central);
+  const pacific = seeds(value.pacific);
+  if (!central || !pacific || !isRecord(value.series)) return undefined;
+  const series: PostseasonState['series'] = {};
+  for (const id of POSTSEASON_SERIES_ORDER) {
+    const entry = value.series[id];
+    if (entry === undefined || entry === null) continue;
+    const migrated = migratePostseasonSeries(entry, id, year);
+    if (!migrated) return undefined;
+    series[id] = migrated;
+  }
+  if (!series.centralFirst || !series.pacificFirst) return undefined;
+  return { year, central, pacific, series };
+}
+
+const isNarrativeEventShape = (value: unknown): value is NarrativeEvent =>
+  isRecord(value) && typeof value.type === 'string' && typeof value.id === 'string';
+
+function migrateTradeOffers(value: unknown): TradeOffer[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((offer: unknown) => {
+    if (!isRecord(offer) || typeof offer.id !== 'string' || !isValidTeamKey(offer.fromTeam))
+      return [];
+    if (!Array.isArray(offer.give) || !Array.isArray(offer.receive)) return [];
+    const give = migratePlayerArray(offer.give);
+    const receive = migratePlayerArray(offer.receive);
+    if (give.length !== offer.give.length || receive.length !== offer.receive.length) return [];
+    return [
+      {
+        ...offer,
+        give,
+        receive,
+        cash: typeof offer.cash === 'number' ? offer.cash : 0,
+        summary: typeof offer.summary === 'string' ? offer.summary : '',
+      } as TradeOffer,
+    ];
+  });
+}
+
+function migrateTrades(value: unknown): OffseasonProgress['trades'] {
+  const trades = isRecord(value) ? value : {};
+  return {
+    open: migrateTradeOffers(trades.open),
+    accepted: migrateTradeOffers(trades.accepted),
+    withdrawn: migrateTradeOffers(trades.withdrawn),
+  };
+}
+
+function migrateDraftPicks(value: unknown): DraftProgressSnapshot['picks'] {
+  return migratePlayerArray(value).filter((pick) => {
+    const raw = pick as Partial<DraftProgressSnapshot['picks'][number]>;
+    return isValidTeamKey(raw.teamKey) && typeof raw.round === 'number';
+  }) as DraftProgressSnapshot['picks'];
+}
+
+function migrateDraftSnapshot(value: unknown): DraftProgressSnapshot | null {
+  if (!isRecord(value) || typeof value.round !== 'number' || typeof value.waves !== 'number')
+    return null;
+  const initialProspects = migratePlayerArray(value.initialProspects);
+  if (!initialProspects.length) return null;
+  const bids = Array.isArray(value.bids)
+    ? value.bids.filter(
+        (bid: unknown) =>
+          isRecord(bid) &&
+          typeof bid.prospectId === 'string' &&
+          typeof bid.wave === 'number' &&
+          isValidTeamKey(bid.winner) &&
+          Array.isArray(bid.bidders),
+      )
+    : [];
+  const lottery =
+    isRecord(value.lottery) && typeof value.lottery.headline === 'string'
+      ? (value.lottery as unknown as DraftProgressSnapshot['lottery'])
+      : null;
+  return {
+    round: value.round,
+    initialProspects,
+    prospects: migratePlayerArray(value.prospects),
+    picks: migrateDraftPicks(value.picks),
+    pendingFirstRoundTeams: Array.isArray(value.pendingFirstRoundTeams)
+      ? value.pendingFirstRoundTeams.filter(isValidTeamKey)
+      : [],
+    bids: bids as unknown as DraftProgressSnapshot['bids'],
+    waves: value.waves,
+    lottery,
+    finished: Array.isArray(value.finished) ? migrateDraftPicks(value.finished) : null,
+  };
+}
+
+/** The offseason's saved progress; anything unreadable reopens the winter instead. */
+function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined {
+  if (!isRecord(value) || typeof value.year !== 'number' || !Number.isInteger(value.year))
+    return undefined;
+  const phase = value.phase as OffseasonProgress['phase'];
+  if (!OFFSEASON_PHASES.includes(phase)) return undefined;
+  const teams = migrateTeamsSpecialSchema(value.teams as Teams | undefined);
+  const opening = value.opening;
+  if (!teams || !isRecord(opening) || typeof opening.eventCount !== 'number') return undefined;
+  const events = Array.isArray(value.events) ? value.events.filter(isNarrativeEventShape) : [];
+  const signed = isRecord(value.signed) ? value.signed : {};
+  const migratedOpening: OffseasonOpening = {
+    growthPlayers: migratePlayerArray(opening.growthPlayers),
+    developmentNotices: migrateNotices(opening.developmentNotices),
+    eventCount: Math.max(0, Math.min(events.length, opening.eventCount)),
+    exits: migratePlayerArray(opening.exits),
+  };
+  return {
+    year: value.year,
+    phase,
+    opening: migratedOpening,
+    teams,
+    faMarket: migratePlayerArray(value.faMarket),
+    foreignMarket: migratePlayerArray(value.foreignMarket),
+    overseas: migratePlayerArray(value.overseas),
+    retired: migratePlayerArray(value.retired),
+    events,
+    signed: { fa: migratePlayerArray(signed.fa), foreign: migratePlayerArray(signed.foreign) },
+    trades: migrateTrades(value.trades),
+    released: migratePlayerArray(value.released),
+    draft: value.draft ? migrateDraftSnapshot(value.draft) : null,
+  };
 }
 
 function migratePlayLogs(value: unknown): Record<string, GamePlayLog> {
@@ -772,6 +1067,20 @@ function migrateChampionRecordSeries(
   return { w: raw.w, l: raw.l, d: raw.d };
 }
 
+function migrateInterleagueRecord(value: unknown): ChampionRecord['interleague'] {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Partial<NonNullable<ChampionRecord['interleague']>>;
+  const series = migrateChampionRecordSeries(raw);
+  if (!series || !isValidTeamKey(raw.champion)) return undefined;
+  return { champion: raw.champion, ...series };
+}
+
+function migrateVacantHonors(value: unknown): SeasonHonorId[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids = value.filter((id): id is SeasonHonorId => HONOR_IDS.has(String(id)));
+  return ids.length ? ids : undefined;
+}
+
 function migrateChampionHistory(value: unknown): ChampionRecord[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((candidate) => {
@@ -793,19 +1102,52 @@ function migrateChampionHistory(value: unknown): ChampionRecord[] {
         lineup: migrateChampionLineup(raw.lineup),
         teamStats: migrateTeamStatLine(raw.teamStats),
         record: migrateChampionRecordSeries(raw.record),
+        interleague: migrateInterleagueRecord(raw.interleague),
+        vacantHonors: migrateVacantHonors(raw.vacantHonors),
       },
     ];
   });
 }
 
+const FEAT_TYPES = new Set<string>(Object.keys(GAME_FEAT_LABEL));
+
+function migrateAchievementFeat(value: unknown): AchievementEvent['feat'] | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Partial<NonNullable<AchievementEvent['feat']>>;
+  if (
+    !FEAT_TYPES.has(String(raw.type)) ||
+    typeof raw.gameId !== 'string' ||
+    !isValidTeamKey(raw.opponentKey) ||
+    typeof raw.occurrence !== 'number' ||
+    typeof raw.playerCount !== 'number'
+  )
+    return undefined;
+  const pitcherNames = Array.isArray(raw.pitcherNames)
+    ? raw.pitcherNames.filter((name): name is string => typeof name === 'string')
+    : undefined;
+  return {
+    type: raw.type as NonNullable<AchievementEvent['feat']>['type'],
+    gameId: raw.gameId,
+    opponentKey: raw.opponentKey,
+    postseason: raw.postseason === true,
+    occurrence: raw.occurrence,
+    playerCount: raw.playerCount,
+    ...(pitcherNames?.length ? { pitcherNames } : {}),
+  };
+}
+
+const ACHIEVEMENT_KINDS = new Set<string>(['milestone', 'seasonRecord', 'careerRecord', 'feat']);
+
+/** Records extended over several skips used to be appended once per skip; they load as
+ * one entry each (see mergeAchievements). */
 function migrateAchievementHistory(value: unknown): AchievementEvent[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((candidate) => {
+  const events = value.flatMap((candidate): AchievementEvent[] => {
     if (!candidate || typeof candidate !== 'object') return [];
     const raw = candidate as Partial<AchievementEvent>;
     if (
       typeof raw.id !== 'string' ||
-      (raw.kind !== 'milestone' && raw.kind !== 'seasonRecord' && raw.kind !== 'careerRecord') ||
+      !ACHIEVEMENT_KINDS.has(String(raw.kind)) ||
       typeof raw.playerId !== 'string' ||
       typeof raw.playerName !== 'string' ||
       !isValidTeamKey(raw.teamKey) ||
@@ -816,10 +1158,11 @@ function migrateAchievementHistory(value: unknown): AchievementEvent[] {
     ) {
       return [];
     }
+    const feat = raw.kind === 'feat' ? migrateAchievementFeat(raw.feat) : undefined;
     return [
       {
         id: raw.id,
-        kind: raw.kind,
+        kind: raw.kind as AchievementEvent['kind'],
         playerId: raw.playerId,
         playerName: raw.playerName,
         teamKey: raw.teamKey,
@@ -830,9 +1173,11 @@ function migrateAchievementHistory(value: unknown): AchievementEvent[] {
           typeof raw.previousHolderName === 'string' ? raw.previousHolderName : null,
         year: raw.year,
         date: raw.date,
+        ...(feat ? { feat } : {}),
       },
     ];
   });
+  return dedupeAchievements(events);
 }
 
 function isValidStandingRecord(value: unknown): value is StandingRecord {
@@ -888,6 +1233,23 @@ function mergeQuarantine(previous: unknown, rejected: unknown[]): unknown[] | un
   return merged.length ? merged : undefined;
 }
 
+/** The season's announced pace notices; an older save starts from those still listed
+ * (paceNoticeId: `pace:<year>:<player>:<metric>`). */
+function migrateAnnouncedPace(value: unknown, notices: unknown, year: number): AnnouncedPace {
+  const raw = value && typeof value === 'object' ? (value as Partial<AnnouncedPace>) : null;
+  if (raw && Number.isInteger(raw.year) && Array.isArray(raw.ids))
+    return {
+      year: raw.year as number,
+      ids: [...new Set(raw.ids.filter((id): id is string => typeof id === 'string'))],
+    };
+  const listed = Array.isArray(notices) ? notices : [];
+  const ids = listed.flatMap((notice: unknown) => {
+    const id = notice && typeof notice === 'object' ? (notice as { id?: unknown }).id : null;
+    return typeof id === 'string' && id.startsWith(`pace:${year}:`) ? [id] : [];
+  });
+  return { year, ids: [...new Set(ids)] };
+}
+
 export function migrateSaveData(raw: unknown): GameSaveData | null {
   if (!raw || typeof raw !== 'object') return null;
   const legacy = raw as Partial<GameSaveData>;
@@ -903,7 +1265,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
   const playerTeam = isValidTeamKey(legacy.playerTeam) ? legacy.playerTeam : null;
   const viewTeam = isValidTeamKey(legacy.viewTeam) ? legacy.viewTeam : playerTeam;
 
-  return {
+  return withEstimatedRunsForGeneratedSeasons({
     worldId:
       typeof legacy.worldId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(legacy.worldId)
         ? legacy.worldId
@@ -916,6 +1278,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     rotN: migrateRotations(legacy.rotN),
     lineup: migratePlayerArray(legacy.lineup),
     pitcherPlan: migratePitcherPlan(legacy.pitcherPlan ?? createEmptyPitcherPlan()),
+    tactics: normalizeTeamTactics(legacy.tactics),
     standings: migrateStandings(legacy.standings, () => calcStandings(season.schedule)),
     accumulated: migrateAccumulatedStats(legacy.accumulated),
     leagueAccumulated: migrateAccumulatedStats(legacy.leagueAccumulated),
@@ -929,6 +1292,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     awardHistory: migrateAwardHistory(legacy.awardHistory),
     achievementHistory: migrateAchievementHistory(legacy.achievementHistory),
     honorHistory: migrateHonorHistory(legacy.honorHistory),
+    allStarHistory: migrateAllStarHistory(legacy.allStarHistory),
     gameSummaries: migrateGameSummaries(legacy.gameSummaries),
     gameBoxScores: migrateGameBoxScores(legacy.gameBoxScores),
     recentPlayLogs: migratePlayLogs(legacy.recentPlayLogs),
@@ -936,10 +1300,25 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     favorites: Array.isArray(legacy.favorites)
       ? legacy.favorites.filter((id): id is string => typeof id === 'string')
       : [],
+    announcedPace: migrateAnnouncedPace(legacy.announcedPace, legacy.notices, season.year),
     narrativeEvents: narrative.ledger,
     ...(narrativeQuarantine ? { narrativeQuarantine } : {}),
+    ...currentYearProgress(legacy, season.year),
     ts: legacy.ts,
     uiVersion: 2,
+  });
+}
+
+/** The postseason and offseason in progress, kept only for the save's own year. */
+function currentYearProgress(
+  legacy: Partial<GameSaveData>,
+  year: number,
+): Pick<GameSaveData, 'postseason' | 'offseason'> {
+  const postseason = migratePostseasonState(legacy.postseason);
+  const offseason = migrateOffseasonProgress(legacy.offseason);
+  return {
+    ...(postseason?.year === year ? { postseason } : {}),
+    ...(offseason?.year === year ? { offseason } : {}),
   };
 }
 
@@ -981,6 +1360,7 @@ function buildSeasonArchives(data: GameSaveData): Map<number, SeasonArchiveChunk
     const chunk = getChunk(honor.year);
     chunk.honorHistory = [...(chunk.honorHistory ?? []), honor];
   }
+  for (const record of data.allStarHistory ?? []) getChunk(record.year).allStar = record;
   for (const [year, events] of Object.entries(data.narrativeEvents ?? {})) {
     if (events.length) getChunk(Number(year)).narrativeEvents = events;
   }
@@ -1063,6 +1443,7 @@ function currentStateWithoutArchive(data: GameSaveData, timestamp: number): Game
     awardHistory: [],
     achievementHistory: [],
     honorHistory: [],
+    allStarHistory: [],
     gameSummaries: {},
     gameBoxScores: {},
     narrativeEvents: {},
@@ -1152,6 +1533,7 @@ function migrateSeasonArchive(value: unknown, expectedYear: number): SeasonArchi
     ...(raw.honorHistory === undefined
       ? {}
       : { honorHistory: migrateHonorHistory(raw.honorHistory) }),
+    ...seasonAllStar(raw.allStar, expectedYear),
     gameSummaries: migrateGameSummaries(raw.gameSummaries),
     gameBoxScores: migrateGameBoxScores(raw.gameBoxScores),
     ...(raw.narrativeEvents === undefined ? {} : seasonNarrativeEvents(raw, expectedYear)),
@@ -1253,6 +1635,7 @@ function seasonChunkParts(chunk: SeasonArchiveChunk): unknown[] {
     ...chunk.achievementHistory,
     chunk.honorHistory?.length ?? 0,
     ...(chunk.honorHistory ?? []),
+    chunk.allStar,
     events.length,
     ...events,
   ];
@@ -1504,6 +1887,7 @@ async function loadPersistedSaveV4(
   const awardHistory: SeasonTitleRecord[] = [];
   const achievementHistory: AchievementEvent[] = [];
   const honorHistory: SeasonHonorRecord[] = [];
+  const allStarHistory: AllStarRecord[] = [...(current.allStarHistory ?? [])];
   const gameSummaries: Record<string, GameSummary> = {};
   const gameBoxScores: Record<string, GameBoxScore> = {};
   const rejectedEvents: unknown[] = [];
@@ -1520,6 +1904,8 @@ async function loadPersistedSaveV4(
     awardHistory.push(...chunk.awardHistory);
     achievementHistory.push(...chunk.achievementHistory);
     honorHistory.push(...(chunk.honorHistory ?? []));
+    if (chunk.allStar && !allStarHistory.some((record) => record.year === chunk.allStar?.year))
+      allStarHistory.push(chunk.allStar);
     Object.assign(gameSummaries, chunk.gameSummaries);
     Object.assign(gameBoxScores, chunk.gameBoxScores);
     if (chunk.rejectedNarrativeEvents) rejectedEvents.push(...chunk.rejectedNarrativeEvents);
@@ -1557,7 +1943,9 @@ async function loadPersistedSaveV4(
     if (entry.leagueCareerStats) leagueCareerAccumulated[entry.player.id] = entry.leagueCareerStats;
   }
 
-  return {
+  // The season archives and the retired players' careers are only together here, so this is
+  // where generated seasons from before runs were kept get theirs.
+  return withEstimatedRunsForGeneratedSeasons({
     ...current,
     worldId: current.worldId ?? persisted.worldId,
     narrativeArticles,
@@ -1569,12 +1957,13 @@ async function loadPersistedSaveV4(
     awardHistory,
     achievementHistory,
     honorHistory,
+    allStarHistory: allStarHistory.sort((first, second) => first.year - second.year),
     gameSummaries,
     gameBoxScores,
     ...mergedNarrative(current.narrativeQuarantine, narrativeEvents, rejectedEvents),
     ts: persisted.ts,
     uiVersion: 2,
-  };
+  });
 }
 
 export function exportSaveData(data: GameSaveData): string {

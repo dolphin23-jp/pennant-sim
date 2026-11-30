@@ -70,8 +70,18 @@
     font-size: var(--text-md);
   }
 
+  /* Phones: the tabs of a group wrap onto a second row instead of scrolling out of
+     sight (チーム has five). */
+  .season-nav__tabs {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow: visible;
+  }
+
   .season-nav__tab {
     padding: 8px 10px;
+    border-bottom-width: 3px;
+    border-radius: 8px;
     font-size: var(--text-md);
   }
 }

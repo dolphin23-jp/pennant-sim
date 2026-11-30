@@ -8,6 +8,11 @@ import type {
   TeamKey,
   YearlyPlayerRecords,
 } from '../engine';
+import {
+  ACHIEVEMENT_KIND_LABEL,
+  featOrdinalText,
+  isCombinedPerfectGame,
+} from '../engine/achievements';
 import type { ChampionRecord } from '../state/storage';
 import {
   NARRATIVE_GENERATOR_VERSION,
@@ -123,6 +128,11 @@ export function gameFactRefs(box: GameBoxScore): NarrativeFactRef[] {
   return refs;
 }
 
+/** Text saved before the decision labels were fixed read 「勝 勝：… / 敗 敗：… / S S：…」. */
+export function withoutDoubledDecisionLabels(text: string): string {
+  return text.replace(/(^| \/ )(勝|敗|S) (?=\2：)/g, '$1');
+}
+
 export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
   const home = TINFO[box.homeKey];
   const away = TINFO[box.awayKey];
@@ -151,10 +161,11 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
     ),
   );
 
+  // The box score's decision texts already carry their label (「勝：…」).
   const decisions = [
-    box.decisions.winnerText ? `勝 ${box.decisions.winnerText}` : null,
-    box.decisions.loserText ? `敗 ${box.decisions.loserText}` : null,
-    box.decisions.saveText ? `S ${box.decisions.saveText}` : null,
+    box.decisions.winnerText,
+    box.decisions.loserText,
+    box.decisions.saveText,
   ].filter((entry): entry is string => Boolean(entry));
   if (decisions.length) {
     segments.push(factual(decisions.join(' / '), [ref('PITCHING_DECISION', box.gameId)]));
@@ -193,19 +204,47 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
   });
 }
 
-function achievementLabel(kind: AchievementEvent['kind']): string {
-  if (kind === 'milestone') return 'メモリアル';
-  if (kind === 'seasonRecord') return 'シーズン新記録';
-  return '球団史新記録';
+/** 【快挙】 articles: what was done, against whom, and its place in history. */
+function articleFromFeat(event: AchievementEvent): NarrativeArticle {
+  const info = TINFO[event.teamKey];
+  const eventRef = ref('ACHIEVEMENT', event.id);
+  const feat = event.feat;
+  const opponent = feat ? TINFO[feat.opponentKey].n : null;
+  const combined = feat?.type === 'combinedNoHitter';
+  const segments = [
+    factual(
+      combined
+        ? `${info.n}は${(feat?.pitcherNames ?? [event.playerName]).join('、')}の継投で${opponent ?? '相手'}打線を${isCombinedPerfectGame(event) ? '一人の走者も出さずに' : '無安打無得点に'}抑え、${event.metricLabel}を達成した。`
+        : `${info.n}の${event.playerName}が${opponent ? `${opponent}戦で` : ''}${event.metricLabel}を達成した。`,
+      [eventRef],
+    ),
+  ];
+  if (feat) segments.push(factual(`${featOrdinalText(feat)}の快挙となった。`, [eventRef]));
+  return makeArticle({
+    id: `achievement:${event.id}`,
+    kind: 'achievement',
+    year: event.year,
+    publishedAt: event.date,
+    asOfDate: normalizeAsOfDate(event.date, event.year),
+    viewMode: 'archival',
+    headline: `【${ACHIEVEMENT_KIND_LABEL.feat}】${combined ? info.ab : event.playerName}、${event.metricLabel}`,
+    teamKeys: unique([event.teamKey, ...(feat ? [feat.opponentKey] : [])]),
+    playerIds: [event.playerId],
+    segments,
+  });
 }
 
 export function articleFromAchievement(event: AchievementEvent): NarrativeArticle {
+  if (event.kind === 'feat') return articleFromFeat(event);
   const info = TINFO[event.teamKey];
   const eventRef = ref('ACHIEVEMENT', event.id);
+  // A career record's label is the bare metric (安打), as the notice's 通算安打 adds.
+  const total = event.kind === 'careerRecord' ? '通算' : '';
   const segments = [
-    factual(`${info.n}の${event.playerName}が${event.metricLabel}${event.value}を記録した。`, [
-      eventRef,
-    ]),
+    factual(
+      `${info.n}の${event.playerName}が${total}${event.metricLabel}${event.value}を記録した。`,
+      [eventRef],
+    ),
   ];
   if (event.previousHolderName && event.previousValue != null) {
     segments.push(
@@ -222,7 +261,7 @@ export function articleFromAchievement(event: AchievementEvent): NarrativeArticl
     publishedAt: event.date,
     asOfDate: normalizeAsOfDate(event.date, event.year),
     viewMode: 'archival',
-    headline: `【${achievementLabel(event.kind)}】${event.playerName}、${event.metricLabel}${event.value}`,
+    headline: `【${ACHIEVEMENT_KIND_LABEL[event.kind]}】${event.playerName}、${event.metricLabel}${event.value}`,
     teamKeys: [event.teamKey],
     playerIds: [event.playerId],
     segments,

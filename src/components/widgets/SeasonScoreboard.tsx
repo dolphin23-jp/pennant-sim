@@ -3,8 +3,10 @@ import { useState, type CSSProperties } from 'react';
 import { TINFO } from '../../data';
 import { deriveTeamForm, leagueRace, magicLit } from '../../engine';
 import { useGameState } from '../../state/gameState';
+import { useSpoilerFreeSeason } from '../live/useSpoilerFreeSeason';
 import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
+import { HeaderMenu } from './HeaderMenu';
 
 /**
  * The season screen's header as a ballpark scoreboard: the club and season on the left,
@@ -15,12 +17,15 @@ export function SeasonScoreboard() {
   const game = useGameState();
   const [saveStatus, setSaveStatus] = useState('');
   const openSettings = useOpenSettings();
+  // While the live viewer replays the game just played, the board shows the day before it.
+  const { schedule, standings } = useSpoilerFreeSeason();
+
   if (!game.teams || !game.playerTeam) return null;
   const team = TINFO[game.playerTeam];
-  const record = game.standings[game.playerTeam];
-  const form = deriveTeamForm(game.season.schedule, game.playerTeam);
-  const race = leagueRace(game.season.schedule, game.playerTeam)[game.playerTeam];
-  const remaining = game.season.schedule.filter(
+  const record = standings[game.playerTeam];
+  const form = deriveTeamForm(schedule, game.playerTeam);
+  const race = leagueRace(schedule, game.playerTeam)[game.playerTeam];
+  const remaining = schedule.filter(
     (scheduled) =>
       !scheduled.played &&
       (scheduled.homeKey === game.playerTeam || scheduled.awayKey === game.playerTeam),
@@ -89,20 +94,16 @@ export function SeasonScoreboard() {
         >
           保存
         </Button>
-        <details className="season-menu">
-          <summary aria-label="その他のメニュー">メニュー</summary>
-          <div className="season-menu__panel">
-            <Button
-              onClick={openSettings}
-              color="var(--color-surface-muted)"
-              ariaLabel="設定を開く"
-            >
-              設定
-            </Button>
-            <NewGameButton onStartNewGame={game.startNewGame} />
-            <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
-          </div>
-        </details>
+        <HeaderMenu>
+          <Button onClick={openSettings} color="var(--color-surface-muted)" ariaLabel="設定を開く">
+            設定
+          </Button>
+          <NewGameButton onStartNewGame={game.startNewGame} />
+          <BackToTitleButton
+            onGoToTitle={() => game.setScreen('welcome')}
+            atRisk={game.progressAtRisk}
+          />
+        </HeaderMenu>
       </div>
     </header>
   );

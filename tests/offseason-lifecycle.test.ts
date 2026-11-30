@@ -4,12 +4,14 @@ import test from 'node:test';
 import {
   configureRandom,
   countForeignPlayers,
+  finalizeCpuRosters,
   genFreeAgentMarket,
   initTeams,
   prepareCpuRostersForDraft,
   resetRandom,
   runAutomatedOffseason,
   cpuAutoSignMarketRounds,
+  type Player,
   type TeamKey,
 } from '../src/engine';
 
@@ -74,6 +76,95 @@ test('mandatory retirement at 42 happens even when a CPU roster is at its minimu
     assert.ok(veteranIds.every((id) => !remaining.includes(id)));
     // Only the mandatory retirements leave a roster that was already at its minimum.
     assert.equal(tigersExits.length, veteranIds.length);
+  } finally {
+    resetRandom();
+  }
+});
+
+test("the winter's final cuts never release a player the club drafted that winter", () => {
+  configureRandom(mulberry32(20261201), () => 1_700_000_000_000);
+  try {
+    const teams = initTeams();
+    // Six picks, the weakest players on the roster by far, push the club over its targets;
+    // everyone else is in his prime, so only a club's judgement decides who goes.
+    const prime = (player: Player): Player => ({ ...player, age: 27 });
+    const draftee = (player: Player, index: number): Player => ({
+      ...player,
+      id: `pick-${index}`,
+      age: 18,
+      rookieSeason: true,
+      draftRound: 6,
+      p: Object.fromEntries(
+        Object.entries(player.p).map(([key, value]) => [
+          key,
+          typeof value === 'number' ? 20 : value,
+        ]),
+      ) as Player['p'],
+      pot: {},
+    });
+    const picks = [
+      ...teams.tigers.pitchers.slice(0, 3).map((player, index) => draftee(player, index)),
+      ...teams.tigers.fielders.slice(0, 3).map((player, index) => draftee(player, index + 3)),
+    ];
+    teams.tigers = {
+      ...teams.tigers,
+      pitchers: [...teams.tigers.pitchers.map(prime), ...picks.filter((player) => player.isP)],
+      fielders: [...teams.tigers.fielders.map(prime), ...picks.filter((player) => !player.isP)],
+    };
+    const finalized = finalizeCpuRosters(teams, { excludedTeam: 'giants' });
+    const tigers = finalized.teams.tigers;
+    assert.equal(tigers.pitchers.length, 28);
+    assert.equal(tigers.fielders.length, 35);
+    const remaining = new Set(rosterIds(tigers));
+    assert.ok(
+      picks.every((pick) => remaining.has(pick.id)),
+      'a pick is not released before he has played a season',
+    );
+    assert.equal(finalized.exits.filter((exit) => exit.teamKey === 'tigers').length, 6);
+  } finally {
+    resetRandom();
+  }
+});
+
+test('a club short of relievers moves its weakest surplus starters to the bullpen', () => {
+  configureRandom(mulberry32(20261202), () => 1_700_000_000_000);
+  try {
+    const teams = initTeams();
+    const asRole = (
+      player: Player,
+      role: Player['role'],
+      rating: number,
+      index: number,
+    ): Player => ({
+      ...player,
+      id: `${role}-${index}`,
+      role,
+      age: 29,
+      p: { ...player.p, vel: rating, ctrl: rating, stam: rating, nobi: rating },
+    });
+    const base = teams.carp.pitchers[0]!;
+    // Twenty starters and eight relievers: nobody has to go, but the bullpen is too thin.
+    const starters = Array.from({ length: 20 }, (_, index) =>
+      asRole(base, '先発', 40 + index, index),
+    );
+    const relievers = Array.from({ length: 8 }, (_, index) => asRole(base, 'リリーフ', 70, index));
+    teams.carp = { ...teams.carp, pitchers: [...starters, ...relievers] };
+    const finalized = finalizeCpuRosters(teams, { excludedTeam: 'giants' });
+    const carp = finalized.teams.carp;
+    assert.equal(carp.pitchers.length, 28, 'nobody joins or leaves');
+    assert.equal(finalized.exits.filter((exit) => exit.teamKey === 'carp').length, 0);
+    const bullpen = carp.pitchers.filter((player) => player.role !== '先発');
+    assert.equal(bullpen.length, 11);
+    // The three weakest starters (rated 40-42) are the ones moved.
+    assert.deepEqual(
+      bullpen
+        .filter((player) => player.id.startsWith('先発'))
+        .map((player) => player.id)
+        .sort(),
+      ['先発-0', '先発-1', '先発-2'],
+    );
+    // The user's club decides its own staff.
+    assert.deepEqual(finalized.teams.giants.pitchers, teams.giants.pitchers);
   } finally {
     resetRandom();
   }

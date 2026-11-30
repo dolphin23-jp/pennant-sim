@@ -189,12 +189,12 @@
 
 .dashboard-latest__result--win {
   background: color-mix(in srgb, var(--color-success) 16%, transparent);
-  color: var(--color-success);
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
 }
 
 .dashboard-latest__result--loss {
   background: color-mix(in srgb, var(--color-danger) 14%, transparent);
-  color: var(--color-danger);
+  color: color-mix(in srgb, var(--color-danger) 80%, var(--color-text));
 }
 
 .dashboard-latest__result--tie {
@@ -290,4 +290,135 @@
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* NoticeCenter: the team's notices on the home tab. */
+.notice-center__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.notice-center__lead {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.notice-center__list {
+  display: grid;
+  gap: 8px;
+}
+
+.notice-center__more {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 10px;
+  color: var(--color-accent);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.notice-center__more:hover,
+.notice-center__more:focus-visible {
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.notice-card {
+  --notice-color: var(--color-accent);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--notice-color);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--notice-color) 7%, var(--color-surface-raised));
+}
+
+.notice-card--good {
+  --notice-color: var(--color-success);
+}
+
+.notice-card--warn {
+  --notice-color: var(--color-warning);
+}
+
+.notice-card__main {
+  min-width: 0;
+}
+
+.notice-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.notice-card__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--notice-color) 80%, var(--color-text));
+  background: color-mix(in srgb, var(--notice-color) 14%, transparent);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+}
+
+.notice-card__date {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.notice-card__body {
+  margin-top: 5px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.notice-card__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.notice-card__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+.notice-card__game {
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.notice-card__dismiss {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-faint);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .notice-card__dismiss {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }

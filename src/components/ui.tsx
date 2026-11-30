@@ -19,23 +19,27 @@ function contrastRatio(hexA: string, hexB: string): number {
 // Team colors are arbitrary brand hues unrelated to the active theme, so a fixed
 // text color can't guarantee legibility (e.g. white-on-amber fails badly). Pick
 // whichever of black/white contrasts more against the actual fill.
-const buttonStyle = (background: string): CSSProperties => {
+// The fill and text go out as custom properties, not an inline `color`, so the
+// stylesheet still decides the disabled look (an inline color would override it).
+function buttonTextColor(background: string): string {
   if (background.startsWith('#')) {
     const onWhite = contrastRatio(background, '#ffffff');
     const onBlack = contrastRatio(background, '#000000');
-    return {
-      '--button-color': background,
-      color: onWhite >= onBlack ? '#fff' : '#000',
-    } as CSSProperties;
+    return onWhite >= onBlack ? '#fff' : '#000';
   }
-  const neutral = background.includes('surface');
-  return {
+  // A pale tint of the accent carries accent-colored text, like a selected tab.
+  if (background.includes('-soft')) return 'var(--color-accent)';
+  if (background.includes('surface')) return 'var(--color-text)';
+  // Strong design tokens run light-on-dark-theme / dark-on-light-theme, so the page's
+  // own bg color reliably contrasts against them (unlike a fixed white).
+  return 'var(--color-bg)';
+}
+
+const buttonStyle = (background: string): CSSProperties =>
+  ({
     '--button-color': background,
-    // Design tokens run light-on-dark-theme / dark-on-light-theme, so the page's
-    // own bg color reliably contrasts against them (unlike a fixed white).
-    color: neutral ? 'var(--color-text)' : 'var(--color-bg)',
-  } as CSSProperties;
-};
+    '--button-text': buttonTextColor(background),
+  }) as CSSProperties;
 
 // Team brand colors span very light to very dark hues, so using one verbatim as
 // running text fails contrast against a card for roughly half the league (e.g.
@@ -121,6 +125,80 @@ export function EmptyState({ children }: { children: ReactNode }) {
   return <div className="empty-state">{children}</div>;
 }
 
+/**
+ * A screen or section heading on a translucent panel. Headings outside a Card sit on the
+ * stadium photo at the top of the page, where bare text loses contrast over the lights.
+ */
+export function PageIntro({
+  title,
+  lead,
+  actions,
+  children,
+  id,
+}: {
+  title: ReactNode;
+  lead?: ReactNode;
+  /** Controls on the panel's right (wrap below the text on phones). */
+  actions?: ReactNode;
+  /** Extra content under the lead, such as a settings disclosure. */
+  children?: ReactNode;
+  id?: string;
+}) {
+  return (
+    <div className="page-intro">
+      <div className="page-intro__text">
+        <SectionTitle id={id}>{title}</SectionTitle>
+        {lead && <p className="page-intro__lead">{lead}</p>}
+      </div>
+      {actions && <div className="page-intro__actions">{actions}</div>}
+      {children}
+    </div>
+  );
+}
+
+/** Marks a player with a gold special ability, after the name in dense tables. */
+export function GoldStar() {
+  return (
+    <span
+      className="gold-star"
+      role="img"
+      aria-label="ゴールド特殊能力あり"
+      title="ゴールド特殊能力あり"
+    >
+      ★
+    </span>
+  );
+}
+
+/** On/off switch for a setting. The state is also written out (オン/オフ) beside the pill. */
+export function Switch({
+  checked,
+  onChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onChange(next: boolean): void;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      className="ui-switch"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="ui-switch__track" aria-hidden="true">
+        <span className="ui-switch__thumb" />
+      </span>
+      <span className="ui-switch__text" aria-hidden="true">
+        {checked ? 'オン' : 'オフ'}
+      </span>
+    </button>
+  );
+}
+
 export interface SegmentedOption<T extends string> {
   id: T;
   label: string;
@@ -161,25 +239,11 @@ export function SegmentedControl<T extends string>({
 
 export function StatChip({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <div
-      style={{
-        minWidth: 76,
-        padding: '6px 10px',
-        border: '1px solid var(--color-border)',
-        borderRadius: 8,
-        background: 'var(--color-surface-raised)',
-        textAlign: 'center',
-      }}
-    >
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 10, fontWeight: 700 }}>{label}</div>
+    <div className="stat-chip">
+      <div className="stat-chip__label">{label}</div>
       <div
-        style={{
-          marginTop: 2,
-          color: tone ?? 'var(--color-text)',
-          fontFamily: 'var(--font-display)',
-          fontSize: 15,
-          fontWeight: 700,
-        }}
+        className="stat-chip__value"
+        style={tone ? ({ '--stat-chip-tone': tone } as CSSProperties) : undefined}
       >
         {value}
       </div>
@@ -276,13 +340,41 @@ export function NewGameButton({ onStartNewGame }: { onStartNewGame(): void }) {
 }
 
 /**
- * Pure navigation back to the title screen - doesn't touch save data, so it needs no
- * confirmation. Lets a player review save slots (switch, export, start fresh) without
- * committing to anything; the title screen itself offers a way back into this same game.
+ * Navigation back to the title screen. It doesn't touch save data, and the title screen
+ * offers a way back into this same game, so it only asks first when `atRisk` says some
+ * progress is not in the save yet (loading a slot there would lose it).
  */
-export function BackToTitleButton({ onGoToTitle }: { onGoToTitle(): void }) {
+export function BackToTitleButton({
+  onGoToTitle,
+  atRisk = null,
+}: {
+  onGoToTitle(): void;
+  /** Why leaving now could lose progress (e.g. a save still being written), or null. */
+  atRisk?: string | null;
+}) {
+  const { skipConfirmations } = useSettings();
+  const confirm = useConfirm();
   return (
-    <Button onClick={onGoToTitle} color="var(--color-surface-muted)" ariaLabel="タイトル画面へ戻る">
+    <Button
+      onClick={() => {
+        void (async () => {
+          if (
+            !atRisk ||
+            skipConfirmations ||
+            (await confirm({
+              title: 'タイトルへ戻りますか？',
+              message: atRisk,
+              confirmLabel: 'タイトルへ戻る',
+              cancelLabel: 'このまま続ける',
+              danger: true,
+            }))
+          )
+            onGoToTitle();
+        })();
+      }}
+      color="var(--color-surface-muted)"
+      ariaLabel="タイトル画面へ戻る"
+    >
       タイトルへ戻る
     </Button>
   );

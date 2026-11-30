@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   calcOVR,
+  CLOSER_SLOT_COUNT,
   resolveCloserOrder,
   strategicPitcherPlan,
   teamStrategyFor,
@@ -13,9 +14,11 @@ import { Button, Card, SectionTitle } from '../../ui';
 import { BullpenBoard } from '../../widgets/BullpenBoard';
 import { BullpenPickerSheet } from '../../widgets/BullpenPickerSheet';
 import { reorderIds } from '../../widgets/dragUtils';
+import { nextGameDate } from '../../widgets/playerLines';
 import { RotationCandidatesList } from '../../widgets/RotationCandidatesList';
 import { RotationOrderList } from '../../widgets/RotationOrderList';
 import { RotationSwapSheet } from '../../widgets/RotationSwapSheet';
+import { TacticsCard } from '../../widgets/TacticsCard';
 
 interface EditorState {
   rotationIds: string[];
@@ -51,7 +54,8 @@ function createEditorState(team: Team, plan: PitcherPlan): EditorState {
   const startersById = new Map(starters.map((pitcher) => [pitcher.id, pitcher]));
   // Closers/candidates only ever surface 一軍 pitchers as new picks; a 二軍
   // pitcher already holding a rotation slot stays put (badged), matching the
-  // lineup editor's bench behavior.
+  // lineup editor's bench behavior. The closer order covers the whole bullpen: the first
+  // CLOSER_SLOT_COUNT arms close, whatever role each is listed in.
   const closers = resolveCloserOrder(team, plan.closerPriority).filter(
     (pitcher) => pitcher.activeRoster !== false,
   );
@@ -94,11 +98,17 @@ function RotationEditor({
   onSelectPlayer,
   onDirtyChange,
   seasonStats = {},
+  statsSource = {},
+  restDate = null,
 }: {
   team: Team;
   plan: PitcherPlan;
   /** This season's league totals, which the AI weighs for usage. */
   seasonStats?: AccumulatedStats;
+  /** The club's own season stats, for the line under each pitcher. */
+  statsSource?: AccumulatedStats;
+  /** The next game's date: who can pitch in it, and days of rest. */
+  restDate?: string | null;
   onCommit(plan: PitcherPlan): void;
   onSelectPlayer(player: Player): void;
   onDirtyChange(dirty: boolean): void;
@@ -136,12 +146,13 @@ function RotationEditor({
     () => playersFromIds(editor.closerIds, team.pitchers),
     [editor.closerIds, team.pitchers],
   );
+  const closerSlots = useMemo(() => closerPitchers.slice(0, CLOSER_SLOT_COUNT), [closerPitchers]);
   const relievers = useMemo(
     () =>
-      team.pitchers
-        .filter((pitcher) => pitcher.role === 'リリーフ' && pitcher.activeRoster !== false)
+      closerPitchers
+        .slice(CLOSER_SLOT_COUNT)
         .sort((first, second) => calcOVR(second) - calcOVR(first)),
-    [team.pitchers],
+    [closerPitchers],
   );
 
   useEffect(() => {
@@ -264,23 +275,15 @@ function RotationEditor({
   return (
     <div className="stack">
       <Card ariaLabel="投手編成の操作">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
+        <div className="editor-toolbar">
           <div>
             <SectionTitle>投手起用の編集</SectionTitle>
-            <div style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
+            <div className="editor-toolbar__lead">
               ローテーションは{rotationSlotCount(team)}
               枠。先発順はドラッグまたは矢印、候補からの入れ替えは「昇格」、抑えは枠のタップで変更します。
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="editor-toolbar__actions">
             <Button onClick={applyAiPlan} ariaLabel="AIの判断で先発と抑えの順を編成">
               AIで投手陣を編成
             </Button>
@@ -305,48 +308,43 @@ function RotationEditor({
           </div>
         </div>
         <div
-          className="inline-status"
+          className={`inline-status editor-status${dirty ? ' editor-status--dirty' : ''}`}
           role="status"
           aria-live="polite"
-          style={{
-            marginTop: 10,
-            color: dirty ? 'var(--color-warning)' : 'var(--color-text-muted)',
-          }}
         >
           {status || (dirty ? '未保存の変更があります。' : '保存済みです。')}
         </div>
-        <div style={{ marginTop: 6, color: 'var(--color-text-faint)', fontSize: 11 }}>
+        <div className="editor-toolbar__mode">
           {editor.rotationAutomatic ? '先発: 試合ごとにAIが判断' : '先発: 指定順を使用'} /{' '}
           {editor.closerAutomatic ? '抑え: 試合ごとにAIが判断' : '抑え: 指定優先順を使用'} / 中継ぎ:
           疲労と能力からAIが判断
         </div>
       </Card>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,340px),1fr))',
-          gap: 12,
-          alignItems: 'start',
-        }}
-      >
+      <div className="pitching-columns">
         <div className="stack">
           <RotationOrderList
             pitchers={rotationPitchers}
             slotCount={rotationSlotCount(team)}
+            statsSource={statsSource}
+            restDate={restDate}
             onMove={moveStarter}
             onReorder={reorderStarters}
             onSelectPlayer={onSelectPlayer}
           />
           <RotationCandidatesList
             pitchers={candidatePitchers}
+            statsSource={statsSource}
+            restDate={restDate}
             onPromote={(pitcher) => setPromotingId(pitcher.id)}
             onSelectPlayer={onSelectPlayer}
           />
         </div>
         <BullpenBoard
-          closers={closerPitchers}
+          closers={closerSlots}
           relievers={relievers}
+          statsSource={statsSource}
+          restDate={restDate}
           onSelectCloserSlot={setSelectedCloserIndex}
           onSelectPlayer={onSelectPlayer}
         />
@@ -356,6 +354,8 @@ function RotationEditor({
         <BullpenPickerSheet
           targetIndex={selectedCloserIndex}
           closers={closerPitchers}
+          statsSource={statsSource}
+          restDate={restDate}
           onSelect={selectCloser}
           onClose={() => setSelectedCloserIndex(null)}
         />
@@ -365,6 +365,7 @@ function RotationEditor({
         <RotationSwapSheet
           candidate={promotingPitcher}
           rotation={rotationPitchers}
+          statsSource={statsSource}
           onSwap={promoteCandidate}
           onClose={() => setPromotingId(null)}
         />
@@ -377,13 +378,18 @@ export function RotationTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): 
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
   return (
-    <RotationEditor
-      team={game.teams[game.playerTeam]}
-      plan={game.pitcherPlan}
-      onCommit={game.setPitcherPlan}
-      seasonStats={game.leagueAccumulated}
-      onSelectPlayer={game.selectPlayer}
-      onDirtyChange={onDirtyChange}
-    />
+    <div className="stack">
+      <RotationEditor
+        team={game.teams[game.playerTeam]}
+        plan={game.pitcherPlan}
+        onCommit={game.setPitcherPlan}
+        seasonStats={game.leagueAccumulated}
+        statsSource={game.accumulated}
+        restDate={nextGameDate(game.season.schedule, game.playerTeam)}
+        onSelectPlayer={game.selectPlayer}
+        onDirtyChange={onDirtyChange}
+      />
+      <TacticsCard scope="pitching" />
+    </div>
   );
 }

@@ -129,6 +129,52 @@ export function isPitcherSelectable(player: Player, emergency = false): boolean 
   );
 }
 
+/**
+ * Display only: the fatigue a pitcher carries into a game on `gameDate`, after the same
+ * day-by-day recovery recoverPitcherForGame applies before it. The stored value is the one
+ * left by his last game, so it reads high for anyone who has rested since.
+ */
+export function projectedFatigue(player: Player, gameDate: string): number {
+  return Math.round(recoverPitcherForGame(player, gameDate).fatigue ?? 0);
+}
+
+/** Display only: projected fatigue from which a pitcher who can still go reads as tired. */
+export const TIRED_FATIGUE = 35;
+
+export interface PitcherAvailability {
+  /** ready: can pitch / tired: can, but carries fatigue / rest: sits the game out. */
+  status: 'ready' | 'tired' | 'rest';
+  /** Projected fatigue going into the game, 0-100. */
+  fatigue: number;
+  /** Days in a row he will have pitched going into the game. */
+  consecutive: number;
+  reason?: 'injury' | 'fatigue' | 'streak';
+}
+
+/**
+ * Display only, no RNG: whether a pitcher can pitch in a game on `gameDate`, by the same
+ * recovery and the same thresholds (PITCHER_USAGE_BALANCE) the game uses to pick its
+ * pitchers. A reliever who sits out the game reads as rest.
+ */
+export function pitcherAvailability(player: Player, gameDate: string): PitcherAvailability {
+  const ready = recoverPitcherForGame(player, gameDate);
+  const fatigue = Math.round(ready.fatigue ?? 0);
+  const consecutive = ready.consecutivePitchingGames ?? 0;
+  if ((ready.injuryDays ?? 0) > 0)
+    return { status: 'rest', fatigue, consecutive, reason: 'injury' };
+  if (!isPitcherSelectable(ready))
+    return {
+      status: 'rest',
+      fatigue,
+      consecutive,
+      reason:
+        (ready.fatigue ?? 0) >= PITCHER_USAGE_BALANCE.fatigue.maximumSelectable
+          ? 'fatigue'
+          : 'streak',
+    };
+  return { status: fatigue >= TIRED_FATIGUE ? 'tired' : 'ready', fatigue, consecutive };
+}
+
 export function bullpenSelectionScore(player: Player): number {
   return (
     calcOVR(player) -

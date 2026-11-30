@@ -13,6 +13,7 @@ import { generatePotential, pickSpecialAbilities } from './players';
 import { calcOVR, hasPositionAptitude } from './ratings';
 import { clamp, gaussian, random, randomChoice, randomInt } from './random';
 import { ensureSpecialLevels, syncSpecialsFromLevels } from './specials';
+import { trainingFocus, withTrainingFocus } from './training';
 import type {
   AwakeningEvent,
   AwakeningResult,
@@ -123,17 +124,8 @@ export function growPlayer(player: Player): Player {
               ? 1
               : 0.72
         : 1;
-  const trainingBonusByPolicy: Partial<
-    Record<string, Partial<Record<keyof PlayerParams, number>>>
-  > = {
-    power: { pw: 0.3 },
-    contact: { cf: 0.3, cb: 0.3 },
-    speed: { sp: 0.3 },
-    defense: { df: 0.3, arm: 0.3 },
-    velocity: { vel: 0.3 },
-    control: { ctrl: 0.3 },
-    stamina_t: { stam: 0.3 },
-  };
+  // 練習方針: empty under 'balanced', which leaves every growth step untouched.
+  const focus = trainingFocus(player);
   const changes: Array<{ param: keyof PlayerParams; before: number; after: number; diff: number }> =
     [];
   for (const parameter of parameterNames) {
@@ -149,20 +141,22 @@ export function growPlayer(player: Player): Player {
       else if (parameter === 'ctrl' || parameter === 'dc' || parameter === 'ld')
         adjustedAgeEffect *= 0.62;
     }
-    const trainingBonus = trainingBonusByPolicy[player.trainPolicy]?.[parameter] ?? 0,
-      annualVariation = 0.55 + random() * 0.9,
+    const annualVariation = 0.55 + random() * 0.9,
       developmentGrowth =
         adjustedAgeEffect >= 0
-          ? gap *
-            definition.c *
-            adjustedAgeEffect *
-            annualVariation *
-            (1 + trainingBonus) *
-            (player.potentialClass === 'elite'
-              ? player.generationalTalent
-                ? PLAYER_DEVELOPMENT_BALANCE.careerCurve.generationalGrowthMultiplier
-                : PLAYER_DEVELOPMENT_BALANCE.careerCurve.eliteGrowthMultiplier
-              : 1)
+          ? withTrainingFocus(
+              focus,
+              parameter,
+              gap *
+                definition.c *
+                adjustedAgeEffect *
+                annualVariation *
+                (player.potentialClass === 'elite'
+                  ? player.generationalTalent
+                    ? PLAYER_DEVELOPMENT_BALANCE.careerCurve.generationalGrowthMultiplier
+                    : PLAYER_DEVELOPMENT_BALANCE.careerCurve.eliteGrowthMultiplier
+                  : 1),
+            )
           : before *
             definition.c *
             adjustedAgeEffect *
@@ -214,6 +208,8 @@ export function growPlayer(player: Player): Player {
       ovrAfter: overallAfter,
       delta: overallAfter - overallBefore,
       changes,
+      // Recorded only under a focus, so 'balanced' entries keep their old shape.
+      ...(focus.length ? { policy: player.trainPolicy } : {}),
     },
   ];
   return updatedPlayer;

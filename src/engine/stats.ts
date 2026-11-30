@@ -51,6 +51,7 @@ export const createPitcherStats = (name: string): PitcherStats => ({
   hbp: 0,
   hr: 0,
   bf: 0,
+  e: 0,
 });
 // Walks, hit-by-pitches and sacrifices are plate appearances but not at-bats.
 const NON_AT_BAT_RESULTS = new Set(['BB', 'HBP', 'SH', 'SF']);
@@ -113,17 +114,30 @@ function applyScoredRuns(
     if (run.earned) pitcher.er += 1;
   }
 }
+/**
+ * Charge an error to the fielder's existing line, batting or pitching: a pitcher's own
+ * misplay goes on his pitching line, which saves from before pitcher errors were counted
+ * lack the field for. Only a fielder with no line yet gets a new batting line.
+ */
+export function chargeError(stats: AccumulatedStats, fielderId: string): void {
+  const line = (stats[fielderId] ??= createBatterStats(''));
+  line.e = (line.e ?? 0) + 1;
+}
 export function accumulateStatsAll(
   gameResult: GameState,
   previous: AccumulatedStats,
 ): AccumulatedStats {
   const next: AccumulatedStats = { ...previous };
+  // A line first opened without a name (a run scored or an error charged before the
+  // player's own plate appearance) takes his name as soon as one is known.
   const ensureBatter = (id: string, name: string): BatterStats => {
     if (!next[id]) next[id] = createBatterStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as BatterStats;
   };
   const ensurePitcher = (id: string, name: string): PitcherStats => {
     if (!next[id]) next[id] = createPitcherStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as PitcherStats;
   };
   for (const entry of gameResult.atBatLog) {
@@ -131,7 +145,7 @@ export function accumulateStatsAll(
     applyPitchingEvent(ensurePitcher(entry.pitcherId, entry.pitcher), entry);
     applyScoredRuns(entry, ensurePitcher);
     for (const run of entry.runsScored ?? []) ensureBatter(run.runnerId, '').r += 1;
-    if (entry.errorFielderId) ensureBatter(entry.errorFielderId, '').e += 1;
+    if (entry.errorFielderId) chargeError(next, entry.errorFielderId);
   }
   const pitchersSeen = new Set<string>();
   for (const entry of gameResult.atBatLog) {
@@ -167,12 +181,16 @@ export function accumulateStats(
   previous: AccumulatedStats,
 ): AccumulatedStats {
   const next: AccumulatedStats = { ...previous };
+  // A line first opened without a name (a run scored or an error charged before the
+  // player's own plate appearance) takes his name as soon as one is known.
   const ensureBatter = (id: string, name: string): BatterStats => {
     if (!next[id]) next[id] = createBatterStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as BatterStats;
   };
   const ensurePitcher = (id: string, name: string): PitcherStats => {
     if (!next[id]) next[id] = createPitcherStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as PitcherStats;
   };
   const teamPlayerIds = new Set<string>();
@@ -189,8 +207,7 @@ export function accumulateStats(
     if (entry.bSide === playerTeam)
       for (const run of entry.runsScored ?? []) ensureBatter(run.runnerId, '').r += 1;
     // The fielder charged with an error is on the defensive side of the play.
-    if (entry.pSide === playerTeam && entry.errorFielderId)
-      ensureBatter(entry.errorFielderId, '').e += 1;
+    if (entry.pSide === playerTeam && entry.errorFielderId) chargeError(next, entry.errorFielderId);
   }
   const pitchersSeen = new Set<string>(),
     battersSeen = new Set<string>();
@@ -249,6 +266,8 @@ export function mergeStatMaps(
         target[key] = (typeof target[key] === 'number' ? target[key] : 0) + value;
       }
     }
+    // Keep a known name; a line opened without one (see accumulateStats) never erases it.
+    if (!target.name && stats.name) target.name = stats.name;
     output[id] = target as unknown as PlayerStats;
   }
   return output;

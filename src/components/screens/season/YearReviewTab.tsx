@@ -1,7 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
 
 import { TINFO } from '../../../data';
-import { SEASON_HONOR_LABEL, type TeamKey } from '../../../engine';
+import {
+  ACHIEVEMENT_KIND_LABEL,
+  achievementValueText,
+  SAWAMURA_RULE_TEXT,
+  SEASON_HONOR_LABEL,
+  type TeamKey,
+} from '../../../engine';
+import { AllStarReviewSection } from '../../widgets/AllStarHistory';
 import { ManagerSeasonCard } from '../../widgets/ManagerReport';
 import { useGameState } from '../../../state/gameState';
 import {
@@ -12,13 +19,6 @@ import {
   type YearReview,
 } from '../../../state/yearReview';
 import { Card, EmptyState, SectionTitle, teamTextColor } from '../../ui';
-
-// Same wording as the history tab's achievement list.
-const ACHIEVEMENT_KIND_LABEL: Record<'milestone' | 'seasonRecord' | 'careerRecord', string> = {
-  milestone: 'メモリアル',
-  seasonRecord: '今季新記録',
-  careerRecord: '球団史新記録',
-};
 
 function TeamName({ teamKey, short = false }: { teamKey: TeamKey | null; short?: boolean }) {
   if (!teamKey) return null;
@@ -134,6 +134,7 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
               championHistory: game.championHistory,
               awardHistory: game.awardHistory,
               honorHistory: game.honorHistory,
+              allStarHistory: game.allStarHistory,
               achievementHistory: game.achievementHistory,
               narrativeEvents: game.narrativeEvents,
               yearlyStats: game.yearlyStats,
@@ -146,6 +147,7 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
       game.championHistory,
       game.awardHistory,
       game.honorHistory,
+      game.allStarHistory,
       game.achievementHistory,
       game.narrativeEvents,
       game.yearlyStats,
@@ -212,6 +214,24 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
             {review.champion.record &&
               ` / ${review.champion.record.w}勝${review.champion.record.l}敗${review.champion.record.d}分`}
           </div>
+          {review.japanSeriesMvp && (
+            <div className="year-review-muted">
+              日本シリーズMVP：
+              <PlayerLink
+                playerId={review.japanSeriesMvp.playerId}
+                name={review.japanSeriesMvp.playerName}
+                onSelect={selectPlayer}
+              />
+              （{review.japanSeriesMvp.summary}）
+            </div>
+          )}
+          {review.interleague && (
+            <div className="year-review-muted">
+              交流戦優勝：
+              <TeamName teamKey={review.interleague.champion} />（{review.interleague.w}勝
+              {review.interleague.l}敗{review.interleague.d}分）
+            </div>
+          )}
           {review.champion.keyBatters?.length || review.champion.keyPitchers?.length ? (
             <div className="year-review-muted year-review-champion__players">
               主力：
@@ -256,7 +276,7 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
           </Section>
         )}
 
-        {review.honors.length > 0 && (
+        {(review.honors.length > 0 || review.vacantHonors.length > 0) && (
           <Section title="表彰">
             {YEAR_REVIEW_LEAGUES.map((league) => {
               const honors = review.honors.filter((honor) => honor.league === league.id);
@@ -287,8 +307,22 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
                 </div>
               ) : null;
             })}
+            {review.vacantHonors.includes('sawamura') && (
+              <ul className="year-review-list">
+                <li className="year-review-row">
+                  <span>{SEASON_HONOR_LABEL.sawamura}</span>
+                  <span className="year-review-muted">該当者なし</span>
+                </li>
+              </ul>
+            )}
+            {(review.vacantHonors.includes('sawamura') ||
+              review.honors.some((honor) => honor.honorId === 'sawamura')) && (
+              <p className="year-review-note">沢村賞：{SAWAMURA_RULE_TEXT}</p>
+            )}
           </Section>
         )}
+
+        {review.allStar && <AllStarReviewSection record={review.allStar} />}
 
         {review.leaders.length > 0 && (
           <Section title="個人成績の上位">
@@ -323,10 +357,12 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
                   <span>
                     <PlayerLink
                       playerId={event.playerId}
-                      name={event.playerName}
+                      name={event.feat?.pitcherNames?.join('→') ?? event.playerName}
                       onSelect={selectPlayer}
                     />{' '}
-                    {event.metricLabel} {event.value}（{ACHIEVEMENT_KIND_LABEL[event.kind]}）
+                    {event.metricLabel} {achievementValueText(event)}（
+                    {ACHIEVEMENT_KIND_LABEL[event.kind]}
+                    {event.previousValue != null ? `・従来 ${event.previousValue}` : ''}）
                   </span>
                   <TeamName teamKey={event.teamKey} short />
                 </li>

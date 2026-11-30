@@ -112,7 +112,7 @@
 
 .race-chart__tick {
   fill: var(--color-text-faint);
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 
 .race-chart__line {

@@ -2,7 +2,9 @@ import { ACTIVE_ROSTER_BALANCE } from '../../../data';
 import { assignActiveRoster } from '../../../engine';
 import type { Player, TeamKey, Teams } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
+import { nextGameDate } from '../../widgets/playerLines';
 import { SquadBoard } from '../../widgets/SquadBoard';
+import { TrainingPolicyBulkCard } from '../../widgets/TrainingPolicyBulkCard';
 
 function withToggledActiveRoster(teams: Teams, teamKey: TeamKey, player: Player): Teams {
   const team = teams[teamKey];
@@ -23,6 +25,31 @@ function withToggledActiveRoster(teams: Teams, teamKey: TeamKey, player: Player)
   };
 }
 
+/** A full 一軍 trades one player for another: the total never passes the limit. */
+function withSwappedActiveRoster(
+  teams: Teams,
+  teamKey: TeamKey,
+  promoted: Player,
+  demoted: Player,
+): Teams {
+  const team = teams[teamKey];
+  if (promoted.activeRoster !== false || demoted.activeRoster === false) return teams;
+  const updatePlayer = (candidate: Player): Player =>
+    candidate.id === promoted.id
+      ? { ...candidate, activeRoster: true }
+      : candidate.id === demoted.id
+        ? { ...candidate, activeRoster: false }
+        : candidate;
+  return {
+    ...teams,
+    [teamKey]: {
+      ...team,
+      fielders: team.fielders.map(updatePlayer),
+      pitchers: team.pitchers.map(updatePlayer),
+    },
+  };
+}
+
 export function SquadTab() {
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
@@ -31,15 +58,33 @@ export function SquadTab() {
   const playerTeam = game.playerTeam;
 
   return (
-    <SquadBoard
-      team={teams[playerTeam]}
-      onSelectPlayer={game.selectPlayer}
-      onAutoAssign={() =>
-        game.replaceTeams({ ...teams, [playerTeam]: assignActiveRoster(teams[playerTeam]) })
-      }
-      onToggleActive={(player) =>
-        game.replaceTeams(withToggledActiveRoster(teams, playerTeam, player))
-      }
-    />
+    <>
+      <SquadBoard
+        team={teams[playerTeam]}
+        statsSource={game.accumulated}
+        restDate={nextGameDate(game.season.schedule, playerTeam)}
+        onSelectPlayer={game.selectPlayer}
+        onSwap={(promoted, demoted) =>
+          game.replaceTeams(withSwappedActiveRoster(teams, playerTeam, promoted, demoted), {
+            autosave: true,
+          })
+        }
+        onAutoAssign={() =>
+          game.replaceTeams(
+            { ...teams, [playerTeam]: assignActiveRoster(teams[playerTeam]) },
+            { autosave: true },
+          )
+        }
+        onToggleActive={(player) =>
+          game.replaceTeams(withToggledActiveRoster(teams, playerTeam, player), {
+            autosave: true,
+          })
+        }
+      />
+      <TrainingPolicyBulkCard
+        team={teams[playerTeam]}
+        onApply={(team) => game.replaceTeams({ ...teams, [playerTeam]: team }, { autosave: true })}
+      />
+    </>
   );
 }

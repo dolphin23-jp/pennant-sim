@@ -12,10 +12,13 @@ import {
   whip,
 } from '../../engine';
 import type { AccumulatedStats, Player, Team } from '../../engine';
-import { Button, Card, EmptyState, SectionTitle, TermTooltip } from '../ui';
+import { Button, Card, EmptyState, GoldStar, SectionTitle, TermTooltip } from '../ui';
+import { CompactPlayerRow, ShowMoreRows } from './CompactPlayerRow';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { PlayerCompareModal } from './PlayerCompareModal';
-import { PlayerStatusBadges } from './PlayerStatusBadges';
+import { availabilityDetail, availabilityFor } from './playerLines';
+import { getPlayerStatuses, PlayerStatusBadges } from './PlayerStatusBadges';
+import { PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
 import {
   matchesAge,
   matchesPositionFilter,
@@ -50,24 +53,26 @@ function playerDisplayOVR(player: Player): number {
   return displayOVR(player, player._assignedPos ?? player.pos);
 }
 
-function statusScore(player: Player): number {
+/** Injured first (longest out first), then the most tired pitchers for the next game. */
+function statusScore(player: Player, restDate: string | null): number {
   if ((player.injuryDays ?? 0) > 0) return 1000 + (player.injuryDays ?? 0);
-  return player.fatigue ?? 0;
+  return availabilityFor(player, restDate)?.fatigue ?? 0;
 }
 
-function statusText(player: Player): string {
-  if ((player.injuryDays ?? 0) > 0) return `故障 ${player.injuryDays}日`;
-  if (typeof player.fatigue === 'number') return `疲労 ${Math.round(player.fatigue)}`;
-  return '通常';
+/** The 状態 tooltip: injury, or a pitcher's fatigue going into the next game. */
+function statusText(player: Player, restDate: string | null): string {
+  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}日`;
+  const availability = availabilityFor(player, restDate);
+  return availability ? availabilityDetail(availability) : '特記事項なし';
 }
 
-function sortValue(player: Player, key: SortKey): number | string {
+function sortValue(player: Player, key: SortKey, restDate: string | null): number | string {
   if (key === 'name') return player.name;
   if (key === 'age') return player.age;
   if (key === 'ovr') return playerOVR(player);
   if (key === 'effective') return playerEffectiveOVR(player);
   if (key === 'display') return playerDisplayOVR(player);
-  return statusScore(player);
+  return statusScore(player, restDate);
 }
 
 function compareValues(
@@ -171,9 +176,11 @@ function SortHeader({
   );
 }
 
-function RosterMobileCard({
+/** A player in two lines on phones; the full detail (OVRs, specials) is one tap away. */
+function RosterCompactRow({
   player,
   accumulated,
+  restDate,
   selected,
   selectionDisabled,
   onToggleCompare,
@@ -181,48 +188,29 @@ function RosterMobileCard({
 }: {
   player: Player;
   accumulated: AccumulatedStats;
+  restDate: string | null;
   selected: boolean;
   selectionDisabled: boolean;
   onToggleCompare(): void;
   onSelect(): void;
 }) {
-  const gold = hasGoldSpecial(player);
   const batting = batterValues(player, accumulated);
   const pitching = pitcherValues(player, accumulated);
-  const metrics = player.isP
-    ? [
-        { label: '防御率', value: pitching.era },
-        { label: '勝敗', value: pitching.record },
-        { label: '投球回', value: pitching.innings },
-        { label: 'WHIP', value: pitching.whip },
-      ]
-    : [
-        { label: '打率', value: batting.average },
-        { label: '本塁打', value: batting.homeRuns },
-        { label: '打点', value: batting.runsBattedIn },
-        { label: 'OPS', value: batting.ops },
-      ];
   return (
-    <article className={`player-summary-card${gold ? ' player-summary-card--gold' : ''}`}>
-      <div className="player-summary-card__header">
-        <div className="player-summary-card__identity">
-          <button
-            className="roster-player-button"
-            type="button"
-            onClick={onSelect}
-            aria-label={`${player.name}の詳細を表示`}
-          >
-            {player.name}
-          </button>
-          <div className="player-summary-card__meta">
-            {player.age}歳 / {player.isP ? player.role : (player._assignedPos ?? player.pos)}
-            {gold ? ' / ★ゴールド特殊能力' : ''}
-          </div>
-          <div className="roster-card__badges">
-            <PlayerStatusBadges player={player} compact />
-          </div>
-        </div>
-        <label className="roster-card__compare">
+    <CompactPlayerRow
+      name={player.name}
+      gold={hasGoldSpecial(player)}
+      meta={`${player.isP ? player.role : (player._assignedPos ?? player.pos)} ・ ${player.age}歳`}
+      stats={
+        player.isP
+          ? `防${pitching.era} ・ ${pitching.record} ・ WHIP ${pitching.whip}`
+          : `${batting.average} ・ ${batting.homeRuns}本 ・ OPS ${batting.ops}`
+      }
+      badges={<PlayerStatusBadges player={player} iconsOnly restDate={restDate} />}
+      figureLabel="OVR"
+      figure={playerDisplayOVR(player)}
+      leading={
+        <label className="compact-row__check">
           <input
             type="checkbox"
             aria-label={`${player.name}を比較対象に${selected ? '選択済み' : '追加'}`}
@@ -230,56 +218,26 @@ function RosterMobileCard({
             disabled={selectionDisabled}
             onChange={onToggleCompare}
           />
-          比較
         </label>
-      </div>
-      <div className="player-summary-card__metrics">
-        {metrics.map((metric) => (
-          <div className="player-summary-card__metric" key={metric.label}>
-            <span>{metric.label}</span>
-            <strong>{metric.value}</strong>
-          </div>
-        ))}
-      </div>
-      <dl className="player-summary-card__details">
-        <div className="player-summary-card__detail">
-          <dt>能力値OVR</dt>
-          <dd>{playerOVR(player)}</dd>
-        </div>
-        <div className="player-summary-card__detail">
-          <dt>基本 → 特殊込み</dt>
-          <dd>
-            <DisplayOVRValue
-              player={player}
-              position={player.isP ? undefined : (player._assignedPos ?? player.pos)}
-              compact
-            />
-          </dd>
-        </div>
-        <div className="player-summary-card__detail">
-          <dt>状態</dt>
-          <dd>{statusText(player)}</dd>
-        </div>
-        <div className="player-summary-card__detail">
-          <dt>特殊能力</dt>
-          <dd>
-            <SpecialSummary player={player} />
-          </dd>
-        </div>
-      </dl>
-    </article>
+      }
+      onSelect={onSelect}
+    />
   );
 }
 
 export function RosterTable({
   team,
   accumulated,
+  restDate = null,
   onSelect,
 }: {
   team: Team;
   accumulated: AccumulatedStats;
+  /** The club's next game, for how rested each 一軍 pitcher is. */
+  restDate?: string | null;
   onSelect(player: Player): void;
 }) {
+  const phone = useMediaQuery(PHONE_TABLE_QUERY);
   const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({
     key: 'display',
     direction: 'desc',
@@ -307,13 +265,17 @@ export function RosterTable({
         })
         .sort((first, second) => {
           const comparison = compareValues(
-            sortValue(first, sort.key),
-            sortValue(second, sort.key),
+            sortValue(first, sort.key, restDate),
+            sortValue(second, sort.key, restDate),
             sort.direction,
           );
           return comparison || first.name.localeCompare(second.name, 'ja');
         }),
-    [ageFilter, kindFilter, players, positionFilter, sort.direction, sort.key],
+    [ageFilter, kindFilter, players, positionFilter, restDate, sort.direction, sort.key],
+  );
+  const paged = usePaged(
+    filteredPlayers,
+    [team.key, kindFilter, positionFilter, ageFilter, sort.key, sort.direction].join('|'),
   );
 
   const comparePlayers = selectedIds
@@ -435,160 +397,172 @@ export function RosterTable({
               </button>
             </div>
 
-            <div className="roster-table-wrap desktop-table-view">
-              <table className="roster-table" aria-label={`${team.n}の選手一覧`}>
-                <caption>
-                  選手名を選択すると詳細を表示します。基本総合値から特殊込み総合値への変化を表示します。
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">比較</th>
-                    <th scope="col" className="roster-cell--left">
-                      <SortHeader
-                        sortKey="name"
-                        label="選手"
-                        activeKey={sort.key}
-                        direction={sort.direction}
-                        onSort={handleSort}
+            {phone ? (
+              <div
+                className="compact-list"
+                role="list"
+                aria-label={`${team.n}の選手一覧（タップで詳細）`}
+              >
+                {paged.shown.map((player) => {
+                  const selected = selectedIds.includes(player.id);
+                  return (
+                    <div role="listitem" key={player.id}>
+                      <RosterCompactRow
+                        player={player}
+                        accumulated={accumulated}
+                        restDate={restDate}
+                        selected={selected}
+                        selectionDisabled={selectedIds.length >= 3 && !selected}
+                        onToggleCompare={() => toggleCompare(player.id)}
+                        onSelect={() => onSelect(player)}
                       />
-                    </th>
-                    <th scope="col">
-                      <SortHeader
-                        sortKey="age"
-                        label="年齢"
-                        activeKey={sort.key}
-                        direction={sort.direction}
-                        onSort={handleSort}
-                      />
-                    </th>
-                    <th scope="col">役割</th>
-                    <th scope="col">
-                      <TermTooltip
-                        term="能力値OVR"
-                        description="守備位置適性と特殊能力を含めない能力値ベースのOVRです。"
-                      />{' '}
-                      <SortHeader
-                        sortKey="ovr"
-                        label="並替"
-                        activeKey={sort.key}
-                        direction={sort.direction}
-                        onSort={handleSort}
-                      />
-                    </th>
-                    <th scope="col">
-                      <TermTooltip
-                        term="基本 → 特殊込み"
-                        description="従来の実効OVRから、特殊能力を表示上だけ加減した総合値への変化です。"
-                      />{' '}
-                      <SortHeader
-                        sortKey="display"
-                        label="並替"
-                        activeKey={sort.key}
-                        direction={sort.direction}
-                        onSort={handleSort}
-                      />
-                    </th>
-                    <th scope="col">
-                      <SortHeader
-                        sortKey="status"
-                        label="状態"
-                        activeKey={sort.key}
-                        direction={sort.direction}
-                        onSort={handleSort}
-                      />
-                    </th>
-                    <th scope="col">特殊</th>
-                    <th scope="col" className="roster-cell--left">
-                      今季
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredPlayers.map((player) => {
-                    const overall = playerOVR(player);
-                    const selected = selectedIds.includes(player.id);
-                    const selectionDisabled = selectedIds.length >= 3 && !selected;
-                    return (
-                      <tr key={player.id}>
-                        <td className="roster-cell--center">
-                          <input
-                            type="checkbox"
-                            aria-label={`${player.name}を比較対象に${selected ? '選択済み' : '追加'}`}
-                            checked={selected}
-                            disabled={selectionDisabled}
-                            onChange={() => toggleCompare(player.id)}
-                          />
-                        </td>
-                        <td className={hasGoldSpecial(player) ? 'gold-player-cell' : undefined}>
-                          <button
-                            className="roster-player-button"
-                            type="button"
-                            onClick={() => onSelect(player)}
-                            aria-label={`${player.name}の詳細を表示`}
+                    </div>
+                  );
+                })}
+                <ShowMoreRows remaining={paged.remaining} onMore={paged.showMore} />
+              </div>
+            ) : (
+              <div className="roster-table-wrap desktop-table-view">
+                <table className="roster-table" aria-label={`${team.n}の選手一覧`}>
+                  <caption>
+                    選手名を選択すると詳細を表示します。基本総合値から特殊込み総合値への変化を表示します。
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">比較</th>
+                      <th scope="col" className="roster-cell--left">
+                        <SortHeader
+                          sortKey="name"
+                          label="選手"
+                          activeKey={sort.key}
+                          direction={sort.direction}
+                          onSort={handleSort}
+                        />
+                      </th>
+                      <th scope="col">
+                        <SortHeader
+                          sortKey="age"
+                          label="年齢"
+                          activeKey={sort.key}
+                          direction={sort.direction}
+                          onSort={handleSort}
+                        />
+                      </th>
+                      <th scope="col">役割</th>
+                      <th scope="col">
+                        <TermTooltip
+                          term="能力値OVR"
+                          description="守備位置適性と特殊能力を含めない能力値ベースのOVRです。"
+                        />{' '}
+                        <SortHeader
+                          sortKey="ovr"
+                          label="並替"
+                          activeKey={sort.key}
+                          direction={sort.direction}
+                          onSort={handleSort}
+                        />
+                      </th>
+                      <th scope="col">
+                        <TermTooltip
+                          term="基本 → 特殊込み"
+                          description="従来の実効OVRから、特殊能力を表示上だけ加減した総合値への変化です。"
+                        />{' '}
+                        <SortHeader
+                          sortKey="display"
+                          label="並替"
+                          activeKey={sort.key}
+                          direction={sort.direction}
+                          onSort={handleSort}
+                        />
+                      </th>
+                      <th scope="col">
+                        <SortHeader
+                          sortKey="status"
+                          label="状態"
+                          activeKey={sort.key}
+                          direction={sort.direction}
+                          onSort={handleSort}
+                        />
+                      </th>
+                      <th scope="col">特殊</th>
+                      <th scope="col" className="roster-cell--left">
+                        今季
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPlayers.map((player) => {
+                      const overall = playerOVR(player);
+                      const selected = selectedIds.includes(player.id);
+                      const selectionDisabled = selectedIds.length >= 3 && !selected;
+                      return (
+                        <tr key={player.id}>
+                          <td className="roster-cell--center">
+                            <input
+                              type="checkbox"
+                              aria-label={`${player.name}を比較対象に${selected ? '選択済み' : '追加'}`}
+                              checked={selected}
+                              disabled={selectionDisabled}
+                              onChange={() => toggleCompare(player.id)}
+                            />
+                          </td>
+                          <td>
+                            <span className="stats-name-cell">
+                              <button
+                                className="roster-player-button"
+                                type="button"
+                                onClick={() => onSelect(player)}
+                                aria-label={`${player.name}の詳細を表示`}
+                              >
+                                {player.name}
+                              </button>
+                              {hasGoldSpecial(player) && <GoldStar />}
+                            </span>
+                          </td>
+                          <td className="roster-cell--center">{player.age}</td>
+                          <td className="roster-cell--center roster-cell--muted">
+                            {player.isP ? player.role : (player._assignedPos ?? player.pos)}
+                          </td>
+                          <td
+                            className={`roster-cell--center roster-cell--strong${overall >= 80 ? ' metric-highlight' : ''}`}
                           >
-                            {player.name}
-                          </button>
-                        </td>
-                        <td className="roster-cell--center">{player.age}</td>
-                        <td className="roster-cell--center roster-cell--muted">
-                          {player.isP ? player.role : (player._assignedPos ?? player.pos)}
-                        </td>
-                        <td
-                          className={`roster-cell--center roster-cell--strong${overall >= 80 ? ' metric-highlight' : ''}`}
-                        >
-                          {overall}
-                        </td>
-                        <td className="roster-cell--center">
-                          <DisplayOVRValue
-                            player={player}
-                            position={player.isP ? undefined : (player._assignedPos ?? player.pos)}
-                            compact
-                          />
-                        </td>
-                        <td className="roster-cell--center" title={statusText(player)}>
-                          <PlayerStatusBadges player={player} compact />
-                          {!((player.injuryDays ?? 0) > 0) && !player.fatigue && (
-                            <span className="roster-status-normal">通常</span>
-                          )}
-                        </td>
-                        <td className="roster-cell--center">
-                          <SpecialSummary player={player} />
-                        </td>
-                        <td className="roster-cell--muted">
-                          {player.isP ? (
-                            <PitcherStatLine player={player} accumulated={accumulated} detailed />
-                          ) : (
-                            <BatterStatLine player={player} accumulated={accumulated} detailed />
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div
-              className="mobile-card-list"
-              role="list"
-              aria-label={`${team.n}のモバイル選手一覧`}
-            >
-              {filteredPlayers.map((player) => {
-                const selected = selectedIds.includes(player.id);
-                return (
-                  <div role="listitem" key={player.id}>
-                    <RosterMobileCard
-                      player={player}
-                      accumulated={accumulated}
-                      selected={selected}
-                      selectionDisabled={selectedIds.length >= 3 && !selected}
-                      onToggleCompare={() => toggleCompare(player.id)}
-                      onSelect={() => onSelect(player)}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+                            {overall}
+                          </td>
+                          <td className="roster-cell--center">
+                            <DisplayOVRValue
+                              player={player}
+                              position={
+                                player.isP ? undefined : (player._assignedPos ?? player.pos)
+                              }
+                              compact
+                            />
+                          </td>
+                          <td className="roster-cell--center" title={statusText(player, restDate)}>
+                            {getPlayerStatuses(player, restDate).length ? (
+                              <PlayerStatusBadges player={player} compact restDate={restDate} />
+                            ) : (
+                              <span className="roster-status-normal" aria-label="特記事項なし">
+                                —
+                              </span>
+                            )}
+                          </td>
+                          <td className="roster-cell--center">
+                            <SpecialSummary player={player} />
+                          </td>
+                          <td className="roster-cell--muted">
+                            {player.isP ? (
+                              <PitcherStatLine player={player} accumulated={accumulated} detailed />
+                            ) : (
+                              <BatterStatLine player={player} accumulated={accumulated} detailed />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </>
         )}
       </Card>

@@ -79,7 +79,18 @@ const HONOR_BONUS: Record<SeasonHonorRecord['honorId'], number> = {
   rookieOfYear: 10,
   bestNine: 4,
   goldenGlove: 2,
+  // The crowns come on top of the three titles each is made of.
+  tripleCrown: 10,
+  pitchingTripleCrown: 8,
+  sawamura: 8,
+  japanSeriesMvp: 6,
+  climaxMvp: 3,
 };
+
+/** An All-Star selection and an All-Star MVP, added at the season's end like a small
+ * honor (below a Golden Glove's 2 and a Best Nine's 4), so the games leave the rest of the
+ * regular season exactly as it would have been without them. */
+export const ALL_STAR_POPULARITY_BONUS = { selected: 1, mvp: 3 } as const;
 
 export interface PopularitySeason {
   year: number;
@@ -88,6 +99,8 @@ export interface PopularitySeason {
   honors: SeasonHonorRecord[];
   achievements: AchievementEvent[];
   champion?: TeamKey | null;
+  /** The year's All-Stars and the games' MVPs (an MVP of both games counts twice). */
+  allStar?: { selected: readonly string[]; mvps: readonly string[] };
 }
 
 export interface PopularityChange {
@@ -116,6 +129,10 @@ export function nextPopularity(player: Player, team: TeamKey, season: Popularity
     9,
     3 * season.achievements.filter((event) => event.playerId === player.id).length,
   );
+  if (season.allStar?.selected.includes(player.id)) after += ALL_STAR_POPULARITY_BONUS.selected;
+  after +=
+    ALL_STAR_POPULARITY_BONUS.mvp *
+    (season.allStar?.mvps.filter((playerId) => playerId === player.id).length ?? 0);
   if (season.champion === team && performance !== null) after += 4;
   return Math.round(clamp(after));
 }
@@ -196,6 +213,10 @@ const GAME_MOMENT_BONUS: Partial<Record<NotableEventType, number>> = {
   tenK: 1,
   multiHr: 1,
   completeGame: 1,
+  // On top of the shutout (and the feat's own achievement), still inside the season cap.
+  perfectGame: 6,
+  noHitter: 4,
+  cycle: 2,
 };
 
 /**

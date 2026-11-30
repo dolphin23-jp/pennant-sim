@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { FINANCE_BALANCE } from '../src/data';
+import { CENTRAL, FINANCE_BALANCE, PACIFIC } from '../src/data';
 import {
   accrueServiceTime,
   advanceOverseasPlayers,
@@ -17,11 +17,13 @@ import {
   hasDomesticFreeAgency,
   initTeams,
   marketSalary,
+  openOffseason,
   renewalSalary,
   resetRandom,
   resolveMlbDepartures,
   returnUnsignedFreeAgents,
   roundSalary,
+  runFullOffseason,
   signFreeAgent,
   teamPayroll,
   updateTeamFinances,
@@ -299,6 +301,90 @@ test('stars leave for MLB, and come back to the market after two seasons', () =>
   } finally {
     resetRandom();
   }
+});
+
+/** A star the posting system would take: OVR 95+, 27, seven seasons of service. */
+const postingStar = (player: Player, overrides: Partial<Player>): Player => ({
+  ...player,
+  age: 27,
+  draftOrigin: '大卒',
+  serviceYears: 7,
+  faExercisedAt: undefined,
+  contractYears: 1,
+  p: { ...player.p, vel: 150, ctrl: 150, stam: 150, nobi: 150 },
+  ...overrides,
+});
+
+const bestPitchers = (teams: Teams, teamKey: TeamKey) =>
+  [...teams[teamKey].pitchers].sort((first, second) => ovr(second) - ovr(first));
+
+test('the club that withholds consent never posts, and the draws do not depend on it', () => {
+  let teams = withTeamContractDefaults(initTeams());
+  const own = postingStar(bestPitchers(teams, 'giants')[0]!, { contractYears: 3 });
+  const cpu = postingStar(bestPitchers(teams, 'hawks')[0]!, { contractYears: 3 });
+  teams = replacePlayer(replacePlayer(teams, 'giants', own), 'hawks', cpu);
+  assert.ok(ovr(own) >= 95 && ovr(cpu) >= 95);
+  let draws = 0;
+  const run = (consentWithheldBy: TeamKey | null) => {
+    draws = 0;
+    configureRandom(
+      () => {
+        draws += 1;
+        return 0;
+      },
+      () => 1_700_000_000_000,
+    );
+    try {
+      const result = resolveMlbDepartures(teams, { year: 2026, consentWithheldBy });
+      return { ids: result.departures.map((entry) => entry.player.id), draws };
+    } finally {
+      resetRandom();
+    }
+  };
+  const open = run(null);
+  const withheld = run('giants');
+  assert.ok(open.ids.includes(own.id) && open.ids.includes(cpu.id));
+  assert.equal(withheld.ids.includes(own.id), false, 'a multi-year deal at the user’s club stays');
+  assert.equal(withheld.ids.includes(cpu.id), true, 'CPU clubs post as before');
+  assert.equal(withheld.draws, open.draws);
+});
+
+test('年単位で進める: the user’s extended or multi-year star is never posted, as in the interactive winter', () => {
+  const posted = { fullOwn: 0, interactiveOwn: 0, fullCpu: 0 };
+  for (let seed = 1; seed <= 8; seed += 1) {
+    configureRandom(mulberry32(seed), () => 1_700_000_000_000);
+    try {
+      let teams = withTeamContractDefaults(initTeams());
+      const [first, second] = bestPitchers(teams, 'giants');
+      const extended = postingStar(first!, {
+        extension: { years: 3, salary: 30000, agreedYear: 2027 },
+      });
+      const multiYear = postingStar(second!, { contractYears: 3 });
+      const cpu = postingStar(bestPitchers(teams, 'hawks')[0]!, { contractYears: 3 });
+      teams = replacePlayer(replacePlayer(teams, 'giants', extended), 'giants', multiYear);
+      teams = replacePlayer(teams, 'hawks', cpu);
+      const departed = (departures: { player: Player }[]) =>
+        new Set(departures.map((entry) => entry.player.id));
+      const full = departed(
+        runFullOffseason(teams, {
+          year: 2027,
+          seasonStats: {},
+          draftOrder: [...CENTRAL, ...PACIFIC],
+          userTeam: 'giants',
+        }).mlbDepartures,
+      );
+      const interactive = departed(
+        openOffseason(teams, { year: 2027, userTeam: 'giants' }).mlb.departures,
+      );
+      if (full.has(extended.id) || full.has(multiYear.id)) posted.fullOwn += 1;
+      if (interactive.has(extended.id) || interactive.has(multiYear.id)) posted.interactiveOwn += 1;
+      if (full.has(cpu.id)) posted.fullCpu += 1;
+    } finally {
+      resetRandom();
+    }
+  }
+  assert.deepEqual([posted.fullOwn, posted.interactiveOwn], [0, 0]);
+  assert.ok(posted.fullCpu > 0, 'a CPU club still posts its star');
 });
 
 test('winning and the postseason raise a club budget; losing lowers it', () => {

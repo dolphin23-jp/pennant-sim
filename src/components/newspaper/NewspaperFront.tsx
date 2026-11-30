@@ -93,6 +93,9 @@ export function NewspaperFrontModal({
         aria-label={`${front.edition} ${article.headline}`}
         tabIndex={-1}
       >
+        <button type="button" className="paper-close" onClick={onClose} aria-label="紙面を閉じる">
+          ✕
+        </button>
         <article className="paper" style={{ '--paper-team': front.teamColor } as CSSProperties}>
           <header className="paper__masthead">
             <div>

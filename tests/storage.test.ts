@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PS, TINFO } from '../src/data';
-import { configureRandom, generateSchedule, initTeams, resetRandom } from '../src/engine';
+import {
+  configureRandom,
+  estimatedRuns,
+  generateSchedule,
+  initTeams,
+  resetRandom,
+} from '../src/engine';
 import {
   ACTIVE_SAVE_SLOT_KEY,
   LEGACY_SAVE_KEY,
@@ -331,7 +337,11 @@ test('新しい成績フィールドを持たない旧セーブが0で補完さ�
     const yearly = migrated.yearlyStats['2025']?.[0]?.stats;
     assert.equal(yearly?.type, 'bat');
     if (yearly?.type !== 'bat') return;
-    assert.equal(yearly.r, 0, '年度別成績の新フィールドも補完される');
+    assert.equal(yearly.hbp, 0, '年度別成績の新フィールドも補完される');
+    // A season line with home runs and no runs cannot come from live play (a home run is a
+    // run): it is a generated season from before runs were kept, and gets their estimate.
+    assert.equal(yearly.r, estimatedRuns(yearly));
+    assert.ok(yearly.r >= yearly.hr);
 
     // Every numeric field must be finite, or arithmetic downstream turns into NaN.
     for (const map of [

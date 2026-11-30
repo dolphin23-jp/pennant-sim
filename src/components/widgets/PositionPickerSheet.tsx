@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { FIELD_POSITIONS } from '../../data';
 import { aptitudeFor, aptitudeRank, displayOVRBreakdown, effectiveOVR } from '../../engine';
@@ -100,13 +100,12 @@ export function PositionPickerSheet({
       }}
     >
       <div
-        className="player-modal"
+        className="player-modal position-picker"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="position-picker-title"
         tabIndex={-1}
-        style={{ maxWidth: 760 }}
       >
         <header className="player-modal__header">
           <div>
@@ -136,7 +135,7 @@ export function PositionPickerSheet({
           {!candidates.length ? (
             <EmptyState>選択できる野手がいません。</EmptyState>
           ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div className="position-picker__list">
               {candidates.map(({ player, best, breakdown, aptitude, currentSlot }) => {
                 const injured = (player.injuryDays ?? 0) > 0;
                 const current = currentSlot === slot;
@@ -155,74 +154,51 @@ export function PositionPickerSheet({
                     key={player.id}
                     type="button"
                     disabled={injured}
+                    className={`position-picker__row${current ? ' position-picker__row--current' : ''}`}
                     aria-label={`${player.name}を${slotLabel}に配置、基本総合値${breakdown.base}から特殊込み${breakdown.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${currentSlot && !current ? `、現在は${currentSlot === 'extra' ? '追加打者' : currentSlot}` : ''}`}
                     onClick={() => onSelect(player)}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(130px,1.5fr) repeat(3,minmax(76px,0.7fr))',
-                      alignItems: 'center',
-                      gap: 8,
-                      minHeight: 66,
-                      padding: '9px 10px',
-                      border: `1px solid ${borderColor}`,
-                      borderRadius: 10,
-                      color: injured ? 'var(--color-text-faint)' : 'var(--color-text)',
-                      background,
-                      boxShadow: current ? '0 0 0 2px var(--color-accent)' : undefined,
-                      cursor: injured ? 'not-allowed' : 'pointer',
-                      opacity: injured ? 0.62 : 1,
-                      textAlign: 'left',
-                    }}
+                    style={
+                      {
+                        '--picker-border': borderColor,
+                        '--picker-bg': background,
+                      } as CSSProperties
+                    }
                   >
-                    <span style={{ minWidth: 0 }}>
-                      <strong
-                        style={{
-                          display: 'block',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {player.name}
-                      </strong>
-                      <span style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
+                    <span className="position-picker__who">
+                      <strong className="position-picker__name">{player.name}</strong>
+                      <span className="position-picker__sub">
                         本職 {player.pos ?? '-'}
                         {currentSlot
                           ? ` / ${currentSlot === slot ? '現在配置' : `${currentSlot === 'extra' ? '追加打者' : currentSlot}から入替`}`
                           : ' / ベンチ'}
                       </span>
-                      <span style={{ display: 'block', marginTop: 3 }}>
+                      <span className="position-picker__badges">
                         <PlayerStatusBadges player={player} compact />
                       </span>
                     </span>
-                    <span style={{ textAlign: 'center' }}>
-                      <span
-                        style={{ display: 'block', color: 'var(--color-text-faint)', fontSize: 10 }}
-                      >
-                        基本 → 特殊込み
-                      </span>
-                      <span style={{ color: 'var(--color-text-faint)' }}>{breakdown.base}</span>
+                    <span className="position-picker__metric">
+                      <span className="position-picker__metric-label">基本 → 特殊込み</span>
+                      <span className="position-picker__base">{breakdown.base}</span>
                       {' → '}
                       <strong className={breakdown.total >= 80 ? 'metric-highlight' : undefined}>
                         {breakdown.total}
                       </strong>
                     </span>
-                    <span style={{ textAlign: 'center' }}>
-                      <span
-                        style={{ display: 'block', color: 'var(--color-text-faint)', fontSize: 10 }}
+                    <span className="position-picker__metric">
+                      <span className="position-picker__metric-label">適性</span>
+                      <strong
+                        className="position-picker__aptitude"
+                        style={
+                          aptitudeColor
+                            ? ({ '--picker-apt-color': aptitudeColor } as CSSProperties)
+                            : undefined
+                        }
                       >
-                        適性
-                      </span>
-                      <strong style={{ color: aptitudeColor ?? undefined }}>
                         {aptitude === null ? '-' : `${rank} ${aptitude}%`}
                       </strong>
                     </span>
-                    <span style={{ textAlign: 'center' }}>
-                      <span
-                        style={{ display: 'block', color: 'var(--color-text-faint)', fontSize: 10 }}
-                      >
-                        最良位置比
-                      </span>
+                    <span className="position-picker__metric">
+                      <span className="position-picker__metric-label">最良位置比</span>
                       <strong
                         className={difference === 0 ? 'metric-highlight' : undefined}
                         title={`最良は${best.position}（基本総合値 ${best.value}）`}

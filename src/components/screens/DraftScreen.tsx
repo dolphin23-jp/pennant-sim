@@ -1,13 +1,11 @@
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
-import { useState } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TINFO } from '../../data';
 import {
   applyDraftPicks,
-  calcOVR,
   cpuDraftPick,
   draftRoundOrder,
-  effectiveOVR,
   generateDraftProspects,
   resolveFirstRoundWave,
   type DraftPick,
@@ -15,8 +13,22 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
-import { Button, Card, EmptyState, SectionTitle } from '../ui';
-import { DraftNarrativeProfile } from '../widgets/DraftNarrativeProfile';
+import { userAutoDraftPick } from '../../state/draftPick';
+import {
+  DRAFT_ROUNDS,
+  firstRoundBids,
+  latestRound,
+  userLotteryOutcome,
+  type FirstRoundBid,
+  type LotteryOutcome,
+} from '../../state/draftBoard';
+import type { DraftProgressSnapshot } from '../../state/offseasonProgress';
+import { Button, EmptyState, SectionTitle } from '../ui';
+import { DraftBoard } from './draft/DraftBoard';
+import { DraftClassSummary } from './draft/DraftClassSummary';
+import { LotteryBanner } from './draft/LotteryBanner';
+import { PastDraftsPanel } from './draft/PastDraftsPanel';
+import { ProspectPanel } from './draft/ProspectPanel';
 
 interface DraftProgress {
   teams: Teams;
@@ -24,16 +36,30 @@ interface DraftProgress {
   picks: DraftPick[];
 }
 
+/** CPU clubs pick by their needs; the user's club, when it hands its picks over
+ * (以降を自動指名), by the board's 総合 and 潜在 (userAutoDraftPick). */
+function automaticPick(
+  teams: Teams,
+  teamKey: TeamKey,
+  prospects: Player[],
+  autoUser: TeamKey | null,
+): Player | undefined {
+  return teamKey === autoUser
+    ? userAutoDraftPick(teams[teamKey], prospects)
+    : cpuDraftPick(teams[teamKey], prospects);
+}
+
 function runSequentialCpuPicks(
   progress: DraftProgress,
   teamKeys: readonly TeamKey[],
   round: number,
+  autoUser: TeamKey | null = null,
 ): DraftProgress {
   let nextTeams = progress.teams;
   let remaining = [...progress.prospects];
   const nextPicks = [...progress.picks];
   for (const teamKey of teamKeys) {
-    const selected = cpuDraftPick(nextTeams[teamKey], remaining);
+    const selected = automaticPick(nextTeams, teamKey, remaining, autoUser);
     if (!selected) continue;
     const pick: DraftPick = { ...selected, teamKey, round };
     nextPicks.push(pick);
@@ -55,26 +81,101 @@ function prepareUserTurn(
   return runSequentialCpuPicks(progress, roundOrder.slice(0, userIndex), round);
 }
 
+/** The 指名済み and 指名一覧 panels beside the prospects: open on wide screens, folded
+ * under the long list on phones. */
+function DraftSidePanel({
+  label,
+  defaultOpen,
+  children,
+}: {
+  label: string;
+  defaultOpen: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details
+      className="card draft-picked"
+      aria-label={label}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="draft-picked__summary">
+        <span className="section-title">{label}</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 export function DraftScreen({
   teams,
   playerTeam,
   order,
   onComplete,
+  onSelectPlayer,
   narrativeYear,
+  resume = null,
+  onProgress,
 }: {
   teams: Teams;
   playerTeam: TeamKey;
   order: TeamKey[];
   onComplete(teams: Teams, picks: DraftPick[], events: NarrativeEvent[]): void;
+  onSelectPlayer(player: Player): void;
   narrativeYear?: number;
+  /** The draft as saved after its last pick; it resumes there with the same class and
+   * lotteries instead of drawing new ones. */
+  resume?: DraftProgressSnapshot | null;
+  /** Called after every change worth saving (the class, each pick, each lottery). */
+  onProgress?(snapshot: DraftProgressSnapshot): void;
 }) {
-  const [round, setRound] = useState(1);
-  const [initialProspects] = useState<Player[]>(() => generateDraftProspects());
-  const [prospects, setProspects] = useState<Player[]>(() => [...initialProspects]);
+  const [round, setRound] = useState(resume?.round ?? 1);
+  const [initialProspects] = useState<Player[]>(
+    () => resume?.initialProspects ?? generateDraftProspects(),
+  );
+  const [prospects, setProspects] = useState<Player[]>(
+    () => resume?.prospects ?? [...initialProspects],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [picks, setPicks] = useState<DraftPick[]>([]);
-  const [pendingFirstRoundTeams, setPendingFirstRoundTeams] = useState<TeamKey[]>(() => [...order]);
+  const [picks, setPicks] = useState<DraftPick[]>(resume?.picks ?? []);
+  const [pendingFirstRoundTeams, setPendingFirstRoundTeams] = useState<TeamKey[]>(
+    () => resume?.pendingFirstRoundTeams ?? [...order],
+  );
+  // First-round nominations so far, wave by wave, and the latest result of the user's own.
+  const [bids, setBids] = useState<FirstRoundBid[]>(resume?.bids ?? []);
+  const [waves, setWaves] = useState(resume?.waves ?? 0);
+  const [lottery, setLottery] = useState<LotteryOutcome | null>(resume?.lottery ?? null);
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
+  // Every pick made: shown as the class summary until the user moves on to the season.
+  const [finished, setFinished] = useState<DraftPick[] | null>(resume?.finished ?? null);
+  useEffect(() => {
+    onProgress?.({
+      round,
+      initialProspects,
+      prospects,
+      picks,
+      pendingFirstRoundTeams,
+      bids,
+      waves,
+      lottery,
+      finished,
+    });
+  }, [
+    onProgress,
+    round,
+    initialProspects,
+    prospects,
+    picks,
+    pendingFirstRoundTeams,
+    bids,
+    waves,
+    lottery,
+    finished,
+  ]);
+  // The side panels sit beside the prospects on wide screens; on a phone they fall below a
+  // long list, so they start collapsed there.
+  const [wide] = useState(() => !window.matchMedia?.('(max-width: 760px)').matches);
   const selected = prospects.find((player) => player.id === selectedId) ?? null;
 
   const complete = (finalPicks: DraftPick[]) => {
@@ -90,35 +191,42 @@ export function DraftScreen({
     onComplete(applyDraftPicks(teams, finalPicks, context, initialProspects), finalPicks, events);
   };
 
+  const finish = (progress: DraftProgress) => {
+    setProspects(progress.prospects);
+    setPicks(progress.picks);
+    setSelectedId(null);
+    setFinished(progress.picks);
+  };
+
   const makePick = () => {
     if (!selected) return;
     if (round === 1) {
       let draftTeams = applyDraftPicks(teams, picks);
       let remaining = [...prospects];
       let nextPicks = [...picks];
-      const wave = resolveFirstRoundWave(
+      let wave = waves + 1;
+      const result = resolveFirstRoundWave(
         draftTeams,
         remaining,
         pendingFirstRoundTeams,
         playerTeam,
         selected,
       );
-      nextPicks = [...nextPicks, ...wave.picks];
-      draftTeams = applyDraftPicks(draftTeams, wave.picks);
-      const wonIds = new Set(wave.picks.map((pick) => pick.id));
+      const nextBids = [...bids, ...firstRoundBids(result, wave)];
+      const outcome = userLotteryOutcome(nextBids, playerTeam, wave);
+      nextPicks = [...nextPicks, ...result.picks];
+      draftTeams = applyDraftPicks(draftTeams, result.picks);
+      const wonIds = new Set(result.picks.map((pick) => pick.id));
       remaining = remaining.filter((prospect) => !wonIds.has(prospect.id));
-      let pending = wave.unresolvedTeams;
-      const userWon = wave.picks.some((pick) => pick.teamKey === playerTeam);
+      let pending = result.unresolvedTeams;
+      const userWon = result.picks.some((pick) => pick.teamKey === playerTeam);
+      setLottery(outcome);
+      setFirstRoundMessage(outcome ? '' : '指名を確定できませんでした。候補を選び直してください。');
       if (!userWon) {
-        const competition =
-          Object.values(wave.bids).find((bidders) => bidders.includes(playerTeam))?.length ?? 1;
-        setFirstRoundMessage(
-          competition > 1
-            ? `${competition}球団競合の抽選に外れました。外れ1位を選択してください。`
-            : '指名を確定できませんでした。候補を選び直してください。',
-        );
         setProspects(remaining);
         setPicks(nextPicks);
+        setBids(nextBids);
+        setWaves(wave);
         setPendingFirstRoundTeams(pending);
         setSelectedId(null);
         return;
@@ -127,6 +235,8 @@ export function DraftScreen({
       while (pending.length) {
         const cpuWave = resolveFirstRoundWave(draftTeams, remaining, pending);
         if (!cpuWave.picks.length) break;
+        wave += 1;
+        nextBids.push(...firstRoundBids(cpuWave, wave));
         nextPicks = [...nextPicks, ...cpuWave.picks];
         draftTeams = applyDraftPicks(draftTeams, cpuWave.picks);
         const cpuWonIds = new Set(cpuWave.picks.map((pick) => pick.id));
@@ -142,8 +252,9 @@ export function DraftScreen({
       );
       setProspects(prepared.prospects);
       setPicks(prepared.picks);
+      setBids(nextBids);
+      setWaves(wave);
       setPendingFirstRoundTeams([]);
-      setFirstRoundMessage('');
       setSelectedId(null);
       setRound(2);
       return;
@@ -159,8 +270,9 @@ export function DraftScreen({
     const roundOrder = draftRoundOrder(order, round);
     const userIndex = roundOrder.indexOf(playerTeam);
     progress = runSequentialCpuPicks(progress, roundOrder.slice(userIndex + 1), round);
-    if (round >= 6) {
-      complete(progress.picks);
+    setLottery(null);
+    if (round >= DRAFT_ROUNDS) {
+      finish(progress);
       return;
     }
     const nextRound = round + 1;
@@ -176,16 +288,29 @@ export function DraftScreen({
     let nextPicks = [...picks];
     let draftTeams = applyDraftPicks(teams, nextPicks);
     let currentRound = round;
+    const nextBids = [...bids];
+    let wave = waves;
     if (currentRound === 1) {
       let pending = [...pendingFirstRoundTeams];
       while (pending.length) {
-        const wave = resolveFirstRoundWave(draftTeams, remaining, pending);
-        if (!wave.picks.length) break;
-        nextPicks = [...nextPicks, ...wave.picks];
-        draftTeams = applyDraftPicks(draftTeams, wave.picks);
-        const wonIds = new Set(wave.picks.map((pick) => pick.id));
+        const userChoice = pending.includes(playerTeam)
+          ? (userAutoDraftPick(draftTeams[playerTeam], remaining) ?? null)
+          : null;
+        const result = resolveFirstRoundWave(
+          draftTeams,
+          remaining,
+          pending,
+          playerTeam,
+          userChoice,
+        );
+        if (!result.picks.length) break;
+        wave += 1;
+        nextBids.push(...firstRoundBids(result, wave));
+        nextPicks = [...nextPicks, ...result.picks];
+        draftTeams = applyDraftPicks(draftTeams, result.picks);
+        const wonIds = new Set(result.picks.map((pick) => pick.id));
         remaining = remaining.filter((prospect) => !wonIds.has(prospect.id));
-        pending = wave.unresolvedTeams;
+        pending = result.unresolvedTeams;
       }
       currentRound = 2;
     } else {
@@ -195,16 +320,17 @@ export function DraftScreen({
         { teams: draftTeams, prospects: remaining, picks: nextPicks },
         roundOrder.slice(Math.max(0, userIndex)),
         currentRound,
+        playerTeam,
       );
       draftTeams = current.teams;
       remaining = current.prospects;
       nextPicks = current.picks;
       currentRound += 1;
     }
-    for (; currentRound <= 6; currentRound += 1) {
+    for (; currentRound <= DRAFT_ROUNDS; currentRound += 1) {
       for (const teamKey of draftRoundOrder(order, currentRound)) {
         if (!remaining.length) break;
-        const cpuSelected = cpuDraftPick(draftTeams[teamKey], remaining);
+        const cpuSelected = automaticPick(draftTeams, teamKey, remaining, playerTeam);
         if (!cpuSelected) continue;
         const pick: DraftPick = { ...cpuSelected, teamKey, round: currentRound };
         nextPicks.push(pick);
@@ -212,129 +338,116 @@ export function DraftScreen({
         remaining = remaining.filter((player) => player.id !== cpuSelected.id);
       }
     }
-    complete(nextPicks);
+    setBids(nextBids);
+    setWaves(wave);
+    setLottery(null);
+    setFirstRoundMessage('');
+    setPendingFirstRoundTeams([]);
+    setRound(DRAFT_ROUNDS);
+    finish({ teams: draftTeams, prospects: remaining, picks: nextPicks });
   };
 
   const userPicks = picks.filter((pick) => pick.teamKey === playerTeam);
+  const accent = TINFO[playerTeam].c;
+  const board = (
+    <DraftBoard
+      picks={picks}
+      order={order}
+      bids={bids}
+      currentRound={finished ? 1 : latestRound(picks)}
+      playerTeam={playerTeam}
+      onSelectPlayer={onSelectPlayer}
+    />
+  );
   return (
-    <section aria-labelledby="draft-title">
+    <section
+      aria-labelledby="draft-title"
+      className="draft-screen"
+      style={{ '--draft-team-color': accent } as CSSProperties}
+    >
       <div className="draft-hero">
         <div>
           <h2 id="draft-title" className="draft-hero__title">
             ドラフト会議
           </h2>
           <div className="draft-hero__round">
-            {round === 1 ? '第1巡 入札・競合抽選' : `第${round}巡指名`}
+            {finished
+              ? `全${DRAFT_ROUNDS}巡の指名が終わりました`
+              : round === 1
+                ? '第1巡 入札・競合抽選'
+                : `第${round}巡指名`}
           </div>
         </div>
-        <Button onClick={autoFinish} color="var(--color-surface-muted)">
-          以降を自動指名
-        </Button>
+        {!finished && (
+          <div className="draft-hero__auto">
+            <Button
+              onClick={autoFinish}
+              color="var(--color-surface-muted)"
+              ariaLabel="以降を自動指名（総合と潜在の平均が高い選手から指名）"
+            >
+              以降を自動指名
+            </Button>
+            <span className="draft-hero__auto-note">
+              <span>総合と潜在の平均が高い選手から指名します。</span>
+              <span>手薄な守備位置の選手は少し優先します。</span>
+            </span>
+          </div>
+        )}
       </div>
-      {firstRoundMessage && (
-        <div style={{ marginBottom: 10, color: 'var(--color-warning)', fontSize: 12 }}>
+      {lottery && !finished && <LotteryBanner key={`${lottery.wave}`} outcome={lottery} />}
+      {firstRoundMessage && !finished && (
+        <div className="draft-message" role="status">
           {firstRoundMessage}
         </div>
       )}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0,1.5fr) minmax(260px,.5fr)',
-          gap: 14,
-        }}
-      >
-        <Card ariaLabel="ドラフト候補選手">
-          <SectionTitle>候補選手</SectionTitle>
-          {!prospects.length ? (
-            <EmptyState>候補選手がいません。</EmptyState>
-          ) : (
-            <div
-              role="listbox"
-              aria-label={`ドラフト第${round}巡候補`}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))',
-                gap: 7,
-                maxHeight: 540,
-                overflowY: 'auto',
-              }}
-            >
-              {prospects.slice(0, 50).map((player) => {
-                const overall = player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
-                const active = selectedId === player.id;
-                return (
-                  <button
-                    className="selection-button"
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    aria-pressed={active}
-                    aria-label={`${player.name}、${player.isP ? player.role : player.pos}、OVR ${overall}を指名候補に選択`}
-                    key={player.id}
-                    onClick={() => setSelectedId(active ? null : player.id)}
-                    style={{
-                      padding: 10,
-                      borderRadius: 7,
-                      border: `1px solid ${active ? TINFO[playerTeam].c : 'var(--color-border)'}`,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <strong>{player.name}</strong>
-                      <strong>{overall}</strong>
-                    </div>
-                    <div style={{ color: 'var(--color-text-faint)', fontSize: 10, marginTop: 4 }}>
-                      {player.isP ? player.role : player.pos} / {player.age}歳 / {player.note}
-                    </div>
-                    {player.preProHistory?.highlights[0] && (
-                      <div style={{ color: 'var(--color-text-muted)', fontSize: 10, marginTop: 3 }}>
-                        {player.preProHistory.highlights[0].text}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {selected && narrativeYear != null && (
-            <DraftNarrativeProfile
-              player={selected}
-              prospects={initialProspects}
-              year={narrativeYear}
-            />
-          )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <Button
-              onClick={makePick}
-              disabled={!selected}
-              color={TINFO[playerTeam].c}
-              ariaLabel={selected ? `${selected.name}を第${round}巡で指名` : '指名する選手を選択'}
-            >
-              {selected ? `${selected.name}を指名` : '選手を選択'}
-            </Button>
+      {finished ? (
+        <div className="draft-finished">
+          <DraftClassSummary
+            picks={finished}
+            playerTeam={playerTeam}
+            accent={accent}
+            onSelectPlayer={onSelectPlayer}
+            onConfirm={() => complete(finished)}
+          />
+          <section className="card draft-board-card" aria-label="指名一覧">
+            <SectionTitle>指名一覧</SectionTitle>
+            {board}
+          </section>
+        </div>
+      ) : (
+        <div className="draft-layout">
+          <ProspectPanel
+            prospects={prospects}
+            pool={initialProspects}
+            round={round}
+            narrativeYear={narrativeYear}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onPick={makePick}
+            onDetail={onSelectPlayer}
+            accent={accent}
+          />
+          <div className="draft-side">
+            <DraftSidePanel label={`指名済み（${userPicks.length}人）`} defaultOpen={wide}>
+              {userPicks.length ? (
+                <ol className="draft-picked__list">
+                  {userPicks.map((pick) => (
+                    <li key={`${pick.round}-${pick.id}`} className="draft-picked__item">
+                      {pick.round}巡 {pick.name}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <EmptyState>まだ指名していません。</EmptyState>
+              )}
+            </DraftSidePanel>
+            <DraftSidePanel label="指名一覧" defaultOpen={wide}>
+              {board}
+            </DraftSidePanel>
           </div>
-        </Card>
-        <Card ariaLabel="自球団の指名済み選手">
-          <SectionTitle>指名済み</SectionTitle>
-          {userPicks.length ? (
-            userPicks.map((pick) => (
-              <div
-                key={`${pick.round}-${pick.id}`}
-                style={{
-                  padding: '8px 0',
-                  borderTop: '1px solid var(--color-border)',
-                  fontSize: 12,
-                }}
-              >
-                {pick.round}巡 {pick.name}
-              </div>
-            ))
-          ) : (
-            <EmptyState>まだ指名していません。</EmptyState>
-          )}
-        </Card>
-      </div>
+        </div>
+      )}
+      <PastDraftsPanel />
     </section>
   );
 }

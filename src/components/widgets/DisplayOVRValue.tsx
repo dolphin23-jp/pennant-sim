@@ -47,7 +47,7 @@ export function DisplayOVRValue({
 
   return (
     <span aria-label={label} style={{ display: 'inline-grid', gap: 3 }}>
-      <span style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
+      <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-xs)' }}>
         <TermTooltip
           term="基本総合値"
           description="能力値と守備位置適性だけで算出した、従来の実効OVRです。試合計算は引き続きこちらを使います。"

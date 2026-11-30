@@ -1,3 +1,5 @@
+import type { GameBoxScore } from './boxScore';
+import { COMBINED_PERFECT_LABEL, detectGameFeats, gameFeatLabel, type GameFeatType } from './feats';
 import type {
   AccumulatedStats,
   BatterStats,
@@ -7,7 +9,32 @@ import type {
   YearlyPlayerRecords,
 } from './types';
 
-export type AchievementKind = 'milestone' | 'seasonRecord' | 'careerRecord';
+export type AchievementKind = 'milestone' | 'seasonRecord' | 'careerRecord' | 'feat';
+
+/** How each kind is named wherever it is shown: notices, articles, the record books. */
+export const ACHIEVEMENT_KIND_LABEL: Record<AchievementKind, string> = {
+  milestone: 'メモリアル',
+  // The best single season anyone in the league has had.
+  seasonRecord: 'シーズン最多記録',
+  // Career totals are compared across every club, so this is the league's record.
+  careerRecord: 'リーグ通算最多記録',
+  feat: '快挙',
+};
+
+/** A single-game feat's place in history. */
+export interface AchievementFeat {
+  type: GameFeatType;
+  gameId: string;
+  opponentKey: TeamKey;
+  /** Climax Series and Japan Series feats are counted apart from the regular season's. */
+  postseason: boolean;
+  /** Times the feat has been achieved, this one included. */
+  occurrence: number;
+  /** Different players who have achieved it, this one's player included. */
+  playerCount: number;
+  /** A combined no-hitter's pitchers, in order. */
+  pitcherNames?: string[];
+}
 
 export interface AchievementEvent {
   id: string;
@@ -22,6 +49,8 @@ export interface AchievementEvent {
   previousHolderName?: string | null;
   year: number;
   date: string;
+  /** Only on feats (kind 'feat'). */
+  feat?: AchievementFeat;
 }
 
 interface CountingMetricDefinition {
@@ -164,6 +193,80 @@ function detectCareerMilestones(
   return events;
 }
 
+/**
+ * A total a record is measured against: one player's running total, or (`playerId` null) the
+ * best completed season, which no player's current season can be.
+ */
+interface RecordMark {
+  playerId: string | null;
+  holderName: string;
+  value: number;
+}
+
+/** The two highest marks of one metric, so the best mark other than a given player's is one
+ * lookup. Equal marks stay tied: the second keeps the first's value. */
+interface MarkLeaders {
+  first: RecordMark | null;
+  second: RecordMark | null;
+}
+
+function leadersOf(marks: Iterable<RecordMark>): MarkLeaders {
+  const leaders: MarkLeaders = { first: null, second: null };
+  for (const mark of marks) {
+    if (!leaders.first || mark.value > leaders.first.value) {
+      leaders.second = leaders.first;
+      leaders.first = mark;
+    } else if (!leaders.second || mark.value > leaders.second.value) {
+      leaders.second = mark;
+    }
+  }
+  return leaders;
+}
+
+/** The best mark that is not this player's own. */
+const bestOtherThan = (leaders: MarkLeaders, playerId: string): RecordMark | null =>
+  leaders.first && leaders.first.playerId !== playerId ? leaders.first : leaders.second;
+
+/**
+ * The player, if any, who took a record in this batch of games: alone at the top afterwards,
+ * ahead of every other mark (the other players' live totals included), and not ahead of the
+ * best other mark before the batch, so he passed it now. Only one player can lead, so two
+ * players passing an old mark in the same season, or a challenger passing an active
+ * leader's total from last winter, make no record. `previous` is the record he took: the
+ * mark that led before the batch, at its holder's total now (an active holder may have
+ * added to it in the same games).
+ */
+function newRecordHolder(
+  before: MarkLeaders,
+  after: MarkLeaders,
+  valueOf: (playerId: string, when: 'before' | 'after') => number,
+): { playerId: string; value: number; previous: RecordMark | null } | null {
+  const leader = after.first;
+  if (!leader?.playerId) return null;
+  const rival = bestOtherThan(after, leader.playerId);
+  if (rival && leader.value <= rival.value) return null;
+  const holder = bestOtherThan(before, leader.playerId);
+  if (valueOf(leader.playerId, 'before') > (holder?.value ?? 0)) return null;
+  const previous =
+    holder?.playerId != null ? { ...holder, value: valueOf(holder.playerId, 'after') } : holder;
+  return { playerId: leader.playerId, value: leader.value, previous };
+}
+
+/** Every player's running total of one metric. */
+function* runningMarks(
+  definition: CountingMetricDefinition,
+  stats: AccumulatedStats,
+): Generator<RecordMark> {
+  for (const [playerId, line] of Object.entries(stats))
+    if (line.type === definition.kind)
+      yield { playerId, holderName: line.name, value: metricValue(definition, line) };
+}
+
+const completedSeasonBestCache = new WeakMap<
+  YearlyPlayerRecords,
+  Map<string, { value: number; holderName: string }>
+>();
+
 /** The best single-season total anyone has ever recorded for this metric, across every
  * completed season in `yearlyStats` - the real "single-season record" a current player's
  * in-progress season is measured against. Comparing against current-season contemporaries
@@ -172,23 +275,37 @@ function detectCareerMilestones(
  * "break the record" simply by clearing the season floor - see the flood of ~270 false
  * positives caught by live verification of a single fresh season. Comparing against
  * completed-season history keeps this rare and meaningful, and correctly yields nothing
- * to celebrate in the very first season of a new save, when no history exists yet.
+ * to celebrate in the very first season of a new save, when no history exists yet. The
+ * current season's other totals are an extra bar on top of this one (detectSeasonRecords).
  */
 function bestSingleSeasonValue(
   definition: CountingMetricDefinition,
   yearlyStats: YearlyPlayerRecords,
 ): { value: number; holderName: string } | null {
-  let best: { value: number; holderName: string } | null = null;
-  for (const records of Object.values(yearlyStats)) {
-    for (const record of records) {
-      if (record.stats.type !== definition.kind) continue;
-      const value = metricValue(definition, record.stats);
-      if (!best || value > best.value) best = { value, holderName: record.playerName };
+  let bests = completedSeasonBestCache.get(yearlyStats);
+  if (!bests) {
+    bests = new Map();
+    for (const records of Object.values(yearlyStats)) {
+      for (const record of records) {
+        for (const metric of RECORD_METRICS) {
+          if (record.stats.type !== metric.kind) continue;
+          const value = metricValue(metric, record.stats);
+          const best = bests.get(metric.key as string);
+          if (!best || value > best.value)
+            bests.set(metric.key as string, { value, holderName: record.playerName });
+        }
+      }
     }
+    completedSeasonBestCache.set(yearlyStats, bests);
   }
-  return best;
+  return bests.get(definition.key as string) ?? null;
 }
 
+/**
+ * Single-season records, against the best completed season and every other player's season
+ * so far: two players passing the old record in the same season make one record, the
+ * leader's. A season record still needs history (nothing is a record in a save's first year).
+ */
 function detectSeasonRecords(
   before: AccumulatedStats,
   after: AccumulatedStats,
@@ -198,42 +315,45 @@ function detectSeasonRecords(
   date: string,
 ): AchievementEvent[] {
   const events: AchievementEvent[] = [];
-  for (const [playerId, afterStats] of Object.entries(after)) {
-    const info = playerInfo.get(playerId);
-    if (!info) continue;
-    for (const definition of RECORD_METRICS) {
-      if (afterStats.type !== definition.kind) continue;
-      const afterValue = metricValue(definition, afterStats);
-      const floor = SEASON_RECORD_FLOOR[definition.key as string] ?? Infinity;
-      if (afterValue < floor) continue;
-      const rival = bestSingleSeasonValue(definition, yearlyStats);
-      if (!rival) continue;
-      const beforeValue = metricValue(definition, before[playerId]);
-      if (beforeValue > rival.value || afterValue <= rival.value) continue;
-      events.push({
-        id: `seasonRecord:${year}:${playerId}:${definition.key}`,
-        kind: 'seasonRecord',
-        playerId,
-        playerName: info.name,
-        teamKey: info.teamKey,
-        metricLabel: definition.label,
-        value: afterValue,
-        previousValue: rival.value,
-        previousHolderName: rival.holderName,
-        year,
-        date,
-      });
-    }
+  for (const definition of RECORD_METRICS) {
+    const completed = bestSingleSeasonValue(definition, yearlyStats);
+    if (!completed) continue;
+    const history: RecordMark = { playerId: null, ...completed };
+    const holder = newRecordHolder(
+      leadersOf([history, ...runningMarks(definition, before)]),
+      leadersOf([history, ...runningMarks(definition, after)]),
+      (playerId, when) => metricValue(definition, (when === 'before' ? before : after)[playerId]),
+    );
+    const info = holder && playerInfo.get(holder.playerId);
+    if (!holder || !info) continue;
+    if (holder.value < (SEASON_RECORD_FLOOR[definition.key as string] ?? Infinity)) continue;
+    events.push({
+      id: `seasonRecord:${year}:${holder.playerId}:${definition.key}`,
+      kind: 'seasonRecord',
+      playerId: holder.playerId,
+      playerName: info.name,
+      teamKey: info.teamKey,
+      metricLabel: definition.label,
+      value: holder.value,
+      previousValue: holder.previous?.value ?? null,
+      previousHolderName: holder.previous?.holderName ?? null,
+      year,
+      date,
+    });
   }
   return events;
 }
 
-/** Career totals through the end of the last completed season, per player - the frozen
- * baseline career-record detection compares this year's in-progress totals against. */
-function careerBaselines(
-  yearlyStats: YearlyPlayerRecords,
-): Map<string, { value: Partial<Record<string, number>>; name: string }> {
-  const totals = new Map<string, { value: Partial<Record<string, number>>; name: string }>();
+type CareerBaselines = Map<string, { value: Partial<Record<string, number>>; name: string }>;
+
+const careerBaselineCache = new WeakMap<YearlyPlayerRecords, CareerBaselines>();
+
+/** Career totals through the end of the last completed season, per player: the totals of
+ * players who are no longer playing, and a floor under everyone else's running total. */
+function careerBaselines(yearlyStats: YearlyPlayerRecords): CareerBaselines {
+  const cached = careerBaselineCache.get(yearlyStats);
+  if (cached) return cached;
+  const totals: CareerBaselines = new Map();
   for (const records of Object.values(yearlyStats)) {
     for (const record of records) {
       const entry = totals.get(record.playerId) ?? { value: {}, name: record.playerName };
@@ -246,10 +366,36 @@ function careerBaselines(
       totals.set(record.playerId, entry);
     }
   }
+  careerBaselineCache.set(yearlyStats, totals);
   return totals;
 }
 
+/** Every player's career total of one metric: the larger of his completed seasons' sum and
+ * his running total, so a retired legend and an active leader both count. */
+function* careerMarks(
+  definition: CountingMetricDefinition,
+  baselines: CareerBaselines,
+  stats: AccumulatedStats,
+): Generator<RecordMark> {
+  const key = definition.key as string;
+  for (const [playerId, baseline] of baselines)
+    yield {
+      playerId,
+      holderName: baseline.name,
+      value: Math.max(baseline.value[key] ?? 0, metricValue(definition, stats[playerId])),
+    };
+  for (const mark of runningMarks(definition, stats))
+    if (mark.playerId && !baselines.has(mark.playerId)) yield mark;
+}
+
+/**
+ * League career records, against every other player's career total as it stands: the
+ * completed seasons of players no longer playing and the running totals of those still
+ * playing. A challenger who passes an active leader's total from last winter has not passed
+ * the leader; only the player who takes the lead sets a record.
+ */
 function detectCareerRecords(
+  before: AccumulatedStats,
   after: AccumulatedStats,
   playerInfo: Map<string, PlayerInfo>,
   yearlyStats: YearlyPlayerRecords,
@@ -258,41 +404,35 @@ function detectCareerRecords(
 ): AchievementEvent[] {
   const baselines = careerBaselines(yearlyStats);
   const events: AchievementEvent[] = [];
-  for (const [playerId, afterStats] of Object.entries(after)) {
-    const info = playerInfo.get(playerId);
-    if (!info) continue;
-    const selfBaseline = baselines.get(playerId);
-    for (const definition of RECORD_METRICS) {
-      if (afterStats.type !== definition.kind) continue;
-      const afterValue = metricValue(definition, afterStats);
-      const floor = CAREER_RECORD_FLOOR[definition.key as string] ?? Infinity;
-      if (afterValue < floor) continue;
-      const beforeValue = selfBaseline?.value[definition.key as string] ?? 0;
-      let rivalValue = 0,
-        rivalName: string | null = null;
-      for (const [otherId, other] of baselines) {
-        if (otherId === playerId) continue;
-        const value = other.value[definition.key as string] ?? 0;
-        if (value > rivalValue) {
-          rivalValue = value;
-          rivalName = other.name;
-        }
-      }
-      if (beforeValue > rivalValue || afterValue <= rivalValue) continue;
-      events.push({
-        id: `careerRecord:${playerId}:${definition.key}:${rivalValue}`,
-        kind: 'careerRecord',
-        playerId,
-        playerName: info.name,
-        teamKey: info.teamKey,
-        metricLabel: definition.label,
-        value: afterValue,
-        previousValue: rivalValue > 0 ? rivalValue : null,
-        previousHolderName: rivalName,
-        year,
-        date,
-      });
-    }
+  for (const definition of RECORD_METRICS) {
+    const key = definition.key as string;
+    const holder = newRecordHolder(
+      leadersOf(careerMarks(definition, baselines, before)),
+      leadersOf(careerMarks(definition, baselines, after)),
+      (playerId, when) =>
+        Math.max(
+          baselines.get(playerId)?.value[key] ?? 0,
+          metricValue(definition, (when === 'before' ? before : after)[playerId]),
+        ),
+    );
+    const info = holder && playerInfo.get(holder.playerId);
+    if (!holder || !info) continue;
+    const value = metricValue(definition, after[holder.playerId]);
+    if (value < (CAREER_RECORD_FLOOR[key] ?? Infinity)) continue;
+    const previousValue = holder.previous?.value ?? 0;
+    events.push({
+      id: `careerRecord:${holder.playerId}:${key}:${previousValue}`,
+      kind: 'careerRecord',
+      playerId: holder.playerId,
+      playerName: info.name,
+      teamKey: info.teamKey,
+      metricLabel: definition.label,
+      value,
+      previousValue: previousValue > 0 ? previousValue : null,
+      previousHolderName: previousValue > 0 ? (holder.previous?.holderName ?? null) : null,
+      year,
+      date,
+    });
   }
   return events;
 }
@@ -325,6 +465,7 @@ export function detectAchievements(input: {
       input.date,
     ),
     ...detectCareerRecords(
+      input.beforeCareerStats,
       input.afterCareerStats,
       playerInfo,
       input.yearlyStats,
@@ -333,3 +474,200 @@ export function detectAchievements(input: {
     ),
   ];
 }
+
+// ---------------------------------------------------------------------------------------
+// 快挙 (single-game feats)
+
+export const isPostseasonGameId = (gameId: string): boolean => gameId.startsWith('postseason:');
+
+/** A combined no-hitter in which nobody reached base (継投完全試合). Its label says so, in
+ * saves of every age (gameFeatLabel). */
+export const isCombinedPerfectGame = (event: Pick<AchievementEvent, 'feat' | 'metricLabel'>) =>
+  event.feat?.type === 'combinedNoHitter' && event.metricLabel === COMBINED_PERFECT_LABEL;
+
+/** Feats are numbered by kind: a 継投完全試合 apart from the other combined no-hitters, and
+ * the postseason apart from the regular season. */
+const featGroup = (type: GameFeatType, postseason: boolean, perfect: boolean): string =>
+  `${type}${type === 'combinedNoHitter' && perfect ? ':perfect' : ''}:${postseason ? 'post' : 'regular'}`;
+
+/**
+ * Feats in a batch of finished games, numbered against every feat already in `history`
+ * (史上○人目). The regular season and the postseason keep separate counts, and so does the
+ * 継投完全試合. History is this save's own games: the seasons generated before its first one
+ * have no box scores, so they hold no feats.
+ */
+export function detectFeatAchievements(
+  boxes: readonly GameBoxScore[],
+  history: readonly AchievementEvent[],
+): AchievementEvent[] {
+  const seenIds = new Set(history.map((event) => event.id));
+  const tallies = new Map<string, { occurrences: number; players: Set<string> }>();
+  const tally = (group: string) => {
+    let entry = tallies.get(group);
+    if (!entry) {
+      entry = { occurrences: 0, players: new Set() };
+      tallies.set(group, entry);
+    }
+    return entry;
+  };
+  for (const event of history) {
+    if (event.kind !== 'feat' || !event.feat) continue;
+    const entry = tally(
+      featGroup(event.feat.type, event.feat.postseason, isCombinedPerfectGame(event)),
+    );
+    entry.occurrences += 1;
+    entry.players.add(event.playerId);
+  }
+  const ordered = [...boxes].sort(
+    (first, second) =>
+      first.date.localeCompare(second.date) || first.gameId.localeCompare(second.gameId),
+  );
+  const events: AchievementEvent[] = [];
+  for (const box of ordered) {
+    const postseason = isPostseasonGameId(box.gameId);
+    for (const feat of detectGameFeats(box)) {
+      const id = `feat:${box.gameId}:${feat.playerId}:${feat.type}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const entry = tally(featGroup(feat.type, postseason, feat.perfect === true));
+      entry.occurrences += 1;
+      entry.players.add(feat.playerId);
+      const playerCount = feat.type === 'combinedNoHitter' ? entry.occurrences : entry.players.size;
+      events.push({
+        id,
+        kind: 'feat',
+        playerId: feat.playerId,
+        playerName: feat.playerName,
+        teamKey: feat.teamKey,
+        metricLabel: gameFeatLabel(feat),
+        value: playerCount,
+        previousValue: null,
+        previousHolderName: null,
+        year: box.seasonYear,
+        date: box.date,
+        feat: {
+          type: feat.type,
+          gameId: box.gameId,
+          opponentKey: feat.opponentKey,
+          postseason,
+          occurrence: entry.occurrences,
+          playerCount,
+          ...(feat.pitcherNames ? { pitcherNames: feat.pitcherNames } : {}),
+        },
+      });
+    }
+  }
+  return events;
+}
+
+/** 「史上初」 the first time, then 「史上3人目」, 「史上3人目（4度目）」 when someone did it
+ * twice, or 「史上2度目」 for a combined no-hitter, which belongs to no single player. 史上
+ * counts this save's games (detectFeatAchievements). */
+export function featOrdinalText(feat: AchievementFeat): string {
+  const prefix = feat.postseason ? 'ポストシーズン史上' : '史上';
+  if (feat.occurrence === 1) return `${prefix}初`;
+  if (feat.type === 'combinedNoHitter') return `${prefix}${feat.occurrence}度目`;
+  return feat.occurrence === feat.playerCount
+    ? `${prefix}${feat.playerCount}人目`
+    : `${prefix}${feat.playerCount}人目（${feat.occurrence}度目）`;
+}
+
+/** The figure shown after an achievement's name: the value, or a feat's place in history. */
+export function achievementValueText(event: AchievementEvent): string {
+  if (event.kind === 'feat') return event.feat ? featOrdinalText(event.feat) : '';
+  return String(event.value);
+}
+
+// ---------------------------------------------------------------------------------------
+// One entry per record
+
+/** A record is one entry per player, metric, kind and year, however often it is extended;
+ * every other achievement is its own event. */
+function achievementKey(event: AchievementEvent): string {
+  return event.kind === 'seasonRecord' || event.kind === 'careerRecord'
+    ? `${event.kind}:${event.year}:${event.playerId}:${event.metricLabel}`
+    : event.id;
+}
+
+/**
+ * Adds a batch of detected achievements to the history. A record already in it is updated
+ * in place to the latest value and date, keeping the record it originally broke (従来の記録);
+ * duplicates already in the history (older saves appended every detection) are folded the
+ * same way. `added` holds only what is new, for notices and popularity.
+ */
+export function mergeAchievements(
+  history: readonly AchievementEvent[],
+  incoming: readonly AchievementEvent[] = [],
+): { history: AchievementEvent[]; added: AchievementEvent[] } {
+  const merged: AchievementEvent[] = [];
+  const index = new Map<string, number>();
+  const added: AchievementEvent[] = [];
+  const fold = (event: AchievementEvent, isNew: boolean) => {
+    const key = achievementKey(event);
+    const at = index.get(key);
+    if (at === undefined) {
+      index.set(key, merged.length);
+      merged.push(event);
+      if (isNew) added.push(event);
+      return;
+    }
+    const existing = merged[at]!;
+    if (existing.value === event.value && existing.date === event.date) return;
+    merged[at] = { ...existing, value: event.value, date: event.date };
+  };
+  for (const event of history) fold(event, false);
+  for (const event of incoming) fold(event, true);
+  return { history: merged, added };
+}
+
+/** One entry per record, for histories saved before records were merged. */
+export const dedupeAchievements = (events: readonly AchievementEvent[]): AchievementEvent[] =>
+  mergeAchievements(events).history;
+
+/** Moves this year's entries of one record kind to their holders' running totals while they
+ * still hold the record: once another player's total passes his, the entry keeps the mark
+ * he held, and the player who passed him has an entry of his own. */
+function refreshRecordEntries(
+  kind: 'seasonRecord' | 'careerRecord',
+  history: AchievementEvent[],
+  year: number,
+  stats: AccumulatedStats,
+  date: string,
+): AchievementEvent[] {
+  const leaders = new Map<string, MarkLeaders>();
+  let changed = false;
+  const next = history.map((event) => {
+    if (event.kind !== kind || event.year !== year) return event;
+    const definition = RECORD_METRICS.find((metric) => metric.label === event.metricLabel);
+    if (!definition) return event;
+    const value = metricValue(definition, stats[event.playerId]);
+    if (value <= event.value) return event;
+    const key = definition.key as string;
+    if (!leaders.has(key)) leaders.set(key, leadersOf(runningMarks(definition, stats)));
+    const rival = bestOtherThan(leaders.get(key)!, event.playerId);
+    if (rival && value <= rival.value) return event;
+    changed = true;
+    return { ...event, value, date };
+  });
+  return changed ? next : history;
+}
+
+/**
+ * A single-season record is detected the day it is broken; this keeps that year's entry at
+ * the player's running total, so the year's review shows how far he took it (as long as he
+ * still leads the season: completed seasons are behind him already).
+ */
+export const refreshSeasonRecordValues = (
+  history: AchievementEvent[],
+  year: number,
+  seasonStats: AccumulatedStats,
+  date: string,
+): AchievementEvent[] => refreshRecordEntries('seasonRecord', history, year, seasonStats, date);
+
+/** The same for this year's league career records, against everyone's career totals. */
+export const refreshCareerRecordValues = (
+  history: AchievementEvent[],
+  year: number,
+  careerStats: AccumulatedStats,
+  date: string,
+): AchievementEvent[] => refreshRecordEntries('careerRecord', history, year, careerStats, date);

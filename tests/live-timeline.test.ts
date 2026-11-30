@@ -8,6 +8,7 @@ import {
   generateSchedule,
   initTeams,
   resetRandom,
+  runsByEvent,
   simulateGame,
 } from '../src/engine';
 import type { AccumulatedStats, GamePlayLog, TeamKey } from '../src/engine';
@@ -72,6 +73,30 @@ test('a replay ends on the final score, with the line score adding up to it', ()
       assert.equal(last.line.home[index] ?? 0, runs.home, `home inning ${index + 1}`);
     }
   }
+});
+
+test('a play that changes the score names its runs, and the play-by-play agrees with the live viewer', () => {
+  let runsWithoutRbi = 0;
+  for (const { log } of playedLogs(150, 2026)) {
+    const runs = runsByEvent(log);
+    const plays = log.halves.flatMap((half, halfIndex) =>
+      half.events.flatMap((event, eventIndex) =>
+        'play' in event ? [{ play: event.play, runs: runs[halfIndex]![eventIndex]! }] : [],
+      ),
+    );
+    // The play-by-play's score badge and the live viewer read the same runs off each play.
+    assert.deepEqual(
+      plays.map((entry) => entry.runs),
+      buildLiveGame(log).frames.map((frame) => frame.runs),
+    );
+    for (const { play, runs: scored } of plays) {
+      if (scored <= 0) continue;
+      // A run on an error, a double play or a bases-loaded walk is named in the text too.
+      assert.match(play.desc, /\d点|ラン|本塁打/, play.desc);
+      runsWithoutRbi += Math.max(0, scored - play.rbi);
+    }
+  }
+  assert.ok(runsWithoutRbi > 0, '打点の付かない得点（失策・併殺の間）が検証されていること');
 });
 
 test('outs and bases follow the play, and every finished half-inning ends on three outs', () => {

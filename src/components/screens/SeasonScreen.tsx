@@ -210,6 +210,7 @@ export function SeasonScreen() {
               openTab('teamReport');
             }}
             onOpenYearReview={() => openTab('yearReview')}
+            onOpenGameResults={() => openTab('gameResults')}
           />
         )}
         {activeTab === 'yearReview' && <YearReviewTab />}

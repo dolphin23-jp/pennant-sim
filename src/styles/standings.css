@@ -87,3 +87,10 @@
     inset 3px 0 0 var(--color-accent),
     inset 0 0 0 9999px color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
+
+.standings-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}

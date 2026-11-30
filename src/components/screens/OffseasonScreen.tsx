@@ -1,11 +1,10 @@
 import { ExtraBanner } from '../newspaper/ExtraBanner';
 import { retirePlayers } from '../../engine/offseason';
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { FOREIGN_PLAYER_BALANCE, TINFO } from '../../data';
 import {
-  calcOVR,
   calcInterleagueStandings,
   canAffordSalary,
   countForeignPlayers,
@@ -14,8 +13,7 @@ import {
   draftOrderFromStandings,
   finalizeCpuRosters,
   financeOf,
-  genForeignMarket,
-  openOffseason,
+  isForeignPlayer,
   renewContracts,
   settleFreeAgency,
   signFreeAgent,
@@ -24,162 +22,98 @@ import {
 } from '../../engine';
 import type { Player, TeamKey, Teams } from '../../engine';
 import { useGameState } from '../../state/gameState';
+import { createFreeAgencyNotices } from '../../state/notices';
 import {
-  createForeignLifecycleNotices,
-  createFreeAgencyNotices,
-  createOffseasonDevelopmentNotices,
-} from '../../state/notices';
+  openOffseasonProgress,
+  type DraftProgressSnapshot,
+  type OffseasonProgress,
+} from '../../state/offseasonProgress';
+import {
+  askText,
+  departedPlayers,
+  replacePlayerInList,
+  replacePlayerInTeams,
+  retirementCandidates,
+} from '../../state/offseasonView';
 import { seasonOutcome } from '../../state/runtime';
-import type { Notice } from '../../state/storage';
-import { applyTrade, generateTradeOffers } from '../../state/offseason';
 import {
-  BackToTitleButton,
-  Button,
-  Card,
-  EmptyState,
-  NewGameButton,
-  PageShell,
-  SectionTitle,
-} from '../ui';
-import { PlayerStatusBadges } from '../widgets/PlayerStatusBadges';
+  applyTrade,
+  generateTradeOffers,
+  releaseForeignPlayer,
+  remainingTradeOffers,
+  type TradeOffer,
+} from '../../state/offseason';
+import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
 import { TradeScreen } from './TradeScreen';
+import { GrowthStep } from './offseason/GrowthStep';
+import { OffseasonHero, type OffseasonPhase } from './offseason/OffseasonHero';
+import { usePublishOffseasonWorkspace } from './offseason/offseasonWorkspace';
+import { RetirementStep } from './offseason/RetirementStep';
+import { SigningToast, type SigningToastMessage } from './offseason/SigningToast';
 
-type OffseasonPhase = 'growth' | 'retire' | 'fa' | 'foreign' | 'trade' | 'draft';
 type GameStateValue = ReturnType<typeof useGameState>;
-
-const OFFSEASON_STEPS: Array<{ id: OffseasonPhase; label: string }> = [
-  { id: 'growth', label: '成長' },
-  { id: 'retire', label: '引退' },
-  { id: 'fa', label: 'FA' },
-  { id: 'foreign', label: '外国人' },
-  { id: 'trade', label: 'トレード' },
-  { id: 'draft', label: 'ドラフト' },
-];
-
-function OffseasonStepper({ phase }: { phase: OffseasonPhase }) {
-  const currentIndex = OFFSEASON_STEPS.findIndex((step) => step.id === phase);
-  return (
-    <ol
-      aria-label="オフシーズンの進行状況"
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 4,
-        margin: '10px 0 0',
-        padding: 0,
-        listStyle: 'none',
-      }}
-    >
-      {OFFSEASON_STEPS.map((step, index) => {
-        const state =
-          index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'upcoming';
-        return (
-          <li key={step.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span
-              aria-current={state === 'current' ? 'step' : undefined}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '5px 10px',
-                border: `1px solid ${
-                  state === 'current'
-                    ? 'var(--color-accent)'
-                    : state === 'done'
-                      ? 'var(--color-success)'
-                      : 'var(--color-border)'
-                }`,
-                borderRadius: 999,
-                background: state === 'current' ? 'var(--color-accent-soft)' : 'transparent',
-                color:
-                  state === 'current'
-                    ? 'var(--color-accent)'
-                    : state === 'done'
-                      ? 'var(--color-success)'
-                      : 'var(--color-text-faint)',
-                fontSize: 12,
-                fontWeight: 800,
-              }}
-            >
-              {state === 'done' ? (
-                <span aria-hidden="true">✓</span>
-              ) : (
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 2,
-                    background:
-                      state === 'current' ? 'var(--color-leader)' : 'var(--color-border-strong)',
-                    boxShadow:
-                      state === 'current'
-                        ? '0 0 5px 1px color-mix(in srgb, var(--color-leader) 55%, transparent)'
-                        : undefined,
-                  }}
-                />
-              )}
-              {step.label}
-            </span>
-            {index < OFFSEASON_STEPS.length - 1 && (
-              <span
-                aria-hidden="true"
-                style={{ color: 'var(--color-border-strong)', fontSize: 11 }}
-              >
-                →
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
 
 export function OffseasonScreen() {
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
-  return <OffseasonContent game={game} initialTeams={game.teams} playerTeam={game.playerTeam} />;
+  return (
+    <OffseasonContent
+      game={game}
+      initialTeams={game.teams}
+      playerTeam={game.playerTeam}
+      resume={game.offseason?.year === game.season.year ? game.offseason : null}
+    />
+  );
+}
+
+/** The toast after a signing: the contract, and the player a 人的補償 takes away. */
+function signingMessage(player: Player, playerTeam: TeamKey, lost: Player[]): SigningToastMessage {
+  const resigned = player.faFrom === playerTeam;
+  const terms = askText(player);
+  const compensation = lost[0];
+  return {
+    id: `${player.id}:${Date.now()}`,
+    text: `${player.name}と${resigned ? '再契約' : '契約'}しました${terms ? `（${terms}）` : ''}。`,
+    detail:
+      compensation && player.faFrom
+        ? `人的補償で${compensation.name}が${TINFO[player.faFrom].ab}へ移籍します。`
+        : undefined,
+  };
 }
 
 function OffseasonContent({
   game,
   initialTeams,
   playerTeam,
+  resume,
 }: {
   game: GameStateValue;
   initialTeams: Teams;
   playerTeam: TeamKey;
+  /** This winter's saved progress, resumed as it was; null opens the winter. */
+  resume: OffseasonProgress | null;
 }) {
-  const [phase, setPhase] = useState<OffseasonPhase>('growth');
   const [outcome] = useState(() => seasonOutcome(game));
-  const [preparation] = useState(() => {
-    const events: NarrativeEvent[] = [];
-    const context: NarrativeEventContext = {
-      year: game.season.year,
-      date: `${game.season.year}年オフ`,
-      emit: (e) => events.push(e),
-    };
-    const opened = openOffseason(
-      initialTeams,
-      {
+  // The winter opens once (growth, markets, offers) and is saved from then on, so a reload
+  // or a trip to the title resumes it instead of drawing a new one.
+  const [initial] = useState<OffseasonProgress>(
+    () =>
+      resume ??
+      openOffseasonProgress({
+        teams: initialTeams,
         year: game.season.year,
         seasonStats: game.leagueAccumulated,
         outcome,
-        userTeam: playerTeam,
+        playerTeam,
         overseas: game.overseasPlayers,
-      },
-      context,
-    );
-    return { opened, events };
-  });
-  const { opened } = preparation;
-  const { foreignReview, growth: growthResult } = opened;
-  const [pendingEvents, setPendingEvents] = useState<NarrativeEvent[]>(preparation.events);
-  const [retired, setRetired] = useState<Player[]>([]);
+      }),
+  );
+  const { opening } = initial;
+  const [phase, setPhase] = useState<OffseasonPhase>(initial.phase);
+  const [pendingEvents, setPendingEvents] = useState<NarrativeEvent[]>(initial.events);
+  const [retired, setRetired] = useState<Player[]>(initial.retired);
   // Collect facts alongside the staged roster; publish only at offseason completion.
   const capture = <T,>(operation: (context: NarrativeEventContext) => T, scope?: string): T => {
     const events: NarrativeEvent[] = [];
@@ -192,68 +126,102 @@ function OffseasonContent({
     setPendingEvents((current) => [...current, ...events]);
     return value;
   };
-  const [foreignNotices] = useState<Notice[]>(() => [
-    ...createForeignLifecycleNotices(foreignReview.events, playerTeam, game.season.year),
-    ...createFreeAgencyNotices(preparation.events, playerTeam, game.season.year),
-  ]);
-  const [developmentNotices] = useState(() => [
-    ...createOffseasonDevelopmentNotices(
-      foreignReview.teams[playerTeam],
-      growthResult.teams[playerTeam],
-      growthResult.awakeEvents,
-      playerTeam,
-      game.season.year,
-    ),
-    ...foreignNotices,
-  ]);
-  const [workTeams, setWorkTeams] = useState<Teams>(opened.teams);
-  const [faMarket, setFaMarket] = useState<Player[]>(opened.freeAgentMarket);
+  const developmentNotices = opening.developmentNotices;
+  const [workTeams, setWorkTeams] = useState<Teams>(initial.teams);
+  const [faMarket, setFaMarket] = useState<Player[]>(initial.faMarket);
   // Players in MLB after this winter: those who stayed, plus returnees nobody signed.
-  const [overseas, setOverseas] = useState<Player[]>(opened.overseas);
-  const [foreignMarket, setForeignMarket] = useState<Player[]>(() =>
-    genForeignMarket(game.season.year + 1),
-  );
+  const [overseas, setOverseas] = useState<Player[]>(initial.overseas);
+  const [foreignMarket, setForeignMarket] = useState<Player[]>(initial.foreignMarket);
   const [retireIds, setRetireIds] = useState<string[]>([]);
-  const [tradeBatch, setTradeBatch] = useState(0);
-  const [tradeOffers, setTradeOffers] = useState(() =>
-    generateTradeOffers(opened.teams, playerTeam),
-  );
+  const [signed, setSigned] = useState<{ fa: Player[]; foreign: Player[] }>(initial.signed);
+  const [toast, setToast] = useState<SigningToastMessage | null>(null);
+  // Foreign players the user let go (自由契約) on the foreign step.
+  const [released, setReleased] = useState<Player[]>(initial.released);
+  // The winter's trade offers, asked for once when the trade step opens: the open ones,
+  // the ones made, and the ones a made trade called off. Nothing new comes in.
+  const [trades, setTrades] = useState<OffseasonProgress['trades']>(initial.trades);
+  const [draft, setDraft] = useState<DraftProgressSnapshot | null>(initial.draft);
 
-  // Offseason progress (growth, retirements, FA/foreign signings, trades, the
-  // draft) only becomes part of the save when completeOffseason runs at the very
-  // end — closing or reloading mid-offseason discards all of it, so warn for as
-  // long as this screen is mounted.
+  // Every step reaches the save: the winter so far, its markets and offers, the draft.
+  const { saveOffseasonProgress } = game;
+  const year = game.season.year;
   useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    saveOffseasonProgress({
+      year,
+      phase,
+      opening,
+      teams: workTeams,
+      faMarket,
+      foreignMarket,
+      overseas,
+      retired,
+      events: pendingEvents,
+      signed,
+      trades,
+      released,
+      draft,
+    });
+  }, [
+    saveOffseasonProgress,
+    year,
+    phase,
+    opening,
+    workTeams,
+    faMarket,
+    foreignMarket,
+    overseas,
+    retired,
+    pendingEvents,
+    signed,
+    trades,
+    released,
+    draft,
+  ]);
+
+  // Edits made in the player detail while the offseason is open (コンバート練習, debug
+  // edits) belong to the offseason's rosters, which replace the season's at completion.
+  const updateWorkPlayer = useCallback((updated: Player) => {
+    setWorkTeams((current) => replacePlayerInTeams(current, updated));
+    setFaMarket((current) => replacePlayerInList(current, updated));
+    setForeignMarket((current) => replacePlayerInList(current, updated));
   }, []);
+  const workspace = useMemo(
+    () => ({
+      teams: workTeams,
+      markets: [faMarket, foreignMarket],
+      updatePlayer: updateWorkPlayer,
+    }),
+    [workTeams, faMarket, foreignMarket, updateWorkPlayer],
+  );
+  usePublishOffseasonWorkspace(workspace);
 
   const teamInfo = TINFO[playerTeam];
-  const grownPlayerById = useMemo(
+  // The club's players as the winter found them (growth notices can name a player who
+  // has since declared FA), with the current version of everyone still on the roster.
+  const ownPlayers = useMemo(
     () =>
       new Map(
         [
-          ...growthResult.teams[playerTeam].fielders,
-          ...growthResult.teams[playerTeam].pitchers,
+          ...opening.growthPlayers,
+          ...workTeams[playerTeam].fielders,
+          ...workTeams[playerTeam].pitchers,
         ].map((player) => [player.id, player]),
       ),
-    [growthResult.teams, playerTeam],
+    [opening.growthPlayers, workTeams, playerTeam],
+  );
+  const beforeWinter = useMemo(
+    () =>
+      new Map(
+        [...initialTeams[playerTeam].fielders, ...initialTeams[playerTeam].pitchers].map(
+          (player) => [player.id, player],
+        ),
+      ),
+    [initialTeams, playerTeam],
   );
   const growthSummary = developmentNotices.filter((notice) => notice.kind === 'growth');
   const awakeningSummary = developmentNotices.filter((notice) => notice.kind === 'awakening');
-  const retirementCandidates = useMemo(
-    () =>
-      [...workTeams[playerTeam].pitchers, ...workTeams[playerTeam].fielders]
-        .filter((player) => player.age >= 35)
-        .sort(
-          (first, second) =>
-            calcOVR(first, first.pos) - first.age - (calcOVR(second, second.pos) - second.age),
-        )
-        .slice(0, 10),
+  const candidates = useMemo(
+    () => retirementCandidates(workTeams[playerTeam]),
     [playerTeam, workTeams],
   );
 
@@ -266,17 +234,66 @@ function OffseasonContent({
 
   const unaffordable = (player: Player): string | null =>
     canAffordSalary(workTeams[playerTeam], player.ask ?? 0) ? null : '予算が足りません';
+  const foreignFull =
+    countForeignPlayers(workTeams[playerTeam]) >= FOREIGN_PLAYER_BALANCE.registeredLimit;
   const signMarketFreeAgent = (player: Player) => {
     if (unaffordable(player)) return;
-    setWorkTeams(capture((context) => signFreeAgent(workTeams, playerTeam, player, context)));
+    const next = capture((context) => signFreeAgent(workTeams, playerTeam, player, context));
+    // The engine hands the rosters back untouched when he cannot join.
+    if (next === workTeams) return;
+    const lost = departedPlayers(workTeams[playerTeam], next[playerTeam]);
+    setWorkTeams(next);
     setFaMarket((market) => market.filter((candidate) => candidate.id !== player.id));
+    setSigned((current) => ({ ...current, fa: [...current.fa, player] }));
+    setToast(signingMessage(player, playerTeam, lost));
   };
   const signForeignPlayer = (player: Player) => {
-    if (countForeignPlayers(workTeams[playerTeam]) >= FOREIGN_PLAYER_BALANCE.registeredLimit)
-      return;
-    if (unaffordable(player)) return;
-    setWorkTeams(capture((context) => signPlayerToTeam(workTeams, playerTeam, player, context)));
+    if (foreignFull || unaffordable(player)) return;
+    const next = capture((context) => signPlayerToTeam(workTeams, playerTeam, player, context));
+    if (next === workTeams) return;
+    setWorkTeams(next);
     setForeignMarket((market) => market.filter((candidate) => candidate.id !== player.id));
+    setSigned((current) => ({ ...current, foreign: [...current.foreign, player] }));
+    setToast(signingMessage(player, playerTeam, []));
+  };
+  const ownForeignPlayers = [
+    ...workTeams[playerTeam].pitchers,
+    ...workTeams[playerTeam].fielders,
+  ].filter(isForeignPlayer);
+  const releaseForeign = (player: Player) => {
+    const result = capture((context) =>
+      releaseForeignPlayer(workTeams, playerTeam, player.id, context),
+    );
+    if (!result.released) return;
+    setWorkTeams(result.teams);
+    setReleased((current) => [...current, player]);
+    // A player signed this winter and let go again is no longer one of the signings.
+    setSigned((current) => ({
+      ...current,
+      foreign: current.foreign.filter((candidate) => candidate.id !== player.id),
+    }));
+    setToast({
+      id: `release:${player.id}`,
+      text: `${player.name}を自由契約にしました。`,
+      detail: `外国人登録 ${countForeignPlayers(result.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
+    });
+  };
+  const acceptTrade = (offer: TradeOffer) => {
+    const next = capture((context) => applyTrade(workTeams, playerTeam, offer, context));
+    const others = trades.open.filter((candidate) => candidate.id !== offer.id);
+    // A stale offer (its players already moved) is dropped without a trade.
+    const accepted = next === workTeams ? trades.accepted : [...trades.accepted, offer];
+    const open = remainingTradeOffers(next, playerTeam, others);
+    setWorkTeams(next);
+    setTrades({
+      open,
+      accepted,
+      withdrawn: [
+        ...trades.withdrawn,
+        ...(next === workTeams ? [offer] : []),
+        ...others.filter((candidate) => !open.includes(candidate)),
+      ],
+    });
   };
   const finances = {
     payroll: teamPayroll(workTeams[playerTeam]),
@@ -285,205 +302,63 @@ function OffseasonContent({
 
   return (
     <PageShell>
-      <div style={{ marginBottom: 12 }}>
+      <div className="offseason-banner">
         <ExtraBanner />
       </div>
-      <header style={{ marginBottom: 16 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <h1 style={{ margin: 0 }}>{game.season.year}年オフシーズン</h1>
-          <NewGameButton onStartNewGame={game.startNewGame} />
-          <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
-        </div>
-        <OffseasonStepper phase={phase} />
-      </header>
+      <OffseasonHero
+        year={game.season.year}
+        phase={phase}
+        onStartNewGame={game.startNewGame}
+        onGoToTitle={() => game.setScreen('welcome')}
+        atRisk={game.progressAtRisk}
+      />
 
       {phase === 'growth' && (
-        <div>
-          <Card style={{ marginBottom: 12 }}>
-            <SectionTitle>主な成長</SectionTitle>
-            <div style={{ color: 'var(--color-text-muted)', fontSize: 11, marginBottom: 8 }}>
-              OVRが3以上変動した選手を最大10名表示します。この内容は翌季の通知にも保存されます。
-            </div>
-            {growthSummary.length ? (
-              <div style={{ display: 'grid', gap: 7 }}>
-                {growthSummary.map((notice) => {
-                  const player = notice.playerId ? grownPlayerById.get(notice.playerId) : null;
-                  return (
-                    <article
-                      key={notice.id}
-                      style={{
-                        padding: '9px 10px',
-                        border: '1px solid var(--color-border)',
-                        borderLeft: `4px solid ${notice.tone === 'warn' ? 'var(--color-warning)' : 'var(--color-success)'}`,
-                        borderRadius: 9,
-                        background: 'var(--color-surface-raised)',
-                      }}
-                    >
-                      {player ? (
-                        <button
-                          type="button"
-                          className="roster-player-button"
-                          aria-label={`${notice.title}。${player.name}の詳細を表示`}
-                          onClick={() => game.selectPlayer(player)}
-                        >
-                          {notice.title}
-                        </button>
-                      ) : (
-                        <strong>{notice.title}</strong>
-                      )}
-                      <div
-                        style={{
-                          marginTop: 4,
-                          color: 'var(--color-text-muted)',
-                          fontSize: 11,
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        {notice.body}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState>大きな能力変動はありません。</EmptyState>
-            )}
-          </Card>
-          <Card style={{ marginBottom: 12 }}>
-            <SectionTitle>覚醒イベント</SectionTitle>
-            {awakeningSummary.length ? (
-              <div style={{ display: 'grid', gap: 7 }}>
-                {awakeningSummary.map((notice) => {
-                  const player = notice.playerId ? grownPlayerById.get(notice.playerId) : null;
-                  return (
-                    <article
-                      key={notice.id}
-                      style={{
-                        padding: '9px 10px',
-                        border: '1px solid var(--color-border)',
-                        borderLeft: '4px solid var(--color-growth)',
-                        borderRadius: 9,
-                        background:
-                          'color-mix(in srgb, var(--color-growth) 8%, var(--color-surface-raised))',
-                      }}
-                    >
-                      {player ? (
-                        <button
-                          type="button"
-                          className="roster-player-button"
-                          aria-label={`${notice.title}。${player.name}の詳細を表示`}
-                          onClick={() => game.selectPlayer(player)}
-                        >
-                          {notice.title}
-                        </button>
-                      ) : (
-                        <strong>{notice.title}</strong>
-                      )}
-                      <div
-                        style={{
-                          marginTop: 4,
-                          color: 'var(--color-text-muted)',
-                          fontSize: 11,
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        {notice.body}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState>覚醒イベントはありません。</EmptyState>
-            )}
-          </Card>
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Button onClick={() => setPhase('retire')} color={teamInfo.c}>
-              引退管理へ
-            </Button>
-          </div>
-        </div>
+        <GrowthStep
+          growth={growthSummary}
+          awakenings={awakeningSummary}
+          players={ownPlayers}
+          onSelectPlayer={game.selectPlayer}
+          onNext={() => setPhase('retire')}
+          accent={teamInfo.c}
+        />
       )}
 
       {phase === 'retire' && (
-        <div>
-          <Card style={{ marginBottom: 12 }}>
-            <SectionTitle>引退管理</SectionTitle>
-            {!retirementCandidates.length ? (
-              <EmptyState>引退検討対象はいません。</EmptyState>
-            ) : (
-              retirementCandidates.map((player) => {
-                const selected = retireIds.includes(player.id);
-                return (
-                  <label
-                    key={player.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 0',
-                      borderTop: '1px solid var(--color-border)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() =>
-                        setRetireIds((current) =>
-                          selected
-                            ? current.filter((playerId) => playerId !== player.id)
-                            : [...current, player.id],
-                        )
-                      }
-                    />
-                    <span
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      {player.name} / {player.age}歳
-                      <PlayerStatusBadges player={player} compact />
-                    </span>
-                    <strong>OVR {calcOVR(player, player.pos)}</strong>
-                  </label>
-                );
-              })
-            )}
-          </Card>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <Button onClick={() => setPhase('growth')} color="var(--color-surface-muted)">
-              戻る
-            </Button>
-            <Button onClick={completeRetirements} color={teamInfo.c}>
-              FA市場へ
-            </Button>
-          </div>
-        </div>
+        <RetirementStep
+          candidates={candidates}
+          previous={beforeWinter}
+          accumulated={game.leagueAccumulated}
+          selectedIds={retireIds}
+          onToggle={(playerId) =>
+            setRetireIds((current) =>
+              current.includes(playerId)
+                ? current.filter((id) => id !== playerId)
+                : [...current, playerId],
+            )
+          }
+          onSelectPlayer={game.selectPlayer}
+          onBack={() => setPhase('growth')}
+          onConfirm={completeRetirements}
+          accent={teamInfo.c}
+        />
       )}
 
       {phase === 'fa' && (
         <MarketScreen
+          kind="fa"
           title="FA市場"
           subtitle="FA宣言した選手と自由契約の選手です。提示額（年俸×年数）で獲得できます。自球団から宣言した選手は、ここで再契約しなければ他球団と交渉します。Aランク・Bランクの選手を他球団から獲得すると、人的補償で1人が移籍することがあります。"
           players={faMarket}
+          teams={workTeams}
           accent={teamInfo.c}
           playerTeam={playerTeam}
           finances={finances}
+          signed={signed.fa}
           unavailableReason={unaffordable}
           onSign={signMarketFreeAgent}
+          onSelectPlayer={game.selectPlayer}
+          nextLabel={signed.fa.length ? '次へ（外国人補強）' : 'スキップして次へ'}
           onNext={() => {
             const result = capture((context) =>
               settleFreeAgency(workTeams, faMarket, { excludedTeam: playerTeam, outcome }, context),
@@ -491,6 +366,7 @@ function OffseasonContent({
             setWorkTeams(result.teams);
             setFaMarket(result.remaining);
             setOverseas((current) => [...current, ...result.unsignedReturnees]);
+            setToast(null);
             setPhase('foreign');
           }}
         />
@@ -498,18 +374,26 @@ function OffseasonContent({
 
       {phase === 'foreign' && (
         <MarketScreen
+          kind="foreign"
           title="外国人補強"
           subtitle="外国人候補です。長打力や救援の即戦力が多い市場です。"
           players={foreignMarket}
+          teams={workTeams}
           accent={teamInfo.c}
           playerTeam={playerTeam}
           finances={finances}
+          foreignRoster={{
+            count: countForeignPlayers(workTeams[playerTeam]),
+            limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
+          }}
+          ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
+          signed={signed.foreign}
           unavailableReason={unaffordable}
           onSign={signForeignPlayer}
-          signDisabled={
-            countForeignPlayers(workTeams[playerTeam]) >= FOREIGN_PLAYER_BALANCE.registeredLimit
-          }
+          onSelectPlayer={game.selectPlayer}
+          signDisabled={foreignFull}
           signDisabledReason={`外国人登録枠（${FOREIGN_PLAYER_BALANCE.registeredLimit}人）が満員です`}
+          nextLabel={signed.foreign.length ? '次へ（トレード）' : 'スキップして次へ'}
           onNext={() => {
             const result = capture((context) =>
               cpuAutoSignMarketRounds(
@@ -528,7 +412,12 @@ function OffseasonContent({
             );
             setWorkTeams(traded);
             setForeignMarket(result.remaining);
-            setTradeOffers(generateTradeOffers(traded, playerTeam));
+            setTrades({
+              open: generateTradeOffers(traded, playerTeam, { outcome }),
+              accepted: [],
+              withdrawn: [],
+            });
+            setToast(null);
             setPhase('trade');
           }}
         />
@@ -536,14 +425,14 @@ function OffseasonContent({
 
       {phase === 'trade' && (
         <TradeScreen
-          offers={tradeOffers}
+          offers={trades.open}
+          accepted={trades.accepted}
+          withdrawn={trades.withdrawn}
+          team={workTeams[playerTeam]}
           playerTeam={playerTeam}
-          onAccept={(offer) => {
-            const next = capture((context) => applyTrade(workTeams, playerTeam, offer, context));
-            setWorkTeams(next);
-            setTradeBatch(tradeBatch + 1);
-            setTradeOffers(generateTradeOffers(next, playerTeam, `accepted-${tradeBatch + 1}`));
-          }}
+          finances={finances}
+          onSelectPlayer={game.selectPlayer}
+          onAccept={acceptTrade}
           onSkip={() => {
             setWorkTeams(
               capture(
@@ -565,6 +454,9 @@ function OffseasonContent({
             calcInterleagueStandings(game.season.schedule),
           )}
           narrativeYear={game.season.year}
+          onSelectPlayer={game.selectPlayer}
+          resume={draft}
+          onProgress={setDraft}
           onComplete={(draftedTeams, _picks, draftEvents) => {
             const events = [...pendingEvents, ...draftEvents];
             const finalized = finalizeCpuRosters(
@@ -577,16 +469,12 @@ function OffseasonContent({
               },
             );
             // Everyone who left a roster this winter keeps a place in the record books.
-            const departed = [
-              ...foreignReview.exits,
-              ...opened.mlb.exits,
-              ...opened.prepared.exits,
-              ...finalized.exits,
-            ].map((exit) => exit.player);
+            const departed = [...opening.exits, ...finalized.exits.map((exit) => exit.player)];
             const offseasonNotices = [
               ...developmentNotices,
+              // The opening's own FA facts were announced with the development notices.
               ...createFreeAgencyNotices(
-                events.filter((event) => !preparation.events.includes(event)),
+                events.slice(opening.eventCount),
                 playerTeam,
                 game.season.year,
               ),
@@ -595,12 +483,13 @@ function OffseasonContent({
               renewContracts(finalized.teams, game.leagueAccumulated),
               offseasonNotices,
               events,
-              [...retired, ...departed],
+              [...retired, ...released, ...departed],
               overseas,
             );
           }}
         />
       )}
+      <SigningToast message={toast} onDismiss={() => setToast(null)} />
     </PageShell>
   );
 }

@@ -15,6 +15,7 @@ import {
   type LineupSlot,
 } from '../../widgets/FieldDiagram';
 import { PositionPickerSheet } from '../../widgets/PositionPickerSheet';
+import { TacticsCard } from '../../widgets/TacticsCard';
 
 interface EditorState {
   assignments: LineupAssignments;
@@ -308,30 +309,26 @@ function LineupEditor({
 
   const applyRecommended = () => {
     const next = createEditorState(recommendedLineup(team), team.fielders);
-    setEditor(next);
     setArmedBenchId(null);
+    if (editorSignature(next) === signature) {
+      setStatus('現在のオーダーはAIおすすめと同じです。');
+      return;
+    }
+    setEditor(next);
     setStatus('AIおすすめを反映しました。保存するまで確定しません。');
   };
 
   return (
     <div className="stack">
       <Card ariaLabel="オーダー編成の操作">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
+        <div className="editor-toolbar">
           <div>
             <SectionTitle>オーダー編集</SectionTitle>
-            <div style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
-              守備位置はタップまたはグリップのドラッグ、打順はドラッグまたは矢印、ベンチ選手はタップしてから配置先をタップで変更します。
+            <div className="editor-toolbar__lead">
+              守備位置はタップまたはグリップのドラッグ、打順はドラッグまたは矢印で変更します。控えの選手は「配置する」から入れる位置を選べます。
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="editor-toolbar__actions">
             <Button
               onClick={applyRecommended}
               color="var(--color-surface-muted)"
@@ -357,30 +354,19 @@ function LineupEditor({
           </div>
         </div>
         <div
-          className="inline-status"
+          className={`inline-status editor-status${dirty ? ' editor-status--dirty' : ''}`}
           role="status"
           aria-live="polite"
-          style={{
-            marginTop: 10,
-            color: dirty ? 'var(--color-warning)' : 'var(--color-text-muted)',
-          }}
         >
           {armedPlayer
-            ? `${armedPlayer.name}を配置する守備位置をタップしてください。`
+            ? `${armedPlayer.name}の配置先を、控えのカードか守備位置図から選んでください。`
             : !complete
               ? '9つの枠すべてに異なる選手を配置してください。'
               : status || (dirty ? '未保存の変更があります。' : '保存済みです。')}
         </div>
       </Card>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,320px),1fr))',
-          gap: 12,
-          alignItems: 'start',
-        }}
-      >
+      <div className="lineup-columns">
         <FieldDiagram
           assignments={editor.assignments}
           selectedSlot={selectedSlot}
@@ -402,7 +388,16 @@ function LineupEditor({
         players={benchPlayers}
         accumulated={accumulated}
         armedPlayerId={armedBenchId}
+        assignments={editor.assignments}
         onToggleArm={toggleArmBench}
+        onPlace={(slot) => {
+          if (!armedPlayer) return;
+          assignPlayer(slot, armedPlayer);
+          setArmedBenchId(null);
+          setStatus(
+            `${armedPlayer.name}を${slot === 'extra' ? 'DH' : slot}に入れました。変更はまだ保存されていません。`,
+          );
+        }}
         onSelectPlayer={onSelectPlayer}
       />
 
@@ -423,13 +418,16 @@ export function LineupTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): vo
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
   return (
-    <LineupEditor
-      team={game.teams[game.playerTeam]}
-      lineup={game.lineup}
-      accumulated={game.accumulated}
-      onCommit={game.setLineup}
-      onSelectPlayer={game.selectPlayer}
-      onDirtyChange={onDirtyChange}
-    />
+    <div className="stack">
+      <LineupEditor
+        team={game.teams[game.playerTeam]}
+        lineup={game.lineup}
+        accumulated={game.accumulated}
+        onCommit={game.setLineup}
+        onSelectPlayer={game.selectPlayer}
+        onDirtyChange={onDirtyChange}
+      />
+      <TacticsCard scope="offense" />
+    </div>
   );
 }

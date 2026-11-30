@@ -162,14 +162,15 @@
   font-weight: 800;
 }
 
+/* Text mixed toward --color-text stays legible on its own tint in either theme. */
 .race-card__goal-status--on {
   background: color-mix(in srgb, var(--color-success) 16%, transparent);
-  color: var(--color-success);
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
 }
 
 .race-card__goal-status--off {
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
-  color: var(--color-warning);
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
 }
 
 .race-card__trust {
@@ -317,4 +318,548 @@
 .player-modal__ticket--pressure {
   border-color: color-mix(in srgb, var(--color-warning) 60%, var(--color-border));
   color: var(--color-warning);
+}
+
+/* Field diagram (widgets/FieldDiagram.tsx). The diagram is a size container: slot cards
+   are a quarter of its width (二塁手 and 遊撃手 sit 26% apart) and the field's height grows
+   with it, so the cards never overlap. Narrow diagrams (phones, the two-column tablet
+   layout) use a compact card without the 適性 line. --slot-border and --slot-bg come
+   from the aptitude tone and selection state, set inline. */
+.field-diagram {
+  container-type: inline-size;
+}
+
+.field-diagram__field {
+  position: relative;
+  width: min(100%, 620px);
+  height: 540px;
+  margin: 4px auto 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse 90% 55% at 50% 0%, var(--field-sky), transparent 60%),
+    linear-gradient(
+      175deg,
+      var(--field-turf-1) 0%,
+      var(--field-turf-2) 55%,
+      var(--field-turf-3) 100%
+    );
+}
+
+.field-diagram__turf {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.field-diagram__spot {
+  position: absolute;
+  top: var(--spot-top);
+  left: var(--spot-left);
+  transform: translate(-50%, -50%);
+}
+
+.field-diagram__extra {
+  display: grid;
+  justify-items: center;
+}
+
+.field-diagram__note {
+  margin-top: 6px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.field-slot {
+  position: relative;
+  width: min(25cqw, 126px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.field-slot--dragging {
+  opacity: 0.58;
+}
+
+.field-slot--drop {
+  transform: scale(1.035);
+}
+
+.field-slot__card {
+  display: block;
+  width: 100%;
+  min-height: 70px;
+  padding: 7px 32px 7px 8px;
+  border: 1px solid var(--slot-border, var(--color-border-strong));
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--slot-bg, var(--color-surface-raised));
+  box-shadow: 0 5px 14px rgb(0 0 0 / 22%);
+  cursor: pointer;
+}
+
+.field-slot--armed .field-slot__card {
+  border-style: dashed;
+}
+
+.field-slot__card[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--color-accent),
+    0 5px 14px rgb(0 0 0 / 22%);
+}
+
+.field-slot--drop .field-slot__card {
+  box-shadow:
+    0 0 0 3px var(--color-accent),
+    0 8px 18px rgb(0 0 0 / 28%);
+}
+
+.field-slot__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.field-slot__card[aria-pressed='true'] .field-slot__label {
+  color: var(--color-accent);
+}
+
+.field-slot__farm {
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
+  font-size: var(--text-2xs);
+}
+
+.field-slot__name {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field-slot__ovr {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+
+.field-slot__base {
+  color: var(--color-text-faint);
+}
+
+.field-slot__apt {
+  display: block;
+}
+
+.field-slot__apt strong {
+  color: var(--slot-apt-color, inherit);
+}
+
+.field-slot__handle {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  cursor: grab;
+  touch-action: none;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.field-slot--dragging .field-slot__handle {
+  color: var(--color-accent);
+  cursor: grabbing;
+}
+
+@container (max-width: 440px) {
+  .field-diagram__field {
+    height: clamp(440px, 140cqw, 500px);
+  }
+
+  .field-slot__card {
+    min-height: 0;
+    padding: 5px 6px;
+  }
+
+  .field-slot__name {
+    margin-top: 2px;
+    font-size: var(--text-md);
+  }
+
+  .field-slot__ovr {
+    margin-top: 1px;
+  }
+
+  .field-slot__apt {
+    display: none;
+  }
+
+  /* The grip rides on the card's top edge, so the name gets the full width and the grip
+     stays clear of the card beside it (二塁手 and 遊撃手 sit close together). */
+  .field-slot__handle {
+    top: -11px;
+    right: 6px;
+    border-radius: 999px;
+    font-size: 14px;
+  }
+}
+
+/* Position picker sheet (widgets/PositionPickerSheet.tsx). Each row is the player, then
+   three figures; on phones the player takes the first line and the figures share the
+   second. --picker-border and --picker-bg come from the aptitude tone, set inline. */
+.position-picker {
+  max-width: 760px;
+}
+
+.position-picker__list {
+  display: grid;
+  gap: 8px;
+}
+
+.position-picker__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(64px, 0.7fr));
+  align-items: center;
+  gap: 8px;
+  min-height: 66px;
+  padding: 9px 10px;
+  border: 1px solid var(--picker-border, var(--color-border));
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--picker-bg, var(--color-surface-raised));
+  text-align: left;
+  cursor: pointer;
+}
+
+.position-picker__row--current {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.position-picker__row:disabled {
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.position-picker__who {
+  min-width: 0;
+}
+
+.position-picker__name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.position-picker__sub {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.position-picker__badges {
+  display: block;
+  margin-top: 3px;
+}
+
+.position-picker__metric {
+  text-align: center;
+}
+
+.position-picker__metric-label {
+  display: block;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.position-picker__base {
+  color: var(--color-text-faint);
+}
+
+.position-picker__aptitude {
+  color: var(--picker-apt-color, inherit);
+}
+
+@media (max-width: 520px) {
+  .position-picker__row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 6px;
+  }
+
+  .position-picker__who {
+    grid-column: 1 / -1;
+  }
+}
+
+/* AgePositionFilterBar: candidate filters in the lineup and rotation editors. */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.filter-bar__count {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+/* TeamFormationOverview (球団情報): batting order, rotation and bullpen lists. */
+.formation-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.formation-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.formation-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface-raised);
+}
+
+.formation-row__index {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+}
+
+.formation-row__main {
+  min-width: 0;
+}
+
+.formation-row__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.formation-row__sub {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.formation-row__farm {
+  margin-left: 5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+}
+
+.formation-row__stats {
+  margin-top: 3px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.formation-row__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 3px;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.formation-row__ovr {
+  text-align: right;
+}
+
+.formation-row__ovr-label {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+
+.formation-row__ovr-value {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+}
+
+/* SquadBoard (一軍・二軍) */
+.squad-board {
+  margin-bottom: 12px;
+}
+
+.squad-board__lead {
+  margin-bottom: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.squad-board__count {
+  margin-bottom: 10px;
+  font-size: var(--text-md);
+  font-weight: 800;
+}
+
+.squad-board__count--full {
+  color: var(--color-warning);
+}
+
+.squad-board__auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 12px;
+}
+
+.squad-board__auto-note {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.squad-board__groups {
+  display: grid;
+  gap: 16px;
+}
+
+.squad-board__group-title {
+  margin-bottom: 8px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.squad-board__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.squad-column__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.squad-column__title {
+  color: var(--color-text-faint);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.squad-column__count {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.squad-column__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 6px;
+}
+
+.squad-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+}
+
+.squad-row__main {
+  min-width: 0;
+}
+
+.squad-row__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.squad-row__sub {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+
+.squad-row__badges {
+  margin-top: 2px;
+}
+
+.squad-row__toggle {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  color: var(--color-accent);
+  background: var(--color-surface);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.squad-row__toggle--demote {
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
+}
+
+/* Full 一軍: promotion is unavailable, but the label stays legible. */
+.squad-row__toggle:disabled {
+  border-style: dashed;
+  color: var(--color-text-faint);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .squad-row__toggle {
+    min-height: 40px;
+  }
 }

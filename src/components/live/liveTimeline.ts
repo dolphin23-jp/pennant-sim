@@ -41,6 +41,12 @@ export interface LiveLineScore {
   home: Array<number | null>;
 }
 
+/** A count for each side of the game. */
+export interface TeamTally {
+  away: number;
+  home: number;
+}
+
 export interface LiveFrame {
   index: number;
   inning: number;
@@ -62,6 +68,14 @@ export interface LiveFrame {
   away: number;
   home: number;
   line: LiveLineScore;
+  /** Hits by each side so far, this play included. */
+  hits: TeamTally;
+  /** Errors by each side's fielders so far, this play included. */
+  errors: TeamTally;
+  /** Batters of each side who reached on a hit, walk, hit by pitch or error so far. */
+  reached: TeamTally;
+  /** Pitches the pitcher had thrown before this play, or null when the log lacks them. */
+  pitcherPitchesBefore: number | null;
   ball: LiveBall | null;
   /** Pulled, up the middle or the other way, when the log kept it. */
   spray?: 'pull' | 'center' | 'oppo';
@@ -227,6 +241,17 @@ function inferBases(before: Bases, result: AtBatResult): Bases {
 
 const EMPTY: Bases = [false, false, false];
 
+const HITS = new Set<AtBatResult>(['1B', '2B', '3B', 'HR']);
+const REACHED = new Set<AtBatResult>(['1B', '2B', '3B', 'HR', 'BB', 'HBP', 'E']);
+
+/** Steals and runners caught stealing happen between pitches. */
+export const isRunningPlay = (result: AtBatResult) => result === 'SB' || result === 'CS';
+
+/** An error on the play: a batter safe on a misplay, or a play whose description charges
+ * one (a catcher's throwing error on a steal). The box score counts the same plays. */
+export const isErrorPlay = (play: Pick<PlayLogPlay, 'result' | 'desc'>) =>
+  play.result === 'E' || /失策|悪送球/.test(play.desc);
+
 export function buildLiveGame(log: GamePlayLog): LiveGame {
   const lastInning = log.halves.reduce((most, half) => Math.max(most, half.inning), 0);
   const innings = Math.max(9, lastInning);
@@ -237,8 +262,15 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
   const frames: LiveFrame[] = [];
   let away = 0;
   let home = 0;
+  const hits: TeamTally = { away: 0, home: 0 };
+  const errors: TeamTally = { away: 0, home: 0 };
+  const reached: TeamTally = { away: 0, home: 0 };
+  // Each pitcher's pitches so far (null once an old log leaves one of his out), by club and
+  // id; logs from before pitcher ids were kept use the name.
+  const pitchesBy = new Map<string, number | null>();
   for (const half of log.halves) {
     const side = half.isBot ? 'home' : 'away';
+    const fieldingSide = half.isBot ? 'away' : 'home';
     line[side][half.inning - 1] = 0;
     let outs = 0;
     let bases: Bases = [...EMPTY];
@@ -282,6 +314,19 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
       if (runs > 0 && leadBefore === 0 && leadAfter > 0) moments.push('goAhead');
       if (runs > 0 && leadBefore < 0 && leadAfter > 0) moments.push('leadChange');
       if (play.result === 'HR' && basesBefore.every(Boolean)) moments.push('grandSlam');
+      if (HITS.has(play.result)) hits[side] += 1;
+      if (REACHED.has(play.result)) reached[side] += 1;
+      if (isErrorPlay(play)) errors[fieldingSide] += 1;
+      const pitcherKey = `${fieldingSide}:${play.pitcherId ?? play.pitcher}`;
+      const stored = pitchesBy.get(pitcherKey);
+      const pitcherPitchesBefore = stored === undefined ? 0 : stored;
+      if (!isRunningPlay(play.result))
+        pitchesBy.set(
+          pitcherKey,
+          pitcherPitchesBefore === null || play.pc === undefined
+            ? null
+            : pitcherPitchesBefore + play.pc,
+        );
       frames.push({
         index: frames.length,
         inning: half.inning,
@@ -303,6 +348,10 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         away,
         home,
         line: { away: [...line.away], home: [...line.home] },
+        hits: { ...hits },
+        errors: { ...errors },
+        reached: { ...reached },
+        pitcherPitchesBefore,
         ball: ballFor(play),
         ...(play.spray ? { spray: play.spray } : {}),
         cue: cueFor(play.result),

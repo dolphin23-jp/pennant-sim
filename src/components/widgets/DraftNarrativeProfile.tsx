@@ -7,6 +7,7 @@ import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
 import { narrativeArticleService } from '../../narrative/service';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
+import { ArticleDateLine } from './ArticleDateLine';
 import { Button, EmptyState, SectionTitle } from '../ui';
 
 export function DraftNarrativeProfile({
@@ -96,7 +97,7 @@ export function DraftNarrativeProfile({
   }, [profile, connection, worldId, recordNarrativeArticle, stored, request]);
 
   if (!profile || !rendered) {
-    return <EmptyState>この候補のNarrative Profileは現在作成できません。</EmptyState>;
+    return <EmptyState>この候補の人物像は現在作成できません。</EmptyState>;
   }
 
   const articleId = profile.article.id;
@@ -115,7 +116,7 @@ export function DraftNarrativeProfile({
   return (
     <div
       role="region"
-      aria-label="ドラフト候補Narrative Profile"
+      aria-label="ドラフト候補の人物像"
       style={{
         borderTop: '1px solid var(--color-border)',
         marginTop: 12,
@@ -124,15 +125,13 @@ export function DraftNarrativeProfile({
         gap: 8,
       }}
     >
-      <SectionTitle>候補Narrative Profile</SectionTitle>
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
-        {rendered.publishedAt} / as of {rendered.asOfDate}
-      </div>
-      <h3 style={{ margin: 0, fontSize: 16 }}>{rendered.headline}</h3>
+      <SectionTitle>候補の人物像</SectionTitle>
+      <ArticleDateLine article={rendered} />
+      <h3 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>{rendered.headline}</h3>
       {rendered.dek && (
         <div style={{ color: 'var(--color-text-muted)', fontWeight: 700 }}>{rendered.dek}</div>
       )}
-      <div style={{ display: 'grid', gap: 6, fontSize: 12, lineHeight: 1.75 }}>
+      <div style={{ display: 'grid', gap: 6, fontSize: 'var(--text-sm)', lineHeight: 1.75 }}>
         {rendered.segments.map((segment, index) => (
           <p
             key={`${rendered.id}:${index}`}
@@ -149,12 +148,12 @@ export function DraftNarrativeProfile({
           </p>
         ))}
       </div>
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 10 }}>
+      <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-2xs)' }}>
         canonical pre-pro facts → draft-pool analysis → narrative
       </div>
       {connection.enabled && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span role="status" style={{ fontSize: 11 }}>
+          <span role="status" style={{ fontSize: 'var(--text-xs)' }}>
             {busy ? '候補名鑑を準備中…' : status}
           </span>
           <Button
@@ -178,7 +177,7 @@ export function DraftNarrativeProfile({
         </div>
       )}
       {!connection.enabled && (
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
+        <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
           AI記事が無効のため、canonical factsから作った標準候補名鑑を表示しています。
         </div>
       )}

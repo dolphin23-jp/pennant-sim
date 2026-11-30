@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildGameBoxScore, isNotableGame, toSummary } from '../src/engine/boxScore';
+import { completeGamesByPitcher } from '../src/engine/honors';
 import { accumulateStatsAll, mergeStatMaps } from '../src/engine/stats';
 import type {
   AccumulatedStats,
@@ -665,4 +666,140 @@ test('CPU消化バッチで同一選手が複数試合に出場しても、他�
     12 / 75,
     '試合結果画面に表示される試合後打率も9+1+1+1=12安打/72+1+1+1=75打数で正しく計算される',
   );
+});
+
+test('指名打者は本来の守備位置ではなくDHとしてボックススコアに載る', () => {
+  const catcher = { ...makeBatter('hC', 'giants'), pos: '捕手' as const };
+  const designated = { ...makeBatter('hDH', 'giants'), pos: '捕手' as const, _isDH: true };
+  const hP = makePitcher('hP', 'giants');
+  const aB1 = makeBatter('aB1', 'tigers');
+  const aP = makePitcher('aP', 'tigers');
+  const plate = (batterId: string) =>
+    entry({
+      inning: 1,
+      isBot: true,
+      batter: batterId,
+      batterId,
+      bSide: 'giants',
+      pitcher: 'aP',
+      pitcherId: 'aP',
+      pSide: 'tigers',
+      result: 'K',
+      snap: { home: 0, away: 0 },
+    });
+  const gameState = {
+    teams: {
+      home: makeTeam('giants', [catcher, designated], [hP]),
+      away: makeTeam('tigers', [aB1], [aP]),
+    },
+    lineups: { home: [catcher, designated], away: [aB1] },
+    park: { homeRun: 1, hit: 1 },
+    matchupCounts: {},
+    score: { home: 0, away: 0 },
+    innings: [{ home: 0, away: 0 }],
+    atBatLog: [plate('hC'), plate('hDH')],
+    changes: [],
+    curP: { home: hP, away: aP },
+    pc: { home: 0, away: 0 },
+    batIdx: { home: 0, away: 0 },
+    usedR: { home: new Set([hP.id]), away: new Set([aP.id]) },
+    starterH: hP,
+    starterA: aP,
+    winnerPitcherId: null,
+    loserPitcherId: null,
+    savePitcherId: null,
+    holdPitcherIds: [],
+    postGameEvents: { awakenings: [], injuries: [] },
+  } as unknown as GameState;
+  const box = buildGameBoxScore(gameState, 'g-dh', '2026-04-06', 2026, {});
+  const position = (id: string) => box.batterLines.find((line) => line.playerId === id)?.position;
+  assert.equal(position('hC'), '捕手');
+  assert.equal(position('hDH'), 'DH');
+});
+
+test('a road starter who goes the distance in an eight-inning loss has a complete game, and the box is kept', () => {
+  const hB = makeBatter('hB', 'giants');
+  const aB = makeBatter('aB', 'tigers');
+  const hP = makePitcher('hP', 'giants');
+  const aP = makePitcher('aP', 'tigers');
+  const atBatLog: AtBatLogEntry[] = [];
+  const homeHalf = (inning: number, result: AtBatLogEntry['result'], extra = {}) =>
+    atBatLog.push(
+      entry({
+        inning,
+        isBot: true,
+        batter: 'hB',
+        batterId: 'hB',
+        bSide: 'giants',
+        pitcher: 'aP',
+        pitcherId: 'aP',
+        pSide: 'tigers',
+        result,
+        ...extra,
+      }),
+    );
+  const awayHalf = (inning: number, result: AtBatLogEntry['result'], extra = {}) =>
+    atBatLog.push(
+      entry({
+        inning,
+        isBot: false,
+        batter: 'aB',
+        batterId: 'aB',
+        bSide: 'tigers',
+        pitcher: 'hP',
+        pitcherId: 'hP',
+        pSide: 'giants',
+        result,
+        ...extra,
+      }),
+    );
+  for (let inning = 1; inning <= 9; inning += 1) {
+    if (inning === 1) awayHalf(inning, 'HR', { rbi: 1, scoredIds: ['aB'] });
+    for (let out = 0; out < 3; out += 1) awayHalf(inning, 'K');
+    // Ahead after the top of the ninth, the home side does not bat again.
+    if (inning === 9) break;
+    if (inning === 1) {
+      homeHalf(inning, 'HR', { rbi: 1, scoredIds: ['hB'] });
+      homeHalf(inning, 'HR', { rbi: 1, scoredIds: ['hB'] });
+    }
+    for (let out = 0; out < 3; out += 1) homeHalf(inning, 'K');
+  }
+  const innings: Array<{ home: number | null; away: number | null }> = Array.from(
+    { length: 9 },
+    () => ({ home: 0, away: 0 }),
+  );
+  innings[0] = { home: 2, away: 1 };
+  innings[8] = { home: null, away: 0 };
+  const gameState = {
+    teams: { home: makeTeam('giants', [hB], [hP]), away: makeTeam('tigers', [aB], [aP]) },
+    lineups: { home: [hB], away: [aB] },
+    park: { homeRun: 1, hit: 1 },
+    matchupCounts: {},
+    score: { home: 2, away: 1 },
+    innings,
+    atBatLog,
+    changes: [],
+    curP: { home: hP, away: aP },
+    pc: { home: 0, away: 0 },
+    batIdx: { home: 0, away: 0 },
+    usedR: { home: new Set([hP.id]), away: new Set([aP.id]) },
+    starterH: hP,
+    starterA: aP,
+    winnerPitcherId: 'hP',
+    loserPitcherId: 'aP',
+    savePitcherId: null,
+    holdPitcherIds: [],
+    postGameEvents: { awakenings: [], injuries: [] },
+  } as unknown as GameState;
+
+  const box = buildGameBoxScore(gameState, 'g-road-cg', '2026-05-10', 2026, {});
+  const roadStarter = box.pitcherLines.find((line) => line.playerId === 'aP');
+  assert.equal(roadStarter?.ip3, 24, 'eight innings');
+  assert.ok(
+    box.notableEvents.some((event) => event.type === 'completeGame' && event.playerId === 'aP'),
+  );
+  assert.equal(isNotableGame(box), true, 'the box of an eight-inning complete game is kept');
+  assert.deepEqual(completeGamesByPitcher([box], 2026), { hP: 1, aP: 1 });
+  // Eight innings are not a no-hitter's nine, whatever the line says.
+  assert.ok(!box.notableEvents.some((event) => event.type === 'noHitter'));
 });

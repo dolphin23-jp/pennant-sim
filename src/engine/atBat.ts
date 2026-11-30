@@ -113,26 +113,28 @@ function pickWeighted<T extends string>(shares: Record<T, number>): T {
   return keys[keys.length - 1] as T;
 }
 
-/** Stage 2 — ground ball, line drive, fly ball or pop-up. */
-export function resolveBattedBallType(
-  pitcher: Player,
-  batter: Player,
-  adjustedPower: number,
-  adjustedMovement: number,
-): BattedBallType {
+/** What stage 2's mix depends on, as numbers (special-ability levels and ratings). */
+export interface BattedBallShareInput {
+  /** 重い球 + 低め○ + 1.4 × ゴロ打たせ○ levels of the pitcher. */
+  pitcherGroundLevels: number;
+  /** 流し打ち and プルヒッター levels of the batter. */
+  batterOppoLevel: number;
+  batterPullLevel: number;
+  adjustedPower: number;
+  adjustedMovement: number;
+}
+
+/** Stage 2's weights before the draw (they need not sum to one). */
+export function battedBallShares(input: BattedBallShareInput): Record<BattedBallType, number> {
   const config = AT_BAT_BALANCE.battedBall;
   // 重い球 / 低め○ / ゴロ打たせ○ all push the ball into the ground; a pitcher who works
   // up in the zone gives up more air.
-  const groundPush =
-    (specialLevel(pitcher, 'heavy') +
-      specialLevel(pitcher, 'low') +
-      specialLevel(pitcher, 'gb') * 1.4) *
-    config.groundPerPitcherLevel;
-  const movementLift = (adjustedMovement - 50) * config.flyPerPitcherMovement;
-  const batterGround = specialLevel(batter, 'oppo') * config.groundPerBatterOppoLevel;
+  const groundPush = input.pitcherGroundLevels * config.groundPerPitcherLevel;
+  const movementLift = (input.adjustedMovement - 50) * config.flyPerPitcherMovement;
+  const batterGround = input.batterOppoLevel * config.groundPerBatterOppoLevel;
   const batterAir =
-    specialLevel(batter, 'pull') * config.flyPerBatterPullLevel +
-    (adjustedPower - 50) * config.flyPerPowerPoint;
+    input.batterPullLevel * config.flyPerBatterPullLevel +
+    (input.adjustedPower - 50) * config.flyPerPowerPoint;
   const shares = {
     ground: config.shares.ground + groundPush + batterGround - movementLift - batterAir * 0.6,
     line: config.shares.line + batterAir * 0.25,
@@ -142,21 +144,76 @@ export function resolveBattedBallType(
   for (const key of Object.keys(shares) as BattedBallType[]) {
     shares[key] = Math.max(config.minShare, shares[key]);
   }
-  return pickWeighted(shares);
+  return shares;
 }
 
-/** Stage 3 — pull, centre or opposite field. */
-export function resolveDirection(batter: Player): BattedBallDirection {
+/** Stage 2 — ground ball, line drive, fly ball or pop-up. */
+export function resolveBattedBallType(
+  pitcher: Player,
+  batter: Player,
+  adjustedPower: number,
+  adjustedMovement: number,
+): BattedBallType {
+  return pickWeighted(
+    battedBallShares({
+      pitcherGroundLevels:
+        specialLevel(pitcher, 'heavy') +
+        specialLevel(pitcher, 'low') +
+        specialLevel(pitcher, 'gb') * 1.4,
+      batterOppoLevel: specialLevel(batter, 'oppo'),
+      batterPullLevel: specialLevel(batter, 'pull'),
+      adjustedPower,
+      adjustedMovement,
+    }),
+  );
+}
+
+/** Stage 3's weights from the batter's プルヒッター, 広角打法 and 流し打ち levels. */
+export function directionShares(levels: {
+  pull: number;
+  spray: number;
+  oppo: number;
+}): Record<BattedBallDirection, number> {
   const config = AT_BAT_BALANCE.direction;
   const shares = {
-    pull: config.shares.pull + specialLevel(batter, 'pull') * config.pullPerPullLevel,
-    center: config.shares.center + specialLevel(batter, 'spray') * config.centerPerSprayLevel,
-    oppo: config.shares.oppo + specialLevel(batter, 'oppo') * config.oppoPerOppoLevel,
+    pull: config.shares.pull + levels.pull * config.pullPerPullLevel,
+    center: config.shares.center + levels.spray * config.centerPerSprayLevel,
+    oppo: config.shares.oppo + levels.oppo * config.oppoPerOppoLevel,
   };
   for (const key of Object.keys(shares) as BattedBallDirection[]) {
     shares[key] = Math.max(config.minShare, shares[key]);
   }
-  return pickWeighted(shares);
+  return shares;
+}
+
+/** Stage 3 — pull, centre or opposite field. */
+export function resolveDirection(batter: Player): BattedBallDirection {
+  return pickWeighted(
+    directionShares({
+      pull: specialLevel(batter, 'pull'),
+      spray: specialLevel(batter, 'spray'),
+      oppo: specialLevel(batter, 'oppo'),
+    }),
+  );
+}
+
+/**
+ * How much the batter's power multiplies the base home-run rate. Power uses its own, gentle
+ * rating softness (not the strikeout tail's), so each extra point keeps paying off through
+ * the whole attainable range and the 30/40 HR tail comes from power itself rather than from
+ * stacked specials.
+ */
+export function homeRunPowerMultiplier(adjustedPower: number): number {
+  const config = AT_BAT_BALANCE.homeRunOnFly;
+  return Math.exp(
+    clamp(
+      (softRatingDelta(adjustedPower, config.powerDeltaSoftness) -
+        softRatingDelta(config.powerCurveReference, config.powerDeltaSoftness)) /
+        config.powerCurveScale,
+      config.minimumPowerLogMultiplier,
+      config.maximumPowerLogMultiplier,
+    ),
+  );
 }
 
 /** Stage 4a — the chance an outfield fly or liner carries over the fence. */
@@ -167,30 +224,29 @@ function homeRunChanceOnContact(input: {
   adjustedVelocity: number;
   adjustedMovement: number;
   staminaRatio: number;
-  batter: Player;
-  pitcher: Player;
-  park: ParkFactors;
+  /** The pitcher's 重い球 level and whether he has the gold version. */
+  pitcherHeavyLevel: number;
+  pitcherHeavyGold: boolean;
+  /** アーチスト. */
+  batterSlugger: boolean;
+  parkHomeRun: number;
   batterContextMultiplier: number;
+  aceShield: number;
 }): number {
   const config = AT_BAT_BALANCE.homeRunOnFly;
-  const powerMultiplier = Math.exp(
-    clamp(
-      (softRatingDelta(input.adjustedPower) - softRatingDelta(config.powerCurveReference)) /
-        config.powerCurveScale,
-      config.minimumPowerLogMultiplier,
-      config.maximumPowerLogMultiplier,
-    ),
-  );
   let chance = config.flyBase;
   if (input.battedBall === 'line') chance *= config.lineDriveFactor;
-  chance *= powerMultiplier;
+  chance *= homeRunPowerMultiplier(input.adjustedPower);
   chance *= config.directionFactor[input.direction];
-  chance -= softRatingDelta(input.adjustedVelocity) / config.velocityScale;
-  chance -= softRatingDelta(input.adjustedMovement) / config.movementScale;
+  chance -= shieldPitcherEdge(
+    softRatingDelta(input.adjustedVelocity) / config.velocityScale +
+      softRatingDelta(input.adjustedMovement) / config.movementScale,
+    input.aceShield,
+  );
   chance *= 1 + (1 - input.staminaRatio) * config.fatigueBonus;
-  chance *= 1 - specialLevel(input.pitcher, 'heavy') * 0.05;
-  if (hasGold(input.pitcher, 'heavy_gold')) chance *= 0.84;
-  if (hasGold(input.batter, 'slugger_gold'))
+  chance *= 1 - input.pitcherHeavyLevel * 0.05;
+  if (input.pitcherHeavyGold) chance *= 0.84;
+  if (input.batterSlugger)
     chance *=
       config.sluggerBaseMultiplier +
       clamp(
@@ -198,8 +254,164 @@ function homeRunChanceOnContact(input: {
         0,
         config.sluggerMaximumPowerBonus,
       );
-  chance *= input.batterContextMultiplier * input.park.homeRun;
+  chance *= input.batterContextMultiplier * input.parkHomeRun;
   return clamp(chance, config.minRate, config.maxRate);
+}
+
+/**
+ * The strikeout rate of a matchup from the ratings alone, before the catcher's lead, fatigue,
+ * specials and the situation move it (simAB applies those).
+ */
+export function matchupStrikeoutRate(input: {
+  adjustedVelocity: number;
+  adjustedMovement: number;
+  /** softRatingDelta of the best breaking ball over breakingBallScale; 0 without one. */
+  breakingBallContribution: number;
+  adjustedContact: number;
+  aceShield: number;
+}): number {
+  const strikeoutRatingEdge =
+    shieldPitcherEdge(
+      softRatingDelta(input.adjustedVelocity) / AT_BAT_BALANCE.strikeout.velocityScale +
+        softRatingDelta(input.adjustedMovement) / AT_BAT_BALANCE.strikeout.movementScale +
+        input.breakingBallContribution,
+      input.aceShield,
+    ) -
+    softRatingDelta(input.adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
+  return (
+    AT_BAT_BALANCE.strikeout.baseRate +
+    Math.tanh(strikeoutRatingEdge / PITCHER_USAGE_BALANCE.strikeoutTail.ratingEffectSoftness) *
+      PITCHER_USAGE_BALANCE.strikeoutTail.maximumRatingEffect
+  );
+}
+
+/** The walk rate of a matchup from control and discipline, before fatigue and specials. */
+export function matchupWalkRate(adjustedControl: number, adjustedDiscipline: number): number {
+  return (
+    AT_BAT_BALANCE.walk.baseRate -
+    softRatingDelta(adjustedControl) / AT_BAT_BALANCE.walk.controlScale +
+    softRatingDelta(adjustedDiscipline) / AT_BAT_BALANCE.walk.disciplineScale
+  );
+}
+
+/**
+ * The league's typical opponent, for expectations that need one: the settled league's
+ * pitching ratings weighted by batters faced (40 measured seasons on this engine: velocity
+ * 65.4, movement 57.9, control 63.2, best breaking ball 59.9).
+ */
+export const REFERENCE_PITCHER_RATINGS = {
+  velocity: 65,
+  movement: 58,
+  control: 63,
+  breakingBall: 60,
+} as const;
+
+export interface HomeRunExpectationOptions {
+  /** アーチスト. */
+  slugger?: boolean;
+  /** (ミート + 変化球ミート) / 2 and 選球眼: fewer strikeouts or walks leave more balls in
+   * play. 50 when not given. */
+  contact?: number;
+  discipline?: number;
+  /** プルヒッター, 流し打ち and 広角打法 levels. */
+  pullLevel?: number;
+  oppoLevel?: number;
+  sprayLevel?: number;
+  /** The pitcher faced; the league reference by default. */
+  pitcher?: { velocity: number; movement: number; control: number; breakingBall: number };
+}
+
+/**
+ * Home runs per plate appearance the at-bat model gives a batter of this power, worked out
+ * from its own pieces without drawing a random number: the chance the plate appearance ends
+ * in play (the matchup's strikeout, walk and hit-by-pitch rates), the line-drive and fly-ball
+ * shares for this power, the spray, and the chance an outfield liner or fly carries out in
+ * each direction. Line drives and fly balls always go to an outfielder (fieldingSlotFor), so
+ * every one of them is a chance. It assumes the plain matchup: a rested pitcher without
+ * specials, a neutral park, no platoon edge, full mastery, and strikeout and walk rates the
+ * catcher's lead leaves unscaled (as a 100-rated catcher does).
+ */
+export function expectedHomeRunRatePerPlateAppearance(
+  power: number,
+  options: HomeRunExpectationOptions = {},
+): number {
+  const pitcher = options.pitcher ?? REFERENCE_PITCHER_RATINGS;
+  const pull = options.pullLevel ?? 0,
+    oppo = options.oppoLevel ?? 0,
+    spray = options.sprayLevel ?? 0;
+  const strikeoutRate = clamp(
+    matchupStrikeoutRate({
+      adjustedVelocity: pitcher.velocity,
+      adjustedMovement: pitcher.movement,
+      breakingBallContribution:
+        softRatingDelta(pitcher.breakingBall) / AT_BAT_BALANCE.strikeout.breakingBallScale,
+      adjustedContact: options.contact ?? 50,
+      aceShield: 0,
+    }),
+    AT_BAT_BALANCE.strikeout.minRate,
+    AT_BAT_BALANCE.strikeout.maxRate,
+  );
+  const walkRate = clamp(
+    matchupWalkRate(pitcher.control, options.discipline ?? 50),
+    AT_BAT_BALANCE.walk.minRate,
+    AT_BAT_BALANCE.walk.maxRate,
+  );
+  const hitByPitchRate = clamp(
+    AT_BAT_BALANCE.hitByPitch.baseRate,
+    AT_BAT_BALANCE.hitByPitch.minRate,
+    AT_BAT_BALANCE.hitByPitch.maxRate,
+  );
+  const inPlay = Math.max(0, 1 - strikeoutRate - walkRate - hitByPitchRate);
+  const batted = battedBallShares({
+    pitcherGroundLevels: 0,
+    batterOppoLevel: oppo,
+    batterPullLevel: pull,
+    adjustedPower: power,
+    adjustedMovement: pitcher.movement,
+  });
+  const battedTotal = batted.ground + batted.line + batted.fly + batted.popup;
+  const directions = directionShares({ pull, spray, oppo });
+  const directionTotal = directions.pull + directions.center + directions.oppo;
+  let perBallInPlay = 0;
+  for (const battedBall of ['fly', 'line'] as const)
+    for (const direction of ['pull', 'center', 'oppo'] as const)
+      perBallInPlay +=
+        (batted[battedBall] / battedTotal) *
+        (directions[direction] / directionTotal) *
+        homeRunChanceOnContact({
+          battedBall,
+          direction,
+          adjustedPower: power,
+          adjustedVelocity: pitcher.velocity,
+          adjustedMovement: pitcher.movement,
+          staminaRatio: 1,
+          pitcherHeavyLevel: 0,
+          pitcherHeavyGold: false,
+          batterSlugger: options.slugger ?? false,
+          parkHomeRun: 1,
+          batterContextMultiplier: 1,
+          aceShield: 0,
+        });
+  return inPlay * perBallInPlay;
+}
+
+/**
+ * Stage 4c — how much the pitcher's stuff (velocity, late movement and his best breaking
+ * ball) takes off the hit rate on balls in play. It is measured from the league reference,
+ * so the league's BABIP stays where it is and only the spread between pitchers grows: aces
+ * allow weaker contact, fringe arms get squared up more.
+ */
+export function pitcherContactEdge(
+  adjustedVelocity: number,
+  adjustedMovement: number,
+  bestBreakingBall: number,
+): number {
+  const config = AT_BAT_BALANCE.hitOnContact,
+    rating = (adjustedVelocity + adjustedMovement + bestBreakingBall) / 3;
+  return (
+    (softRatingDelta(rating) - softRatingDelta(config.pitcherContactReference)) /
+    config.pitcherContactScale
+  );
 }
 
 /** Stage 4c — the chance a fielded ball falls in for a hit. */
@@ -213,13 +425,22 @@ function hitChanceOnContact(input: {
   park: ParkFactors;
   batterContextMultiplier: number;
   isPinch: boolean;
+  pitcherContactEdge: number;
 }): number {
   const config = AT_BAT_BALANCE.hitOnContact;
   let chance = config.base[input.battedBall];
   // Better defence turns more of the same batted balls into outs.
   chance -= (input.defenseScore - config.defenseReference) / config.defenseScale;
-  chance += (input.adjustedSpeed - 50) / config.speedScale[input.battedBall];
-  chance += (input.adjustedContact - 50) / AT_BAT_BALANCE.ballsInPlay.contactScale;
+  chance -= input.pitcherContactEdge;
+  // Speed and contact keep lifting the hit rate above a good regular's level, with
+  // diminishing returns, so a 120-speed, 120-contact hitter wins batting titles instead of
+  // threatening .400 and 240 hits.
+  chance +=
+    kneeSoftRatingDelta(input.adjustedSpeed, config.topEndKnee, config.topEndSoftness) /
+    config.speedScale[input.battedBall];
+  chance +=
+    kneeSoftRatingDelta(input.adjustedContact, config.topEndKnee, config.topEndSoftness) /
+    AT_BAT_BALANCE.ballsInPlay.contactScale;
   chance *= config.directionFactor[input.direction];
   chance *= 1 + specialLevel(input.batter, 'avg') * 0.02;
   chance *= 1 + specialLevel(input.batter, 'spray') * 0.015;
@@ -262,10 +483,54 @@ export function resolveHitType(
   return '1B';
 }
 
-function softRatingDelta(value: number): number {
-  const raw = value - 50,
-    softness = PITCHER_USAGE_BALANCE.strikeoutTail.ratingDeltaSoftness;
+/** 対エース○: the share `shield` of a pitcher's edge over the batter is cancelled; a
+ * pitcher without an edge is unaffected. */
+export function shieldPitcherEdge(edge: number, shield: number): number {
+  return edge > 0 ? edge * (1 - shield) : edge;
+}
+
+/**
+ * A rating's distance from 50, linear up to `knee` points above it and with diminishing
+ * returns beyond: a point `softness` past the knee is worth a quarter of one below it. Only
+ * the very top is reshaped; average and weak ratings keep their full slope.
+ */
+export function kneeSoftRatingDelta(value: number, knee: number, softness: number): number {
+  const raw = value - 50;
+  if (raw <= knee) return raw;
+  const excess = raw - knee;
+  return knee + excess / (1 + excess / softness);
+}
+
+/**
+ * A rating's distance from the league-average 50, compressed toward the extremes so each
+ * further point is worth a little less. `softness` is the distance at which a point is worth
+ * a quarter of one near 50; the strikeout tail's 45 is the default.
+ */
+export function softRatingDelta(
+  value: number,
+  softness: number = PITCHER_USAGE_BALANCE.strikeoutTail.ratingDeltaSoftness,
+): number {
+  const raw = value - 50;
   return raw / (1 + Math.abs(raw) / softness);
+}
+
+const asPlayer = (runner: BaseState[number]): Player | null =>
+  typeof runner === 'object' ? runner : null;
+
+/**
+ * On a ground-ball out with the runner on first forced, the chance the fielder takes the
+ * lead runner at second and the batter is safe at first (a fielder's choice). A strong arm
+ * gets the lead runner more often, a fast runner beats the throw more often.
+ */
+export function forceAtSecondShare(fielder: Player | null, runner: Player | null): number {
+  const config = AT_BAT_BALANCE.groundBall.forceAtSecond;
+  return clamp(
+    config.base +
+      (fielderArmScore(fielder) - 50) / config.fielderArmScale -
+      ((runner?.p.sp ?? 50) - 50) / config.runnerSpeedScale,
+    config.minimumShare,
+    config.maximumShare,
+  );
 }
 
 export function simAB(
@@ -293,25 +558,19 @@ export function simAB(
       AT_BAT_BALANCE.familiarity.maxMultiplier,
       1 + Math.max(0, priorMatchups) * AT_BAT_BALANCE.familiarity.perPriorMatchup,
     ),
-    // 対エース○ gives the batter back part of what a high-quality pitcher takes away.
-    pitcherQualityEdge = Math.max(
-      0,
-      ((pitcherParams.vel ?? 50) + (pitcherParams.nobi ?? 50) + (pitcherParams.ctrl ?? 50)) / 3 -
-        50,
+    // 対エース○ gives the batter back part of what a strong pitcher takes away (his
+    // strikeout, home-run and contact edges), so it matters more the better the pitcher is.
+    // It never lifts the batter past even and does nothing against a pitcher with no edge.
+    aceShield = Math.min(
+      1,
+      specialLevel(batter, 'ace') * AT_BAT_BALANCE.specials.aceShieldPerLevel,
     ),
-    aceKillerMultiplier =
-      1 +
-      (specialLevel(batter, 'ace') *
-        AT_BAT_BALANCE.specials.aceKillerPerLevel *
-        pitcherQualityEdge) /
-        50,
     // The spotlight: a popular batter who rises to it hits a little better, one who
     // tightens a little worse; the pitcher's temperament works the other way.
     spotlightEdge =
       spotlightMultiplier(batter, situation.highLeverage) /
       spotlightMultiplier(pitcher, situation.highLeverage),
-    batterContextMultiplier =
-      platoonMultiplier * familiarityMultiplier * aceKillerMultiplier * spotlightEdge;
+    batterContextMultiplier = platoonMultiplier * familiarityMultiplier * spotlightEdge;
   const catcherLeadMultiplier = catcherGameCalling
     ? AT_BAT_BALANCE.catcherLead.baseMultiplier +
       (catcherGameCalling / 100) * AT_BAT_BALANCE.catcherLead.ratingShare
@@ -334,15 +593,13 @@ export function simAB(
     adjustedFastballContact = (batterParams.cf ?? 50) * batterMasteryMultiplier * batterAdaptation,
     adjustedBreakingContact = (batterParams.cb ?? 50) * batterMasteryMultiplier * batterAdaptation,
     adjustedContact = (adjustedFastballContact + adjustedBreakingContact) / 2;
-  const strikeoutRatingEdge =
-    softRatingDelta(adjustedVelocity) / AT_BAT_BALANCE.strikeout.velocityScale +
-    softRatingDelta(adjustedMovement) / AT_BAT_BALANCE.strikeout.movementScale +
-    breakingBallContribution -
-    softRatingDelta(adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
-  let strikeoutRate =
-    AT_BAT_BALANCE.strikeout.baseRate +
-    Math.tanh(strikeoutRatingEdge / PITCHER_USAGE_BALANCE.strikeoutTail.ratingEffectSoftness) *
-      PITCHER_USAGE_BALANCE.strikeoutTail.maximumRatingEffect;
+  let strikeoutRate = matchupStrikeoutRate({
+    adjustedVelocity,
+    adjustedMovement,
+    breakingBallContribution,
+    adjustedContact,
+    aceShield,
+  });
   strikeoutRate *= catcherLeadMultiplier;
   strikeoutRate *= 1 - (1 - staminaRatio) * AT_BAT_BALANCE.strikeout.fatiguePenalty;
   strikeoutRate *= specialMultiplier(pitcher, 'nobi', 0.025);
@@ -372,10 +629,7 @@ export function simAB(
   );
   const adjustedControl = (pitcherParams.ctrl ?? 50) * pitcherMasteryMultiplier * pitcherAdaptation,
     adjustedDiscipline = (batterParams.dc ?? 50) * batterMasteryMultiplier * batterAdaptation;
-  let walkRate =
-    AT_BAT_BALANCE.walk.baseRate -
-    softRatingDelta(adjustedControl) / AT_BAT_BALANCE.walk.controlScale +
-    softRatingDelta(adjustedDiscipline) / AT_BAT_BALANCE.walk.disciplineScale;
+  let walkRate = matchupWalkRate(adjustedControl, adjustedDiscipline);
   walkRate *= 1 + (1 - staminaRatio) * AT_BAT_BALANCE.walk.fatigueBonus;
   walkRate *= catcherLeadMultiplier;
   walkRate *= 1 - specialLevel(pitcher, 'cnr') * 0.03;
@@ -423,17 +677,22 @@ export function simAB(
       adjustedVelocity,
       adjustedMovement,
       staminaRatio,
-      batter,
-      pitcher,
-      park,
+      pitcherHeavyLevel: specialLevel(pitcher, 'heavy'),
+      pitcherHeavyGold: hasGold(pitcher, 'heavy_gold'),
+      batterSlugger: hasGold(batter, 'slugger_gold'),
+      parkHomeRun: park.homeRun,
       batterContextMultiplier,
+      aceShield,
     });
     if (random() < homeRunChance) return finishContact('HR', battedBall, slot, direction, null);
   }
 
   // ---- Stage 4b: misplayed into an error ----
   if (random() < errorChance(battedBall, defenseScore, slot)) {
-    return finishContact('E', battedBall, slot, direction, fielder?.id ?? null);
+    // The pitcher fielding his own position is not in the fielding lineup, so he is charged
+    // by his own id.
+    const chargedFielderId = slot === '投手' ? pitcher.id : (fielder?.id ?? null);
+    return finishContact('E', battedBall, slot, direction, chargedFielderId);
   }
 
   // ---- Stage 4c: hit or out ----
@@ -447,16 +706,19 @@ export function simAB(
     park,
     batterContextMultiplier,
     isPinch: situation.isPinch,
+    pitcherContactEdge: shieldPitcherEdge(
+      pitcherContactEdge(adjustedVelocity, adjustedMovement, bestBreakingPitch?.shr ?? 50),
+      aceShield,
+    ),
   });
   if (random() >= hitChance) {
-    // An out. A ground ball with a force at first and room for two outs can be doubled up.
-    if (
-      battedBall === 'ground' &&
-      Boolean(situation.bases[0]) &&
-      situation.outs < 2 &&
-      random() < AT_BAT_BALANCE.groundBall.doublePlayShare
-    ) {
-      return finishContact('DP', battedBall, slot, direction, null);
+    // An out. A ground ball with a force at first and room for two outs can be doubled up,
+    // or the fielder can settle for the lead runner at second.
+    if (battedBall === 'ground' && Boolean(situation.bases[0]) && situation.outs < 2) {
+      if (random() < AT_BAT_BALANCE.groundBall.doublePlayShare)
+        return finishContact('DP', battedBall, slot, direction, null);
+      if (random() < forceAtSecondShare(fielder, asPlayer(situation.bases[0])))
+        return { ...finishContact('GO', battedBall, slot, direction, null), forceOutAt: 'second' };
     }
     return finishContact(battedBall === 'ground' ? 'GO' : 'FO', battedBall, slot, direction, null);
   }
@@ -465,9 +727,6 @@ export function simAB(
   const hitType = resolveHitType(battedBall, direction, adjustedSpeed, fielder);
   return finishContact(hitType, battedBall, slot, direction, null);
 }
-
-const asPlayer = (runner: BaseState[number]): Player | null =>
-  typeof runner === 'object' ? runner : null;
 
 // Whether a runner takes the extra base is a property of that runner, not of whoever
 // happens to be batting. 走塁センス stands in for instincts the raw speed rating misses.
@@ -486,17 +745,22 @@ export function advBases(
   batter: Player,
   outs: number,
   battedBall?: BattedBallType,
+  /** On a ground out with fewer than two out: the lead runner was forced out at this base
+   * instead of the batter at first. */
+  forceOutAt?: 'second' | 'third',
 ): { bases: BaseState; runs: number; scorers: Player[] } {
   const [runnerOnFirst, runnerOnSecond, runnerOnThird] = bases;
+  // Scorers are listed in the order they cross the plate, lead runner first: the scoring
+  // sequence (and so the go-ahead run that decides the losing pitcher) is read from it.
   switch (result) {
     case 'HR': {
-      const scorers = [batter, runnerOnFirst, runnerOnSecond, runnerOnThird]
+      const scorers = [runnerOnThird, runnerOnSecond, runnerOnFirst, batter]
         .map(asPlayer)
         .filter((player): player is Player => player !== null);
       return { bases: [false, false, false], runs: scorers.length, scorers };
     }
     case '3B': {
-      const scorers = [runnerOnFirst, runnerOnSecond, runnerOnThird]
+      const scorers = [runnerOnThird, runnerOnSecond, runnerOnFirst]
         .map(asPlayer)
         .filter((player): player is Player => player !== null);
       return { bases: [false, false, batter], runs: scorers.length, scorers };
@@ -567,14 +831,26 @@ export function advBases(
         (Boolean(runnerOnFirst) ||
           random() < AT_BAT_BALANCE.baseRunning.advanceFromSecondOnGroundOut);
       const scorer = thirdScores ? asPlayer(runnerOnThird) : null;
+      const scored = { runs: scorer ? 1 : 0, scorers: scorer ? [scorer] : [] };
+      // A fielder's choice: the batter is safe at first and the lead runner is out.
+      if (forceOutAt === 'third' && runnerOnFirst && runnerOnSecond)
+        return { bases: [batter, runnerOnFirst, thirdAfter], ...scored };
+      if (forceOutAt === 'second' && runnerOnFirst)
+        return {
+          bases: [
+            batter,
+            secondAdvances ? false : runnerOnSecond,
+            secondAdvances ? runnerOnSecond : thirdAfter,
+          ],
+          ...scored,
+        };
       return {
         bases: [
           false,
           runnerOnFirst || (secondAdvances ? false : runnerOnSecond),
           secondAdvances ? runnerOnSecond : thirdAfter,
         ],
-        runs: scorer ? 1 : 0,
-        scorers: scorer ? [scorer] : [],
+        ...scored,
       };
     }
     case 'FO': {
@@ -628,15 +904,40 @@ export function advBases(
   }
 }
 
+/** What the result code alone cannot say about a play, for its description. */
+export interface PlayDescriptionDetail {
+  /** Who handled the ball (投手, 遊撃手 …); names the fielder charged with an error. */
+  fieldingSlot?: string;
+  /** The lead runner was forced out here while the batter reached first. */
+  forceOutAt?: 'second' | 'third';
+  /** A sacrifice bunt attempt that failed. */
+  failedBunt?: boolean;
+  /** Runs that scored on the play. Those not credited as RBI (on an error or a double play)
+   * are still named, so the play-by-play never shows the score change without a cause. */
+  runs?: number;
+}
+
+const FORCE_OUT_LABEL = { second: '二塁封殺', third: '三塁封殺' } as const;
+
 export function buildDesc(
   batterName: string,
   result: PlateAppearanceResult,
   direction: string | null,
   rbi: number,
+  detail: PlayDescriptionDetail = {},
 ): string {
+  const runsText = rbi > 0 ? `で${rbi}点` : '';
+  const runsWithoutRbi = Math.max(0, (detail.runs ?? 0) - rbi);
+  if (detail.failedBunt)
+    return `${batterName}、送りバント失敗（${detail.forceOutAt ? FORCE_OUT_LABEL[detail.forceOutAt] : (direction ?? '小飛')}）`;
+  if (detail.forceOutAt && (result === 'GO' || result === 'FO'))
+    return `${batterName}、${direction}${runsText}（${FORCE_OUT_LABEL[detail.forceOutAt]}）`;
   if (result === 'K') return `${batterName}、三振`;
-  if (result === 'BB') return `${batterName}、四球`;
-  if (result === 'HBP') return `${batterName}、死球`;
+  // With the bases loaded the walk forces a run in (押し出し).
+  if (result === 'BB')
+    return rbi > 0 ? `${batterName}、押し出し四球で${rbi}点` : `${batterName}、四球`;
+  if (result === 'HBP')
+    return rbi > 0 ? `${batterName}、押し出し死球で${rbi}点` : `${batterName}、死球`;
   if (result === 'HR') return `${batterName}、${direction}本塁打${rbi > 1 ? `（${rbi}ラン）` : ''}`;
   if (result === '3B') return `${batterName}、${direction}三塁打${rbi > 0 ? `で${rbi}点` : ''}`;
   if (result === '2B') return `${batterName}、${direction}二塁打${rbi > 0 ? `で${rbi}点` : ''}`;
@@ -645,6 +946,15 @@ export function buildDesc(
   if (result === 'SF') return `${batterName}、${direction}で${rbi}点`;
   if (result === 'GO' || result === 'FO')
     return `${batterName}、${direction}${rbi > 0 ? `で${rbi}点` : ''}`;
-  if (result === 'DP') return `${batterName}、${direction}併殺打`;
+  if (result === 'DP')
+    return `${batterName}、${direction}併殺打${runsWithoutRbi > 0 ? `の間に${runsWithoutRbi}点` : ''}`;
+  if (result === 'E') {
+    const fielder =
+      detail.fieldingSlot && SLOT_LABEL[detail.fieldingSlot] ? detail.fieldingSlot : '';
+    const scored = runsWithoutRbi > 0 ? `（${runsWithoutRbi}点）` : '';
+    return fielder
+      ? `${batterName}、${fielder}の失策で出塁${scored}`
+      : `${batterName}、失策で出塁${scored}`;
+  }
   return batterName;
 }

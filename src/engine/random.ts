@@ -11,6 +11,43 @@ export function resetRandom(): void {
   nowSource = Date.now;
 }
 export const random = (): number => randomSource();
+
+/** A 32-bit FNV-1a hash, to derive a seed (or a fixed jitter) from text. */
+export function hashSeed(text: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** A seeded random stream (mulberry32), independent of the main one. */
+export function seededRandom(seed: number): RandomSource {
+  let state = seed >>> 0;
+  return () => {
+    state += 0x6d2b79f5;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Run `body` with every draw taken from `source`, then hand the main stream back exactly
+ * where it was: something simulated apart from the season (the All-Star game) leaves the
+ * season's own draws untouched.
+ */
+export function withRandomSource<T>(source: RandomSource, body: () => T): T {
+  const main = randomSource;
+  randomSource = source;
+  try {
+    return body();
+  } finally {
+    randomSource = main;
+  }
+}
 export const randomInt = (min: number, max: number): number =>
   Math.floor(random() * (max - min + 1)) + min;
 export const randomChoice = <T>(values: readonly T[]): T =>

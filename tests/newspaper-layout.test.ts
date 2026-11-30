@@ -52,6 +52,23 @@ test('a record front page leads with the achievement and names the player', () =
   assert.equal(front.banner, '300本塁打');
 });
 
+test('a title roundup runs under プロ野球, not the first club it lists', () => {
+  const front = newspaperFront(
+    article({
+      id: 'season-awards:2027',
+      kind: 'seasonAwards',
+      headline: '2027年 個人タイトルが確定',
+      teamKeys: ['carp', 'hawks', 'giants'],
+    }),
+  );
+  assert.equal(front.kicker, 'プロ野球');
+  assert.equal(front.teamName, null);
+  const champion = newspaperFront(
+    article({ id: 'championship:2027', kind: 'championship', teamKeys: ['hawks', 'giants'] }),
+  );
+  assert.equal(champion.kicker, '福岡ソフトバンクホークス');
+});
+
 test('vertical text keeps short numbers in one cell and never loses a character', () => {
   assert.deepEqual(verticalCells('80勝2026年'), ['80', '勝', '2', '0', '2', '6', '年']);
   const text = '優勝決定時点で80勝50敗3分、残り12試合。';

@@ -1,88 +1,74 @@
 import { useMemo, useState } from 'react';
 
 import { calcOVR } from '../../engine';
-import type { Player } from '../../engine';
+import type { AccumulatedStats, Player } from '../../engine';
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { AgePositionFilterBar } from './AgePositionFilterBar';
 import { matchesAge, type AgeFilter } from './playerFilters';
-import { PlayerStatusBadges } from './PlayerStatusBadges';
+import {
+  availabilityFor,
+  nextGameFatigueText as fatigueText,
+  relieverSeasonText,
+} from './playerLines';
+import { AvailabilityBadge, PlayerStatusBadges } from './PlayerStatusBadges';
 
 function PitcherSlot({
   label,
   pitcher,
+  statsSource,
+  restDate,
   editable = false,
   onSelectSlot,
   onSelectPlayer,
 }: {
   label: string;
   pitcher: Player | null;
+  statsSource: AccumulatedStats;
+  restDate: string | null;
   editable?: boolean;
   onSelectSlot?(): void;
   onSelectPlayer(player: Player): void;
 }) {
   return (
-    <div
-      style={{
-        minHeight: 88,
-        padding: 10,
-        border: `1px solid ${editable ? 'var(--color-accent)' : 'var(--color-border)'}`,
-        borderRadius: 10,
-        background: editable ? 'var(--color-accent-soft)' : 'var(--color-surface-raised)',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          marginBottom: 6,
-          color: editable ? 'var(--color-accent)' : 'var(--color-text-faint)',
-          fontSize: 10,
-          fontWeight: 900,
-        }}
-      >
+    <div className={`bullpen-slot${editable ? ' bullpen-slot--editable' : ''}`}>
+      <div className="bullpen-slot__label">
         <span>{label}</span>
         {editable && (
           <button
             type="button"
             aria-label={`${label}の投手を変更`}
             onClick={onSelectSlot}
-            style={{
-              minHeight: 30,
-              padding: '4px 8px',
-              border: '1px solid var(--color-border-strong)',
-              borderRadius: 7,
-              color: 'var(--color-accent)',
-              background: 'var(--color-surface)',
-              fontSize: 10,
-              fontWeight: 900,
-              cursor: 'pointer',
-            }}
+            className="bullpen-slot__change"
           >
             変更
           </button>
         )}
       </div>
       {pitcher ? (
-        <>
-          <button
-            type="button"
-            className="roster-player-button"
-            aria-label={`${pitcher.name}の詳細を表示`}
-            onClick={() => onSelectPlayer(pitcher)}
-          >
-            {pitcher.name}
-          </button>
-          <div style={{ marginTop: 4, color: 'var(--color-text-muted)', fontSize: 11 }}>
-            OVR {calcOVR(pitcher)} / 疲労 {Math.round(pitcher.fatigue ?? 0)}
+        <div className="pitcher-line">
+          <div className="pitcher-line__head">
+            <button
+              type="button"
+              className="roster-player-button pitcher-line__name"
+              aria-label={`${pitcher.name}の詳細を表示`}
+              onClick={() => onSelectPlayer(pitcher)}
+            >
+              {pitcher.name}
+            </button>
+            <span className="pitcher-line__age">{pitcher.age}歳</span>
           </div>
-          <div style={{ marginTop: 4 }}>
+          <div className="pitcher-line__head">
+            <AvailabilityBadge availability={availabilityFor(pitcher, restDate)} />
             <PlayerStatusBadges player={pitcher} compact />
           </div>
-        </>
+          <div className="pitcher-line__meta">
+            OVR {calcOVR(pitcher)}
+            {fatigueText(pitcher, restDate)}
+          </div>
+          <div className="pitcher-line__stats">{relieverSeasonText(pitcher, statsSource)}</div>
+        </div>
       ) : (
-        <span style={{ color: 'var(--color-text-faint)', fontSize: 12 }}>該当投手なし</span>
+        <span className="bullpen-slot__empty">該当投手なし</span>
       )}
     </div>
   );
@@ -91,11 +77,17 @@ function PitcherSlot({
 export function BullpenBoard({
   closers,
   relievers,
+  statsSource,
+  restDate,
   onSelectCloserSlot,
   onSelectPlayer,
 }: {
   closers: Player[];
   relievers: Player[];
+  /** This season's stats for the stat line under each name. */
+  statsSource: AccumulatedStats;
+  /** The next game's date, for 登板可 / 疲労 / 休養. */
+  restDate: string | null;
   onSelectCloserSlot(index: number): void;
   onSelectPlayer(player: Player): void;
 }) {
@@ -110,19 +102,15 @@ export function BullpenBoard({
   return (
     <Card ariaLabel="ブルペン編成">
       <SectionTitle>ブルペン</SectionTitle>
-      <div style={{ color: 'var(--color-text-muted)', fontSize: 12, marginBottom: 10 }}>
-        抑え枠をタップして優先順位を変更できます。中継ぎは、試合ごとに疲労・連投・能力からAIが選びます。
+      <div className="pitching-card__lead">
+        抑え枠をタップして優先順位を変更できます。中継ぎは、試合ごとに疲労・連投・能力からAIが選びます。「休養」の投手は次の試合で登板しません。
       </div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,180px),1fr))',
-          gap: 8,
-        }}
-      >
+      <div className="bullpen-slots">
         <PitcherSlot
           label="抑え（第1）"
           pitcher={closers[0] ?? null}
+          statsSource={statsSource}
+          restDate={restDate}
           editable={closers.length > 0}
           onSelectSlot={() => onSelectCloserSlot(0)}
           onSelectPlayer={onSelectPlayer}
@@ -130,6 +118,8 @@ export function BullpenBoard({
         <PitcherSlot
           label="抑え（第2）"
           pitcher={closers[1] ?? null}
+          statsSource={statsSource}
+          restDate={restDate}
           editable={closers.length > 1}
           onSelectSlot={() => onSelectCloserSlot(1)}
           onSelectPlayer={onSelectPlayer}
@@ -137,26 +127,21 @@ export function BullpenBoard({
         <PitcherSlot
           label="セットアップ①"
           pitcher={setupPitchers[0] ?? null}
+          statsSource={statsSource}
+          restDate={restDate}
           onSelectPlayer={onSelectPlayer}
         />
         <PitcherSlot
           label="セットアップ②"
           pitcher={setupPitchers[1] ?? null}
+          statsSource={statsSource}
+          restDate={restDate}
           onSelectPlayer={onSelectPlayer}
         />
       </div>
 
-      <div style={{ marginTop: 12 }}>
-        <div
-          style={{
-            marginBottom: 7,
-            color: 'var(--color-text-faint)',
-            fontSize: 10,
-            fontWeight: 900,
-          }}
-        >
-          その他
-        </div>
+      <div className="bullpen-others">
+        <div className="bullpen-others__title">その他</div>
         {others.length > 0 && (
           <AgePositionFilterBar
             ageFilter={ageFilter}
@@ -171,33 +156,25 @@ export function BullpenBoard({
         ) : !filteredOthers.length ? (
           <EmptyState>条件に一致するブルペン投手がいません。</EmptyState>
         ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,170px),1fr))',
-              gap: 7,
-            }}
-          >
+          <div className="bullpen-others__grid">
             {filteredOthers.map((pitcher) => (
               <button
                 key={pitcher.id}
                 type="button"
                 aria-label={`${pitcher.name}の詳細を表示`}
                 onClick={() => onSelectPlayer(pitcher)}
-                style={{
-                  minHeight: 54,
-                  padding: '8px 9px',
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 9,
-                  color: 'var(--color-text)',
-                  background: 'var(--color-surface-raised)',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                }}
+                className="bullpen-other"
               >
-                <strong style={{ display: 'block' }}>{pitcher.name}</strong>
-                <span style={{ color: 'var(--color-text-muted)', fontSize: 10 }}>
-                  {pitcher.role} / OVR {calcOVR(pitcher)}
+                <span className="pitcher-line__head">
+                  <strong>{pitcher.name}</strong>
+                  <AvailabilityBadge availability={availabilityFor(pitcher, restDate)} />
+                </span>
+                <span className="pitcher-line__meta">
+                  {pitcher.role} ・ {pitcher.age}歳 ・ OVR {calcOVR(pitcher)}
+                  {fatigueText(pitcher, restDate)}
+                </span>
+                <span className="pitcher-line__stats">
+                  {relieverSeasonText(pitcher, statsSource)}
                 </span>
               </button>
             ))}

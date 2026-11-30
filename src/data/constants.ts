@@ -355,9 +355,22 @@ export const PITCHER_USAGE_BALANCE = {
     closerBase: 9,
     closerStaminaShare: 0.08,
     closerVariation: 4,
+    /** A starter knocked around early comes out sooner: from his `minimumRuns`th run
+     * charged before the sixth inning, each run takes `pitchesPerRun` off his leash. */
+    earlyHook: { beforeInning: 6, minimumRuns: 4, pitchesPerRun: 6 },
     /** Extra pitches the current pitcher throws when no rested reliever is left. */
     exhaustedBullpenStretch: 30,
     exhaustedBullpenReliefStretch: 18,
+    /** From `fromInning` on, a starter who has not allowed a hit works `extraPitches` past
+     * his usual limit: a no-hitter is decided on the field, and he leaves only when he is
+     * clearly spent. */
+    noHitBid: { fromInning: 7, extraPitches: 25 },
+    /** From the ninth, with a lead of three or fewer or a tie, the closer takes over from the
+     * starter unless he is throwing a shutout or dominating (at most `dominantMaximumRuns`
+     * runs and `dominantMaximumBaserunners` hits, walks and hit batsmen) with a reasonable
+     * pitch count: `pitchesForInning` left before his limit when he goes out for the inning.
+     * Then he keeps the ball while he has pitches left. */
+    lateStarter: { dominantMaximumRuns: 1, dominantMaximumBaserunners: 4, pitchesForInning: 20 },
   },
   strikeoutTail: {
     ratingDeltaSoftness: 45,
@@ -367,8 +380,9 @@ export const PITCHER_USAGE_BALANCE = {
 } as const;
 
 // Defence: who fields a batted ball, how well, and how often they misplay it.
-// Error rates are set so a team commits roughly 80-100 errors over a 143-game season,
-// which is the NPB norm (a fielding percentage a shade under .985).
+// Error rates are set so a club commits about 69 errors over a 143-game season, pitchers'
+// own misplays and catchers' throwing errors on steals included: NPB 2025 averaged 69.3
+// per club (57-78 by club).
 export const FIELDING_BALANCE = {
   defaultDefenseScore: 50,
   /** Share of up-the-middle ground balls the pitcher fields himself. */
@@ -376,11 +390,13 @@ export const FIELDING_BALANCE = {
   /** Playing out of position costs range; scales the aptitude shortfall into rating points. */
   outOfPositionPenaltyScale: 34,
   strongArmPerLevel: 4,
+  // Reach-on-error rates by batted-ball type. Trimmed by a tenth when pitchers' own errors
+  // and catchers' throwing errors began to be charged, so the club total stayed near NPB's.
   errorBaseRate: {
-    ground: 0.035,
-    line: 0.016,
-    fly: 0.005,
-    popup: 0.008,
+    ground: 0.0318,
+    line: 0.0146,
+    fly: 0.0046,
+    popup: 0.0073,
   },
   pitcherErrorFactor: 0.7,
   errorDefenseScale: 130,
@@ -401,14 +417,19 @@ export const AT_BAT_BALANCE = {
     maxRate: 0.34,
   },
   walk: {
-    baseRate: 0.068,
-    controlScale: 2000,
+    // The base rate moves with controlScale: league control sits a little below 50, so a
+    // stronger control term also shifts the league mean. Tuned to NPB 2025's 7.1% of PA.
+    baseRate: 0.0695,
+    // Control is a real lever: elite control takes about 2.6 points off a pitcher's walk
+    // rate, so qualified starters spread from about 4% to 10% as in NPB (3.6%-8.7%).
+    controlScale: 900,
     disciplineScale: 1100,
     fatigueBonus: 0.16,
     minRate: 0.018,
     maxRate: 0.16,
   },
-  hitByPitch: { baseRate: 0.009, fatigueBonus: 0.004, minRate: 0.004, maxRate: 0.022 },
+  // NPB 2025: 49.6 hit batters per club (0.93% of PA).
+  hitByPitch: { baseRate: 0.008, fatigueBonus: 0.004, minRate: 0.004, maxRate: 0.022 },
   // Stage 2 — what kind of ball was hit. Shares are the league-average mix before the
   // pitcher's and batter's tendencies move them; NPB sits near 45% grounders, 20% liners,
   // 27% fly balls and 8% pop-ups.
@@ -432,8 +453,10 @@ export const AT_BAT_BALANCE = {
   // Stage 4 — does the ball fall in. These are hit rates on contact BEFORE the fielder's
   // ability is applied, so they sit above the finished BABIP.
   hitOnContact: {
-    /** Hit rates for a fielder of league-average defence (defenseReference). */
-    base: { ground: 0.183, line: 0.588, fly: 0.143, popup: 0.01 },
+    /** Hit rates for a fielder of league-average defence (defenseReference). Raised a
+     * little when 対エース○ stopped inflating its holders' hit rates and the speed/contact top
+     * end was tapered, so the league BABIP (about .290) did not move. */
+    base: { ground: 0.191, line: 0.602, fly: 0.148, popup: 0.01 },
     /** Rating points of fielder defence needed to move the hit rate by one unit. Team
      * defence is the widest run-prevention lever, so it is kept gentle enough that a
      * club's gloves do not outweigh its pitching staff. */
@@ -441,39 +464,60 @@ export const AT_BAT_BALANCE = {
     defenseReference: 63.5,
     /** Batter speed matters most on ground balls, least in the air. */
     speedScale: { ground: 700, line: 4000, fly: 4000, popup: 8000 },
+    /** Speed and contact count in full up to 75 (25 over average, a good regular) and with
+     * diminishing returns above it (see kneeSoftRatingDelta). Linear all the way, the
+     * fastest high-contact hitters ran BABIPs over .400 and hit-leader seasons of 230-260
+     * (NPB record: 216). */
+    topEndKnee: 25,
+    topEndSoftness: 40,
     /** Balls hit to the gaps and down the lines are harder to field than centre cuts. */
     directionFactor: { pull: 1.04, center: 0.93, oppo: 1.03 },
+    /** Rating points of pitcher stuff (velocity, movement and best breaking ball averaged)
+     * needed to move the hit rate by one unit; see pitcherContactEdge. */
+    pitcherContactScale: 1100,
+    /** The stuff rating at which the edge is zero: the settled league's ball-in-play
+     * weighted mean (57-58 over 40 measured seasons), so the edge averages out. Re-measure it
+     * whenever the pitcher rating distribution moves, or league BABIP will drift with it. */
+    pitcherContactReference: 57,
     minRate: 0.01,
     maxRate: 0.92,
   },
   // Stage 4b — a fly ball that carries out. Only outfield fly balls and line drives are
   // eligible; the batter's power moves this far more than anything else.
   homeRunOnFly: {
-    flyBase: 0.0395,
+    flyBase: 0.033,
     lineDriveFactor: 0.28,
     powerCurveReference: 60,
-    // A slightly steeper curve moves home runs from ordinary hitters toward genuine
-    // sluggers without imposing a cap on record seasons or raising the league total.
-    powerCurveScale: 18,
+    // Power has its own, much gentler rating softness than the strikeout tail (45). With the
+    // shared 45 a power point above 100 was worth under a quarter of one near 50, so a
+    // 130-power hitter averaged barely 1.5x the home runs of a 90-power one and the 30/40 HR
+    // tail came almost only from stacked specials. 120 keeps the curve rising through the
+    // whole attainable range without a plateau; no cap is placed on a record season.
+    powerDeltaSoftness: 120,
+    powerCurveScale: 22,
     minimumPowerLogMultiplier: -1.6,
-    maximumPowerLogMultiplier: 1.6,
+    // A guard rather than the shape of the curve: not reached below about 139 adjusted power.
+    maximumPowerLogMultiplier: 1.9,
     velocityScale: 3400,
     movementScale: 3400,
     directionFactor: { pull: 1.4, center: 0.85, oppo: 0.62 },
     fatigueBonus: 0.18,
-    // Made more common (see slugger_gold's rarity roll in players.ts) and correspondingly
-    // smaller per player, so the 30-40 HR band fills in with several sluggers instead of a
-    // single jackpot hitter towering over an otherwise flat power distribution.
-    sluggerBaseMultiplier: 1.38,
+    // アーチスト is a finishing touch on top of power, not the source of the tail: at the old
+    // 1.38-1.78x its holders (about a tenth of regulars) owned four in five 30+ HR seasons,
+    // and stacked with プルヒッター and a hitter's park it produced lone 50+ seasons while
+    // 120-130 power hitters without it stalled near 25.
+    sluggerBaseMultiplier: 1.15,
     sluggerPowerBonusScale: 100,
-    sluggerMaximumPowerBonus: 0.4,
+    sluggerMaximumPowerBonus: 0.15,
     minRate: 0.0005,
     maxRate: 0.6,
   },
-  // Stage 5 — how far the batter got on a hit.
+  // Stage 5 — how far the batter got on a hit. Calibrated to NPB 2025, where doubles were
+  // 3.6% and triples 0.41% of plate appearances (192.9 and 21.9 per club); the speed bonus
+  // below adds about two points to every share in a league of 70-speed regulars.
   hitType: {
-    tripleShare: { ground: 0.004, line: 0.022, fly: 0.03, popup: 0 },
-    doubleShare: { ground: 0.03, line: 0.24, fly: 0.34, popup: 0.02 },
+    tripleShare: { ground: 0.004, line: 0.019, fly: 0.026, popup: 0 },
+    doubleShare: { ground: 0.024, line: 0.195, fly: 0.275, popup: 0.02 },
     /** Balls into the gaps stretch into extra bases far more often. */
     directionExtraBase: { pull: 1.08, center: 1.16, oppo: 1.0 },
     speedScale: 900,
@@ -483,6 +527,16 @@ export const AT_BAT_BALANCE = {
     // Share of ground balls that become a double play *when one is possible* (runner
     // forced at first, fewer than two outs).
     doublePlayShare: 0.32,
+    // Of the other ground-ball outs with a runner forced at first, the share where the
+    // fielder takes the lead runner at second and the batter is safe at first (a fielder's
+    // choice): likelier with a strong-armed fielder, less likely with a fast runner.
+    forceAtSecond: {
+      base: 0.37,
+      fielderArmScale: 400,
+      runnerSpeedScale: 350,
+      minimumShare: 0.15,
+      maximumShare: 0.6,
+    },
   },
   baseRunning: {
     scoreFromFirstOnDouble: { standard: 0.43, fast: 0.58 },
@@ -496,21 +550,75 @@ export const AT_BAT_BALANCE = {
     // 走塁センス lifts a runner over the fast threshold without needing raw speed.
     baseRunningInstinctSpeedBonus: 6,
   },
-  // Sacrifice bunts: only attempted in a textbook situation (no outs, a runner to move
-  // over, nobody already on third). Rates are deliberately low so bunting stays a
-  // situational tool rather than a league-wide offence driver.
+  // Sacrifice bunts, in the textbook situation (no outs, a runner to move over, nobody on
+  // third). A manager gives up the out when the batter is worth less than the base: a weak
+  // hitter for his lineup who can bunt, above all late in a close game. NPB 2025 clubs
+  // bunted 92.8 times (Pacific, with the DH: 77).
   sacrificeBunt: {
-    minimumBuntRating: 45,
-    attemptRatingScale: 500,
-    attemptPerSpecialLevel: 0.025,
-    weakHitterAttemptBonus: 0.015,
-    weakHitterPowerThreshold: 45,
-    maximumAttemptRate: 0.12,
-    baseSuccessRate: 0.58,
+    /** The batter's value at the plate: contact and power, measured against his lineup's mean. */
+    hitterContactWeight: 0.5,
+    hitterPowerWeight: 0.5,
+    /** Lineup mean of that value when no lineup is given (a settled league's). */
+    defaultLineupHitterValue: 76,
+    /** A batter this far above the lineup mean is the point where bunting stops paying. */
+    weaknessOffset: 14,
+    weaknessScale: 30,
+    maximumWeakness: 1.6,
+    /** Bunting skill from the 送りバント rating: a poor bunter barely helps by trying. */
+    skillFloorRating: 20,
+    skillScale: 45,
+    minimumSkill: 0.2,
+    maximumSkill: 1.6,
+    attemptScale: 0.74,
+    attemptPerSpecialLevel: 0.05,
+    /** Real power is never bunted away: the rate fades from this power to zero over the scale. */
+    powerVetoStart: 80,
+    powerVetoScale: 20,
+    trailingFactor: 0.4,
+    leadingFactor: 0.55,
+    lateCloseFactor: 1.3,
+    /** Soft ceiling on the situational rate (rate / (1 + rate / saturation)). */
+    saturation: 1.2,
+    maximumAttemptRate: 0.95,
+    /** A failed attempt: the batter swings away after fouling the bunt off, the lead runner
+     * is forced out with the batter safe at first, or the bunt is popped up (the rest). */
+    failure: { swingAwayShare: 0.4, leadRunnerForcedShare: 0.45 },
+    baseSuccessRate: 0.78,
     successRatingScale: 125,
     successPerSpecialLevel: 0.045,
     minimumSuccessRate: 0.35,
     maximumSuccessRate: 0.94,
+  },
+  // Steals. NPB 2025: 0.759 attempts per club game at a 70.7% success rate, the leader at
+  // 35 and 11 players at 20 or more.
+  stealing: {
+    /** A runner's attempt rate on a steal chance of second grows with speed, convex at first
+     * and saturating at the top (raw / (1 + raw / saturation)), so 90- and 110-speed runners
+     * are told apart instead of sharing a cap. */
+    attemptBase: 0.05,
+    attemptPivotSpeed: 70,
+    attemptSpeedScale: 22,
+    attemptSaturation: 0.25,
+    /** With two out the runner goes less often, to get into scoring position. */
+    twoOutFactor: 0.7,
+    stealerSpecialMultiplier: 1.4,
+    stealerGoldMultiplier: 1.6,
+    /** Situational restraint and battery deterrence both lower the rate; this restores the
+     * league-wide level while keeping attempts concentrated on speed clubs and close games. */
+    leagueRateCalibration: 1.65,
+    minimumAttemptRate: 0.004,
+    maximumAttemptRate: 0.29,
+    baseSuccessRate: 0.6,
+    successSpeedScale: 280,
+    catcherArmScale: 420,
+    pitcherControlScale: 900,
+    goldSuccessMultiplier: 1.12,
+    minimumSuccessRate: 0.4,
+    maximumSuccessRate: 0.92,
+    /** A catcher's throw into center field on a successful steal of second (the runner takes
+     * third), rarer the stronger his arm. */
+    throwingErrorRate: 0.04,
+    throwingErrorArmScale: 150,
   },
   ballsInPlay: {
     baseAverage: 0.298,
@@ -537,8 +645,11 @@ export const AT_BAT_BALANCE = {
     gameCallingPerLevel: 4,
     /** 勝負強さ: contact bonus with a runner in scoring position. */
     clutchHitPerLevel: 0.022,
-    /** 対エース○: shields the batter from a strong starter's edge. */
-    aceKillerPerLevel: 0.18,
+    /** 対エース○: share of a pitcher's strikeout, home-run and contact edges each level
+     * cancels (level 5 takes back three quarters). It used to multiply the batter's hit and
+     * home-run rates outright (up to 1.5x against an ace), lifting holders far past even:
+     * with under a tenth of lineup spots they had two in five of the top-five hits seasons. */
+    aceShieldPerLevel: 0.15,
     /** 初球○/×: swinging early trades walks for balls in play. */
     firstPitchWalkPerLevel: 0.05,
     firstPitchContactPerLevel: 0.012,

@@ -124,7 +124,15 @@ export function AiArticle({
     <div ref={ref}>
       {children(connection.enabled && aiEligible ? rendered : template)}
       {connection.enabled && aiEligible && (
-        <div style={{ display: 'flex', gap: 10, fontSize: 11, marginTop: 5, flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            fontSize: 'var(--text-xs)',
+            marginTop: 5,
+            flexWrap: 'wrap',
+          }}
+        >
           <span role="status">{busy ? '記事を準備中…' : status}</span>
           <button disabled={busy || !connection.token} onClick={() => regenerate('standard')}>
             {storyPlan.autoGenerate ? '特集を書き直す' : 'AI特集を作る'}

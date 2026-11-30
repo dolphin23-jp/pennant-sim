@@ -1,19 +1,24 @@
 import { useEffect, useRef } from 'react';
 
 import { calcOVR } from '../../engine';
-import type { Player } from '../../engine';
+import type { AccumulatedStats, Player } from '../../engine';
 import { Button, EmptyState } from '../ui';
-import { PlayerStatusBadges } from './PlayerStatusBadges';
+import { availabilityFor, nextGameFatigueText, relieverSeasonText } from './playerLines';
+import { AvailabilityBadge, PlayerStatusBadges } from './PlayerStatusBadges';
 import { useFocusTrap } from './useFocusTrap';
 
 export function BullpenPickerSheet({
   targetIndex,
   closers,
+  statsSource,
+  restDate,
   onSelect,
   onClose,
 }: {
   targetIndex: number;
   closers: Player[];
+  statsSource: AccumulatedStats;
+  restDate: string | null;
   onSelect(pitcher: Player): void;
   onClose(): void;
 }) {
@@ -58,7 +63,7 @@ export function BullpenPickerSheet({
               抑え 第{targetIndex + 1}優先を選択
             </h1>
             <div className="player-modal__meta">
-              クローザーロールの投手から選びます。選択した投手と現在の投手を入れ替えます。
+              救援投手から抑えを選びます。選択した投手と現在の投手を入れ替えます。
             </div>
           </div>
           <Button onClick={onClose} color="var(--color-surface-muted)" ariaLabel="抑え選択を閉じる">
@@ -67,7 +72,7 @@ export function BullpenPickerSheet({
         </header>
         <div className="player-modal__body">
           {!closers.length ? (
-            <EmptyState>クローザーロールの投手がいません。</EmptyState>
+            <EmptyState>救援投手がいません。</EmptyState>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               {closers.map((pitcher, index) => {
@@ -111,16 +116,21 @@ export function BullpenPickerSheet({
                     >
                       {index + 1}
                     </strong>
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block' }}>{pitcher.name}</strong>
-                      <span style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
-                        OVR {calcOVR(pitcher)} / 疲労 {Math.round(pitcher.fatigue ?? 0)}
-                      </span>
-                      <span style={{ display: 'block', marginTop: 3 }}>
+                    <span className="pitcher-line">
+                      <span className="pitcher-line__head">
+                        <strong>{pitcher.name}</strong>
+                        <AvailabilityBadge availability={availabilityFor(pitcher, restDate)} />
                         <PlayerStatusBadges player={pitcher} compact />
                       </span>
+                      <span className="pitcher-line__meta">
+                        {pitcher.role} ・ {pitcher.age}歳 ・ OVR {calcOVR(pitcher)}
+                        {nextGameFatigueText(pitcher, restDate)}
+                      </span>
+                      <span className="pitcher-line__stats">
+                        {relieverSeasonText(pitcher, statsSource)}
+                      </span>
                     </span>
-                    <span style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
+                    <span className="bullpen-picker__pick">
                       {index === targetIndex ? '現在' : '選択'}
                     </span>
                   </button>

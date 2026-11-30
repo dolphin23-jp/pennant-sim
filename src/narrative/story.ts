@@ -52,6 +52,8 @@ export function planNarrativeStory(
     add(65, 'record-or-milestone');
     const event = source.achievementHistory.find((e) => `achievement:${e.id}` === article.id);
     if (event?.kind === 'seasonRecord' || event?.kind === 'careerRecord') add(15, 'record-history');
+    // A no-hitter, a perfect game or a cycle leads the paper like a title does.
+    if (event?.kind === 'feat') add(25, 'single-game-feat');
   } else if (article.kind === 'gameRecap') {
     const box = source.gameBoxScores[article.id.slice('game:'.length)];
     if (box?.walkoff) add(32, 'walkoff');

@@ -1,18 +1,36 @@
-import { emitTrade } from '../engine/narrativeEvents';
-import { CENTRAL, PACIFIC, TINFO } from '../data';
+import { emitRosterExits, emitTrade } from '../engine/narrativeEvents';
+import { CENTRAL, FINANCE_BALANCE, PACIFIC, TINFO } from '../data';
 import {
-  bestLineup,
   calcOVR,
-  canRegisterForeignPlayer,
-  clamp,
-  effectiveOVR,
+  financeOf,
   isForeignPlayer,
-  random,
-  sampleTradeCash,
-  teamNeedsScore,
+  salaryOf,
+  teamPayroll,
+  teamStrengthRaw,
   tradeRespectsForeignLimit,
 } from '../engine';
-import type { Player, Team, TeamKey, Teams } from '../engine';
+import type {
+  ClubPlanMode,
+  Player,
+  RosterExit,
+  SeasonOutcome,
+  Team,
+  TeamKey,
+  Teams,
+} from '../engine';
+import type { NarrativeEventContext } from '../narrative/types';
+import { playerOverall, roleLabel } from './offseasonView';
+import {
+  judgeTrade,
+  outlookChange,
+  swapPlayers,
+  TRADE_BALANCE,
+  tradeClubView,
+  tradeOutlook,
+  tradeValue,
+  type ClubTradeJudgement,
+  type TradeClubView,
+} from './tradeValue';
 
 export interface TradeOffer {
   id: string;
@@ -21,110 +39,266 @@ export interface TradeOffer {
   give: Player[];
   /** Players moving from the player's team to fromTeam. */
   receive: Player[];
-  /** Cash the player's team receives as part of the package (always >= 0). */
+  /** Cash the player's team receives with the package (always >= 0). Generated offers
+   * carry none: club finances hold no cash to move, so a deal is players only. */
   cash: number;
   summary: string;
+  /** The offering club's plan this winter (勝負 / 再建 / 中庸). */
+  plan?: ClubPlanMode;
+  /** Why the club wants the deal, in a short phrase for the offer card. */
+  reason?: string;
 }
 
-function playerValue(player: Player): number {
-  return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
+export interface TradeOfferOptions {
+  /** The season just played: it sets each club's plan for the winter. */
+  outcome?: SeasonOutcome;
 }
 
-/** Bench fielders and non-starting pitchers, interleaved so both groups are represented
- * near the front - the same shortlist a CPU team would realistically be willing to move. */
-function tradeableChips(team: Team): Player[] {
-  const bench = [...team.fielders]
-    .filter((player) => !bestLineup(team).some((starter) => starter.id === player.id))
-    .sort((first, second) => playerValue(second) - playerValue(first));
-  const relief = [...team.pitchers]
-    .filter((player) => player.role !== '先発')
-    .sort((first, second) => playerValue(second) - playerValue(first));
-  const combined: Player[] = [];
-  for (let index = 0; index < Math.max(bench.length, relief.length); index += 1) {
-    if (bench[index]) combined.push(bench[index]);
-    if (relief[index]) combined.push(relief[index]);
+interface Deal {
+  /** From the club to the user. */
+  give: Player[];
+  /** From the user to the club. */
+  receive: Player[];
+  club: ClubTradeJudgement;
+  user: ClubTradeJudgement;
+  score: number;
+  key: string;
+}
+
+const idsOf = (players: readonly Player[]) => players.map((player) => player.id).join('+');
+const rosterOf = (team: Team) => [...team.pitchers, ...team.fielders];
+
+/** Whether the user's side has something to show for the deal that the offer card shows:
+ * 戦力 up (as the card rounds it), a younger or higher-ceiling roster, or salary relief. */
+function hasReasonForUser(view: TradeClubView, user: ClubTradeJudgement): boolean {
+  const balance = TRADE_BALANCE;
+  const shownStrength = Math.round(view.strength + user.strength) - Math.round(view.strength);
+  return (
+    shownStrength >= balance.reasonStrength ||
+    user.outlook >= balance.reasonOutlook ||
+    user.payroll <= -balance.reasonPayrollRelief
+  );
+}
+
+/** The players a club would move: everyone but its core and fringe, by trade value. */
+function playersToOffer(view: TradeClubView, value: (player: Player) => number): Player[] {
+  const balance = TRADE_BALANCE;
+  const byValue = [...rosterOf(view.team)].sort(
+    (first, second) => value(second) - value(first) || first.id.localeCompare(second.id),
+  );
+  const coreCandidates =
+    view.plan.mode === 'rebuild'
+      ? byValue.filter((player) => player.age <= balance.rebuildCoreMaximumAge)
+      : byValue;
+  const core = new Set(coreCandidates.slice(0, balance.coreSize).map((player) => player.id));
+  return byValue
+    .filter((player) => !core.has(player.id) && tradeable(player))
+    .slice(0, balance.giveCandidates);
+}
+
+/** Good enough, now or soon, to build a deal around. */
+const tradeable = (player: Player) =>
+  playerOverall(player) >= TRADE_BALANCE.minimumOverall ||
+  tradeOutlook(player) >= TRADE_BALANCE.minimumOverall + 5;
+
+/** The user's players the club wants most: what each would add to it on his own. */
+function playersToAskFor(view: TradeClubView, userPlayers: readonly Player[]): Player[] {
+  return userPlayers
+    .filter(tradeable)
+    .map((player) => {
+      const strength = teamStrengthRaw(swapPlayers(view.ready, [], [player])) - view.strength;
+      const interest =
+        view.weights.now * strength +
+        view.weights.future * outlookChange(player) -
+        (view.weights.pay * salaryOf(player)) / 10000;
+      return { player, interest };
+    })
+    .filter((entry) => entry.interest > 0)
+    .sort(
+      (first, second) =>
+        second.interest - first.interest || first.player.id.localeCompare(second.player.id),
+    )
+    .slice(0, TRADE_BALANCE.askCandidates)
+    .map((entry) => entry.player);
+}
+
+const enoughPlayers = (team: Team) =>
+  team.pitchers.length >= TRADE_BALANCE.minimumPitchers &&
+  team.fielders.length >= TRADE_BALANCE.minimumFielders;
+
+/**
+ * The best deal one club would offer the user: players it can spare for players it wants,
+ * judged by its own needs and plan, within the fairness band, affordable for both clubs,
+ * within the foreign-player limit, and giving the user a reason to say yes. Tries one for
+ * one first, then evens out a lopsided pair with a second player from the lighter side.
+ */
+function bestDealFor(view: TradeClubView, user: TradeClubView): Deal | null {
+  const balance = TRADE_BALANCE;
+  const values = new Map<string, number>();
+  const value = (player: Player) => {
+    let cached = values.get(player.id);
+    if (cached == null) {
+      cached = tradeValue(player);
+      values.set(player.id, cached);
+    }
+    return cached;
+  };
+  const sum = (players: readonly Player[]) =>
+    players.reduce((total, player) => total + value(player), 0);
+  const gives = playersToOffer(view, value);
+  const asks = playersToAskFor(view, rosterOf(user.team));
+  if (!gives.length || !asks.length) return null;
+
+  // The user comes out at most userEdge ahead in value, the club at most clubEdge.
+  const inBand = (toUser: number, toClub: number) =>
+    toUser <= toClub * (1 + balance.userEdge) && toClub <= toUser * (1 + balance.clubEdge);
+
+  let best: Deal | null = null;
+  const consider = (give: Player[], receive: Player[]) => {
+    if (!inBand(sum(give), sum(receive))) return;
+    const club = judgeTrade(view, give, receive);
+    if (!club.affordable || club.gain < balance.minimumClubGain) return;
+    if (!enoughPlayers(club.after) || !tradeRespectsForeignLimit(view.team, club.after)) return;
+    const userSide = judgeTrade(user, receive, give);
+    if (!userSide.affordable || userSide.gain < balance.minimumUserGain) return;
+    if (!enoughPlayers(userSide.after) || !tradeRespectsForeignLimit(user.team, userSide.after))
+      return;
+    if (!hasReasonForUser(user, userSide)) return;
+    const score = club.gain + 0.25 * userSide.gain;
+    const key = `${idsOf(give)}:${idsOf(receive)}`;
+    if (!best || score > best.score + 1e-9 || (score > best.score - 1e-9 && key < best.key))
+      best = { give, receive, club, user: userSide, score, key };
+  };
+
+  const nearMisses: Array<{ give: Player; receive: Player; side: 'user' | 'club' }> = [];
+  for (const receive of asks) {
+    for (const give of gives) {
+      const toUser = value(give);
+      const toClub = value(receive);
+      if (inBand(toUser, toClub)) consider([give], [receive]);
+      // A second player can only even out a pair that is at most twice as heavy one way.
+      else if (toUser > toClub && toUser <= toClub * 2)
+        nearMisses.push({ give, receive, side: 'user' });
+      else if (toClub > toUser && toClub <= toUser * 2)
+        nearMisses.push({ give, receive, side: 'club' });
+    }
   }
-  return combined;
+  // Asks are in the club's order of interest, so the first near misses matter most.
+  for (const miss of nearMisses.slice(0, 8)) {
+    const toUser = value(miss.give);
+    const toClub = value(miss.receive);
+    if (miss.side === 'user') {
+      // The user adds a second player: enough to bring the deal into the band, not so much
+      // that the club comes out too far ahead.
+      const least = toUser / (1 + balance.userEdge) - toClub;
+      const most = toUser * (1 + balance.clubEdge) - toClub;
+      const extras = asks
+        .filter((player) => player.id !== miss.receive.id)
+        .filter((player) => value(player) >= least && value(player) <= most)
+        .sort(
+          (first, second) =>
+            Math.abs(value(first) - (least + most) / 2) -
+              Math.abs(value(second) - (least + most) / 2) || first.id.localeCompare(second.id),
+        )
+        .slice(0, 3);
+      for (const extra of extras) consider([miss.give], [miss.receive, extra]);
+    } else {
+      const least = toClub / (1 + balance.clubEdge) - toUser;
+      const most = toClub * (1 + balance.userEdge) - toUser;
+      const extras = gives
+        .filter((player) => player.id !== miss.give.id)
+        .filter((player) => value(player) >= least && value(player) <= most)
+        .sort(
+          (first, second) =>
+            Math.abs(value(first) - (least + most) / 2) -
+              Math.abs(value(second) - (least + most) / 2) || first.id.localeCompare(second.id),
+        )
+        .slice(0, 3);
+      for (const extra of extras) consider([miss.give, extra], [miss.receive]);
+    }
+  }
+  return best;
 }
 
-function bestFit(pool: Player[], forTeam: Team, exclude: Set<string>): Player | undefined {
-  return [...pool]
-    .filter((player) => !exclude.has(player.id))
-    .sort((first, second) => teamNeedsScore(forTeam, second) - teamNeedsScore(forTeam, first))[0];
+/** 先発投手 / 救援投手 / 捕手 ...: what the club is short of, as the offer card says it. */
+function wantedRole(player: Player): string {
+  if (!player.isP) return roleLabel(player);
+  return player.role === '先発' ? '先発投手' : '救援投手';
 }
 
-/** A rough cash equivalent for a leftover value gap, on the same scale as sampleTradeCash. */
-function gapCash(gap: number): number {
-  return clamp(Math.round(gap) * 60, 0, 2400);
+/** The main reason the club wants the deal, from the largest part of its gain. */
+function dealReason(view: TradeClubView, deal: Deal): string {
+  const parts = [
+    { kind: 'now', amount: view.weights.now * deal.club.strength },
+    { kind: 'future', amount: view.weights.future * deal.club.outlook },
+    { kind: 'pay', amount: (-view.weights.pay * deal.club.payroll) / 10000 },
+  ].sort((first, second) => second.amount - first.amount);
+  const main = [...deal.receive].sort(
+    (first, second) => tradeValue(second) - tradeValue(first),
+  )[0]!;
+  switch (parts[0]!.kind) {
+    case 'future':
+      return '将来性のある選手を求めています';
+    case 'pay':
+      return '年俸総額を抑えたい考えです';
+    default:
+      return `${wantedRole(main)}を補強したい考えです`;
+  }
 }
 
+/**
+ * This winter's trade offers to the user's club: at most one from each club, at most
+ * TRADE_BALANCE.maximumOffers in all, each the deal that club likes best by its own needs
+ * and plan. Deterministic (no random draws): the same rosters always bring the same offers,
+ * and the offseason asks once, so accepting one never brings a fresh batch.
+ */
 export function generateTradeOffers(
   teams: Teams,
   playerTeam: TeamKey,
-  batchId = 'initial',
+  options: TradeOfferOptions = {},
 ): TradeOffer[] {
-  const userTeam = teams[playerTeam];
-  const userChips = tradeableChips(userTeam);
-  if (!userChips.length) return [];
-  const primaryChip = userChips[0]!;
-
-  return [...CENTRAL, ...PACIFIC]
+  const user = tradeClubView(teams[playerTeam], options.outcome, true);
+  const deals = [...CENTRAL, ...PACIFIC]
     .filter((teamKey) => teamKey !== playerTeam)
-    .slice(0, 6)
-    .map((teamKey, index) => {
-      const opponent = teams[teamKey];
-      // A full foreign-player list cannot take on another foreign player for a domestic one.
-      const userForeignFull = !canRegisterForeignPlayer(userTeam) && !isForeignPlayer(primaryChip);
-      const opponentPool = [...opponent.fielders, ...opponent.pitchers].filter(
-        (player) => !userForeignFull || !isForeignPlayer(player),
-      );
-      const primaryTarget = bestFit(opponentPool, userTeam, new Set());
-      if (!primaryTarget) return null;
-
-      const give: Player[] = [primaryTarget];
-      const receive: Player[] = [primaryChip];
-      const usedUserIds = new Set([primaryChip.id]);
-      const usedOpponentIds = new Set([primaryTarget.id]);
-      let cash = 0;
-      const gap = playerValue(primaryTarget) - playerValue(primaryChip);
-
-      if (gap >= 10) {
-        // The target outweighs the user's lone chip: sweeten with a second piece or cash.
-        const secondaryChip = userChips.find((player) => !usedUserIds.has(player.id));
-        if (secondaryChip && random() < 0.65) {
-          receive.push(secondaryChip);
-          usedUserIds.add(secondaryChip.id);
-        } else {
-          cash = sampleTradeCash() + gapCash(gap);
-        }
-      } else if (gap <= -10) {
-        // The user's chip outweighs the target: the opponent adds a throw-in or cash.
-        const throwIn = bestFit(opponentPool, userTeam, usedOpponentIds);
-        if (throwIn && playerValue(throwIn) <= playerValue(primaryTarget) && random() < 0.65) {
-          give.push(throwIn);
-          usedOpponentIds.add(throwIn.id);
-        } else {
-          cash = sampleTradeCash() + gapCash(-gap);
-        }
-      } else if (random() < 0.25) {
-        cash = sampleTradeCash();
-      }
-
-      const giveNames = give.map((player) => player.name).join('・');
-      const receiveNames = receive.map((player) => player.name).join('・');
-      const cashNote = cash > 0 ? `＋金銭${cash}万円` : '';
-      return {
-        id: `${batchId}:${teamKey}-${primaryChip.id}-${primaryTarget.id}-${index}`,
-        fromTeam: teamKey,
-        give,
-        receive,
-        cash,
-        summary: `${TINFO[teamKey].ab}が ${receiveNames} ↔ ${giveNames}${cashNote} を提示`,
-      } satisfies TradeOffer;
+    .map((teamKey) => {
+      const view = tradeClubView(teams[teamKey], options.outcome);
+      const deal = bestDealFor(view, user);
+      return deal ? { teamKey, view, deal } : null;
     })
-    .filter((offer): offer is TradeOffer => offer !== null)
-    .filter((offer) => respectsForeignLimits(teams, playerTeam, offer))
-    .slice(0, 3);
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((first, second) => second.deal.score - first.deal.score);
+
+  // Different players asked for first, so one acceptance leaves the other offers standing;
+  // then the rest by the clubs' interest.
+  const chosen: typeof deals = [];
+  const asked = new Set<string>();
+  for (const entry of deals) {
+    if (chosen.length >= TRADE_BALANCE.maximumOffers) break;
+    if (entry.deal.receive.some((player) => asked.has(player.id))) continue;
+    chosen.push(entry);
+    entry.deal.receive.forEach((player) => asked.add(player.id));
+  }
+  for (const entry of deals) {
+    if (chosen.length >= TRADE_BALANCE.maximumOffers) break;
+    if (!chosen.includes(entry)) chosen.push(entry);
+  }
+
+  return chosen
+    .sort((first, second) => deals.indexOf(first) - deals.indexOf(second))
+    .map(({ teamKey, view, deal }) => {
+      const giveNames = deal.give.map((player) => player.name).join('・');
+      const receiveNames = deal.receive.map((player) => player.name).join('・');
+      return {
+        id: `${teamKey}:${deal.key}`,
+        fromTeam: teamKey,
+        give: deal.give,
+        receive: deal.receive,
+        cash: 0,
+        summary: `${TINFO[teamKey].ab}が ${receiveNames} ↔ ${giveNames} を提示`,
+        plan: view.plan.mode,
+        reason: dealReason(view, deal),
+      } satisfies TradeOffer;
+    });
 }
 
 /** Neither club may end the trade over the foreign-player limit. */
@@ -134,6 +308,41 @@ function respectsForeignLimits(teams: Teams, playerTeam: TeamKey, offer: TradeOf
     tradeRespectsForeignLimit(teams[playerTeam], after.user) &&
     tradeRespectsForeignLimit(teams[offer.fromTeam], after.opponent)
   );
+}
+
+/** Whether a club taking on `added` payroll stays within what it may spend. */
+function canTakeOn(team: Team, added: number): boolean {
+  return (
+    added <= 0 ||
+    teamPayroll(team) + added <= financeOf(team).budget * (1 + FINANCE_BALANCE.overspendAllowance)
+  );
+}
+
+/**
+ * The offers that still stand after the rosters changed (an accepted trade, a signing):
+ * every player still where the offer expects him, both clubs within the foreign-player
+ * limit and able to pay. Nothing new is offered.
+ */
+export function remainingTradeOffers(
+  teams: Teams,
+  playerTeam: TeamKey,
+  offers: readonly TradeOffer[],
+): TradeOffer[] {
+  return offers.filter((offer) => {
+    const user = teams[playerTeam];
+    const club = teams[offer.fromTeam];
+    const userIds = new Set(rosterOf(user).map((player) => player.id));
+    const clubIds = new Set(rosterOf(club).map((player) => player.id));
+    if (!offer.receive.every((player) => userIds.has(player.id))) return false;
+    if (!offer.give.every((player) => clubIds.has(player.id))) return false;
+    const toUser = offer.give.reduce((total, player) => total + salaryOf(player), 0);
+    const toClub = offer.receive.reduce((total, player) => total + salaryOf(player), 0);
+    return (
+      canTakeOn(user, toUser - toClub) &&
+      canTakeOn(club, toClub - toUser) &&
+      respectsForeignLimits(teams, playerTeam, offer)
+    );
+  });
 }
 
 function tradedRosters(
@@ -171,7 +380,7 @@ export function applyTrade(
   teams: Teams,
   playerTeam: TeamKey,
   offer: TradeOffer,
-  context?: import('../narrative/types').NarrativeEventContext,
+  context?: NarrativeEventContext,
 ): Teams {
   const next = { ...teams };
   const user = next[playerTeam];
@@ -215,4 +424,43 @@ export function applyTrade(
     offer.cash,
   );
   return next;
+}
+
+/**
+ * 自由契約: the user's club lets a foreign player go to free a registration slot. He
+ * leaves NPB the way a foreign player a club does not renew does (a 'foreignRelease'
+ * exit, reported as a release), and his salary leaves the payroll. The rosters come back
+ * unchanged when he is not a foreign player on that club.
+ */
+export function releaseForeignPlayer(
+  teams: Teams,
+  teamKey: TeamKey,
+  playerId: string,
+  context?: NarrativeEventContext,
+): { teams: Teams; released: Player | null } {
+  const team = teams[teamKey];
+  const player = rosterOf(team).find((candidate) => candidate.id === playerId);
+  if (!player || !isForeignPlayer(player)) return { teams, released: null };
+  const exit: RosterExit = {
+    teamKey,
+    playerId: player.id,
+    name: player.name,
+    age: player.age,
+    isPitcher: player.isP,
+    ovr: calcOVR(player, player.isP ? undefined : player.pos),
+    reason: 'foreignRelease',
+    player,
+  };
+  emitRosterExits(context, [exit]);
+  return {
+    teams: {
+      ...teams,
+      [teamKey]: {
+        ...team,
+        pitchers: team.pitchers.filter((candidate) => candidate.id !== playerId),
+        fielders: team.fielders.filter((candidate) => candidate.id !== playerId),
+      },
+    },
+    released: player,
+  };
 }

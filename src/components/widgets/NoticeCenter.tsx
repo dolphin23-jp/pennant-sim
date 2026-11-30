@@ -1,8 +1,21 @@
+import { useState } from 'react';
+
 import type { Player, Teams } from '../../engine';
-import { IconBaseball, IconBolt, IconMegaphone, IconSparkle, IconTrophy } from '../icons';
+import {
+  IconBaseball,
+  IconBolt,
+  IconMedicalCross,
+  IconMegaphone,
+  IconSparkle,
+  IconTrophy,
+} from '../icons';
+import { isGameDigestNotice, isInjuryNotice } from '../../state/notices';
 import { useSettings } from '../../state/settings';
 import type { Notice } from '../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+
+/** Notices listed before 「ほかn件」; the rest open on request. */
+const NOTICES_SHOWN = 10;
 
 const KIND_ICONS: Record<NonNullable<Notice['kind']>, typeof IconSparkle> = {
   system: IconMegaphone,
@@ -28,13 +41,15 @@ function noticePlayer(notice: Notice, teams: Teams): Player | null {
   return null;
 }
 
-function toneColor(notice: Notice): string {
-  if (notice.tone === 'good') return 'var(--color-success)';
-  if (notice.tone === 'warn') return 'var(--color-warning)';
-  return 'var(--color-accent)';
+/** Picks the card's accent (dashboard.css .notice-card--good|warn|info). */
+function toneOf(notice: Notice): 'good' | 'warn' | 'info' {
+  if (notice.tone === 'good') return 'good';
+  if (notice.tone === 'warn') return 'warn';
+  return 'info';
 }
 
 function kindLabel(notice: Notice): string {
+  if (isInjuryNotice(notice)) return '故障';
   if (notice.kind === 'awakening') return '覚醒';
   if (notice.kind === 'growth') return '成長';
   if (notice.kind === 'game') return '試合結果';
@@ -48,6 +63,7 @@ export function NoticeCenter({
   teams,
   onSelectPlayer,
   onSelectGame,
+  onOpenGameResults,
   onDismiss,
   onClear,
 }: {
@@ -55,30 +71,26 @@ export function NoticeCenter({
   teams: Teams;
   onSelectPlayer(player: Player): void;
   onSelectGame?(gameId: string): void;
+  /** Opens the 試合結果 tab, from a skip's digest of game results. */
+  onOpenGameResults?(): void;
   onDismiss(noticeId: string): void;
   onClear(): void;
 }) {
   const { hiddenNoticeKinds } = useSettings();
+  const [showAll, setShowAll] = useState(false);
   const visibleNotices = notices.filter(
     (notice) => !hiddenNoticeKinds.has(notice.kind ?? 'system'),
   );
+  const listed = showAll ? visibleNotices : visibleNotices.slice(0, NOTICES_SHOWN);
+  const hiddenCount = visibleNotices.length - NOTICES_SHOWN;
 
   return (
     <Card ariaLabel="チーム通知センター">
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          marginBottom: 10,
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className="notice-center__header">
         <div>
           <SectionTitle>チームのお知らせ</SectionTitle>
-          <div style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
-            覚醒やオフシーズンの大きな能力変動を記録します。
+          <div className="notice-center__lead">
+            ペナントの動き、故障や覚醒、記録、試合結果など、自球団の出来事を新しい順に並べます。
           </div>
         </div>
         {notices.length > 0 && (
@@ -99,125 +111,95 @@ export function NoticeCenter({
             : '新しいチーム情報はありません。'}
         </EmptyState>
       ) : (
-        <div
-          role="log"
-          aria-live="polite"
-          aria-label="新着チーム情報"
-          style={{ display: 'grid', gap: 8 }}
-        >
-          {visibleNotices.slice(0, 20).map((notice) => {
-            const player = noticePlayer(notice, teams);
-            const color = toneColor(notice);
-            const KindIcon = KIND_ICONS[notice.kind ?? 'system'];
-            return (
-              <article
-                key={notice.id}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(0,1fr) auto',
-                  gap: 10,
-                  padding: '10px 11px',
-                  border: '1px solid var(--color-border)',
-                  borderLeft: `4px solid ${color}`,
-                  borderRadius: 10,
-                  background: `color-mix(in srgb, ${color} 7%, var(--color-surface-raised))`,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 7,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 3,
-                        padding: '2px 6px',
-                        borderRadius: 999,
-                        color,
-                        background: `color-mix(in srgb, ${color} 14%, transparent)`,
-                        fontSize: 9,
-                        fontWeight: 900,
-                      }}
-                    >
-                      <KindIcon size={10} />
-                      {kindLabel(notice)}
-                    </span>
-                    {player ? (
-                      <button
-                        type="button"
-                        className="roster-player-button"
-                        aria-label={`${notice.title}。${player.name}の詳細を表示`}
-                        onClick={() => onSelectPlayer(player)}
-                      >
-                        {notice.title}
-                      </button>
-                    ) : (
-                      <strong>{notice.title}</strong>
-                    )}
-                    {notice.date && (
-                      <span style={{ color: 'var(--color-text-faint)', fontSize: 10 }}>
-                        {notice.date}
+        <>
+          <div
+            role="log"
+            aria-live="polite"
+            aria-label="新着チーム情報"
+            className="notice-center__list"
+          >
+            {listed.map((notice) => {
+              const player = noticePlayer(notice, teams);
+              const KindIcon = isInjuryNotice(notice)
+                ? IconMedicalCross
+                : KIND_ICONS[notice.kind ?? 'system'];
+              const digest = isGameDigestNotice(notice);
+              return (
+                <article key={notice.id} className={`notice-card notice-card--${toneOf(notice)}`}>
+                  <div className="notice-card__main">
+                    <div className="notice-card__head">
+                      <span className="notice-card__kind">
+                        <KindIcon size={11} />
+                        {kindLabel(notice)}
                       </span>
+                      {player ? (
+                        <button
+                          type="button"
+                          className="roster-player-button"
+                          aria-label={`${notice.title}。${player.name}の詳細を表示`}
+                          onClick={() => onSelectPlayer(player)}
+                        >
+                          {notice.title}
+                        </button>
+                      ) : (
+                        <strong>{notice.title}</strong>
+                      )}
+                      {notice.date && <span className="notice-card__date">{notice.date}</span>}
+                    </div>
+                    <div className="notice-card__body">{notice.body}</div>
+                    {((notice.gameId && onSelectGame) || (digest && onOpenGameResults)) && (
+                      <div className="notice-card__links">
+                        {notice.gameId && onSelectGame && (
+                          <button
+                            type="button"
+                            className="roster-player-button notice-card__game"
+                            aria-label={
+                              digest
+                                ? `${notice.title}の注目の試合を表示`
+                                : `${notice.title}の試合詳細を表示`
+                            }
+                            onClick={() => onSelectGame(notice.gameId!)}
+                          >
+                            {digest ? '注目の試合' : '試合を見る'}
+                          </button>
+                        )}
+                        {digest && onOpenGameResults && (
+                          <button
+                            type="button"
+                            className="roster-player-button notice-card__game"
+                            onClick={onOpenGameResults}
+                          >
+                            試合結果一覧
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
-                  <div
-                    style={{
-                      marginTop: 5,
-                      color: 'var(--color-text-muted)',
-                      fontSize: 11,
-                      lineHeight: 1.6,
-                    }}
-                  >
-                    {notice.body}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
-                    gap: 6,
-                  }}
-                >
-                  {notice.gameId && onSelectGame && (
+                  <div className="notice-card__actions">
                     <button
                       type="button"
-                      className="roster-player-button"
-                      aria-label={`${notice.title}の試合詳細を表示`}
-                      onClick={() => onSelectGame(notice.gameId!)}
-                      style={{ fontSize: 11, whiteSpace: 'nowrap' }}
+                      className="notice-card__dismiss"
+                      aria-label={`${notice.title}の通知を削除`}
+                      onClick={() => onDismiss(notice.id)}
                     >
-                      試合を見る
+                      ×
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={`${notice.title}の通知を削除`}
-                    onClick={() => onDismiss(notice.id)}
-                    style={{
-                      alignSelf: 'flex-end',
-                      minWidth: 32,
-                      minHeight: 32,
-                      border: '1px solid var(--color-border)',
-                      borderRadius: 8,
-                      color: 'var(--color-text-faint)',
-                      background: 'var(--color-surface)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              className="notice-center__more"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((current) => !current)}
+            >
+              {showAll ? `最新${NOTICES_SHOWN}件だけ表示` : `ほか${hiddenCount}件を表示`}
+            </button>
+          )}
+        </>
       )}
     </Card>
   );

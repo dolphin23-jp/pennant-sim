@@ -148,6 +148,21 @@ export function teamPayroll(team: Team): number {
   return rosterOf(team).reduce((total, player) => total + salaryOf(player), 0);
 }
 
+/** NPB's 減額制限: the most of a salary a renewal may take away (40% above 1億, 25% below). */
+export function reductionLimit(salary: number): number {
+  return salary > CONTRACT_BALANCE.reductionLimitThreshold
+    ? CONTRACT_BALANCE.reductionLimitHigh
+    : CONTRACT_BALANCE.reductionLimitLow;
+}
+
+/** The lowest salary a renewal can give him: his salary less the 減額制限. Null for a player
+ * without a salary yet, whose renewal is an estimate with no limit. */
+export function renewalFloorSalary(player: Player): number | null {
+  return player.salary == null
+    ? null
+    : roundSalary(player.salary * (1 - reductionLimit(player.salary)));
+}
+
 /** The winter's salary negotiation (契約更改) for a player whose contract has run out.
  * `clubFactor` below 1 is a club over its budget holding raises down. */
 export function renewalSalary(player: Player, stats?: PlayerStats, clubFactor = 1): number {
@@ -158,10 +173,7 @@ export function renewalSalary(player: Player, stats?: PlayerStats, clubFactor = 
     serviceShare(player) *
     clubFactor *
     (1 + balance.performanceShare * performanceSignal(player, stats));
-  const limit =
-    player.salary > balance.reductionLimitThreshold
-      ? balance.reductionLimitHigh
-      : balance.reductionLimitLow;
+  const limit = reductionLimit(player.salary);
   return roundSalary(
     clamp(target, player.salary * (1 - limit), player.salary * balance.maximumRaiseMultiplier),
   );
@@ -240,9 +252,25 @@ function countsAsServiceSeason(stats: PlayerStats | undefined): boolean {
 }
 
 /**
+ * A contract extension agreed during the season replaces the contract that just ran out,
+ * and the season's refusal lock (if any) expires. Both fields are season-scoped and are
+ * cleared here, at the start of the winter, so they never reach a winter transfer; a
+ * player without them is returned as is.
+ */
+export function withAgreedExtension(player: Player): Player {
+  if (player.extension == null && player.extensionRefusedYear == null) return player;
+  const extension = player.extension;
+  const next: Player = { ...player };
+  delete next.extension;
+  delete next.extensionRefusedYear;
+  return extension ? { ...next, contractYears: extension.years, salary: extension.salary } : next;
+}
+
+/**
  * The season just played counts toward service time, and every contract is one season
  * shorter. With season statistics a season counts for players who were part of the top
  * team; without them (the silent burn-in) the best players by OVR stand in for them.
+ * An agreed extension starts here, so the FA declaration that follows passes him over.
  */
 export function accrueServiceTime(teams: Teams, seasonStats: AccumulatedStats = {}): Teams {
   const withStats = Object.keys(seasonStats).length > 0;
@@ -267,11 +295,11 @@ export function accrueServiceTime(teams: Teams, seasonStats: AccumulatedStats = 
       const served = withStats
         ? countsAsServiceSeason(seasonStats[player.id])
         : fallback.has(player.id);
-      return {
+      return withAgreedExtension({
         ...player,
         serviceYears: (player.serviceYears ?? 0) + (served ? 1 : 0),
         contractYears: Math.max(0, (player.contractYears ?? 0) - 1),
-      };
+      });
     };
     next[teamKey] = {
       ...team,

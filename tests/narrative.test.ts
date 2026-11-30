@@ -10,6 +10,7 @@ import {
   articleFromGameBoxScore,
   articleFromSeasonAwards,
   buildNarrativeFeed,
+  withoutDoubledDecisionLabels,
 } from '../src/narrative';
 import type { ChampionRecord } from '../src/state/storage';
 
@@ -40,13 +41,14 @@ const box: GameBoxScore = {
   tie: false,
   walkoff: true,
   shutoutTeam: null,
+  // The box score's own format (engine/boxScore.ts decisionText).
   decisions: {
     winnerId: 'p-home',
-    winnerText: '勝利太郎 1勝0敗',
+    winnerText: '勝：勝利太郎（1勝0敗、防御率1.00）',
     loserId: 'p-away',
-    loserText: '敗戦次郎 0勝1敗',
-    saveId: null,
-    saveText: null,
+    loserText: '敗：敗戦次郎（0勝1敗、防御率4.50）',
+    saveId: 'p-save',
+    saveText: 'S：抑え三郎（1セーブ、防御率0.00）',
   },
   headline: null,
   hasBoxScore: true,
@@ -121,6 +123,22 @@ test('game recap is canonical, deterministic, and grounded in supplied facts', (
     if (segment.class === 'FACTUAL') assert.ok(segment.factRefs.length > 0);
     if (segment.class === 'COLOR') assert.equal(segment.factRefs.length, 0);
   }
+  const text = first.segments.map((segment) => segment.text).join('\n');
+  assert.ok(
+    text.includes(
+      '勝：勝利太郎（1勝0敗、防御率1.00） / 敗：敗戦次郎（0勝1敗、防御率4.50） / S：抑え三郎（1セーブ、防御率0.00）',
+    ),
+  );
+  assert.doesNotMatch(text, /勝 勝|敗 敗|S S/);
+});
+
+test('articles saved with doubled decision labels read correctly', () => {
+  assert.equal(
+    withoutDoubledDecisionLabels('勝 勝：甲（2勝0敗、防御率6.00） / 敗 敗：乙（0勝1敗） / S S：丙'),
+    '勝：甲（2勝0敗、防御率6.00） / 敗：乙（0勝1敗） / S：丙',
+  );
+  assert.equal(withoutDoubledDecisionLabels('勝：甲 / 敗：乙'), '勝：甲 / 敗：乙');
+  assert.equal(withoutDoubledDecisionLabels('S Sの意味は別'), 'S Sの意味は別');
 });
 
 test('achievement, championship, and award articles keep stable ids and source scope', () => {

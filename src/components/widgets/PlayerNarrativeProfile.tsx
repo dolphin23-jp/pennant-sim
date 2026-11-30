@@ -8,6 +8,7 @@ import { narrativeArticleService } from '../../narrative/service';
 import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
+import { ArticleDateLine } from './ArticleDateLine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 
 function profileAsOfDate(year: number, schedule: Array<{ date: string; played: boolean }>): string {
@@ -135,17 +136,15 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
   }
 
   return (
-    <Card className="detail-card detail-card--wide" ariaLabel="選手Narrative Profile">
+    <Card className="detail-card detail-card--wide" ariaLabel="選手の人物像">
       <SectionTitle>人物像</SectionTitle>
       <div style={{ display: 'grid', gap: 8 }}>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
-          {rendered.publishedAt} / as of {rendered.asOfDate}
-        </div>
-        <h2 style={{ margin: 0, fontSize: 18 }}>{rendered.headline}</h2>
+        <ArticleDateLine article={rendered} />
+        <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{rendered.headline}</h2>
         {rendered.dek && (
           <div style={{ color: 'var(--color-text-muted)', fontWeight: 700 }}>{rendered.dek}</div>
         )}
-        <div style={{ display: 'grid', gap: 7, fontSize: 13, lineHeight: 1.8 }}>
+        <div style={{ display: 'grid', gap: 7, fontSize: 'var(--text-md)', lineHeight: 1.8 }}>
           {rendered.segments.map((segment, index) => (
             <p
               key={`${rendered.id}:${index}`}
@@ -163,12 +162,12 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
             </p>
           ))}
         </div>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 10 }}>
+        <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-2xs)' }}>
           canonical facts → editorial analysis → narrative
         </div>
         {connection.enabled && profile.packet.story.depth !== 'brief' && (
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span role="status" style={{ fontSize: 11 }}>
+            <span role="status" style={{ fontSize: 'var(--text-xs)' }}>
               {busy ? '名鑑を準備中…' : status}
             </span>
             <Button
@@ -192,7 +191,7 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
           </div>
         )}
         {!connection.enabled && (
-          <div style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
+          <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
             AI記事が無効のため、canonical factsから作った標準名鑑を表示しています。
           </div>
         )}

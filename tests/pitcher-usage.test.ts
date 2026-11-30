@@ -8,10 +8,17 @@ import {
   generateSchedule,
   initSettledTeams,
   initTeams,
+  isPitcherSelectable,
+  pitcherAvailability,
   prepareTeamPitchersForGame,
+  projectedFatigue,
+  recoverPitcherForGame,
   resetRandom,
+  resolveClosers,
   manageActiveRosters,
   simulateGame,
+  strategicPitcherPlan,
+  teamStrategyFor,
   type AccumulatedStats,
   type AtBatLogEntry,
   type PitcherStats,
@@ -80,8 +87,27 @@ test('a fixed full season keeps pitcher usage and performance tails in diagnosti
     ) as Record<TeamKey, number>;
     let accumulated: AccumulatedStats = {};
     const rosterReviews = new Map<TeamKey, string>();
+    // Games each arm spent in the first and second closer slot, and how often a closer who
+    // left a close game late was followed by a middle reliever and then a closer again.
+    const closerSlotGames = new Map<string, [number, number]>();
+    let closerBridges = 0;
     for (const game of schedule) {
       manageActiveRosters(teams, [game.homeKey, game.awayKey], game.date, rosterReviews);
+      // The closer slots this game plays with (the same plan simulateGame draws up).
+      const slotIds = new Map<TeamKey, Set<string>>();
+      for (const teamKey of [game.homeKey, game.awayKey]) {
+        const team = prepareTeamPitchersForGame(teams[teamKey], game.date);
+        const closers = resolveClosers(
+          team,
+          strategicPitcherPlan(team, teamStrategyFor(teamKey), accumulated).closerPriority,
+        );
+        closers.forEach((pitcher, slot) => {
+          const games = closerSlotGames.get(pitcher.id) ?? [0, 0];
+          games[slot] = (games[slot] ?? 0) + 1;
+          closerSlotGames.set(pitcher.id, games);
+        });
+        slotIds.set(teamKey, new Set(closers.map((pitcher) => pitcher.id)));
+      }
       const result = simulateGame(
         game.homeKey,
         game.awayKey,
@@ -98,6 +124,30 @@ test('a fixed full season keeps pitcher usage and performance tails in diagnosti
       accumulated = accumulateStatsAll(result, accumulated);
       rotations[game.homeKey] += 1;
       rotations[game.awayKey] += 1;
+      for (const teamKey of [game.homeKey, game.awayKey]) {
+        const changes = (result.managementLog ?? []).filter(
+          (decision) => decision.type === 'pitchingChange' && decision.teamKey === teamKey,
+        );
+        const isCloser = (id: string) => slotIds.get(teamKey)?.has(id) ?? false;
+        changes.forEach((change, index) => {
+          const [next, after] = [changes[index + 1], changes[index + 2]];
+          // A closer replaced from the ninth on (he often carries a tie into extra innings)
+          // with a lead of three or fewer or a tie still to protect. A save situation that
+          // only arises later in the inning may still call the closer in.
+          if (
+            next &&
+            after &&
+            next.inning >= 9 &&
+            next.scoreDifference >= 0 &&
+            next.scoreDifference <= 3 &&
+            next.inning === after.inning &&
+            isCloser(change.playerId) &&
+            !isCloser(next.playerId) &&
+            isCloser(after.playerId)
+          )
+            closerBridges += 1;
+        });
+      }
     }
 
     const pitching = Object.values(accumulated).filter(
@@ -119,7 +169,76 @@ test('a fixed full season keeps pitcher usage and performance tails in diagnosti
     assert.ok(strikeoutLeader >= 150 && strikeoutLeader <= 240);
     assert.ok(pitching.filter((line) => line.k >= 200).length <= 2);
     assert.ok(eraBelowTwo >= 1 && eraBelowTwo <= 12, `sub-2.00 ERAs ${eraBelowTwo}`);
+
+    // A closer who runs out of pitches hands over to the second closer directly, never
+    // through a middle reliever brought in for a batter or two.
+    assert.equal(closerBridges, 0, 'closer -> middle reliever -> closer in one inning');
+    // Only the day's closer is held back for the ninth, so the arm in the second slot works
+    // like one of the bullpen's best (NPB setup men pitch 50-60 games), not only on the
+    // closer's days off.
+    const secondSlotGames = Object.keys(teams).map((teamKey) => {
+      const ids = teams[teamKey as TeamKey].pitchers.map((pitcher) => pitcher.id);
+      const second = [...ids].sort(
+        (first, other) =>
+          (closerSlotGames.get(other)?.[1] ?? 0) - (closerSlotGames.get(first)?.[1] ?? 0),
+      )[0];
+      const line = second ? accumulated[second] : undefined;
+      return line?.type === 'pit' ? line.g : 0;
+    });
+    const meanSecondSlot =
+      secondSlotGames.reduce((total, games) => total + games, 0) / secondSlotGames.length;
+    assert.ok(meanSecondSlot >= 40, `second closer slot averages ${meanSecondSlot} games`);
   } finally {
     resetRandom();
   }
+});
+
+test('projected fatigue and availability follow the recovery the game applies', () => {
+  const team = initTeams().giants;
+  const reliever = team.pitchers.find((pitcher) => pitcher.role === 'リリーフ')!;
+  const starter = team.pitchers.find((pitcher) => pitcher.role === '先発')!;
+  // No 鉄人: plain 16-a-day recovery.
+  const plain = { ...reliever, specials: [], specialLevels: {} };
+  const tired = {
+    ...plain,
+    fatigue: 90,
+    fatigueUpdatedOn: '2026-05-01',
+    lastPitchedOn: '2026-05-01',
+    consecutivePitchingGames: 1,
+  };
+  assert.equal(projectedFatigue(tired, '2026-05-03'), 58);
+  for (const player of [tired, { ...starter, fatigue: 77, fatigueUpdatedOn: '2026-04-28' }])
+    for (const date of ['2026-05-01', '2026-05-02', '2026-05-04', '2026-05-09'])
+      assert.equal(
+        projectedFatigue(player, date),
+        Math.round(recoverPitcherForGame(player, date).fatigue ?? 0),
+      );
+
+  assert.equal(pitcherAvailability(tired, '2026-05-02').status, 'rest');
+  assert.equal(pitcherAvailability(tired, '2026-05-02').reason, 'fatigue');
+  assert.equal(pitcherAvailability(tired, '2026-05-03').status, 'tired');
+  assert.equal(pitcherAvailability(tired, '2026-05-06').status, 'ready');
+  // Pitched the last two days: the third day is a rest day for a reliever.
+  const streak = {
+    ...plain,
+    fatigue: 30,
+    fatigueUpdatedOn: '2026-05-02',
+    lastPitchedOn: '2026-05-02',
+    consecutivePitchingGames: 2,
+  };
+  assert.deepEqual(pitcherAvailability(streak, '2026-05-03'), {
+    status: 'rest',
+    fatigue: 14,
+    consecutive: 2,
+    reason: 'streak',
+  });
+  assert.equal(pitcherAvailability(streak, '2026-05-04').status, 'ready');
+  assert.equal(pitcherAvailability({ ...plain, injuryDays: 3 }, '2026-05-03').reason, 'injury');
+  // Selection agrees: what reads as rest is what the game will not pick.
+  for (const player of [tired, streak])
+    for (const date of ['2026-05-02', '2026-05-03', '2026-05-04'])
+      assert.equal(
+        pitcherAvailability(player, date).status === 'rest',
+        !isPitcherSelectable(recoverPitcherForGame(player, date)),
+      );
 });

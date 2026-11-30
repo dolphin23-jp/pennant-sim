@@ -27,7 +27,7 @@ import {
   createForeignPlayerProfile,
   isForeignPlayer,
 } from './foreign';
-import { generateBatter, generatePitcher } from './players';
+import { claimForeignNameForOrigin, generateBatter, generatePitcher } from './players';
 import { bestLineup, calcOVR, effectiveOVR } from './ratings';
 import { clamp, gaussian, random, randomChoice, randomInt } from './random';
 import type { FieldPosition, Player, Team, TeamKey, Teams } from './types';
@@ -185,6 +185,7 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
         role = index === 0 ? '先発' : 'リリーフ',
         player = generatePitcher('foreign', age, quality, role);
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
+      player.name = claimForeignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';
       player.ask = marketPlayerCost(player, 1.25);
       player.askYears = player.foreignProfile.contractYearsRemaining;
@@ -196,6 +197,7 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
         position = randomChoice(batterPositions),
         player = generateBatter('foreign', age, position, quality);
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
+      player.name = claimForeignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';
       player.ask = marketPlayerCost(player, 1.2);
       player.askYears = player.foreignProfile.contractYearsRemaining;

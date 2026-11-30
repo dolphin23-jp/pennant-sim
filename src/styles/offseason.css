@@ -1,0 +1,362 @@
+/* OffseasonScreen: the hero (art in graphics-upgrade.css), the step tracker and the steps:
+   growth, retirement (a table), the FA and foreign markets with their sticky action bar,
+   signing dialog and toast, and the trade offers. */
+
+.offseason-banner {
+  margin-bottom: 12px;
+}
+
+.offseason-banner:empty {
+  display: none;
+}
+
+.offseason-hero {
+  margin-bottom: 16px;
+}
+
+/* The メニュー stays at the top right (its dropdown opens leftward from there), and the
+   title and lead wrap beside it. */
+.offseason-hero__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.offseason-hero__top > :first-child {
+  min-width: 0;
+}
+
+.offseason-hero__top > .season-menu {
+  flex: none;
+}
+
+.offseason-hero__title {
+  margin: 0;
+  font-size: clamp(1.25rem, 3.4vw + 0.4rem, 2rem);
+}
+
+.offseason-hero__lead {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* Step tracker: done steps carry a check, the current one the leader tick. */
+.offseason-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offseason-stepper__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.offseason-stepper__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-faint);
+  background: rgb(7 12 9 / 45%);
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.offseason-stepper__step--done {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.offseason-stepper__step--current {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.offseason-stepper__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--color-border-strong);
+}
+
+.offseason-stepper__step--current .offseason-stepper__dot {
+  background: var(--color-leader);
+  box-shadow: 0 0 5px 1px color-mix(in srgb, var(--color-leader) 55%, transparent);
+}
+
+.offseason-stepper__arrow {
+  color: var(--color-border-strong);
+  font-size: var(--text-2xs);
+}
+
+/* On the draft step the draft header becomes a sub-hero under the offseason hero. */
+.offseason-hero ~ .draft-screen .draft-hero {
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+}
+
+.offseason-hero ~ .draft-screen .draft-hero__title {
+  font-size: var(--text-xl);
+}
+
+/* Step contents */
+.offseason-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.offseason-step__note {
+  margin: 0 0 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.offseason-step__nav {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.offseason-step__nav--split {
+  justify-content: space-between;
+}
+
+.offseason-notices {
+  display: grid;
+  gap: 7px;
+}
+
+.offseason-notice {
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-success);
+  border-radius: 9px;
+  background: var(--color-surface-raised);
+}
+
+.offseason-notice--warn {
+  border-left-color: var(--color-warning);
+}
+
+.offseason-notice--awakening {
+  border-left-color: var(--color-growth);
+  background: color-mix(in srgb, var(--color-growth) 8%, var(--color-surface-raised));
+}
+
+.offseason-notice__body {
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+/* Sort and filter controls of the market and the draft, each with a short label. */
+.offseason-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+}
+
+.offseason-filter__label {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 引退: one row per candidate; phones fold each row into a small card. */
+.retire-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.retire-table th {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.retire-table td {
+  padding: 4px 8px;
+  border-top: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.retire-table tbody tr:first-child td {
+  border-top: 0;
+}
+
+.retire-table__row--selected td {
+  background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+}
+
+.retire-table__check {
+  width: 48px;
+}
+
+.retire-table__check .ui-check {
+  justify-content: center;
+  width: 40px;
+}
+
+.retire-table__player {
+  white-space: nowrap;
+}
+
+.retire-table__player .status-badges {
+  margin-left: 6px;
+}
+
+.retire-table__role,
+.retire-table__age,
+.retire-table__line {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.retire-table__salary {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.retire-table__contract {
+  display: block;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.retire-table .retire-table__ovr {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.retire-table__ovr-before {
+  margin-right: 2px;
+  color: var(--color-text-faint);
+}
+
+.retire-table__ovr strong {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+}
+
+.retire-table__ovr-change {
+  display: inline-block;
+  min-width: 2.4em;
+  margin-left: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  text-align: right;
+}
+
+.retire-table__ovr-change--down {
+  color: var(--color-danger);
+}
+
+.retire-table__ovr-change--up {
+  color: var(--color-success);
+}
+
+@media (max-width: 640px) {
+  .retire-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .retire-table,
+  .retire-table tbody {
+    display: block;
+  }
+
+  .retire-table__row {
+    display: grid;
+    grid-template-columns: 40px auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'check player player player ovr'
+      'check role age salary salary'
+      'check line line line line';
+    gap: 2px var(--space-2);
+    align-items: center;
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .retire-table__row:first-child {
+    border-top: 0;
+  }
+
+  .retire-table__row--selected {
+    background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+  }
+
+  .retire-table .retire-table__row td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .retire-table .retire-table__check {
+    grid-area: check;
+    width: auto;
+  }
+
+  .retire-table .retire-table__player {
+    grid-area: player;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .retire-table .retire-table__role {
+    grid-area: role;
+  }
+
+  .retire-table .retire-table__age {
+    grid-area: age;
+  }
+
+  .retire-table .retire-table__salary {
+    grid-area: salary;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .retire-table__contract {
+    display: inline;
+    margin-left: 4px;
+  }
+
+  .retire-table .retire-table__line {
+    grid-area: line;
+    white-space: normal;
+  }
+
+  .retire-table .retire-table__ovr {
+    grid-area: ovr;
+  }
+}

@@ -9,6 +9,7 @@ import { simulateGame } from './game';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { random, uid } from './random';
 import { accumulateStats, accumulateStatsAll, mergeStatMaps } from './stats';
+import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
   Player,
@@ -267,9 +268,8 @@ function fillDayFromPool(
 // Interleague clusters into a single mid-season window (day index, roughly two months
 // in - late May in a season starting late March) instead of being scattered evenly
 // across the whole year. Once it drains, a break of ALL_STAR_BREAK_LENGTH days with no
-// games at all stands in for the All-Star break (no games are simulated for it - it's a
-// pure rest window, which matters once a fatigue system needs real off-days to recover
-// against).
+// league games is the All-Star break: a rest window for the clubs, in which the two
+// All-Star games are played apart from the season (engine/allStar.ts, CalendarBreakHook).
 const INTERLEAGUE_WINDOW_START = 58;
 const ALL_STAR_BREAK_MINIMUM_GAP = 28;
 const ALL_STAR_BREAK_LENGTH = 9;
@@ -403,15 +403,89 @@ export function calcStandings(schedule: ScheduleGame[]): Record<TeamKey, Standin
   return records;
 }
 
-/** 交流戦 standings: a single combined ranking across all 12 clubs, restricted to
- * interleague games only (unlike the regular pennant race, Central and Pacific aren't
- * ranked separately here). */
+/** What put one club above another level with it on 交流戦 win percentage. */
+export type InterleagueTiebreak = 'wins' | 'headToHead' | 'runDifferential' | 'order';
+
+export interface InterleagueRanking {
+  standings: Record<TeamKey, StandingRecord>;
+  /** The criterion that ranks `ahead` above `behind` when both have the same win
+   * percentage; null when the win percentage decides (or `ahead` is not ahead). */
+  tiebreak(ahead: TeamKey, behind: TeamKey): InterleagueTiebreak | null;
+}
+
+const winPct = (record: StandingRecord): number =>
+  record.w + record.l > 0 ? record.w / (record.w + record.l) : 0;
+
+/**
+ * 交流戦 standings: a single combined ranking across all 12 clubs, restricted to interleague
+ * games only (unlike the regular pennant race, Central and Pacific aren't ranked separately
+ * here). Ties follow 交流戦's own order (日本生命セ・パ交流戦): 1. win percentage, 2. more
+ * wins, 3. the record in the games among the tied clubs, 4. run differential, standing in
+ * for TQB (innings are not kept), and 5. the clubs' fixed order (セ then パ) in place of the
+ * previous season's standing, which the save does not keep. The pennant race and the draft
+ * order are untouched: rankGroup still ranks the leagues, and the draft reads only wins and
+ * runs from this table.
+ */
+export function rankInterleague(schedule: ScheduleGame[]): InterleagueRanking {
+  const games = schedule.filter((game) => game.isInterleague && game.played);
+  const records = tallyRecords(games);
+  const clubs: TeamKey[] = [...CENTRAL, ...PACIFIC];
+  // The record among clubs level on win percentage and wins, tallied within each such group.
+  const groups = new Map<string, TeamKey[]>();
+  for (const teamKey of clubs) {
+    const level = `${winPct(records[teamKey])}:${records[teamKey].w}`;
+    groups.set(level, [...(groups.get(level) ?? []), teamKey]);
+  }
+  const headToHead = new Map<TeamKey, number>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const members = new Set(group);
+    const among = tallyRecords(
+      games.filter((game) => members.has(game.homeKey) && members.has(game.awayKey)),
+    );
+    for (const teamKey of group)
+      headToHead.set(
+        teamKey,
+        among[teamKey].w + among[teamKey].l > 0 ? winPct(among[teamKey]) : 0.5,
+      );
+  }
+  const criteria: Array<[InterleagueTiebreak, (teamKey: TeamKey) => number]> = [
+    ['wins', (teamKey) => records[teamKey].w],
+    ['headToHead', (teamKey) => headToHead.get(teamKey) ?? 0.5],
+    ['runDifferential', (teamKey) => records[teamKey].rs - records[teamKey].ra],
+    ['order', (teamKey) => -clubs.indexOf(teamKey)],
+  ];
+  const tiebreak = (ahead: TeamKey, behind: TeamKey): InterleagueTiebreak | null => {
+    if (winPct(records[ahead]) !== winPct(records[behind])) return null;
+    for (const [id, value] of criteria) {
+      if (value(ahead) > value(behind)) return id;
+      if (value(ahead) < value(behind)) return null;
+    }
+    return null;
+  };
+  const sorted = [...clubs].sort((first, second) => {
+    const pct = winPct(records[second]) - winPct(records[first]);
+    if (pct !== 0) return pct;
+    for (const [, value] of criteria) {
+      const difference = value(second) - value(first);
+      if (difference !== 0) return difference;
+    }
+    return 0;
+  });
+  const leader = records[sorted[0]!];
+  sorted.forEach((teamKey, index) => {
+    const record = records[teamKey];
+    record.pct = winPct(record);
+    record.gb = index === 0 ? '-' : ((leader.w - record.w + record.l - leader.l) / 2).toFixed(1);
+    record.rank = index + 1;
+  });
+  return { standings: records, tiebreak };
+}
+
 export function calcInterleagueStandings(
   schedule: ScheduleGame[],
 ): Record<TeamKey, StandingRecord> {
-  const records = tallyRecords(schedule.filter((game) => game.isInterleague));
-  rankGroup(records, [...CENTRAL, ...PACIFIC]);
-  return records;
+  return rankInterleague(schedule).standings;
 }
 
 export interface HeadToHeadRecord {
@@ -610,6 +684,21 @@ export function simCpuUntilNext(
   };
 }
 
+/**
+ * Something that happens once on a fixed day of the calendar, between the games before it
+ * and those on or after it (the All-Star games in the break). `run` sees the league as it
+ * stands then; it must not change `teams` or draw from the main random stream, so the games
+ * around it play exactly as they would without it.
+ */
+export interface CalendarBreakHook {
+  date: string;
+  run(state: {
+    teams: Teams;
+    seasonStats: AccumulatedStats;
+    schedule: readonly ScheduleGame[];
+  }): void;
+}
+
 export function skipGames(
   schedule: ScheduleGame[],
   teams: Teams,
@@ -624,6 +713,13 @@ export function skipGames(
   /** The user's saved lineup, played (and repaired) in the user's games; null lets the
    * AI pick the lineup, as おまかせ進行 does. */
   userLineup: Player[] | null = null,
+  /** The user's 作戦方針, used in the user's games only; null plays the standard rules. */
+  userTactics: TeamTactics | null = null,
+  /** When each club's 一軍 was last reviewed. A run split into several calls passes one
+   * map through all of them, so it reviews exactly as one call would. */
+  rosterReviews: Map<TeamKey, string> = new Map(),
+  /** Runs once, before the first game this skip plays on or after its date. */
+  breakHook: CalendarBreakHook | null = null,
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -655,14 +751,26 @@ export function skipGames(
             ? Math.min(25, remaining.length)
             : remaining.length;
   let skipped = 0;
+  // A skip that reaches the user's last game (or one made after it) plays the rest of the
+  // league too: the remaining days hold only other clubs' makeup games, and stopping before
+  // them would leave the season unfinished with nothing left for the user to play.
+  const finishesSeason = mode === 'season' || remaining.length <= target;
   // The day the user's last game fell on: the rest of that day's games are played too, so a
   // skip never leaves the league half a day behind (results and standings stay whole days).
   let lastDate: string | null = null;
-  const rosterReviews = new Map<TeamKey, string>();
+  let pendingBreak = breakHook;
   for (let index = 0; index < nextSchedule.length; index += 1) {
     const game = nextSchedule[index] as ScheduleGame;
-    if (skipped >= target && game.date !== lastDate) break;
+    if (!finishesSeason && skipped >= target && game.date !== lastDate) break;
     if (game.played) continue;
+    if (pendingBreak && game.date >= pendingBreak.date) {
+      pendingBreak.run({
+        teams,
+        seasonStats: mergeStatMaps(seasonStatsSoFar, leagueStats),
+        schedule: nextSchedule,
+      });
+      pendingBreak = null;
+    }
     manageActiveRosters(
       teams,
       [game.homeKey, game.awayKey],
@@ -686,6 +794,13 @@ export function skipGames(
         homePlan,
         awayPlan,
         game.date,
+        'regular',
+        userTactics
+          ? {
+              homeTactics: game.homeKey === playerTeam ? userTactics : null,
+              awayTactics: game.awayKey === playerTeam ? userTactics : null,
+            }
+          : {},
       );
     nextSchedule[index] = { ...game, played: true, hs: result.score.home, as: result.score.away };
     narrativeEvents.push(

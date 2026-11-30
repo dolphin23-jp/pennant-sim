@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 
 import { AT_BAT_BALANCE, CENTRAL, PACIFIC, PITCHER_USAGE_BALANCE } from '../src/data';
 import {
@@ -25,6 +26,7 @@ import {
   simulateGame,
   type AccumulatedStats,
   type DraftPick,
+  type PitcherStats,
   type Player,
   type PlayerStats,
   type RosterExit,
@@ -33,20 +35,33 @@ import {
   type Teams,
 } from '../src/engine/index';
 import { evaluateNpbScoringTargets, NPB_SCORING_TARGETS } from './npb-targets.mjs';
+import { babip, earnedRunAverage, eraUnderTwoCount } from './season-metrics';
 
 const DEFAULT_START_YEAR = 2026;
 const DEFAULT_YEARS = 25;
-const DEFAULT_SEED = 20260724;
+// One world is not a sample: league power and the star tail depend heavily on which players
+// a world happens to grow, so the default run covers several worlds (the first is the
+// historical single-seed default).
+const DEFAULT_SEEDS: readonly number[] = [20260724, 202, 505, 808];
 const DEFAULT_OUTPUT = 'baseline/franchise-drift.json';
 const DRAFT_ROUNDS = 6;
+// Tail counts are small whole numbers (a league averaging 0.5 40-HR hitters has none in most
+// seasons), so they are judged on rolling means rather than season by season.
+const ROLLING_WINDOW_YEARS = 5;
 
 type RosterCaps = Record<TeamKey, { pitchers: number; fielders: number; total: number }>;
 
-interface CliOptions {
+export interface CliOptions {
+  startYear: number;
+  years: number;
+  seeds: number[];
+  output: string;
+}
+
+interface FranchiseRunOptions {
   startYear: number;
   years: number;
   seed: number;
-  output: string;
 }
 
 function mulberry32(seed: number): () => number {
@@ -67,11 +82,17 @@ function parsePositiveInteger(value: string, flagName: string): number {
   return parsed;
 }
 
-function parseArguments(argv: string[]): CliOptions {
+function parseSeedList(value: string, flagName: string): number[] {
+  const seeds = value.split(',').map((part) => parsePositiveInteger(part.trim(), flagName));
+  if (new Set(seeds).size !== seeds.length) throw new Error(`${flagName} lists a seed twice.`);
+  return seeds;
+}
+
+export function parseArguments(argv: string[]): CliOptions {
   const options: CliOptions = {
     startYear: DEFAULT_START_YEAR,
     years: DEFAULT_YEARS,
-    seed: DEFAULT_SEED,
+    seeds: [...DEFAULT_SEEDS],
     output: DEFAULT_OUTPUT,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -86,8 +107,13 @@ function parseArguments(argv: string[]): CliOptions {
       options.years = parsePositiveInteger(next, argument);
       index += 1;
     } else if (argument === '--seed') {
+      // Kept for a quick single-world run.
       if (!next) throw new Error(`${argument} requires a value.`);
-      options.seed = parsePositiveInteger(next, argument);
+      options.seeds = [parsePositiveInteger(next, argument)];
+      index += 1;
+    } else if (argument === '--seeds') {
+      if (!next) throw new Error(`${argument} requires a value.`);
+      options.seeds = parseSeedList(next, argument);
       index += 1;
     } else if (argument === '--output' || argument === '-o') {
       if (!next) throw new Error(`${argument} requires a value.`);
@@ -242,7 +268,35 @@ function minimum<T extends PlayerStats>(
   return lowest ? { name: lowest.name, value: round(value(lowest), 3) } : null;
 }
 
-function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: number) {
+/** Pooled ERA of qualified pitchers by rating band: whether aces actually pitch like aces. */
+function qualifiedEraByOvr(qualified: Array<[string, PitcherStats]>, teams: Teams) {
+  const overallById = new Map(
+    teamKeys(teams).flatMap((teamKey) =>
+      teams[teamKey].pitchers.map((player) => [player.id, calcOVR(player)] as const),
+    ),
+  );
+  const bands = [
+    ['under60', 0, 60],
+    ['from60To80', 60, 80],
+    ['from80To90', 80, 90],
+    ['from90', 90, Number.POSITIVE_INFINITY],
+  ] as const;
+  return Object.fromEntries(
+    bands.map(([band, low, high]) => {
+      const members = qualified
+        .filter(([id]) => {
+          const overall = overallById.get(id) ?? -1;
+          return overall >= low && overall < high;
+        })
+        .map(([, line]) => line);
+      const earnedRuns = members.reduce((total, line) => total + line.er, 0);
+      const outs = members.reduce((total, line) => total + line.ip3, 0);
+      return [band, { pitchers: members.length, era: round(ratio(earnedRuns * 27, outs), 3) }];
+    }),
+  );
+}
+
+function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: number, teams: Teams) {
   const lines = Object.values(stats);
   const batting = lines.filter((line) => line.type === 'bat');
   const pitching = lines.filter((line) => line.type === 'pit');
@@ -254,17 +308,21 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
   const plateAppearances = sumStats(batting, 'pa');
   const stolenBases = sumStats(batting, 'sb');
   const caughtStealing = sumStats(batting, 'cs');
-  const errors = sumStats(batting, 'e');
+  // A pitcher's own misplays are on his pitching line, everyone else's on a batting line.
+  const errors = sumStats(lines, 'e');
   const earnedRuns = sumStats(pitching, 'er');
   const runsAllowed = sumStats(pitching, 'r');
   const pitchingOuts = sumStats(pitching, 'ip3');
-  const qualifiedPitchers = pitching.filter((line) => line.ip3 >= 143 * 3);
+  const qualifiedEntries = Object.entries(stats).filter(
+    (entry): entry is [string, PitcherStats] => entry[1].type === 'pit' && entry[1].ip3 >= 143 * 3,
+  );
+  const qualifiedPitchers = qualifiedEntries.map(([, line]) => line);
   const reliefPitchers = pitching.filter((line) => line.gs <= 2);
-  const pitcherEra = (line: (typeof pitching)[number]): number => ratio(line.er * 27, line.ip3);
+  const pitcherEra = earnedRunAverage;
   return {
     games,
     battingAverage: round(ratio(hits, atBats), 6),
-    babip: round(ratio(hits - homeRuns, atBats - strikeouts - homeRuns), 6),
+    babip: round(babip(batting), 6),
     era: round(ratio(earnedRuns * 27, pitchingOuts), 6),
     homeRuns,
     homeRunsPerGame: round(ratio(homeRuns, games), 4),
@@ -273,14 +331,19 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
     strikeoutRate: round(ratio(strikeouts, plateAppearances), 6),
     stolenBaseAttemptsPerTeamGame: round(ratio(stolenBases + caughtStealing, games * 2), 6),
     stolenBaseSuccessRate: round(ratio(stolenBases, stolenBases + caughtStealing), 6),
+    doublesPerTeam: round(sumStats(batting, 'd') / 12, 3),
+    triplesPerTeam: round(sumStats(batting, 't') / 12, 3),
+    hitsLeader: Math.max(0, ...batting.map((line) => line.h)),
     battingAverage300PlusCount: batting.filter(
       (line) => line.pa >= 443 && ratio(line.h, line.ab) >= 0.3,
     ).length,
     homeRuns30Plus: batting.filter((line) => line.hr >= 30).length,
     homeRuns40Plus: batting.filter((line) => line.hr >= 40).length,
     stolenBaseLeader: Math.max(0, ...batting.map((line) => line.sb ?? 0)),
+    stolenBase20PlusCount: batting.filter((line) => (line.sb ?? 0) >= 20).length,
+    sacrificeBuntsPerTeam: round(sumStats(batting, 'bnt') / 12, 3),
     runsBattedIn100Plus: batting.filter((line) => line.rbi >= 100).length,
-    era200MinusCount: qualifiedPitchers.filter((line) => pitcherEra(line) <= 2).length,
+    era200MinusCount: eraUnderTwoCount(qualifiedPitchers),
     errorsPerTeam: round(errors / 12, 3),
     unearnedRunShare: round(ratio(Math.max(0, runsAllowed - earnedRuns), runsAllowed), 6),
     individualDistributions: {
@@ -298,8 +361,9 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
       pitching: {
         qualifiedPitchers: qualifiedPitchers.length,
         eraBelowOne: qualifiedPitchers.filter((line) => pitcherEra(line) < 1).length,
-        eraBelowTwo: qualifiedPitchers.filter((line) => pitcherEra(line) < 2).length,
+        eraBelowTwo: eraUnderTwoCount(qualifiedPitchers),
         eraLeader: minimum(qualifiedPitchers, pitcherEra),
+        qualifiedEraByOvr: qualifiedEraByOvr(qualifiedEntries, teams),
         strikeouts180Plus: pitching.filter((line) => line.k >= 180).length,
         strikeouts200Plus: pitching.filter((line) => line.k >= 200).length,
         strikeoutLeader: leader(pitching, (line) => line.k),
@@ -318,6 +382,7 @@ type SeasonSnapshot = ReturnType<typeof seasonSnapshot>;
 function retirementSummary(retired: RosterExit[]) {
   const byReason: Record<RosterExit['reason'], number> = {
     mandatoryRetirement: 0,
+    voluntaryRetirement: 0,
     ageAndPerformance: 0,
     draftOpportunity: 0,
     rosterCompetition: 0,
@@ -474,6 +539,64 @@ function paritySummary(years: YearReport[]) {
   };
 }
 
+// Season-level whole-number tail counts, judged on rolling means (see ROLLING_WINDOW_YEARS).
+export const ROLLING_TAIL_METRICS = [
+  'homeRuns30Plus',
+  'homeRuns40Plus',
+  'battingAverage300PlusCount',
+  'runsBattedIn100Plus',
+  'era200MinusCount',
+  'errorsPerTeam',
+] as const;
+
+type TailMetric = (typeof ROLLING_TAIL_METRICS)[number];
+
+function inTargetRange(metric: TailMetric, value: number): boolean {
+  const range = NPB_SCORING_TARGETS[metric];
+  return value >= range.minimum && value <= range.maximum;
+}
+
+type TailSeason = Record<TailMetric, number>;
+
+/**
+ * For one world: every run of `windowYears` consecutive seasons, the mean of each tail metric
+ * over that run, checked against the NPB target range. A shorter run is one window.
+ */
+export function rollingTailEvaluation(
+  seasons: TailSeason[],
+  windowYears: number = ROLLING_WINDOW_YEARS,
+) {
+  const size = Math.max(1, Math.min(windowYears, seasons.length));
+  const windows = Math.max(0, seasons.length - size + 1);
+  const metrics = Object.fromEntries(
+    ROLLING_TAIL_METRICS.map((metric) => {
+      let passedWindows = 0;
+      const means: number[] = [];
+      for (let start = 0; start < windows; start += 1) {
+        const mean = average(seasons.slice(start, start + size).map((season) => season[metric]));
+        means.push(round(mean, 3));
+        if (inTargetRange(metric, mean)) passedWindows += 1;
+      }
+      return [metric, { passedWindows, totalWindows: windows, windowMeans: means }];
+    }),
+  ) as Record<TailMetric, { passedWindows: number; totalWindows: number; windowMeans: number[] }>;
+  return { windowYears: size, metrics };
+}
+
+/** Means over every season of every world, evaluated against the NPB targets. */
+export function pooledSeasonEvaluation(seasons: Array<Record<string, unknown>>) {
+  const numericKeys = Object.keys(seasons[0] ?? {}).filter(
+    (key) => typeof seasons[0]?.[key] === 'number',
+  );
+  const means = Object.fromEntries(
+    numericKeys.map((key) => [
+      key,
+      round(average(seasons.map((season) => Number(season[key]))), 6),
+    ]),
+  );
+  return { seasons: seasons.length, means, targetEvaluation: evaluateNpbScoringTargets(means) };
+}
+
 function longTermEndpointPassed(evaluation: YearReport['targetEvaluation']): boolean {
   return LONG_TERM_ENDPOINT_METRICS.every(
     (metric) => evaluation.comparison[metric]?.passed === true,
@@ -545,7 +668,7 @@ function driftSummary(years: YearReport[]) {
   };
 }
 
-async function simulateFranchise(options: CliOptions) {
+async function simulateFranchise(options: FranchiseRunOptions) {
   let clock = Date.UTC(options.startYear, 0, 1);
   configureRandom(mulberry32(options.seed), () => clock++);
   try {
@@ -588,7 +711,7 @@ async function simulateFranchise(options: CliOptions) {
         rotations[game.homeKey] += 1;
         rotations[game.awayKey] += 1;
       }
-      const season = seasonSnapshot(accumulated, schedule.length, totalRuns);
+      const season = seasonSnapshot(accumulated, schedule.length, totalRuns, teams);
       const targetEvaluation = evaluateNpbScoringTargets(season);
       const standings = calcStandings(played);
       const postseasonTeams = { ...teams };
@@ -656,8 +779,10 @@ async function simulateFranchise(options: CliOptions) {
         closingRoster,
       });
       console.log(
-        `${year}: AVG ${season.battingAverage.toFixed(3)}, ERA ${season.era.toFixed(2)}, ` +
-          `HR ${season.homeRuns}, target ${targetEvaluation.passed ? 'PASS' : 'FAIL'} | ` +
+        `[seed ${options.seed}] ${year}: AVG ${season.battingAverage.toFixed(3)}, ` +
+          `ERA ${season.era.toFixed(2)}, HR ${season.homeRuns} ` +
+          `(30+ ${season.homeRuns30Plus}, 40+ ${season.homeRuns40Plus}), ` +
+          `single-season target ${targetEvaluation.passed ? 'PASS' : 'FAIL'} | ` +
           `OVR F ${openingRoster.averageOvr.fielders.toFixed(1)}→${closingRoster.averageOvr.fielders.toFixed(1)}, ` +
           `P ${openingRoster.averageOvr.pitchers.toFixed(1)}→${closingRoster.averageOvr.pitchers.toFixed(1)} | ` +
           `exited ${offseason.exits.length}, drafted ${offseason.draftPicks.length}, ` +
@@ -668,77 +793,128 @@ async function simulateFranchise(options: CliOptions) {
           `win% SD ${competition.winPctStandardDeviation.toFixed(3)}`,
       );
     }
-    return {
-      schemaVersion: 5,
-      source: 'continuous-franchise-diagnostic',
-      targets: NPB_SCORING_TARGETS,
-      configuration: {
-        startYear: options.startYear,
-        seasons: options.years,
-        seed: options.seed,
-        weather: 'disabled to isolate roster and growth drift',
-        draftRounds: DRAFT_ROUNDS,
-        initialRosterCaps: caps,
-        pitcherUsage: {
-          fatigue: PITCHER_USAGE_BALANCE.fatigue,
-          pitchCount: PITCHER_USAGE_BALANCE.pitchCount,
-          annualStatCaps: false,
-          reference: '2025 NPB official individual pitching statistics',
-        },
-        battingTail: {
-          homeRun: AT_BAT_BALANCE.homeRunOnFly,
-          annualStatCaps: false,
-          forcedPlayerCounts: false,
-          reference: '2022-2025 NPB official individual batting statistics and season records',
-        },
-        offseasonEngine: {
-          scope: 'shared with production CPU roster management',
-          rosterTargets: { pitchers: 28, fielders: 35 },
-          foreignRegistration: {
-            registeredLimit: 5,
-            simultaneousHitterLimit: 3,
-          },
-          minimumRoster: { pitchers: 18, fielders: 22 },
-          stages: [
-            'foreign contract review',
-            'growth',
-            'CPU roster preparation',
-            'free agency',
-            'foreign market',
-            'draft',
-            'final roster competition',
-          ],
-        },
-      },
-      investigation: {
-        cpuAutomaticRetirementFound: true,
-        finding:
-          'Production CPU teams and this diagnostic now share the same offseason lifecycle engine.',
-      },
-      summary: driftSummary(years),
-      years,
-    };
+    return { seed: options.seed, initialRosterCaps: caps, summary: driftSummary(years), years };
   } finally {
     resetRandom();
   }
 }
 
+export async function runFranchiseDrift(options: CliOptions) {
+  const runs = [];
+  for (const seed of options.seeds)
+    runs.push(
+      await simulateFranchise({ startYear: options.startYear, years: options.years, seed }),
+    );
+  const rolling = runs.map((run) => ({
+    seed: run.seed,
+    ...rollingTailEvaluation(run.years.map((year) => year.season)),
+  }));
+  const pooledRolling = Object.fromEntries(
+    ROLLING_TAIL_METRICS.map((metric) => {
+      const passedWindows = rolling.reduce(
+        (total, run) => total + run.metrics[metric].passedWindows,
+        0,
+      );
+      const totalWindows = rolling.reduce(
+        (total, run) => total + run.metrics[metric].totalWindows,
+        0,
+      );
+      return [metric, { passedWindows, totalWindows }];
+    }),
+  );
+  const seasons = runs.flatMap((run) => run.years.map((year) => year.season));
+  return {
+    schemaVersion: 6,
+    source: 'continuous-franchise-diagnostic',
+    targets: NPB_SCORING_TARGETS,
+    configuration: {
+      startYear: options.startYear,
+      seasons: options.years,
+      seeds: options.seeds,
+      rollingWindowYears: ROLLING_WINDOW_YEARS,
+      weather: 'disabled to isolate roster and growth drift',
+      draftRounds: DRAFT_ROUNDS,
+      pitcherUsage: {
+        fatigue: PITCHER_USAGE_BALANCE.fatigue,
+        pitchCount: PITCHER_USAGE_BALANCE.pitchCount,
+        annualStatCaps: false,
+        reference: '2025 NPB official individual pitching statistics',
+      },
+      battingTail: {
+        homeRun: AT_BAT_BALANCE.homeRunOnFly,
+        annualStatCaps: false,
+        forcedPlayerCounts: false,
+        reference: '2022-2025 NPB official individual batting statistics and season records',
+      },
+      offseasonEngine: {
+        scope: 'shared with production CPU roster management',
+        rosterTargets: { pitchers: 28, fielders: 35 },
+        foreignRegistration: {
+          registeredLimit: 5,
+          simultaneousHitterLimit: 3,
+        },
+        minimumRoster: { pitchers: 18, fielders: 22 },
+        stages: [
+          'foreign contract review',
+          'growth',
+          'CPU roster preparation',
+          'free agency',
+          'foreign market',
+          'draft',
+          'final roster competition',
+        ],
+      },
+    },
+    investigation: {
+      cpuAutomaticRetirementFound: true,
+      finding:
+        'Production CPU teams and this diagnostic now share the same offseason lifecycle engine.',
+    },
+    summary: {
+      pooled: pooledSeasonEvaluation(seasons),
+      rollingTailEvaluation: { pooled: pooledRolling, worlds: rolling },
+      worlds: runs.map((run) => ({ seed: run.seed, ...run.summary })),
+    },
+    worlds: runs.map((run) => ({
+      seed: run.seed,
+      initialRosterCaps: run.initialRosterCaps,
+      years: run.years,
+    })),
+  };
+}
+
 async function main(): Promise<void> {
   const options = parseArguments(process.argv.slice(2));
-  const report = await simulateFranchise(options);
+  const report = await runFranchiseDrift(options);
   const outputPath = resolve(options.output);
   await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-  console.log(`Wrote ${options.years}-season franchise drift report to ${outputPath}`);
-  if (!report.summary.npbTargetEvaluation.requiredEndpointsPassed) {
+  const pooled = report.summary.pooled.means;
+  console.log(
+    `Pooled over ${report.summary.pooled.seasons} seasons (seeds ${options.seeds.join(', ')}): ` +
+      `AVG ${Number(pooled.battingAverage).toFixed(3)}, ERA ${Number(pooled.era).toFixed(2)}, ` +
+      `HR ${Number(pooled.homeRuns).toFixed(1)}, 30+ ${Number(pooled.homeRuns30Plus).toFixed(2)}, ` +
+      `40+ ${Number(pooled.homeRuns40Plus).toFixed(2)}, pooled target ` +
+      `${report.summary.pooled.targetEvaluation.passed ? 'PASS' : 'FAIL'}`,
+  );
+  for (const [metric, result] of Object.entries(report.summary.rollingTailEvaluation.pooled))
+    console.log(
+      `  ${ROLLING_WINDOW_YEARS}-year rolling ${metric}: ${result.passedWindows}/${result.totalWindows} windows in range`,
+    );
+  console.log(
+    `Wrote ${options.years}-season franchise drift report for ${options.seeds.length} world(s) to ${outputPath}`,
+  );
+  if (!report.summary.worlds.every((world) => world.npbTargetEvaluation.requiredEndpointsPassed)) {
     console.error(
-      'The first or final franchise season is outside the configured NPB target ranges.',
+      'The first or final franchise season of a world is outside the configured NPB target ranges.',
     );
     process.exitCode = 1;
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const entryPoint = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
+if (import.meta.url === entryPoint)
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
