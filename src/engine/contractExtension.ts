@@ -1,10 +1,11 @@
-import { FREE_AGENCY_BALANCE } from '../data';
+import { CONTRACT_BALANCE, FREE_AGENCY_BALANCE } from '../data';
 import {
   budgetRoom,
   canAffordSalary,
   financeOf,
   hasOverseasFreeAgency,
   marketSalary,
+  renewalFloorSalary,
   roundSalary,
   salaryOf,
   yearsUntilFreeAgency,
@@ -21,7 +22,9 @@ import type { Player, Team } from './types';
  * declare. The answer is deterministic, built from the same circumstances that push a
  * player toward FA (freeAgency.ts declareChance): a star's market, a losing club, a club
  * short of money and a veteran's wish to stay. Shares are whole percentages of the
- * player's market salary so that the boundaries are exact.
+ * player's market salary so that the boundaries are exact. An extension replaces the
+ * winter's renewal and gives up his FA, so he never signs for less than the renewal could
+ * pay him: his salary less the 減額制限 (renewalFloorSalary).
  */
 export const CONTRACT_EXTENSION_BALANCE = {
   minimumYears: 2,
@@ -47,7 +50,14 @@ export const CONTRACT_EXTENSION_BALANCE = {
 } as const;
 
 export type ExtensionFactorId =
-  'star' | 'losingClub' | 'tightBudget' | 'mlbAmbition' | 'yearsGap' | 'veteran';
+  | 'star'
+  | 'losingClub'
+  | 'tightBudget'
+  | 'mlbAmbition'
+  | 'yearsGap'
+  | 'veteran'
+  /** Paid well above his market value: the 減額制限 floor sets his number. */
+  | 'currentSalary';
 
 export interface ExtensionFactor {
   id: ExtensionFactorId;
@@ -56,11 +66,14 @@ export interface ExtensionFactor {
 }
 
 export interface ExtensionDemand {
-  /** The lowest offer, as a percentage of market value, that he accepts. */
+  /** The lowest offer, as a percentage of market value, that he accepts. May lie beyond
+   * the largest offer when his floor does. */
   requiredPercent: number;
   /** The contract length he would choose himself. */
   preferredYears: number;
   factors: ExtensionFactor[];
+  /** The lowest salary he signs for (the renewal's 減額制限 floor); 0 when there is none. */
+  minimumSalary: number;
 }
 
 export interface ExtensionOffer {
@@ -154,13 +167,21 @@ export function extensionDemand(
     });
   if (player.age >= FREE_AGENCY_BALANCE.veteranAge)
     factors.push({ id: 'veteran', percent: -balance.veteranDiscount });
+  const fromFactors = factors.reduce<number>(
+    (total, factor) => total + factor.percent,
+    balance.baseRequiredPercent,
+  );
+  // A veteran paid far above his market value would rather take the renewal than a deeper
+  // cut that also costs him his FA.
+  const minimumSalary = renewalFloorSalary(player) ?? 0;
+  const floorPercent = percentReaching(player, minimumSalary);
+  if (floorPercent > fromFactors)
+    factors.push({ id: 'currentSalary', percent: floorPercent - fromFactors });
   return {
-    requiredPercent: factors.reduce<number>(
-      (total, factor) => total + factor.percent,
-      balance.baseRequiredPercent,
-    ),
+    requiredPercent: Math.max(fromFactors, floorPercent),
     preferredYears,
     factors,
+    minimumSalary,
   };
 }
 
@@ -168,6 +189,22 @@ export function extensionDemand(
 export function extensionOfferSalary(player: Player, percent: number): number {
   return roundSalary((marketSalary(player) * percent) / 100);
 }
+
+/** The smallest whole percentage of his market value whose offer reaches `salary`. */
+function percentReaching(player: Player, salary: number): number {
+  if (salary <= 0) return 0;
+  // Offers stop at the maximum salary; past it no share reaches a larger floor.
+  const limit = Math.ceil((CONTRACT_BALANCE.maximumSalary * 100) / marketSalary(player)) + 1;
+  let percent = Math.min(limit, Math.ceil((salary * 100) / marketSalary(player)));
+  while (percent > 1 && extensionOfferSalary(player, percent - 1) >= salary) percent -= 1;
+  while (percent < limit && extensionOfferSalary(player, percent) < salary) percent += 1;
+  return percent;
+}
+
+/** Whether any offer the club can make reaches the salary he will not go below. */
+const floorWithinReach = (player: Player, demand: ExtensionDemand): boolean =>
+  extensionOfferSalary(player, CONTRACT_EXTENSION_BALANCE.maximumOfferPercent) >=
+  demand.minimumSalary;
 
 /** Next season's payroll as far as it is settled: agreed extensions at their new salary. */
 const committedSalary = (player: Player): number => player.extension?.salary ?? salaryOf(player);
@@ -229,7 +266,7 @@ export function respondToExtension(
   if (!extensionBudget(team, player, salary).affordable)
     return { response: 'overBudget', player, salary, demand: null };
   const demand = extensionDemand(team, player, context.winPct, offer.years);
-  if (offer.percent >= demand.requiredPercent)
+  if (offer.percent >= demand.requiredPercent && salary >= demand.minimumSalary)
     return {
       response: 'accept',
       player: {
@@ -239,7 +276,11 @@ export function respondToExtension(
       salary,
       demand,
     };
-  if (offer.percent >= demand.requiredPercent - CONTRACT_EXTENSION_BALANCE.considerMargin)
+  // Close to his number is worth another try, unless no offer can reach his floor.
+  if (
+    offer.percent >= demand.requiredPercent - CONTRACT_EXTENSION_BALANCE.considerMargin &&
+    floorWithinReach(player, demand)
+  )
     return { response: 'consider', player, salary, demand };
   return {
     response: 'refuse',

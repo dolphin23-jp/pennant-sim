@@ -1,4 +1,4 @@
-import { formatManYen } from '../../engine';
+import { CONTRACT_EXTENSION_BALANCE, formatManYen } from '../../engine';
 import type {
   ExtensionDemand,
   ExtensionFactor,
@@ -53,12 +53,19 @@ export function extensionFactorLabel(factor: ExtensionFactor, demand: ExtensionD
       return `${demand.preferredYears}年契約を望んでいる`;
     case 'veteran':
       return 'ベテランで、残留に前向き';
+    case 'currentSalary':
+      return `減額制限を超える減額には応じない（${formatManYen(demand.minimumSalary)}以上）`;
   }
 }
 
 /** A rough read of his number, in bands no wider than the 前向きに検討 margin, so an offer
- * at the top of the band he signals is at least considered. */
+ * at the top of the band he signals is at least considered. A number beyond the largest
+ * offer (a floor from his current salary, or a length far from the one he wants) is said
+ * plainly: no offer of this length will be accepted. */
 export function demandMoodText(requiredPercent: number): string {
+  const largest = CONTRACT_EXTENSION_BALANCE.maximumOfferPercent;
+  if (requiredPercent > largest)
+    return `提示できる上限（市場価値の${largest}%）でも、本人の希望に届きません。`;
   if (requiredPercent <= 95) return '市場価値並みの年俸なら応じる見込みです。';
   if (requiredPercent <= 103) return '市場価値を少し上回る年俸を望んでいるようです。';
   if (requiredPercent <= 111) return '市場価値を1割ほど上回る年俸を望んでいるようです。';

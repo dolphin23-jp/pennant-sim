@@ -14,11 +14,15 @@ import {
   extensionEligible,
   extensionOfferSalary,
   extensionStatus,
+  formatManYen,
   generateSchedule,
   initTeams,
   isForeignPlayer,
   marketSalary,
   openOffseason,
+  reductionLimit,
+  renewalFloorSalary,
+  renewalSalary,
   renewContracts,
   resetRandom,
   respondToExtension,
@@ -37,6 +41,10 @@ import {
   saveGameToSlot,
   type StorageBackend,
 } from '../src/state/storage';
+import {
+  demandMoodText,
+  extensionFactorLabel,
+} from '../src/components/widgets/contractExtensionModel';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -286,6 +294,104 @@ test('the extension takes effect in accrueServiceTime, before the FA declaration
   } finally {
     resetRandom();
   }
+});
+
+/** A declining veteran in his final year, paid `multiple` times his market value. */
+function overpaidVeteran(multiple: number) {
+  const base = setup(ordinary, { age: 36 });
+  const player = { ...base.player, salary: roundSalary(marketSalary(base.player) * multiple) };
+  const team = richClub(withPlayer(base.team, player));
+  return { team, player };
+}
+
+/** Every valid offer, each to the player as he is (no refusal lock carried over). */
+const everyOffer = (team: Team, player: Player) =>
+  Array.from({ length: 3 }, (_, index) => index + CONTRACT_EXTENSION_BALANCE.minimumYears).flatMap(
+    (years) =>
+      Array.from({ length: 51 }, (_, index) => index + 80).map((percent) => ({
+        years,
+        percent,
+        result: offer(team, player, years, percent),
+      })),
+  );
+
+/** The smallest whole share of market value whose offer reaches `salary`. */
+const percentReaching = (player: Player, salary: number) => {
+  let percent = 1;
+  while (extensionOfferSalary(player, percent) < salary) percent += 1;
+  return percent;
+};
+
+test('an extension never pays a declining veteran less than his renewal could (減額制限)', () => {
+  const { team, player } = overpaidVeteran(3.5);
+  assert.equal(extensionEligible(player), true);
+  const floor = renewalFloorSalary(player)!;
+  const limit = reductionLimit(player.salary!);
+  assert.equal(floor, roundSalary(player.salary! * (1 - limit)));
+  // The worst renewal this winter, a dreadful season at a club over budget, pays the floor.
+  const dreadful = {
+    type: 'bat',
+    name: player.name,
+    g: 120,
+    pa: 420,
+    ab: 400,
+    h: 40,
+    s: 40,
+    d: 0,
+    t: 0,
+    hr: 0,
+    bb: 5,
+    k: 150,
+    rbi: 10,
+    sb: 0,
+    cs: 0,
+    bnt: 0,
+    sf: 0,
+  } as const;
+  assert.equal(renewalSalary(player, dreadful, FINANCE_BALANCE.minimumRenewalFactor), floor);
+
+  const demand = extensionDemand(team, player, 0.5, 2);
+  assert.equal(demand.minimumSalary, floor);
+  assert.equal(demand.requiredPercent, percentReaching(player, floor));
+  assert.ok(demand.requiredPercent > CONTRACT_EXTENSION_BALANCE.maximumOfferPercent);
+  const factor = demand.factors.find((entry) => entry.id === 'currentSalary');
+  assert.ok(factor && factor.percent > 0, 'his current pay, not market share, sets his number');
+  assert.equal(
+    extensionFactorLabel(factor, demand),
+    `減額制限を超える減額には応じない（${formatManYen(floor)}以上）`,
+  );
+  assert.equal(
+    demandMoodText(demand.requiredPercent),
+    '提示できる上限（市場価値の130%）でも、本人の希望に届きません。',
+  );
+
+  // No offer reaches 3.5x pay less 40%: nothing is accepted, nor held out as close.
+  const answers = everyOffer(team, player);
+  assert.deepEqual([...new Set(answers.map((answer) => answer.result.response))], ['refuse']);
+});
+
+test('a veteran paid above his market value signs at his floor, and not below it', () => {
+  const { team, player } = overpaidVeteran(1.5);
+  const floor = renewalFloorSalary(player)!;
+  const years = extensionDemand(team, player, 0.5, 2).preferredYears;
+  const demand = extensionDemand(team, player, 0.5, years);
+  const floorPercent = percentReaching(player, floor);
+  const fromFactors = demand.factors
+    .filter((entry) => entry.id !== 'currentSalary')
+    .reduce(
+      (total, entry) => total + entry.percent,
+      CONTRACT_EXTENSION_BALANCE.baseRequiredPercent,
+    );
+  assert.ok(floorPercent > fromFactors, 'the market share alone would cut him past the limit');
+  assert.ok(floorPercent <= CONTRACT_EXTENSION_BALANCE.maximumOfferPercent);
+  assert.equal(demand.requiredPercent, floorPercent);
+
+  const signed = offer(team, player, years, floorPercent);
+  assert.equal(signed.response, 'accept');
+  assert.ok(signed.salary >= floor);
+  assert.equal(offer(team, player, years, floorPercent - 1).response, 'consider');
+  for (const answer of everyOffer(team, player))
+    if (answer.result.response === 'accept') assert.ok(answer.result.salary >= floor);
 });
 
 test('market value is the reference for every offer', () => {

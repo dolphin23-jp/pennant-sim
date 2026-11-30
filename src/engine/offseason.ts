@@ -547,6 +547,9 @@ export function openOffseason(
     seasonStats?: AccumulatedStats;
     outcome?: SeasonOutcome;
     userTeam?: TeamKey | null;
+    /** The club that never posts a player to MLB; `userTeam` unless given. The CPU-run
+     * winter passes the user's club here and leaves its cuts to the CPU. */
+    consentWithheldBy?: TeamKey | null;
     /** Players currently in MLB. */
     overseas?: readonly Player[];
   },
@@ -565,7 +568,11 @@ export function openOffseason(
   const funded = updateTeamFinances(growth.teams, options.outcome);
   const mlb = resolveMlbDepartures(
     funded,
-    { year: options.year, outcome: options.outcome, consentWithheldBy: options.userTeam ?? null },
+    {
+      year: options.year,
+      outcome: options.outcome,
+      consentWithheldBy: options.consentWithheldBy ?? options.userTeam ?? null,
+    },
     context,
   );
   const declaration = declareFreeAgents(mlb.teams, { outcome: options.outcome });
@@ -722,7 +729,8 @@ export interface FullOffseasonResult {
  * order the interactive offseason screen follows (foreign review, service time, growth,
  * budgets, MLB departures, FA declarations, pre-draft cuts, the FA and foreign markets, CPU
  * trades, the draft in standings order, final cuts, contract renewals). The user's club
- * takes part in cuts, signings and the draft but is never traded away.
+ * takes part in cuts, signings and the draft but is never traded away, and, as when the
+ * user runs the winter, never posts a player to MLB.
  */
 export function runFullOffseason(
   teams: Teams,
@@ -742,6 +750,7 @@ export function runFullOffseason(
       year: options.year,
       seasonStats: options.seasonStats,
       outcome: options.outcome,
+      consentWithheldBy: options.userTeam,
       overseas: options.overseas,
     },
     context,

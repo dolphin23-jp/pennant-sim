@@ -129,6 +129,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     recentPlayLogs: state.recentPlayLogs,
     manager: state.manager,
     favorites: state.favorites,
+    ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     uiVersion: 1,
   };
 }

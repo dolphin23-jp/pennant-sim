@@ -81,6 +81,13 @@ export interface Notice {
   gameId?: string;
 }
 
+/** 記録ペース notices announced in one season, by notice id: each player, metric and year is
+ * announced once, even after its notice was dismissed or pushed out of the list. */
+export interface AnnouncedPace {
+  year: number;
+  ids: string[];
+}
+
 export interface ChampionLineupEntry {
   playerId: string;
   playerName: string;
@@ -149,6 +156,8 @@ export interface GameSaveData {
   manager?: ManagerRecord;
   /** Missing on saves before 推し選手. */
   favorites?: string[];
+  /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
+  announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
   /** Narrative events that failed validation, kept verbatim instead of blocking the save. */
   narrativeQuarantine?: unknown[];
@@ -952,6 +961,23 @@ function mergeQuarantine(previous: unknown, rejected: unknown[]): unknown[] | un
   return merged.length ? merged : undefined;
 }
 
+/** The season's announced pace notices; an older save starts from those still listed
+ * (paceNoticeId: `pace:<year>:<player>:<metric>`). */
+function migrateAnnouncedPace(value: unknown, notices: unknown, year: number): AnnouncedPace {
+  const raw = value && typeof value === 'object' ? (value as Partial<AnnouncedPace>) : null;
+  if (raw && Number.isInteger(raw.year) && Array.isArray(raw.ids))
+    return {
+      year: raw.year as number,
+      ids: [...new Set(raw.ids.filter((id): id is string => typeof id === 'string'))],
+    };
+  const listed = Array.isArray(notices) ? notices : [];
+  const ids = listed.flatMap((notice: unknown) => {
+    const id = notice && typeof notice === 'object' ? (notice as { id?: unknown }).id : null;
+    return typeof id === 'string' && id.startsWith(`pace:${year}:`) ? [id] : [];
+  });
+  return { year, ids: [...new Set(ids)] };
+}
+
 export function migrateSaveData(raw: unknown): GameSaveData | null {
   if (!raw || typeof raw !== 'object') return null;
   const legacy = raw as Partial<GameSaveData>;
@@ -1000,6 +1026,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     favorites: Array.isArray(legacy.favorites)
       ? legacy.favorites.filter((id): id is string => typeof id === 'string')
       : [],
+    announcedPace: migrateAnnouncedPace(legacy.announcedPace, legacy.notices, season.year),
     narrativeEvents: narrative.ledger,
     ...(narrativeQuarantine ? { narrativeQuarantine } : {}),
     ts: legacy.ts,

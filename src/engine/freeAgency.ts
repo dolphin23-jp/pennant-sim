@@ -58,7 +58,9 @@ function mlbChance(player: Player, route: MlbDeparture['route'], winPct: number)
 /**
  * The league's stars leaving for MLB: with overseas FA rights once their contract is up,
  * or earlier through the posting system with their club's consent. `consentWithheldBy`
- * is a club that never posts (the user's, when the user manages the winter).
+ * is a club that never posts: the user's, whether the user or the CPU runs its winter, so
+ * neither an agreed extension nor a multi-year deal there ends in a posting. Every
+ * candidate's move is drawn all the same, so the draws never depend on that club.
  */
 export function resolveMlbDepartures(
   teams: Teams,
@@ -77,12 +79,12 @@ export function resolveMlbDepartures(
       const route: MlbDeparture['route'] | null =
         hasOverseasFreeAgency(player) && (player.contractYears ?? 0) <= 0
           ? 'overseasFreeAgency'
-          : (player.serviceYears ?? 0) >= FREE_AGENCY_BALANCE.postingMinimumServiceYears &&
-              teamKey !== options.consentWithheldBy
+          : (player.serviceYears ?? 0) >= FREE_AGENCY_BALANCE.postingMinimumServiceYears
             ? 'posting'
             : null;
       if (!route || random() >= mlbChance(player, route, winPctOf(options.outcome, teamKey)))
         continue;
+      if (route === 'posting' && teamKey === options.consentWithheldBy) continue;
       leaving.add(player.id);
       departures.push({ teamKey, player, route });
       abroad.push({ ...player, tk: 'foreign', abroadSince: options.year, homeTeam: teamKey });

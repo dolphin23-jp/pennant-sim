@@ -24,6 +24,7 @@ import {
   detectAchievements,
   detectFeatAchievements,
   mergeAchievements,
+  refreshCareerRecordValues,
   refreshSeasonRecordValues,
   selectPostseasonHonors,
   POSTSEASON_HONOR_IDS,
@@ -85,15 +86,18 @@ import {
   mergeNotices,
 } from './notices';
 import {
+  announcedPaceIds,
   createCrownNotices,
   createInterleagueNotice,
   createPaceNotices,
   createPostseasonHonorNotices,
+  withAnnouncedPace,
 } from './recordNotices';
 import { buildSeasonPaceWatch } from './recordPace';
 import {
   createEmptyPitcherPlan,
   createEmptyRotations,
+  type AnnouncedPace,
   type ChampionRecord,
   type Notice,
   type PitcherPlan,
@@ -141,6 +145,8 @@ export interface RuntimeState {
   manager: ManagerRecord;
   /** Players the user follows (推し選手), by id; they may move clubs or retire. */
   favorites: string[];
+  /** 記録ペース notices announced this season, so none is announced twice. */
+  announcedPace?: AnnouncedPace;
   selectedGameId: string | null;
   /** Set to a fresh sequence number by any update that should be persisted; the autosave
    * effect saves whenever it changes. */
@@ -322,6 +328,7 @@ export function applySkip(
     current.playerTeam,
     current.favorites,
     noticeDate,
+    announcedPaceIds(current.announcedPace, current.season.year),
   );
   const interleagueNotice = createInterleagueNotice(
     current.season.schedule,
@@ -348,10 +355,15 @@ export function applySkip(
     leagueAccumulated,
     careerAccumulated: mergeStats(current.careerAccumulated, result.distStats),
     leagueCareerAccumulated,
-    achievementHistory: refreshSeasonRecordValues(
-      recorded.history,
+    achievementHistory: refreshCareerRecordValues(
+      refreshSeasonRecordValues(
+        recorded.history,
+        current.season.year,
+        leagueAccumulated,
+        noticeDate,
+      ),
       current.season.year,
-      leagueAccumulated,
+      leagueCareerAccumulated,
       noticeDate,
     ),
     ...withNarrativeEvents(current, [
@@ -363,6 +375,7 @@ export function applySkip(
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
     lineup: repaired.lineup,
+    announcedPace: withAnnouncedPace(current.announcedPace, current.season.year, paceNotices),
     notices: mergeNotices(current.notices, [
       // Race milestones lead: a month skip adds 25+ game results and the list shows 20.
       ...createRaceNotices(

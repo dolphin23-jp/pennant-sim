@@ -172,3 +172,43 @@ test('older year records and achievements load without the new fields', () => {
     'unknown honors are still dropped',
   );
 });
+
+test('announced pace notices survive a save; older saves start from the list', async () => {
+  configureRandom(mulberry32(20261201), () => Date.UTC(2026, 0, 1));
+  try {
+    const backend = createBackend();
+    const announcedPace = { year: 2027, ids: ['pace:2027:p1:hr', 'pace:2027:p2:w'] };
+    assert.equal(await saveGameToSlot({ ...createSave(), announcedPace }, 1, backend), true);
+    const loaded = await loadGameFromSlot(1, backend);
+    assert.deepEqual(loaded?.announcedPace, announcedPace);
+    assert.deepEqual(importSaveData(exportSaveData(loaded!))?.announcedPace, announcedPace);
+
+    const legacy = (extra: Record<string, unknown>) =>
+      migrateSaveData({
+        teams: initTeams(),
+        playerTeam: 'giants',
+        viewTeam: 'giants',
+        season: { year: 2027, schedule: [] },
+        lineup: [],
+        notices: [
+          { id: 'pace:2027:p3:h', title: '記録ペース', body: '' },
+          { id: 'pace:2026:p4:h', title: '前年の記録ペース', body: '' },
+          { id: 'game:g-1', title: '試合', body: '' },
+        ],
+        ...extra,
+      })?.announcedPace;
+    // Saved before the field: this season's pace notices still listed count as announced.
+    assert.deepEqual(legacy({}), { year: 2027, ids: ['pace:2027:p3:h'] });
+    // A malformed value is rebuilt the same way; stray ids are dropped.
+    assert.deepEqual(legacy({ announcedPace: { year: 'soon', ids: 'x' } }), {
+      year: 2027,
+      ids: ['pace:2027:p3:h'],
+    });
+    assert.deepEqual(legacy({ announcedPace: { year: 2027, ids: ['a', 3, 'a'] } }), {
+      year: 2027,
+      ids: ['a'],
+    });
+  } finally {
+    resetRandom();
+  }
+});

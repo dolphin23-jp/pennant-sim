@@ -425,6 +425,11 @@ export function HistoryTab() {
       {view === 'achievements' && (
         <section aria-label="メモリアル・新記録の歴史">
           <SectionTitle>メモリアル・新記録</SectionTitle>
+          {achievements.some((event) => event.kind === 'feat') && (
+            <p className="history-note">
+              快挙の「史上初」「史上○人目」は、このセーブで行われた試合で数えています。
+            </p>
+          )}
           {achievements.length === 0 ? (
             <EmptyState>まだ達成された記録はありません。</EmptyState>
           ) : (
