@@ -221,7 +221,8 @@
   white-space: nowrap;
 }
 
-.draft-prospect__meta > span + span::before {
+/* The dot ends the piece before it, so a wrapped line never starts with one (行頭禁則). */
+.draft-prospect__meta > span:not(:last-child)::after {
   content: '・';
 }
 

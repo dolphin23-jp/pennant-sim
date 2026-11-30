@@ -84,7 +84,8 @@
   white-space: nowrap;
 }
 
-.market-card__meta-item + .market-card__meta-item::before {
+/* The dot ends the piece before it, so a wrapped line never starts with one (行頭禁則). */
+.market-card__meta-item:not(:last-child)::after {
   content: '・';
 }
 
@@ -496,7 +497,7 @@
   white-space: nowrap;
 }
 
-.trade-side__meta > span + span::before {
+.trade-side__meta > span:not(:last-child)::after {
   content: '・';
 }
 
@@ -593,7 +594,7 @@
   white-space: nowrap;
 }
 
-.foreign-roster__meta > span + span::before {
+.foreign-roster__meta > span:not(:last-child)::after {
   content: '・';
 }
 

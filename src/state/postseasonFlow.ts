@@ -190,6 +190,18 @@ export function postseasonBoxScore(
 }
 
 /**
+ * A game's box score wherever the save keeps it: with the season's games, or in the
+ * bracket while the postseason is being played. 試合詳細 and the live viewer (its lineups,
+ * pitchers of record and final hits and errors) both read it from here.
+ */
+export function recordedBoxScore(
+  state: Pick<RuntimeState, 'gameBoxScores' | 'postseason'>,
+  gameId: string,
+): GameBoxScore | null {
+  return state.gameBoxScores[gameId] ?? postseasonBoxScore(state.postseason, gameId);
+}
+
+/**
  * The postseason as the screen shows it while the live viewer replays one of its games:
  * that game and anything decided by it are not there yet.
  */
