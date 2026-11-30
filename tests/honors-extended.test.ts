@@ -150,7 +150,7 @@ test('沢村賞 counts the criteria met, and goes to nobody when no starter meet
   assert.ok(honors.some((honor) => honor.honorId === 'sawamura'));
 });
 
-test('complete games are counted from the box scores: nine innings, nobody else pitching', () => {
+test('complete games are counted from the box scores: the whole game, nobody else pitching', () => {
   const counts = completeGamesByPitcher(
     [
       box(),
@@ -161,12 +161,23 @@ test('complete games are counted from the box scores: nine innings, nobody else 
           pitcher({ playerId: 'r', role: 'relief', appearanceOrder: 2, ip3: 3 }),
         ],
       }),
+      // A road starter who goes the distance in an eight-inning loss has a complete game.
+      box({
+        gameId: 'g4',
+        homeKey: 'tigers',
+        awayKey: 'giants',
+        homeScore: 2,
+        awayScore: 1,
+        shutoutTeam: null,
+        pitcherLines: [pitcher({ ip3: 24, h: 7, decision: 'L' })],
+      }),
       box({ gameId: 'postseason:2026-10-20:giants:hawks:1' }),
       box({ gameId: 'g3', seasonYear: 2025 }),
     ],
     2026,
   );
-  assert.deepEqual(counts, { 'pit-1': 1 });
+  // The default box's road starter (pit-9) pitched all eight innings of a loss: his too.
+  assert.deepEqual(counts, { 'pit-1': 2, 'pit-9': 1 });
 });
 
 function seriesBoxes(): ReturnType<typeof box>[] {

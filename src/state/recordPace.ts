@@ -15,10 +15,17 @@ import type {
  * nothing here is stored and nothing draws a random number.
  */
 
-/** Pace is too noisy before this many team games. */
-export const PACE_MIN_TEAM_GAMES = 30;
+/**
+ * Pace is too noisy before this many team games. Against a record book generated on the live
+ * engine, a first season from 30 games put about 39 players on record pace (each announced
+ * once for the user's club and 推し選手), and only 2.7 of them finished within 5% of the record;
+ * from 50 games it is about 23, with the same near-misses and record-breakers (10 new worlds).
+ */
+export const PACE_MIN_TEAM_GAMES = 50;
 /** Shown, and announced once, from this share of the record. */
 export const PACE_SHARE = 0.9;
+/** The 三冠王争い reads standings, not a projection, so it starts earlier. */
+export const CROWN_RACE_MIN_TEAM_GAMES = 30;
 
 interface CountingMetric {
   key: string;
@@ -294,7 +301,7 @@ function gapText(category: CrownCategory, leader: number, value: number): string
 
 /**
  * Players leading two of the three categories of a crown and in the top three of the
- * third, from PACE_MIN_TEAM_GAMES club games. Rates count only for qualified players.
+ * third, from CROWN_RACE_MIN_TEAM_GAMES club games. Rates count only for qualified players.
  */
 export function buildCrownRace(source: PaceSource): CrownRaceEntry[] {
   if (!source.teams) return [];
@@ -303,7 +310,9 @@ export function buildCrownRace(source: PaceSource): CrownRaceEntry[] {
     const teamKeys = (Object.keys(source.teams) as TeamKey[]).filter(
       (teamKey) => (CENTRAL as readonly TeamKey[]).includes(teamKey) === (league === 'central'),
     );
-    if (teamKeys.every((teamKey) => (source.standings[teamKey]?.g ?? 0) < PACE_MIN_TEAM_GAMES))
+    if (
+      teamKeys.every((teamKey) => (source.standings[teamKey]?.g ?? 0) < CROWN_RACE_MIN_TEAM_GAMES)
+    )
       continue;
     const players = teamKeys.flatMap((teamKey) =>
       [...source.teams![teamKey].fielders, ...source.teams![teamKey].pitchers].map((player) => ({

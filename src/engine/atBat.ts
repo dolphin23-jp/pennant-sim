@@ -113,26 +113,28 @@ function pickWeighted<T extends string>(shares: Record<T, number>): T {
   return keys[keys.length - 1] as T;
 }
 
-/** Stage 2 — ground ball, line drive, fly ball or pop-up. */
-export function resolveBattedBallType(
-  pitcher: Player,
-  batter: Player,
-  adjustedPower: number,
-  adjustedMovement: number,
-): BattedBallType {
+/** What stage 2's mix depends on, as numbers (special-ability levels and ratings). */
+export interface BattedBallShareInput {
+  /** 重い球 + 低め○ + 1.4 × ゴロ打たせ○ levels of the pitcher. */
+  pitcherGroundLevels: number;
+  /** 流し打ち and プルヒッター levels of the batter. */
+  batterOppoLevel: number;
+  batterPullLevel: number;
+  adjustedPower: number;
+  adjustedMovement: number;
+}
+
+/** Stage 2's weights before the draw (they need not sum to one). */
+export function battedBallShares(input: BattedBallShareInput): Record<BattedBallType, number> {
   const config = AT_BAT_BALANCE.battedBall;
   // 重い球 / 低め○ / ゴロ打たせ○ all push the ball into the ground; a pitcher who works
   // up in the zone gives up more air.
-  const groundPush =
-    (specialLevel(pitcher, 'heavy') +
-      specialLevel(pitcher, 'low') +
-      specialLevel(pitcher, 'gb') * 1.4) *
-    config.groundPerPitcherLevel;
-  const movementLift = (adjustedMovement - 50) * config.flyPerPitcherMovement;
-  const batterGround = specialLevel(batter, 'oppo') * config.groundPerBatterOppoLevel;
+  const groundPush = input.pitcherGroundLevels * config.groundPerPitcherLevel;
+  const movementLift = (input.adjustedMovement - 50) * config.flyPerPitcherMovement;
+  const batterGround = input.batterOppoLevel * config.groundPerBatterOppoLevel;
   const batterAir =
-    specialLevel(batter, 'pull') * config.flyPerBatterPullLevel +
-    (adjustedPower - 50) * config.flyPerPowerPoint;
+    input.batterPullLevel * config.flyPerBatterPullLevel +
+    (input.adjustedPower - 50) * config.flyPerPowerPoint;
   const shares = {
     ground: config.shares.ground + groundPush + batterGround - movementLift - batterAir * 0.6,
     line: config.shares.line + batterAir * 0.25,
@@ -142,21 +144,57 @@ export function resolveBattedBallType(
   for (const key of Object.keys(shares) as BattedBallType[]) {
     shares[key] = Math.max(config.minShare, shares[key]);
   }
-  return pickWeighted(shares);
+  return shares;
 }
 
-/** Stage 3 — pull, centre or opposite field. */
-export function resolveDirection(batter: Player): BattedBallDirection {
+/** Stage 2 — ground ball, line drive, fly ball or pop-up. */
+export function resolveBattedBallType(
+  pitcher: Player,
+  batter: Player,
+  adjustedPower: number,
+  adjustedMovement: number,
+): BattedBallType {
+  return pickWeighted(
+    battedBallShares({
+      pitcherGroundLevels:
+        specialLevel(pitcher, 'heavy') +
+        specialLevel(pitcher, 'low') +
+        specialLevel(pitcher, 'gb') * 1.4,
+      batterOppoLevel: specialLevel(batter, 'oppo'),
+      batterPullLevel: specialLevel(batter, 'pull'),
+      adjustedPower,
+      adjustedMovement,
+    }),
+  );
+}
+
+/** Stage 3's weights from the batter's プルヒッター, 広角打法 and 流し打ち levels. */
+export function directionShares(levels: {
+  pull: number;
+  spray: number;
+  oppo: number;
+}): Record<BattedBallDirection, number> {
   const config = AT_BAT_BALANCE.direction;
   const shares = {
-    pull: config.shares.pull + specialLevel(batter, 'pull') * config.pullPerPullLevel,
-    center: config.shares.center + specialLevel(batter, 'spray') * config.centerPerSprayLevel,
-    oppo: config.shares.oppo + specialLevel(batter, 'oppo') * config.oppoPerOppoLevel,
+    pull: config.shares.pull + levels.pull * config.pullPerPullLevel,
+    center: config.shares.center + levels.spray * config.centerPerSprayLevel,
+    oppo: config.shares.oppo + levels.oppo * config.oppoPerOppoLevel,
   };
   for (const key of Object.keys(shares) as BattedBallDirection[]) {
     shares[key] = Math.max(config.minShare, shares[key]);
   }
-  return pickWeighted(shares);
+  return shares;
+}
+
+/** Stage 3 — pull, centre or opposite field. */
+export function resolveDirection(batter: Player): BattedBallDirection {
+  return pickWeighted(
+    directionShares({
+      pull: specialLevel(batter, 'pull'),
+      spray: specialLevel(batter, 'spray'),
+      oppo: specialLevel(batter, 'oppo'),
+    }),
+  );
 }
 
 /**
@@ -186,9 +224,12 @@ function homeRunChanceOnContact(input: {
   adjustedVelocity: number;
   adjustedMovement: number;
   staminaRatio: number;
-  batter: Player;
-  pitcher: Player;
-  park: ParkFactors;
+  /** The pitcher's 重い球 level and whether he has the gold version. */
+  pitcherHeavyLevel: number;
+  pitcherHeavyGold: boolean;
+  /** アーチスト. */
+  batterSlugger: boolean;
+  parkHomeRun: number;
   batterContextMultiplier: number;
   aceShield: number;
 }): number {
@@ -203,9 +244,9 @@ function homeRunChanceOnContact(input: {
     input.aceShield,
   );
   chance *= 1 + (1 - input.staminaRatio) * config.fatigueBonus;
-  chance *= 1 - specialLevel(input.pitcher, 'heavy') * 0.05;
-  if (hasGold(input.pitcher, 'heavy_gold')) chance *= 0.84;
-  if (hasGold(input.batter, 'slugger_gold'))
+  chance *= 1 - input.pitcherHeavyLevel * 0.05;
+  if (input.pitcherHeavyGold) chance *= 0.84;
+  if (input.batterSlugger)
     chance *=
       config.sluggerBaseMultiplier +
       clamp(
@@ -213,8 +254,145 @@ function homeRunChanceOnContact(input: {
         0,
         config.sluggerMaximumPowerBonus,
       );
-  chance *= input.batterContextMultiplier * input.park.homeRun;
+  chance *= input.batterContextMultiplier * input.parkHomeRun;
   return clamp(chance, config.minRate, config.maxRate);
+}
+
+/**
+ * The strikeout rate of a matchup from the ratings alone, before the catcher's lead, fatigue,
+ * specials and the situation move it (simAB applies those).
+ */
+export function matchupStrikeoutRate(input: {
+  adjustedVelocity: number;
+  adjustedMovement: number;
+  /** softRatingDelta of the best breaking ball over breakingBallScale; 0 without one. */
+  breakingBallContribution: number;
+  adjustedContact: number;
+  aceShield: number;
+}): number {
+  const strikeoutRatingEdge =
+    shieldPitcherEdge(
+      softRatingDelta(input.adjustedVelocity) / AT_BAT_BALANCE.strikeout.velocityScale +
+        softRatingDelta(input.adjustedMovement) / AT_BAT_BALANCE.strikeout.movementScale +
+        input.breakingBallContribution,
+      input.aceShield,
+    ) -
+    softRatingDelta(input.adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
+  return (
+    AT_BAT_BALANCE.strikeout.baseRate +
+    Math.tanh(strikeoutRatingEdge / PITCHER_USAGE_BALANCE.strikeoutTail.ratingEffectSoftness) *
+      PITCHER_USAGE_BALANCE.strikeoutTail.maximumRatingEffect
+  );
+}
+
+/** The walk rate of a matchup from control and discipline, before fatigue and specials. */
+export function matchupWalkRate(adjustedControl: number, adjustedDiscipline: number): number {
+  return (
+    AT_BAT_BALANCE.walk.baseRate -
+    softRatingDelta(adjustedControl) / AT_BAT_BALANCE.walk.controlScale +
+    softRatingDelta(adjustedDiscipline) / AT_BAT_BALANCE.walk.disciplineScale
+  );
+}
+
+/**
+ * The league's typical opponent, for expectations that need one: the settled league's
+ * pitching ratings weighted by batters faced (40 measured seasons on this engine: velocity
+ * 65.4, movement 57.9, control 63.2, best breaking ball 59.9).
+ */
+export const REFERENCE_PITCHER_RATINGS = {
+  velocity: 65,
+  movement: 58,
+  control: 63,
+  breakingBall: 60,
+} as const;
+
+export interface HomeRunExpectationOptions {
+  /** アーチスト. */
+  slugger?: boolean;
+  /** (ミート + 変化球ミート) / 2 and 選球眼: fewer strikeouts or walks leave more balls in
+   * play. 50 when not given. */
+  contact?: number;
+  discipline?: number;
+  /** プルヒッター, 流し打ち and 広角打法 levels. */
+  pullLevel?: number;
+  oppoLevel?: number;
+  sprayLevel?: number;
+  /** The pitcher faced; the league reference by default. */
+  pitcher?: { velocity: number; movement: number; control: number; breakingBall: number };
+}
+
+/**
+ * Home runs per plate appearance the at-bat model gives a batter of this power, worked out
+ * from its own pieces without drawing a random number: the chance the plate appearance ends
+ * in play (the matchup's strikeout, walk and hit-by-pitch rates), the line-drive and fly-ball
+ * shares for this power, the spray, and the chance an outfield liner or fly carries out in
+ * each direction. Line drives and fly balls always go to an outfielder (fieldingSlotFor), so
+ * every one of them is a chance. It assumes the plain matchup: a rested pitcher without
+ * specials, a neutral park, no platoon edge, full mastery, and strikeout and walk rates the
+ * catcher's lead leaves unscaled (as a 100-rated catcher does).
+ */
+export function expectedHomeRunRatePerPlateAppearance(
+  power: number,
+  options: HomeRunExpectationOptions = {},
+): number {
+  const pitcher = options.pitcher ?? REFERENCE_PITCHER_RATINGS;
+  const pull = options.pullLevel ?? 0,
+    oppo = options.oppoLevel ?? 0,
+    spray = options.sprayLevel ?? 0;
+  const strikeoutRate = clamp(
+    matchupStrikeoutRate({
+      adjustedVelocity: pitcher.velocity,
+      adjustedMovement: pitcher.movement,
+      breakingBallContribution:
+        softRatingDelta(pitcher.breakingBall) / AT_BAT_BALANCE.strikeout.breakingBallScale,
+      adjustedContact: options.contact ?? 50,
+      aceShield: 0,
+    }),
+    AT_BAT_BALANCE.strikeout.minRate,
+    AT_BAT_BALANCE.strikeout.maxRate,
+  );
+  const walkRate = clamp(
+    matchupWalkRate(pitcher.control, options.discipline ?? 50),
+    AT_BAT_BALANCE.walk.minRate,
+    AT_BAT_BALANCE.walk.maxRate,
+  );
+  const hitByPitchRate = clamp(
+    AT_BAT_BALANCE.hitByPitch.baseRate,
+    AT_BAT_BALANCE.hitByPitch.minRate,
+    AT_BAT_BALANCE.hitByPitch.maxRate,
+  );
+  const inPlay = Math.max(0, 1 - strikeoutRate - walkRate - hitByPitchRate);
+  const batted = battedBallShares({
+    pitcherGroundLevels: 0,
+    batterOppoLevel: oppo,
+    batterPullLevel: pull,
+    adjustedPower: power,
+    adjustedMovement: pitcher.movement,
+  });
+  const battedTotal = batted.ground + batted.line + batted.fly + batted.popup;
+  const directions = directionShares({ pull, spray, oppo });
+  const directionTotal = directions.pull + directions.center + directions.oppo;
+  let perBallInPlay = 0;
+  for (const battedBall of ['fly', 'line'] as const)
+    for (const direction of ['pull', 'center', 'oppo'] as const)
+      perBallInPlay +=
+        (batted[battedBall] / battedTotal) *
+        (directions[direction] / directionTotal) *
+        homeRunChanceOnContact({
+          battedBall,
+          direction,
+          adjustedPower: power,
+          adjustedVelocity: pitcher.velocity,
+          adjustedMovement: pitcher.movement,
+          staminaRatio: 1,
+          pitcherHeavyLevel: 0,
+          pitcherHeavyGold: false,
+          batterSlugger: options.slugger ?? false,
+          parkHomeRun: 1,
+          batterContextMultiplier: 1,
+          aceShield: 0,
+        });
+  return inPlay * perBallInPlay;
 }
 
 /**
@@ -415,18 +593,13 @@ export function simAB(
     adjustedFastballContact = (batterParams.cf ?? 50) * batterMasteryMultiplier * batterAdaptation,
     adjustedBreakingContact = (batterParams.cb ?? 50) * batterMasteryMultiplier * batterAdaptation,
     adjustedContact = (adjustedFastballContact + adjustedBreakingContact) / 2;
-  const strikeoutRatingEdge =
-    shieldPitcherEdge(
-      softRatingDelta(adjustedVelocity) / AT_BAT_BALANCE.strikeout.velocityScale +
-        softRatingDelta(adjustedMovement) / AT_BAT_BALANCE.strikeout.movementScale +
-        breakingBallContribution,
-      aceShield,
-    ) -
-    softRatingDelta(adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
-  let strikeoutRate =
-    AT_BAT_BALANCE.strikeout.baseRate +
-    Math.tanh(strikeoutRatingEdge / PITCHER_USAGE_BALANCE.strikeoutTail.ratingEffectSoftness) *
-      PITCHER_USAGE_BALANCE.strikeoutTail.maximumRatingEffect;
+  let strikeoutRate = matchupStrikeoutRate({
+    adjustedVelocity,
+    adjustedMovement,
+    breakingBallContribution,
+    adjustedContact,
+    aceShield,
+  });
   strikeoutRate *= catcherLeadMultiplier;
   strikeoutRate *= 1 - (1 - staminaRatio) * AT_BAT_BALANCE.strikeout.fatiguePenalty;
   strikeoutRate *= specialMultiplier(pitcher, 'nobi', 0.025);
@@ -456,10 +629,7 @@ export function simAB(
   );
   const adjustedControl = (pitcherParams.ctrl ?? 50) * pitcherMasteryMultiplier * pitcherAdaptation,
     adjustedDiscipline = (batterParams.dc ?? 50) * batterMasteryMultiplier * batterAdaptation;
-  let walkRate =
-    AT_BAT_BALANCE.walk.baseRate -
-    softRatingDelta(adjustedControl) / AT_BAT_BALANCE.walk.controlScale +
-    softRatingDelta(adjustedDiscipline) / AT_BAT_BALANCE.walk.disciplineScale;
+  let walkRate = matchupWalkRate(adjustedControl, adjustedDiscipline);
   walkRate *= 1 + (1 - staminaRatio) * AT_BAT_BALANCE.walk.fatigueBonus;
   walkRate *= catcherLeadMultiplier;
   walkRate *= 1 - specialLevel(pitcher, 'cnr') * 0.03;
@@ -507,9 +677,10 @@ export function simAB(
       adjustedVelocity,
       adjustedMovement,
       staminaRatio,
-      batter,
-      pitcher,
-      park,
+      pitcherHeavyLevel: specialLevel(pitcher, 'heavy'),
+      pitcherHeavyGold: hasGold(pitcher, 'heavy_gold'),
+      batterSlugger: hasGold(batter, 'slugger_gold'),
+      parkHomeRun: park.homeRun,
       batterContextMultiplier,
       aceShield,
     });

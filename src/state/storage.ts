@@ -11,6 +11,8 @@ import {
   createPitcherStats,
   dedupeAchievements,
   ensureCatcherAttributes,
+  estimatedRuns,
+  estimatedRunsAllowed,
   ensureSpecialLevels,
   syncSpecialsFromLevels,
   withTeamContractDefaults,
@@ -547,6 +549,58 @@ function migrateYearlyStats(value: unknown): YearlyPlayerRecords {
   return output;
 }
 
+/**
+ * The generated pre-game history once left runs out of its seasons: batting lines with home
+ * runs and no runs, pitching lines with earned runs and no runs allowed. Live play can produce
+ * neither (a home run is a run; earned runs are runs), so only those generated seasons match.
+ * They get the generator's own estimate, without randomness (estimatedRuns from the rest of the
+ * batting line, estimatedRunsAllowed from earned runs), and each player's career lines take
+ * the same difference, so career and season totals stay in step. A line it has filled in no
+ * longer matches, so running it again changes nothing.
+ */
+export function withEstimatedRunsForGeneratedSeasons<
+  T extends Pick<GameSaveData, 'yearlyStats' | 'careerAccumulated' | 'leagueCareerAccumulated'>,
+>(data: T): T {
+  const added = new Map<string, { type: PlayerStats['type']; runs: number }>();
+  let yearlyStats: YearlyPlayerRecords | null = null;
+  for (const [year, records] of Object.entries(data.yearlyStats)) {
+    let changed: YearlyPlayerRecords[string] | null = null;
+    records.forEach((record, index) => {
+      const stats = record.stats;
+      const runs =
+        stats.type === 'bat'
+          ? stats.r < stats.hr
+            ? estimatedRuns(stats)
+            : null
+          : stats.r < stats.er
+            ? estimatedRunsAllowed(stats.er)
+            : null;
+      if (runs === null || runs === stats.r) return;
+      changed ??= [...records];
+      changed[index] = { ...record, stats: { ...stats, r: runs } };
+      const entry = added.get(record.playerId) ?? { type: stats.type, runs: 0 };
+      if (entry.type === stats.type) entry.runs += runs - stats.r;
+      added.set(record.playerId, entry);
+    });
+    if (changed) (yearlyStats ??= { ...data.yearlyStats })[year] = changed;
+  }
+  if (!yearlyStats) return data;
+  const withRuns = (careers: AccumulatedStats): AccumulatedStats => {
+    const next = { ...careers };
+    for (const [playerId, entry] of added) {
+      const line = next[playerId];
+      if (line && line.type === entry.type) next[playerId] = { ...line, r: line.r + entry.runs };
+    }
+    return next;
+  };
+  return {
+    ...data,
+    yearlyStats,
+    careerAccumulated: withRuns(data.careerAccumulated),
+    leagueCareerAccumulated: withRuns(data.leagueCareerAccumulated),
+  };
+}
+
 function migrateNotices(value: unknown): Notice[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap<Notice>((candidate, index) => {
@@ -967,7 +1021,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
   const playerTeam = isValidTeamKey(legacy.playerTeam) ? legacy.playerTeam : null;
   const viewTeam = isValidTeamKey(legacy.viewTeam) ? legacy.viewTeam : playerTeam;
 
-  return {
+  return withEstimatedRunsForGeneratedSeasons({
     worldId:
       typeof legacy.worldId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(legacy.worldId)
         ? legacy.worldId
@@ -1004,7 +1058,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     ...(narrativeQuarantine ? { narrativeQuarantine } : {}),
     ts: legacy.ts,
     uiVersion: 2,
-  };
+  });
 }
 
 function yearFromDate(date: string, fallback: number): number {
@@ -1621,7 +1675,9 @@ async function loadPersistedSaveV4(
     if (entry.leagueCareerStats) leagueCareerAccumulated[entry.player.id] = entry.leagueCareerStats;
   }
 
-  return {
+  // The season archives and the retired players' careers are only together here, so this is
+  // where generated seasons from before runs were kept get theirs.
+  return withEstimatedRunsForGeneratedSeasons({
     ...current,
     worldId: current.worldId ?? persisted.worldId,
     narrativeArticles,
@@ -1638,7 +1694,7 @@ async function loadPersistedSaveV4(
     ...mergedNarrative(current.narrativeQuarantine, narrativeEvents, rejectedEvents),
     ts: persisted.ts,
     uiVersion: 2,
-  };
+  });
 }
 
 export function exportSaveData(data: GameSaveData): string {

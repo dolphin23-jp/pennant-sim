@@ -105,7 +105,7 @@ test('the record book holds the best completed season, rates among qualified sea
   assert.equal(book.avg?.holderName, '張本 勲', 'a .500 in 90 plate appearances is no record');
 });
 
-test('pace: from 30 club games, counting stats at 90% of the record over 143 games', () => {
+test('pace: from 50 club games, counting stats at 90% of the record over 143 games', () => {
   const teams = initTeams();
   const [onPace, offPace, rate] = teams.giants.fielders;
   const leagueAccumulated: AccumulatedStats = {
@@ -129,7 +129,9 @@ test('pace: from 30 club games, counting stats at 90% of the record over 143 gam
   assert.equal(average?.playerId, rate!.id);
   assert.equal(average?.paceText, null);
 
-  assert.deepEqual(buildSeasonPaceWatch({ ...source, standings: standingsAt(29) }), []);
+  // Before 50 club games a pace is mostly April and May luck.
+  assert.deepEqual(buildSeasonPaceWatch({ ...source, standings: standingsAt(49) }), []);
+  assert.ok(buildSeasonPaceWatch({ ...source, standings: standingsAt(50) }).length > 0);
   // Unqualified: the same average in fewer plate appearances is not shown.
   const unqualified = buildSeasonPaceWatch({
     ...source,
