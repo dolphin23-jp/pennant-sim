@@ -8,6 +8,7 @@ import { narrativeArticleService } from '../../narrative/service';
 import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
+import { ArticleDateLine } from './ArticleDateLine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 
 function profileAsOfDate(year: number, schedule: Array<{ date: string; played: boolean }>): string {
@@ -135,12 +136,10 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
   }
 
   return (
-    <Card className="detail-card detail-card--wide" ariaLabel="選手Narrative Profile">
+    <Card className="detail-card detail-card--wide" ariaLabel="選手の人物像">
       <SectionTitle>人物像</SectionTitle>
       <div style={{ display: 'grid', gap: 8 }}>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
-          {rendered.publishedAt} / as of {rendered.asOfDate}
-        </div>
+        <ArticleDateLine article={rendered} />
         <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{rendered.headline}</h2>
         {rendered.dek && (
           <div style={{ color: 'var(--color-text-muted)', fontWeight: 700 }}>{rendered.dek}</div>

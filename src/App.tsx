@@ -12,7 +12,7 @@ import { TitleScreen } from './components/screens/TitleScreen';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LiveGameViewer } from './components/live/LiveGameViewer';
-import { OpenLiveViewerContext } from './components/live/liveViewerContext';
+import { LiveGameIdContext, OpenLiveViewerContext } from './components/live/liveViewerContext';
 import { NewspaperFrontModal } from './components/newspaper/NewspaperFront';
 import { OpenNewspaperContext } from './components/newspaper/newspaperContext';
 import { OpenSettingsContext } from './components/settingsSheetContext';
@@ -141,7 +141,10 @@ function GameRouter() {
             />
           )}
           <PublishOffseasonWorkspaceContext.Provider value={setOffseasonWorkspace}>
-            {screen}
+            {/* The screens keep a watched game's result to themselves until the viewer closes. */}
+            <LiveGameIdContext.Provider value={liveLog?.gameId ?? null}>
+              {screen}
+            </LiveGameIdContext.Provider>
           </PublishOffseasonWorkspaceContext.Provider>
           <PlayerDetailModal
             player={game.selectedPlayer}

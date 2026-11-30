@@ -1,6 +1,7 @@
 import { calcOVR } from '../../engine';
 import type { AccumulatedStats, BatterStats, PitcherStats, Player } from '../../engine';
 import { Card, EmptyState, SectionTitle } from '../ui';
+import { availabilityDetail, availabilityFor } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 
 function battingAverage(stats: BatterStats): string {
@@ -24,22 +25,12 @@ function seasonStatLine(player: Player, statsSource: AccumulatedStats): string {
   return `${stats.g}登板 ${stats.w}勝${stats.l}敗 防${earnedRunAverage(stats)} ${inningsPitched(stats.ip3)}回 ${stats.k}奪三振`;
 }
 
-function conditionLabel(player: Player): string {
-  const raw = player.condition ?? player.form;
-  if (typeof raw === 'number') return `調子 ${Math.round(raw)}`;
-  if (typeof raw === 'string') {
-    const normalized = raw.toLowerCase();
-    if (['good', 'hot', '好調'].includes(normalized)) return '調子 好調';
-    if (['bad', 'cold', '不調'].includes(normalized)) return '調子 不調';
-    return `調子 ${raw}`;
-  }
-  return '調子 標準';
-}
-
-function workloadLabel(player: Player): string {
-  const fatigue = Math.round(player.fatigue ?? 0);
+/** 「故障 復帰まで12日」, or for a pitcher whether he can go in the next game. Fielders
+ * carry no fatigue, so they get nothing. */
+function workloadLabel(player: Player, restDate: string | null): string | null {
   if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}日`;
-  return `疲労 ${fatigue}`;
+  const availability = availabilityFor(player, restDate);
+  return availability ? availabilityDetail(availability) : null;
 }
 
 function FormationRow({
@@ -47,14 +38,17 @@ function FormationRow({
   player,
   subLabel,
   statsSource,
+  restDate,
   onSelectPlayer,
 }: {
   index: number;
   player: Player;
   subLabel: string;
   statsSource: AccumulatedStats;
+  restDate: string | null;
   onSelectPlayer(player: Player): void;
 }) {
+  const workload = workloadLabel(player, restDate);
   return (
     <li className="formation-row">
       <strong aria-hidden="true" className="formation-row__index">
@@ -79,9 +73,8 @@ function FormationRow({
         </div>
         <div className="formation-row__stats">{seasonStatLine(player, statsSource)}</div>
         <div className="formation-row__status">
-          <span>{conditionLabel(player)}</span>
-          <span>{workloadLabel(player)}</span>
-          <PlayerStatusBadges player={player} compact />
+          {workload && <span>{workload}</span>}
+          <PlayerStatusBadges player={player} compact restDate={restDate} />
         </div>
       </div>
       <div className="formation-row__ovr">
@@ -98,6 +91,7 @@ function FormationList({
   emptyText,
   rows,
   statsSource,
+  restDate,
   onSelectPlayer,
 }: {
   title: string;
@@ -105,6 +99,7 @@ function FormationList({
   emptyText: string;
   rows: { player: Player; subLabel: string }[];
   statsSource: AccumulatedStats;
+  restDate: string | null;
   onSelectPlayer(player: Player): void;
 }) {
   return (
@@ -121,6 +116,7 @@ function FormationList({
               player={player}
               subLabel={subLabel}
               statsSource={statsSource}
+              restDate={restDate}
               onSelectPlayer={onSelectPlayer}
             />
           ))}
@@ -136,6 +132,7 @@ export function TeamFormationOverview({
   bullpenClosers,
   bullpenRelievers,
   statsSource,
+  restDate,
   onSelectPlayer,
 }: {
   lineup: Player[];
@@ -143,6 +140,8 @@ export function TeamFormationOverview({
   bullpenClosers: Player[];
   bullpenRelievers: Player[];
   statsSource: AccumulatedStats;
+  /** The club's next game, for whether each pitcher can go in it. */
+  restDate: string | null;
   onSelectPlayer(player: Player): void;
 }) {
   const bullpenRows = [
@@ -158,9 +157,10 @@ export function TeamFormationOverview({
         emptyText="打順に選手がいません。"
         rows={lineup.map((player) => ({
           player,
-          subLabel: `${player._assignedPos ?? player.pos}${player.hand.bat ? ` / ${player.hand.bat}打` : ''}`,
+          subLabel: `${player._isDH ? 'DH' : (player._assignedPos ?? player.pos)}${player.hand.bat ? ` / ${player.hand.bat}打` : ''}`,
         }))}
         statsSource={statsSource}
+        restDate={restDate}
         onSelectPlayer={onSelectPlayer}
       />
       <FormationList
@@ -172,6 +172,7 @@ export function TeamFormationOverview({
           subLabel: `先発 / スタミナ ${Math.round(player.p.stam)}`,
         }))}
         statsSource={statsSource}
+        restDate={restDate}
         onSelectPlayer={onSelectPlayer}
       />
       <FormationList
@@ -180,6 +181,7 @@ export function TeamFormationOverview({
         emptyText="ブルペン投手がいません。"
         rows={bullpenRows}
         statsSource={statsSource}
+        restDate={restDate}
         onSelectPlayer={onSelectPlayer}
       />
     </div>

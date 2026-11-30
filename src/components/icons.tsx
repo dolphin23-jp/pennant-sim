@@ -52,6 +52,28 @@ export function IconTrendDown(props: IconProps) {
   );
 }
 
+/** 休養十分 / 登板可 — a charged battery. */
+export function IconBatteryFull(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect x="3" y="7" width="16" height="10" rx="2" />
+      <path d="M21 10.5 V13.5" />
+      <path d="M6.5 10 V14 M10 10 V14 M13.5 10 V14" />
+    </IconBase>
+  );
+}
+
+/** 疲労 / 休養 — a battery running low. */
+export function IconBatteryLow(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect x="3" y="7" width="16" height="10" rx="2" />
+      <path d="M21 10.5 V13.5" />
+      <path d="M6.5 10 V14" />
+    </IconBase>
+  );
+}
+
 /** 故障 — injury / medical cross. */
 export function IconMedicalCross(props: IconProps) {
   return (

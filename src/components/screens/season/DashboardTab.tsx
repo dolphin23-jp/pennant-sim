@@ -1,10 +1,13 @@
 import { ExtraBanner } from '../../newspaper/ExtraBanner';
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../../data';
 import { earnedRunAverage, probableStarter, recommendedLineup } from '../../../engine';
-import type { Player, ScheduleGame, TeamKey } from '../../../engine';
+import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
+import { useSettings } from '../../../state/settings';
+import { useConfirm } from '../../ConfirmDialog';
+import { useSpoilerFreeSeason } from '../../live/useSpoilerFreeSeason';
 import { Button, Card, SectionTitle, teamTextColor } from '../../ui';
 import { AutoAdvancePanel } from '../../widgets/AutoAdvancePanel';
 import { Linescore } from '../../widgets/Linescore';
@@ -30,8 +33,9 @@ function MatchupSide({
   side: 'home' | 'away';
 }) {
   const game = useGameState();
+  const { standings } = useSpoilerFreeSeason();
   const info = TINFO[teamKey];
-  const record = game.standings[teamKey];
+  const record = standings[teamKey];
   const stats = starter ? game.leagueAccumulated[starter.id] : undefined;
   const pitching = stats?.type === 'pit' ? stats : null;
   const era = pitching ? earnedRunAverage(pitching) : null;
@@ -127,8 +131,9 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
  * box score and play-by-play. */
 function LatestGameCard() {
   const game = useGameState();
+  const { schedule } = useSpoilerFreeSeason();
   const playerTeam = game.playerTeam;
-  const latest = [...game.season.schedule]
+  const latest = [...schedule]
     .filter(
       (scheduled) =>
         scheduled.played && (scheduled.homeKey === playerTeam || scheduled.awayKey === playerTeam),
@@ -187,14 +192,116 @@ function LatestGameCard() {
   );
 }
 
+/** Who plays where, in batting order; a lineup is the same when every place is. */
+const lineupKey = (lineup: readonly Player[]) =>
+  lineup
+    .map((player) => `${player.id}:${player._isDH ? 'DH' : (player._assignedPos ?? '')}`)
+    .join(',');
+
+/**
+ * Today's lineup, and the AI's in one tap: it replaces the saved lineup only after a
+ * confirmation (skippable in the settings), says so when nothing would change, and can be
+ * undone.
+ */
+function StartingLineupCard({ team, busy }: { team: Team; busy: boolean }) {
+  const game = useGameState();
+  const confirm = useConfirm();
+  const { skipConfirmations } = useSettings();
+  // The lineup before the AI's, offered back until the next game is played.
+  const [previous, setPrevious] = useState<{ lineup: Player[]; played: number } | null>(null);
+  const [note, setNote] = useState('');
+  const played = useMemo(
+    () => game.season.schedule.filter((scheduled) => scheduled.played).length,
+    [game.season.schedule],
+  );
+  const undoable = previous && previous.played === played ? previous.lineup : null;
+
+  const applyAi = async () => {
+    const recommended = recommendedLineup(team);
+    if (lineupKey(recommended) === lineupKey(game.lineup)) {
+      setNote('現在のオーダーはAIの編成と同じです。');
+      return;
+    }
+    if (
+      !skipConfirmations &&
+      !(await confirm({
+        title: '保存済みのオーダーをAIの編成で置き換えますか？',
+        message: '打順と守備位置をAIが選び直します。置き換えた後も「元に戻す」で戻せます。',
+        confirmLabel: '置き換える',
+        cancelLabel: 'やめる',
+      }))
+    )
+      return;
+    setPrevious({ lineup: game.lineup, played });
+    game.setLineup(recommended);
+    setNote('AIのオーダーに変更しました。');
+  };
+
+  const undo = () => {
+    if (!undoable) return;
+    game.setLineup(undoable);
+    setPrevious(null);
+    setNote('元のオーダーに戻しました。');
+  };
+
+  return (
+    <Card ariaLabel="現在の先発オーダー">
+      <SectionTitle>スタメン</SectionTitle>
+      <div role="group" aria-label="先発オーダーの選手詳細ボタン" className="dashboard-lineup">
+        {game.lineup.map((player, index) => (
+          <button
+            type="button"
+            key={player.id}
+            onClick={() => game.selectPlayer(player)}
+            aria-label={`打順${index + 1}番 ${player.name}の詳細を表示`}
+            className="dashboard-lineup__player"
+          >
+            <span className="dashboard-lineup__order">{index + 1}</span>
+            <span className="dashboard-lineup__name">{player.name}</span>
+            <span className="dashboard-lineup__pos">
+              {player._isDH ? 'DH' : (player._assignedPos ?? player.pos)}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="dashboard-lineup__actions">
+        <Button
+          onClick={() => void applyAi()}
+          color="var(--color-surface-muted)"
+          disabled={busy}
+          ariaLabel="AIで最適なオーダーを自動編成"
+        >
+          AIで最適オーダー
+        </Button>
+        {undoable && (
+          <Button
+            onClick={undo}
+            color="var(--color-surface-muted)"
+            disabled={busy}
+            ariaLabel="AIで変える前のオーダーに戻す"
+          >
+            元に戻す
+          </Button>
+        )}
+        <span className="dashboard-lineup__note" role="status" aria-live="polite">
+          {note}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
 export function DashboardTab({
   onSelectTeam,
   onOpenYearReview,
+  onOpenGameResults,
 }: {
   onSelectTeam?(teamKey: TeamKey): void;
   onOpenYearReview?(): void;
+  onOpenGameResults?(): void;
 }) {
   const game = useGameState();
+  const spoilerFree = useSpoilerFreeSeason();
   const busy = game.advanceProgress !== null;
   const nextGame = useMemo(
     () =>
@@ -224,8 +331,8 @@ export function DashboardTab({
       </div>
 
       <RaceCard
-        schedule={game.season.schedule}
-        standings={game.standings}
+        schedule={spoilerFree.schedule}
+        standings={spoilerFree.standings}
         team={game.playerTeam}
         manager={game.manager}
       />
@@ -235,48 +342,26 @@ export function DashboardTab({
         <LeagueTable
           title={central ? 'セ・リーグ' : 'パ・リーグ'}
           teams={central ? CENTRAL : PACIFIC}
-          standings={game.standings}
-          schedule={game.season.schedule}
+          standings={spoilerFree.standings}
+          schedule={spoilerFree.schedule}
           onSelectTeam={onSelectTeam}
           ownTeam={game.playerTeam}
         />
-        <Card ariaLabel="現在の先発オーダー">
-          <SectionTitle>スタメン</SectionTitle>
-          <div role="group" aria-label="先発オーダーの選手詳細ボタン" className="dashboard-lineup">
-            {game.lineup.map((player, index) => (
-              <button
-                type="button"
-                key={player.id}
-                onClick={() => game.selectPlayer(player)}
-                aria-label={`打順${index + 1}番 ${player.name}の詳細を表示`}
-                className="dashboard-lineup__player"
-              >
-                <span className="dashboard-lineup__order">{index + 1}</span>
-                <span className="dashboard-lineup__name">{player.name}</span>
-                <span className="dashboard-lineup__pos">
-                  {player._isDH ? 'DH' : (player._assignedPos ?? player.pos)}
-                </span>
-              </button>
-            ))}
-          </div>
-          <Button
-            onClick={() => game.setLineup(recommendedLineup(playerTeam))}
-            color="var(--color-surface-muted)"
-            disabled={busy}
-            ariaLabel="AIで最適なオーダーを自動編成"
-          >
-            AIで最適オーダー
-          </Button>
-        </Card>
+        <StartingLineupCard team={playerTeam} busy={busy} />
       </div>
 
       <FavoritesCard />
 
       <NoticeCenter
-        notices={game.notices}
+        notices={
+          spoilerFree.hiddenGameId
+            ? game.notices.filter((notice) => notice.gameId !== spoilerFree.hiddenGameId)
+            : game.notices
+        }
         teams={game.teams}
         onSelectPlayer={game.selectPlayer}
         onSelectGame={game.selectGame}
+        onOpenGameResults={onOpenGameResults}
         onDismiss={game.dismissNotice}
         onClear={game.clearNotices}
       />

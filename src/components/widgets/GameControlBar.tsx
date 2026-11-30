@@ -5,7 +5,7 @@ import type { ScheduleGame, TeamKey } from '../../engine';
 import { sound } from '../../audio/sound';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
-import { useOpenLiveViewer } from '../live/liveViewerContext';
+import { useLiveGameId, useOpenLiveViewer } from '../live/liveViewerContext';
 import { useBusyAction } from '../useBusyAction';
 import { Button } from '../ui';
 
@@ -58,9 +58,10 @@ function describe(
 }
 
 /**
- * Next game, week, month and the rest of the season, reachable from every tab: the bar
- * sticks to the bottom of the screen. After each advance a short result flash says how it
- * went, the way a scoreboard lights up after the last out.
+ * Next game (観戦する or 結果だけ), week, month and the rest of the season, reachable from
+ * every tab: the bar sticks to the bottom of the screen. After each advance a result flash
+ * says how it went, the way a scoreboard lights up after the last out, and stays until the
+ * next advance. 観戦する opens the replay first and lights the flash when it closes.
  */
 export function GameControlBar() {
   const game = useGameState();
@@ -68,11 +69,15 @@ export function GameControlBar() {
   const busy = actionBusy || game.advanceProgress !== null;
   const [flash, setFlash] = useState<Flash | null>(null);
   const seen = useRef<{ year: number; ids: Set<string> } | null>(null);
-  // Set when 次の試合 is pressed, so only that (not a skip) opens the live viewer.
-  const pressedNext = useRef(false);
+  // Set when a next-game button is pressed, so only that (not a skip) can open the viewer.
+  const pressedNext = useRef<'watch' | 'result' | null>(null);
+  // The result of a game being watched, shown once the viewer closes.
+  const pendingFlash = useRef<{ gameId: string; flash: Flash } | null>(null);
   const team = game.playerTeam;
-  const { autoLiveWatch } = useSettings();
+  // The last choice between 観戦する and 結果だけ, remembered as the settings' live watch.
+  const { autoLiveWatch, setAutoLiveWatch } = useSettings();
   const openLive = useOpenLiveViewer();
+  const liveGameId = useLiveGameId();
   const playLogs = game.recentPlayLogs;
 
   // Compare the user's played games with the last render to find what an advance just
@@ -85,15 +90,17 @@ export function GameControlBar() {
     const ids = new Set(own.map((scheduled) => scheduled.id));
     const previous = seen.current;
     seen.current = { year: game.season.year, ids };
-    const next = pressedNext.current;
+    const mode = pressedNext.current;
     if (!previous || previous.year !== game.season.year || game.advanceProgress) return;
     const fresh = own
       .filter((scheduled) => !previous.ids.has(scheduled.id))
       .sort((first, second) => first.date.localeCompare(second.date));
     if (!fresh.length) return;
-    pressedNext.current = false;
+    pressedNext.current = null;
     const described = describe(fresh, team, game.standings[team]?.rank);
-    if (next && autoLiveWatch && described.gameId && playLogs[described.gameId]) {
+    if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
+      // No flash and no sound yet: the replay tells the result.
+      pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
       openLive(described.gameId);
       return;
     }
@@ -105,16 +112,32 @@ export function GameControlBar() {
     game.advanceProgress,
     game.standings,
     team,
-    autoLiveWatch,
     openLive,
     playLogs,
   ]);
 
+  // The watched game's result lights up once its replay closes.
   useEffect(() => {
-    if (!flash) return;
-    const timer = window.setTimeout(() => setFlash(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [flash]);
+    const pending = pendingFlash.current;
+    if (!pending || liveGameId === pending.gameId) return;
+    pendingFlash.current = null;
+    if (liveGameId === null) setFlash(pending.flash);
+  }, [liveGameId]);
+
+  /** Plays the next game; `mode` is remembered for the next time. */
+  const playNext = (mode: 'watch' | 'result') => {
+    sound.unlock();
+    setFlash(null);
+    pendingFlash.current = null;
+    pressedNext.current = mode;
+    setAutoLiveWatch(mode === 'watch');
+    run(game.simulateNextGame);
+  };
+  const skip = (mode: 'week' | 'month' | 'season') => {
+    setFlash(null);
+    pendingFlash.current = null;
+    run(() => game.skip(mode));
+  };
 
   // Publish the bar's height (result flash included) as --game-bar-h, so other bars fixed
   // to the bottom of the screen, such as the roster compare bar, can sit above it.
@@ -172,7 +195,6 @@ export function GameControlBar() {
               onClick={() => {
                 sound.unlock();
                 openLive(flash.gameId);
-                setFlash(null);
               }}
             >
               ライブで見る
@@ -207,25 +229,38 @@ export function GameControlBar() {
               </span>
             </div>
             <div className="game-bar__actions">
+              {/* The last choice is lit in the club color; the other stays one tap away. */}
               <Button
-                onClick={() => {
-                  sound.unlock();
-                  pressedNext.current = true;
-                  run(game.simulateNextGame);
-                }}
+                onClick={() => playNext('watch')}
                 disabled={busy}
-                color={teamColor}
-                ariaLabel="次の試合を実行"
-                className="game-bar__primary"
+                color={autoLiveWatch ? teamColor : 'var(--color-surface-muted)'}
+                ariaLabel="次の試合を実行してライブで観戦"
+                className={`game-bar__primary${autoLiveWatch ? ' game-bar__primary--chosen' : ''}`}
               >
-                次の試合
+                観戦する
                 {/* Phones hide the matchup block above and show the opponent here. */}
-                <span className="game-bar__primary-matchup" aria-hidden="true">
-                  {matchup}
-                </span>
+                {autoLiveWatch && (
+                  <span className="game-bar__primary-matchup" aria-hidden="true">
+                    {matchup}
+                  </span>
+                )}
               </Button>
               <Button
-                onClick={() => run(() => game.skip('week'))}
+                onClick={() => playNext('result')}
+                disabled={busy}
+                color={autoLiveWatch ? 'var(--color-surface-muted)' : teamColor}
+                ariaLabel="次の試合を実行して結果だけ表示"
+                className={`game-bar__primary${autoLiveWatch ? '' : ' game-bar__primary--chosen'}`}
+              >
+                結果だけ
+                {!autoLiveWatch && (
+                  <span className="game-bar__primary-matchup" aria-hidden="true">
+                    {matchup}
+                  </span>
+                )}
+              </Button>
+              <Button
+                onClick={() => skip('week')}
                 disabled={busy}
                 color="var(--color-surface-muted)"
                 ariaLabel="1週間分の試合をスキップ"
@@ -233,7 +268,7 @@ export function GameControlBar() {
                 1週
               </Button>
               <Button
-                onClick={() => run(() => game.skip('month'))}
+                onClick={() => skip('month')}
                 disabled={busy}
                 color="var(--color-surface-muted)"
                 ariaLabel="1か月分の試合をスキップ"
@@ -241,7 +276,7 @@ export function GameControlBar() {
                 1か月
               </Button>
               <Button
-                onClick={() => run(() => game.skip('season'))}
+                onClick={() => skip('season')}
                 disabled={busy}
                 color="var(--color-surface-muted)"
                 ariaLabel="レギュラーシーズンの残り全試合を実行"

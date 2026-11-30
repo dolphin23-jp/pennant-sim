@@ -9,6 +9,7 @@ import { TINFO } from '../../../data';
 import {
   buildNarrativeFeed,
   buildNarrativeMemoryIndex,
+  withoutDoubledDecisionLabels,
   type NarrativeArticle,
   type NarrativeArticleKind,
 } from '../../../narrative';
@@ -79,7 +80,7 @@ const CATEGORY_KINDS: Record<Exclude<FeedCategory, 'all'>, NarrativeArticleKind[
   ],
 };
 
-function ArticleCard({ article }: { article: NarrativeArticle }) {
+function ArticleCard({ article, debug }: { article: NarrativeArticle; debug: boolean }) {
   const primaryTeam = article.teamKeys[0] ? TINFO[article.teamKeys[0]] : null;
   const openNewspaper = useOpenNewspaper();
   return (
@@ -118,7 +119,7 @@ function ArticleCard({ article }: { article: NarrativeArticle }) {
                   : undefined
             }
           >
-            {segment.text}
+            {withoutDoubledDecisionLabels(segment.text)}
           </p>
         ))}
       </div>
@@ -127,9 +128,11 @@ function ArticleCard({ article }: { article: NarrativeArticle }) {
           紙面で読む
         </button>
       )}
-      <div className="news-article__version">
-        archive v{article.generatorVersion} / as of {article.asOfDate}
-      </div>
+      {debug && (
+        <div className="news-article__version">
+          archive v{article.generatorVersion} / as of {article.asOfDate}
+        </div>
+      )}
     </article>
   );
 }
@@ -366,7 +369,7 @@ export function NarrativeTab() {
               memory={memory}
               connection={connection}
             >
-              {(rendered) => <ArticleCard article={rendered} />}
+              {(rendered) => <ArticleCard article={rendered} debug={game.debugMode} />}
             </AiArticle>
           ))}
         </div>

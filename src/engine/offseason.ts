@@ -852,6 +852,8 @@ export function retirePlayers(
       playerName: player.name,
       fromTeamKey: teamKey,
       exitReason: 'userRetirement',
+      // Like the CPU clubs' retirements, the article gives his age.
+      ageAtExit: player.age,
     });
   return {
     teams: {

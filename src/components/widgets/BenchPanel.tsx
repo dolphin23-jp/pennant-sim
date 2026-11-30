@@ -1,9 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
 import { displayOVRBreakdown } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { AgePositionFilterBar } from './AgePositionFilterBar';
+import { aptitudeToneColor } from './aptitudeDisplay';
+import {
+  LINEUP_SLOT_ORDER,
+  slotAptitude,
+  slotDisplayOVR,
+  type LineupAssignments,
+  type LineupSlot,
+} from './FieldDiagram';
+import { batterSeasonText } from './playerLines';
 import {
   matchesAge,
   matchesPositionFilter,
@@ -11,19 +20,85 @@ import {
   type PositionFilter,
 } from './playerFilters';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
-import { BatterStatLine } from './StatLine';
+
+const SLOT_SHORT: Record<LineupSlot, string> = {
+  捕手: '捕',
+  一塁手: '一',
+  二塁手: '二',
+  三塁手: '三',
+  遊撃手: '遊',
+  左翼手: '左',
+  中堅手: '中',
+  右翼手: '右',
+  extra: 'DH',
+};
+
+/**
+ * Where a selected bench player can go, right on his card: each place with the OVR he
+ * would have there (against the starter he would replace), so he is placed in one tap
+ * without scrolling back up to the field.
+ */
+function PlacementChips({
+  player,
+  assignments,
+  onPlace,
+}: {
+  player: Player;
+  assignments: LineupAssignments;
+  onPlace(slot: LineupSlot): void;
+}) {
+  return (
+    <div className="bench-chips" role="group" aria-label={`${player.name}の配置先`}>
+      {LINEUP_SLOT_ORDER.map((slot) => {
+        const value = slotDisplayOVR(slot, player) ?? 0;
+        const occupant = assignments[slot];
+        const occupantValue = slotDisplayOVR(slot, occupant);
+        const delta = occupantValue === null ? null : value - occupantValue;
+        const color = aptitudeToneColor(slotAptitude(slot, player));
+        const label = slot === 'extra' ? 'DH' : slot;
+        return (
+          <button
+            key={slot}
+            type="button"
+            className="bench-chip"
+            style={color ? ({ '--chip-color': color } as CSSProperties) : undefined}
+            aria-label={`${player.name}を${label}に配置、OVR${value}${occupant ? `、現在は${occupant.name}（${occupantValue}）` : ''}`}
+            title={occupant ? `${label}：${occupant.name}（${occupantValue}）と入れ替え` : label}
+            onClick={() => onPlace(slot)}
+          >
+            <span className="bench-chip__slot">{SLOT_SHORT[slot]}</span>
+            <strong>{value}</strong>
+            {delta !== null && (
+              <span
+                className={`bench-chip__delta${delta > 0 ? ' bench-chip__delta--up' : delta < 0 ? ' bench-chip__delta--down' : ''}`}
+              >
+                {delta > 0 ? `+${delta}` : delta === 0 ? '±0' : `−${-delta}`}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function BenchPanel({
   players,
   accumulated,
   armedPlayerId,
+  assignments,
   onToggleArm,
+  onPlace,
   onSelectPlayer,
 }: {
   players: Player[];
   accumulated: AccumulatedStats;
   armedPlayerId: string | null;
+  /** The current lineup, for what a placement would replace. */
+  assignments: LineupAssignments;
   onToggleArm(player: Player): void;
+  /** Put the selected (armed) bench player straight into a place. */
+  onPlace(slot: LineupSlot): void;
   onSelectPlayer(player: Player): void;
 }) {
   const [ageFilter, setAgeFilter] = useState<AgeFilter>('all');
@@ -39,10 +114,8 @@ export function BenchPanel({
   return (
     <Card ariaLabel="ベンチの野手一覧">
       <SectionTitle>控え</SectionTitle>
-      <div
-        style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 10 }}
-      >
-        選手をタップしてから守備位置をタップすると入れ替えます。もう一度タップすると解除します。
+      <div className="pitching-card__lead">
+        「配置する」を押すと、守備位置ごとのOVRが出ます。押した位置へそのまま入れ替えます（上の守備位置図をタップしても配置できます）。
       </div>
       {players.length > 0 && (
         <AgePositionFilterBar
@@ -60,15 +133,7 @@ export function BenchPanel({
       ) : !filteredPlayers.length ? (
         <EmptyState>条件に一致するベンチの野手がいません。</EmptyState>
       ) : (
-        <div
-          role="list"
-          aria-label="ベンチの野手"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,190px),1fr))',
-            gap: 7,
-          }}
-        >
+        <div role="list" aria-label="ベンチの野手" className="bench-grid">
           {filteredPlayers.map((player) => {
             const armed = armedPlayerId === player.id;
             const injured = (player.injuryDays ?? 0) > 0;
@@ -77,47 +142,27 @@ export function BenchPanel({
               <div
                 role="listitem"
                 key={player.id}
-                style={{
-                  display: 'grid',
-                  gap: 6,
-                  padding: '8px 9px',
-                  border: `1px solid ${armed ? 'var(--color-accent)' : 'var(--color-border)'}`,
-                  borderRadius: 9,
-                  background: armed ? 'var(--color-accent-soft)' : 'var(--color-surface-raised)',
-                  boxShadow: armed ? '0 0 0 2px var(--color-accent)' : undefined,
-                }}
+                className={`bench-card${armed ? ' bench-card--armed' : ''}`}
               >
-                <div style={{ minWidth: 0 }}>
-                  <button
-                    type="button"
-                    className="roster-player-button"
-                    aria-label={`${player.name}の詳細を表示`}
-                    onClick={() => onSelectPlayer(player)}
-                    style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                  >
-                    {player.name}
-                  </button>
-                  <div
-                    style={{
-                      marginTop: 3,
-                      color: 'var(--color-text-muted)',
-                      fontSize: 'var(--text-2xs)',
-                    }}
-                  >
-                    {player.pos ?? '-'} / {breakdown.base} → <strong>{breakdown.total}</strong>
-                  </div>
-                  <div
-                    style={{
-                      marginTop: 2,
-                      color: 'var(--color-text-muted)',
-                      fontSize: 'var(--text-2xs)',
-                    }}
-                  >
-                    <BatterStatLine player={player} accumulated={accumulated} />
-                  </div>
-                  <div style={{ marginTop: 3 }}>
+                <div className="pitcher-line">
+                  <div className="pitcher-line__head">
+                    <button
+                      type="button"
+                      className="roster-player-button pitcher-line__name"
+                      aria-label={`${player.name}の詳細を表示`}
+                      onClick={() => onSelectPlayer(player)}
+                    >
+                      {player.name}
+                    </button>
+                    <span className="pitcher-line__age">
+                      {player.age}歳{player.hand.bat ? ` ・ ${player.hand.bat}打` : ''}
+                    </span>
                     <PlayerStatusBadges player={player} compact />
                   </div>
+                  <div className="pitcher-line__meta">
+                    {player.pos ?? '-'} ・ OVR {breakdown.base} → <strong>{breakdown.total}</strong>
+                  </div>
+                  <div className="pitcher-line__stats">{batterSeasonText(player, accumulated)}</div>
                 </div>
                 <button
                   type="button"
@@ -126,27 +171,16 @@ export function BenchPanel({
                   aria-label={
                     armed
                       ? `${player.name}の配置選択を解除`
-                      : `${player.name}を配置対象に選択、続けて守備位置をタップ`
+                      : `${player.name}を配置対象に選択、続けて配置先を選ぶ`
                   }
                   onClick={() => onToggleArm(player)}
-                  style={{
-                    minHeight: 32,
-                    padding: '5px 8px',
-                    border: '1px solid var(--color-border-strong)',
-                    borderRadius: 7,
-                    color: injured
-                      ? 'var(--color-text-faint)'
-                      : armed
-                        ? 'var(--color-accent)'
-                        : 'var(--color-text-muted)',
-                    background: 'var(--color-surface)',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 900,
-                    cursor: injured ? 'not-allowed' : 'pointer',
-                  }}
+                  className="bench-card__arm"
                 >
-                  {armed ? '選択中(解除)' : '配置する'}
+                  {armed ? '選択中（解除）' : '配置する'}
                 </button>
+                {armed && (
+                  <PlacementChips player={player} assignments={assignments} onPlace={onPlace} />
+                )}
               </div>
             );
           })}

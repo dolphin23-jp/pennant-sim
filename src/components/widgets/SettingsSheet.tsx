@@ -184,8 +184,8 @@ export function SettingsSheet({
               />
             </SettingRow>
             <SettingRow
-              label="次の試合をライブで観戦"
-              description="「次の試合」のあと、自球団の試合を1打席ずつ再生します。スキップやおまかせ進行では開きません。"
+              label="次の試合は観戦を基本にする"
+              description="オンなら試合バーの「観戦する」、オフなら「結果だけ」が強調されます。最後に押した方がここに反映されます。観戦では結果を先に見せず、1打席ずつ再生します。スキップやおまかせ進行では開きません。"
             >
               <Switch
                 checked={autoLiveWatch}

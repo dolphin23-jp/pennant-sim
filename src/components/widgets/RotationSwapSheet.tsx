@@ -1,19 +1,22 @@
 import { useEffect, useRef } from 'react';
 
 import { calcOVR } from '../../engine';
-import type { Player } from '../../engine';
+import type { AccumulatedStats, Player } from '../../engine';
 import { Button, EmptyState } from '../ui';
+import { starterSeasonText } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { useFocusTrap } from './useFocusTrap';
 
 export function RotationSwapSheet({
   candidate,
   rotation,
+  statsSource,
   onSwap,
   onClose,
 }: {
   candidate: Player;
   rotation: Player[];
+  statsSource: AccumulatedStats;
   onSwap(slotIndex: number): void;
   onClose(): void;
 }) {
@@ -110,13 +113,17 @@ export function RotationSwapSheet({
                   >
                     {index + 1}
                   </strong>
-                  <span style={{ minWidth: 0 }}>
-                    <strong style={{ display: 'block' }}>{pitcher.name}</strong>
-                    <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-xs)' }}>
-                      OVR {calcOVR(pitcher)} / スタミナ {Math.round(pitcher.p.stam)}
-                    </span>
-                    <span style={{ display: 'block', marginTop: 3 }}>
+                  <span className="pitcher-line">
+                    <span className="pitcher-line__head">
+                      <strong>{pitcher.name}</strong>
+                      <span className="pitcher-line__age">{pitcher.age}歳</span>
                       <PlayerStatusBadges player={pitcher} compact />
+                    </span>
+                    <span className="pitcher-line__meta">
+                      OVR {calcOVR(pitcher)} ・ スタミナ {Math.round(pitcher.p.stam)}
+                    </span>
+                    <span className="pitcher-line__stats">
+                      {starterSeasonText(pitcher, statsSource)}
                     </span>
                   </span>
                   <span style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>

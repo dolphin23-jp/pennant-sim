@@ -73,7 +73,9 @@ interface GameContextValue extends RuntimeState {
   toggleFavorite(playerId: string): void;
   dismissNotice(noticeId: string): void;
   clearNotices(): void;
-  replaceTeams(teams: Teams): void;
+  /** Swap in new rosters. `autosave` persists a deliberate change made on a season screen
+   * (一軍・二軍, 練習方針); interim rosters (a postseason being played) leave it off. */
+  replaceTeams(teams: Teams, options?: { autosave?: boolean }): void;
   /** Debug-only: overwrite one player wherever they sit in `teams`, keeping the currently
    * selected player in sync so an open detail modal reflects the edit immediately. */
   updatePlayer(player: Player): void;
@@ -455,8 +457,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       saveCurrent,
       setScreen: (screen) => setState((current) => ({ ...current, screen })),
       setViewTeam: (viewTeam) => setState((current) => ({ ...current, viewTeam })),
-      setLineup: (lineup) => setState((current) => ({ ...current, lineup })),
-      setPitcherPlan: (pitcherPlan) => setState((current) => ({ ...current, pitcherPlan })),
+      // A saved lineup or staff plan reaches the save at once, not only after the next game.
+      setLineup: (lineup) =>
+        setState((current) => ({ ...current, lineup, autosaveSeq: nextAutosaveSeq() })),
+      setPitcherPlan: (pitcherPlan) =>
+        setState((current) => ({ ...current, pitcherPlan, autosaveSeq: nextAutosaveSeq() })),
       selectPlayer: (selectedPlayer) => setState((current) => ({ ...current, selectedPlayer })),
       toggleFavorite: (playerId: string) =>
         setState((current) => ({
@@ -473,7 +478,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
           notices: current.notices.filter((notice) => notice.id !== noticeId),
         })),
       clearNotices: () => setState((current) => ({ ...current, notices: [] })),
-      replaceTeams: (teams) => setState((current) => ({ ...current, teams })),
+      replaceTeams: (teams, options) =>
+        setState((current) => ({
+          ...current,
+          teams,
+          ...(options?.autosave ? { autosaveSeq: nextAutosaveSeq() } : {}),
+        })),
       updatePlayer,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,

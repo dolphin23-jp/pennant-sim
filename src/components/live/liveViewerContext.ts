@@ -5,3 +5,9 @@ import { createContext, useContext } from 'react';
 export const OpenLiveViewerContext = createContext<(gameId: string | null) => void>(() => {});
 
 export const useOpenLiveViewer = () => useContext(OpenLiveViewerContext);
+
+/** The game the live viewer is showing, or null while it is closed. Screens behind it keep
+ * that game's result to themselves until the viewer closes. */
+export const LiveGameIdContext = createContext<string | null>(null);
+
+export const useLiveGameId = () => useContext(LiveGameIdContext);

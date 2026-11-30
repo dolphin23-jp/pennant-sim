@@ -81,7 +81,10 @@ function bannerFor(article: NarrativeArticle, news: string): string {
 }
 
 export function newspaperFront(article: NarrativeArticle): NewspaperFront {
-  const team = article.teamKeys[0] ? TINFO[article.teamKeys[0]] : null;
+  // A story about several clubs (the title roundup) runs under the league, not under the
+  // first club it happens to list; the champion's 号外 stays the champion's.
+  const leagueWide = article.kind !== 'championship' && new Set(article.teamKeys).size > 1;
+  const team = article.teamKeys[0] && !leagueWide ? TINFO[article.teamKeys[0]] : null;
   const [subject, news] = splitHeadline(article.headline);
   const texts = article.segments.map((segment) => segment.text.trim()).filter(Boolean);
   const edition =
@@ -95,7 +98,8 @@ export function newspaperFront(article: NarrativeArticle): NewspaperFront {
     masthead: MASTHEAD,
     edition,
     dateLine: dateLineFor(article),
-    kicker: article.kind === 'achievement' ? subject : (team?.n ?? subject),
+    kicker:
+      article.kind === 'achievement' ? subject : leagueWide ? 'プロ野球' : (team?.n ?? subject),
     banner: bannerFor(article, news),
     subhead: article.dek
       ? `${article.headline}${IDEOGRAPHIC_SPACE}${article.dek}`

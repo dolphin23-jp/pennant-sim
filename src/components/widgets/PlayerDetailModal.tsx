@@ -62,7 +62,9 @@ import { AptitudeFieldMap } from './AptitudeFieldMap';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { CareerRetrospective } from './CareerRetrospective';
 import { PlayerEditTab } from './PlayerEditTab';
+import { handText, nextGameDate } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
+import { useGameState } from '../../state/gameState';
 import { PlayerNarrativeProfile } from './PlayerNarrativeProfile';
 import { useFocusTrap } from './useFocusTrap';
 import { ContractExtensionCard } from './ContractExtensionCard';
@@ -243,10 +245,8 @@ function ConversionControls({
   if (active) {
     const apt = player.positions?.find((entry) => entry.pos === active.pos)?.apt ?? 0;
     return (
-      <div
-        style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
-      >
-        <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
+      <div className="conversion-controls">
+        <span className="conversion-controls__status">
           {active.pos}への守備適性訓練中（{active.startedAge}歳開始・現在適性{apt}%）
         </span>
         <Button
@@ -261,20 +261,14 @@ function ConversionControls({
   }
 
   return (
-    <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+    <div className="conversion-controls">
       {candidates.length ? (
         <>
           <select
             aria-label="コンバート練習の対象ポジション"
+            className="ui-select"
             value={target}
             onChange={(event) => setTarget(event.target.value as FieldPosition | '')}
-            style={{
-              padding: '7px 9px',
-              border: '1px solid var(--color-border-strong)',
-              borderRadius: 'var(--radius-sm)',
-              color: 'var(--color-text)',
-              background: 'var(--color-surface-raised)',
-            }}
           >
             <option value="">コンバート先のポジションを選択</option>
             {candidates.map((pos) => (
@@ -293,7 +287,7 @@ function ConversionControls({
           </Button>
         </>
       ) : (
-        <span style={{ color: 'var(--color-text-faint)', fontSize: 12 }}>
+        <span className="conversion-controls__none">
           適性の低い（45%未満の）別ポジションがありません。
         </span>
       )}
@@ -331,6 +325,8 @@ function BasicTab({
   const radarAbilities = player.isP
     ? abilities
     : abilities.filter((ability) => ability.label !== 'バント');
+  // Players who left for MLB keep their NPB profile, not an NPB contract.
+  const inMlb = player.abroadSince != null;
   const positions = player.positions?.length
     ? [...player.positions].sort((first, second) => second.apt - first.apt)
     : player.pos
@@ -363,11 +359,19 @@ function BasicTab({
           </div>
           <div>
             <dt>投打</dt>
-            <dd>
-              {player.hand.th ?? '-'}投 {player.hand.bat ?? '-'}打
-            </dd>
+            <dd>{handText(player) || '—'}</dd>
           </div>
-          {player.salary != null && (
+          {inMlb && (
+            <div>
+              <dt>所属</dt>
+              <dd>
+                MLB（{player.abroadSince}年オフに
+                {player.homeTeam ? `${TINFO[player.homeTeam].ab}から` : ''}移籍）
+              </dd>
+            </div>
+          )}
+          {/* An NPB contract and FA rights mean nothing while he plays in MLB. */}
+          {!inMlb && player.salary != null && (
             <div>
               <dt>年俸</dt>
               <dd>
@@ -378,7 +382,7 @@ function BasicTab({
               </dd>
             </div>
           )}
-          {!isForeignPlayer(player) && player.serviceYears != null && (
+          {!inMlb && !isForeignPlayer(player) && player.serviceYears != null && (
             <div>
               <dt>
                 <TermTooltip
@@ -569,6 +573,16 @@ export function PlayerDetailModal({
   const visibleTabs = debugMode && onUpdatePlayer ? [...tabs, DEBUG_EDIT_TAB] : tabs;
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const game = useGameState();
+  // 休養十分 / 疲労 only during the season, for a pitcher on a club with a game ahead (not a
+  // retired or departed player).
+  const clubKey = player && TEAM_KEY_SET.has(String(player.tk)) ? (player.tk as TeamKey) : null;
+  const club = clubKey ? game.teams?.[clubKey] : undefined;
+  const onRoster = Boolean(player && club?.pitchers.some((pitcher) => pitcher.id === player.id));
+  const restDate =
+    game.screen === 'season' && clubKey && onRoster
+      ? nextGameDate(game.season.schedule, clubKey)
+      : null;
 
   useEffect(() => {
     if (!player) return;
@@ -710,7 +724,7 @@ export function PlayerDetailModal({
               >
                 {TEMPERAMENT_LABEL[temperamentOf(player)]}
               </span>
-              <PlayerStatusBadges player={player} />
+              <PlayerStatusBadges player={player} restDate={restDate} />
             </div>
           </div>
           <div className="player-modal__actions">
@@ -796,10 +810,7 @@ export function PlayerDetailModal({
                 <Card className="detail-card detail-card--wide" ariaLabel="獲得タイトル">
                   <SectionTitle>タイトル</SectionTitle>
                   {honors.length > 0 && (
-                    <div
-                      aria-label="表彰"
-                      style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 8 }}
-                    >
+                    <div aria-label="表彰" className="player-honor-badges">
                       {honors.map((record) => (
                         <span
                           className="special-badge special-badge--gold"
@@ -821,7 +832,7 @@ export function PlayerDetailModal({
                     </div>
                   )}
                   {titles.length ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                    <div className="player-title-badges">
                       {titles.map((record) => (
                         <span
                           className="special-badge special-badge--gold"
@@ -850,24 +861,18 @@ export function PlayerDetailModal({
                           key={`${row.year}-${index}`}
                           ariaLabel={`${row.year}年成績${row.teamAbbreviation ? `、${row.teamAbbreviation}` : ''}`}
                         >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'baseline',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                            }}
-                          >
+                          <div className="year-card__head">
                             <SectionTitle>{row.year}年</SectionTitle>
                             {row.teamAbbreviation && (
                               <span
-                                style={{
-                                  color: row.teamKey
-                                    ? teamTextColor(TINFO[row.teamKey].c)
-                                    : undefined,
-                                  fontSize: 11,
-                                  fontWeight: 900,
-                                }}
+                                className="year-card__team"
+                                style={
+                                  row.teamKey
+                                    ? ({
+                                        '--team-text': teamTextColor(TINFO[row.teamKey].c),
+                                      } as CSSProperties)
+                                    : undefined
+                                }
                               >
                                 {row.teamAbbreviation}
                               </span>
