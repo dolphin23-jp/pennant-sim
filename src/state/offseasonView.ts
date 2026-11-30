@@ -3,6 +3,7 @@ import {
   effectiveOVR,
   formatManYen,
   isForeignPlayer,
+  salaryOf,
   signFreeAgent,
   teamPayroll,
   teamStrength,
@@ -82,9 +83,29 @@ export function replacePlayerInList(players: Player[], updated: Player): Player[
 // ---------------------------------------------------------------------------------------
 // Trades
 
+/**
+ * The roster as the coming season will see it. The winter keeps last season's 一軍/二軍
+ * flags and the fatigue of the final games, but every club registers afresh before
+ * opening day (applyOffseasonCompletion), so here everyone healthy is available and
+ * rested. Injured players stay injured. Players already in that state keep their object.
+ */
+export function nextSeasonRoster(team: Team): Team {
+  const ready = (player: Player): Player =>
+    player.activeRoster === false || (player.fatigue ?? 0) > 0
+      ? { ...player, activeRoster: true, fatigue: 0 }
+      : player;
+  return { ...team, pitchers: team.pitchers.map(ready), fielders: team.fielders.map(ready) };
+}
+
+/** The strength the club opens next season with: teamStrength, the measure the owner's
+ * expectations use, on the roster the opening-day registration will see. */
+export function openingStrength(team: Team): number {
+  return teamStrength(nextSeasonRoster(team));
+}
+
 export interface TradeSummary {
-  /** Change in the club's strength (teamStrength: lineup, rotation and bullpen), the
-   * measure the owner's expectations use. */
+  /** Change in the club's opening strength (teamStrength: lineup, rotation and bullpen),
+   * the measure the owner's expectations use. */
   strength: number;
   /** Change in the yearly payroll (万円). */
   salary: number;
@@ -112,15 +133,25 @@ export function rosterAfterTrade(team: Team, offer: TradeOffer): Team {
 const averageAge = (players: Player[]) =>
   players.length ? players.reduce((total, player) => total + player.age, 0) / players.length : 0;
 
+// salaryOf, as teamPayroll counts it, so the change matches the payroll shown beside it.
 const salaryTotal = (players: Player[]) =>
-  players.reduce((total, player) => total + (player.salary ?? 0), 0);
+  players.reduce((total, player) => total + salaryOf(player), 0);
 
 export function tradeSummary(team: Team, offer: TradeOffer): TradeSummary {
   return {
-    strength: teamStrength(rosterAfterTrade(team, offer)) - teamStrength(team),
+    strength: openingStrength(rosterAfterTrade(team, offer)) - openingStrength(team),
     salary: salaryTotal(offer.give) - salaryTotal(offer.receive),
     age: Math.round((averageAge(offer.give) - averageAge(offer.receive)) * 10) / 10,
   };
+}
+
+/** 「余力 2億7970万円」 or 「予算超過 3000万円」: the budget left after the payroll. */
+export const roomText = (room: number) =>
+  room >= 0 ? `余力 ${formatManYen(room)}` : `予算超過 ${formatManYen(-room)}`;
+
+/** The payroll after the offer, as the budget line counts it. */
+export function payrollAfterTrade(team: Team, offer: TradeOffer): number {
+  return teamPayroll(rosterAfterTrade(team, offer));
 }
 
 /** 「+2」「−8,000万円」「±0」: signed figures for the trade summary. */

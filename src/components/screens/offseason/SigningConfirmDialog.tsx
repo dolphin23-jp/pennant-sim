@@ -7,6 +7,7 @@ import {
   askText,
   playerOverall,
   roleLabel,
+  roomText,
   type SigningPreview,
 } from '../../../state/offseasonView';
 import { Button } from '../../ui';
@@ -96,9 +97,7 @@ export function SigningConfirmDialog({
             プロテクトされるのは、OVRと伸びしろの上位{FREE_AGENCY_BALANCE.protectedPlayers}
             人と外国人選手です。補償選手は{former?.ab ?? '相手球団'}の補強ポイントで決まります。
           </p>
-          <p className="signing-confirm__room">
-            獲得後の{room >= 0 ? `余力 ${formatManYen(room)}` : `予算超過 ${formatManYen(-room)}`}
-          </p>
+          <p className="signing-confirm__room">獲得後 {roomText(room)}</p>
         </div>
         <div className="confirm-dialog__actions" ref={actionsRef}>
           <Button onClick={onCancel} color="var(--color-surface-muted)">

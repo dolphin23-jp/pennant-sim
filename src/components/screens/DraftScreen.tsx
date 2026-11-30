@@ -13,6 +13,7 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
+import { userAutoDraftPick } from '../../state/draftPick';
 import {
   DRAFT_ROUNDS,
   firstRoundBids,
@@ -34,16 +35,30 @@ interface DraftProgress {
   picks: DraftPick[];
 }
 
+/** CPU clubs pick by their needs; the user's club, when it hands its picks over
+ * (以降を自動指名), by the board's 総合 and 潜在 (userAutoDraftPick). */
+function automaticPick(
+  teams: Teams,
+  teamKey: TeamKey,
+  prospects: Player[],
+  autoUser: TeamKey | null,
+): Player | undefined {
+  return teamKey === autoUser
+    ? userAutoDraftPick(teams[teamKey], prospects)
+    : cpuDraftPick(teams[teamKey], prospects);
+}
+
 function runSequentialCpuPicks(
   progress: DraftProgress,
   teamKeys: readonly TeamKey[],
   round: number,
+  autoUser: TeamKey | null = null,
 ): DraftProgress {
   let nextTeams = progress.teams;
   let remaining = [...progress.prospects];
   const nextPicks = [...progress.picks];
   for (const teamKey of teamKeys) {
-    const selected = cpuDraftPick(nextTeams[teamKey], remaining);
+    const selected = automaticPick(nextTeams, teamKey, remaining, autoUser);
     if (!selected) continue;
     const pick: DraftPick = { ...selected, teamKey, round };
     nextPicks.push(pick);
@@ -240,7 +255,16 @@ export function DraftScreen({
     if (currentRound === 1) {
       let pending = [...pendingFirstRoundTeams];
       while (pending.length) {
-        const result = resolveFirstRoundWave(draftTeams, remaining, pending);
+        const userChoice = pending.includes(playerTeam)
+          ? (userAutoDraftPick(draftTeams[playerTeam], remaining) ?? null)
+          : null;
+        const result = resolveFirstRoundWave(
+          draftTeams,
+          remaining,
+          pending,
+          playerTeam,
+          userChoice,
+        );
         if (!result.picks.length) break;
         wave += 1;
         nextBids.push(...firstRoundBids(result, wave));
@@ -258,6 +282,7 @@ export function DraftScreen({
         { teams: draftTeams, prospects: remaining, picks: nextPicks },
         roundOrder.slice(Math.max(0, userIndex)),
         currentRound,
+        playerTeam,
       );
       draftTeams = current.teams;
       remaining = current.prospects;
@@ -267,7 +292,7 @@ export function DraftScreen({
     for (; currentRound <= DRAFT_ROUNDS; currentRound += 1) {
       for (const teamKey of draftRoundOrder(order, currentRound)) {
         if (!remaining.length) break;
-        const cpuSelected = cpuDraftPick(draftTeams[teamKey], remaining);
+        const cpuSelected = automaticPick(draftTeams, teamKey, remaining, playerTeam);
         if (!cpuSelected) continue;
         const pick: DraftPick = { ...cpuSelected, teamKey, round: currentRound };
         nextPicks.push(pick);
@@ -316,9 +341,19 @@ export function DraftScreen({
           </div>
         </div>
         {!finished && (
-          <Button onClick={autoFinish} color="var(--color-surface-muted)">
-            以降を自動指名
-          </Button>
+          <div className="draft-hero__auto">
+            <Button
+              onClick={autoFinish}
+              color="var(--color-surface-muted)"
+              ariaLabel="以降を自動指名（総合と潜在の平均が高い選手から指名）"
+            >
+              以降を自動指名
+            </Button>
+            <span className="draft-hero__auto-note">
+              <span>総合と潜在の平均が高い選手から指名します。</span>
+              <span>手薄な守備位置の選手は少し優先します。</span>
+            </span>
+          </div>
         )}
       </div>
       {lottery && !finished && <LotteryBanner key={`${lottery.wave}`} outcome={lottery} />}

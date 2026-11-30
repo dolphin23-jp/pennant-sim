@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { formatManYen } from '../../engine';
 import type { Player, TeamKey, Teams } from '../../engine';
 import {
   askText,
@@ -11,6 +10,7 @@ import {
   POSITION_GROUP_LABEL,
   previewSigning,
   roleLabel,
+  roomText,
   sortMarket,
   type MarketSort,
   type PositionGroup,
@@ -19,48 +19,10 @@ import {
 import { useSettings } from '../../state/settings';
 import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../ui';
 import { PlayerStatusBadges } from '../widgets/PlayerStatusBadges';
+import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
 import { FilterGroup } from './offseason/FilterGroup';
+import { ForeignRosterPanel } from './offseason/ForeignRosterPanel';
 import { SigningConfirmDialog } from './offseason/SigningConfirmDialog';
-
-interface Finances {
-  payroll: number;
-  budget: number;
-}
-
-const roomText = (room: number) =>
-  room >= 0 ? `余力 ${formatManYen(room)}` : `予算超過 ${formatManYen(-room)}`;
-
-/** Payroll against budget, the foreign-player list, and this step's signings. */
-function BudgetSummary({
-  finances,
-  foreignRoster,
-  signed,
-}: {
-  finances: Finances;
-  foreignRoster?: { count: number; limit: number };
-  signed: Player[];
-}) {
-  const room = finances.budget - finances.payroll;
-  return (
-    <div aria-label="球団予算" className="market-budget">
-      <span>予算 {formatManYen(finances.budget)}</span>
-      <span>年俸総額 {formatManYen(finances.payroll)}</span>
-      <strong className={room >= 0 ? 'market-budget__room' : 'market-budget__room--over'}>
-        {roomText(room)}
-      </strong>
-      {foreignRoster && (
-        <span>
-          外国人登録 {foreignRoster.count}/{foreignRoster.limit}人
-        </span>
-      )}
-      {signed.length > 0 && (
-        <span className="market-budget__signed">
-          獲得済み：{signed.map((player) => player.name).join('、')}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /** Whether signing him hands his former club a 人的補償 (another club's A/B rank). */
 const owesCompensation = (player: Player, playerTeam: TeamKey) =>
@@ -232,6 +194,7 @@ export function MarketScreen({
   signed = [],
   unavailableReason,
   onSelectPlayer,
+  ownForeign,
 }: {
   kind: 'fa' | 'foreign';
   title: string;
@@ -253,6 +216,8 @@ export function MarketScreen({
   /** Why this particular player cannot be signed (e.g. the budget), or null. */
   unavailableReason?(player: Player): string | null;
   onSelectPlayer(player: Player): void;
+  /** The club's own foreign players, with 自由契約 to make room (the foreign step). */
+  ownForeign?: { players: Player[]; onRelease(player: Player): void };
 }) {
   const { skipConfirmations } = useSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -291,7 +256,20 @@ export function MarketScreen({
       <Card ariaLabel={title}>
         <SectionTitle>{title}</SectionTitle>
         <p className="market__subtitle">{subtitle}</p>
-        <BudgetSummary finances={finances} foreignRoster={foreignRoster} signed={signed} />
+        <BudgetSummary
+          finances={finances}
+          foreignRoster={foreignRoster}
+          done={{ label: '獲得済み', names: signed.map((player) => player.name) }}
+        />
+        {ownForeign && foreignRoster && (
+          <ForeignRosterPanel
+            players={ownForeign.players}
+            limit={foreignRoster.limit}
+            finances={finances}
+            onRelease={ownForeign.onRelease}
+            onSelectPlayer={onSelectPlayer}
+          />
+        )}
         {!players.length ? (
           <EmptyState>候補選手はいません。</EmptyState>
         ) : (

@@ -534,3 +534,34 @@
     display: none;
   }
 }
+
+/* 以降を自動指名 and the rule it follows. */
+.draft-hero__auto {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.draft-hero__auto-note {
+  display: grid;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  text-align: right;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 75%);
+}
+
+@media (max-width: 640px) {
+  .draft-hero {
+    flex-wrap: wrap;
+  }
+
+  .draft-hero__auto {
+    justify-items: start;
+    max-width: none;
+  }
+
+  .draft-hero__auto-note {
+    text-align: left;
+  }
+}
