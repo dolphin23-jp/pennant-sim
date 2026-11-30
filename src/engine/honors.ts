@@ -1,6 +1,7 @@
 import { CENTRAL, PACIFIC } from '../data';
 import { selectSeasonTitles, type AwardLeague, type SeasonTitleId } from './awards';
 import type { GameBoxScore } from './boxScore';
+import { batterRunsAboveAverage, pitcherRunsAboveAverage } from './careerValue';
 import { isForeignPlayer } from './foreign';
 import { aptitudeFor } from './ratings';
 import { inningsText } from './statsFormat';
@@ -68,15 +69,6 @@ export const SEASON_HONOR_LABEL: Record<SeasonHonorId, string> = {
 
 const LEAGUES: Record<AwardLeague, readonly TeamKey[]> = { central: CENTRAL, pacific: PACIFIC };
 
-/** Positional scarcity, in runs per full season, added to a hitter's value. */
-const POSITION_BONUS: Partial<Record<FieldPosition, number>> = {
-  捕手: 10,
-  遊撃手: 7,
-  二塁手: 4,
-  中堅手: 4,
-  三塁手: 2,
-};
-
 const INFIELD: FieldPosition[] = ['捕手', '一塁手', '二塁手', '三塁手', '遊撃手'];
 const OUTFIELD: FieldPosition[] = ['左翼手', '中堅手', '右翼手'];
 
@@ -97,19 +89,12 @@ function pitcherLine(stats: PitcherStats): string {
 /** Runs above an average player, roughly: on-base and slugging over playing time, plus
  * the scarcity of the position he plays. */
 export function batterValue(player: Player, stats: BatterStats): number {
-  const onBase = rate(stats.h + stats.bb + stats.hbp, stats.ab + stats.bb + stats.hbp + stats.sf);
-  const totalBases = stats.s + stats.d * 2 + stats.t * 3 + stats.hr * 4;
-  const slugging = rate(totalBases, stats.ab);
-  const batting = ((onBase - 0.315) * 1.8 + (slugging - 0.38)) * stats.pa * 0.45;
-  const position = (POSITION_BONUS[player.pos as FieldPosition] ?? 0) * (stats.pa / 600);
-  return batting + position + (stats.sb - stats.cs * 2) * 0.2;
+  return batterRunsAboveAverage(stats, player.pos as FieldPosition);
 }
 
 /** Runs saved against an average pitcher, with a little credit for high-leverage work. */
 export function pitcherValue(stats: PitcherStats): number {
-  const innings = stats.ip3 / 3;
-  const era = rate(stats.er * 9, innings);
-  return (3.6 - era) * (innings / 9) + stats.sv * 0.35 + stats.hld * 0.15;
+  return pitcherRunsAboveAverage(stats);
 }
 
 interface Candidate {

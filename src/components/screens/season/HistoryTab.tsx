@@ -17,6 +17,7 @@ import {
 } from '../../../state/history';
 import type { ChampionRecord } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle, teamTextColor } from '../../ui';
+import { DraftReportView } from '../../widgets/DraftReportView';
 import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
 
 const ACHIEVEMENT_KIND_CLASS: Record<AchievementEvent['kind'], string> = {
@@ -132,12 +133,13 @@ function AchievementRow({ event }: { event: AchievementEvent }) {
   );
 }
 
-type HistoryView = 'franchise' | 'hall' | 'watch' | 'champions' | 'achievements';
+type HistoryView = 'franchise' | 'hall' | 'watch' | 'draft' | 'champions' | 'achievements';
 
 const HISTORY_VIEWS: Array<{ id: HistoryView; label: string }> = [
   { id: 'franchise', label: '球団史' },
   { id: 'hall', label: '殿堂' },
   { id: 'watch', label: '記録ウォッチ' },
+  { id: 'draft', label: 'ドラフト答え合わせ' },
   { id: 'champions', label: '日本一の歴史' },
   { id: 'achievements', label: 'メモリアル・新記録' },
 ];
@@ -397,6 +399,7 @@ export function HistoryTab() {
       {view === 'franchise' && <FranchiseView source={source} />}
       {view === 'hall' && <HallView source={source} />}
       {view === 'watch' && <WatchView source={source} />}
+      {view === 'draft' && <DraftReportView source={source} />}
       {view === 'champions' && (
         <section aria-label="優勝球団の歴史">
           <SectionTitle>優勝球団の歴史</SectionTitle>
