@@ -1,8 +1,9 @@
-import { TINFO } from '../data';
+import { CENTRAL, PACIFIC, TINFO } from '../data';
 import { ACHIEVEMENT_KIND_LABEL, calcOVR, featOrdinalText, magicLit } from '../engine';
 import type {
   ForeignLifecycleEvent,
   LineupSubstitution,
+  NotableEventType,
   PopularityChange,
   RaceStatus,
 } from '../engine';
@@ -13,10 +14,15 @@ import type {
   Player,
   PlayerParams,
   PostGameEvents,
+  StandingRecord,
   Team,
   TeamKey,
 } from '../engine';
-import type { NarrativeEvent, TransactionNarrativeEvent } from '../narrative/types';
+import type {
+  InjuryNarrativeEvent,
+  NarrativeEvent,
+  TransactionNarrativeEvent,
+} from '../narrative/types';
 import type { Notice } from './storage';
 import { createTrainingPolicyNotices, trainingPolicyNote } from './trainingNotices';
 
@@ -68,15 +74,33 @@ function noticeId(parts: Array<string | number | null | undefined>): string {
   return parts.map((part) => String(part ?? '')).join(':');
 }
 
+/** Game results kept in the history (single games and skip digests). They have a cap of
+ * their own, so a run of single games never pushes the season's rarer news out. */
+export const GAME_NOTICE_LIMIT = 5;
+
 export function mergeNotices(current: Notice[], incoming: Notice[], limit = 80): Notice[] {
   if (!incoming.length) return current;
   const seen = new Set<string>();
-  return [...incoming, ...current]
-    .filter((notice) => {
-      if (seen.has(notice.id)) return false;
-      seen.add(notice.id);
-      return true;
-    })
+  const unique = [...incoming, ...current].filter((notice) => {
+    if (seen.has(notice.id)) return false;
+    seen.add(notice.id);
+    return true;
+  });
+  // The latest results by date: older saves stored a skip's games oldest first.
+  const keptGames = new Set(
+    unique
+      .map((notice, index) => ({ notice, index }))
+      .filter(({ notice }) => notice.kind === 'game')
+      .sort(
+        (first, second) =>
+          (second.notice.date ?? '').localeCompare(first.notice.date ?? '') ||
+          first.index - second.index,
+      )
+      .slice(0, GAME_NOTICE_LIMIT)
+      .map(({ notice }) => notice.id),
+  );
+  return unique
+    .filter((notice) => notice.kind !== 'game' || keptGames.has(notice.id))
     .slice(0, limit);
 }
 
@@ -410,6 +434,195 @@ export function createLineupRepairNotice(
     date,
     teamKey: playerTeam,
   };
+}
+
+/** '2026-05-07' as 5/7. */
+const monthDay = (date: string): string =>
+  `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+
+const INJURY_LABEL: Record<InjuryNarrativeEvent['severity'], string> = {
+  light: '軽傷',
+  mid: '故障',
+  heavy: '重傷',
+};
+
+const INJURY_PREFIX = 'injury:';
+
+/** An injury notice (kind 'system', so old saves and the settings filter need no new kind). */
+export const isInjuryNotice = (notice: Notice): boolean => notice.id.startsWith(INJURY_PREFIX);
+
+/**
+ * The user's players hurt during an advance who are still out when it ends. A month skip
+ * does not report a three-day knock that has already healed.
+ */
+export function createInjuryNotices(events: readonly NarrativeEvent[], team: Team): Notice[] {
+  const injured = new Map(
+    [...team.pitchers, ...team.fielders]
+      .filter((player) => (player.injuryDays ?? 0) > 0)
+      .map((player) => [player.id, player]),
+  );
+  const latest = new Map<string, InjuryNarrativeEvent>();
+  for (const event of events)
+    if (event.type === 'injury' && event.teamKey === team.key && injured.has(event.playerId))
+      latest.set(event.playerId, event);
+  return [...latest.values()].map((event) => ({
+    id: noticeId(['injury', event.id]),
+    kind: 'system',
+    title: `${INJURY_LABEL[event.severity]}で離脱：${event.playerName}`,
+    body: `${monthDay(event.date)}に負傷。復帰まであと${injured.get(event.playerId)?.injuryDays ?? event.days}日の見込みです。${event.seasonLine ? `今季は${event.seasonLine}。` : ''}`,
+    tone: 'warn',
+    date: event.date,
+    playerId: event.playerId,
+    teamKey: team.key,
+  }));
+}
+
+/** Notable plays a digest can lead with, best first; routine ones (a solo home run, a
+ * triple) never headline a week. */
+const DIGEST_HIGHLIGHTS: readonly NotableEventType[] = [
+  'perfectGame',
+  'noHitter',
+  'combinedNoHitter',
+  'cycle',
+  'walkoffHr',
+  'walkoff',
+  'grandSlam',
+  'shutout',
+  'multiHr',
+  'tenK',
+  'bigGame',
+  'completeGame',
+];
+
+/** The id prefix of a skip's digest of game results. */
+const GAME_DIGEST_PREFIX = 'games:';
+
+export const isGameDigestNotice = (notice: Notice): boolean =>
+  notice.id.startsWith(GAME_DIGEST_PREFIX);
+
+/** Where the club stands after an advance: games behind the leader, or the lead. */
+function raceStandingText(
+  standings: Record<TeamKey, StandingRecord>,
+  playerTeam: TeamKey,
+): string | null {
+  const league = CENTRAL.includes(playerTeam) ? CENTRAL : PACIFIC;
+  const record = standings[playerTeam];
+  if (!record?.rank) return null;
+  const byRank = (rank: number) => league.find((key) => standings[key]?.rank === rank);
+  if (record.rank === 1) {
+    const second = league
+      .filter((key) => key !== playerTeam)
+      .sort((first, other) => (standings[first]?.rank ?? 9) - (standings[other]?.rank ?? 9))[0];
+    const gap = second ? standings[second]?.gb : undefined;
+    return second && gap && gap !== '-' ? `首位、2位${TINFO[second].ab}と${gap}差` : '首位タイ';
+  }
+  const leader = byRank(1);
+  return leader && record.gb && record.gb !== '-'
+    ? `首位${TINFO[leader].ab}と${record.gb}差`
+    : null;
+}
+
+/**
+ * The user's games of a skip folded into one notice: the span, the record and where the
+ * club stands, and the best of what happened (a no-hitter, a walk-off, a shutout...).
+ * Null for a single day, whose games keep their own result notices.
+ */
+export function createGameDigestNotice(
+  boxes: readonly GameBoxScore[],
+  playerTeam: TeamKey,
+  standings: Record<TeamKey, StandingRecord>,
+  seasonOver = false,
+): Notice | null {
+  const own = boxes
+    .filter((box) => box.homeKey === playerTeam || box.awayKey === playerTeam)
+    .sort(
+      (first, second) =>
+        first.date.localeCompare(second.date) || first.gameId.localeCompare(second.gameId),
+    );
+  // A doubleheader played by 次の試合 keeps one notice per game.
+  if (own.length < 2 || own[0]!.date === own[own.length - 1]!.date) return null;
+  const tally = { w: 0, l: 0, d: 0 };
+  for (const box of own) {
+    const isHome = box.homeKey === playerTeam;
+    const scored = isHome ? box.homeScore : box.awayScore;
+    const allowed = isHome ? box.awayScore : box.homeScore;
+    if (scored === allowed) tally.d += 1;
+    else if (scored > allowed) tally.w += 1;
+    else tally.l += 1;
+  }
+  const picks: Array<{ box: GameBoxScore; description: string; rank: number }> = own
+    .flatMap((box) =>
+      (box.notableEvents ?? [])
+        .filter((event) => event.teamKey === playerTeam)
+        .map((event) => ({
+          box,
+          description: event.description,
+          rank: DIGEST_HIGHLIGHTS.indexOf(event.type),
+        })),
+    )
+    .filter((pick) => pick.rank >= 0)
+    .sort(
+      (first, second) => first.rank - second.rank || second.box.date.localeCompare(first.box.date),
+    );
+  const highlights: typeof picks = [];
+  for (const pick of picks) {
+    if (highlights.some((chosen) => chosen.box.gameId === pick.box.gameId)) continue;
+    highlights.push(pick);
+    if (highlights.length === 2) break;
+  }
+  const first = own[0]!;
+  const last = own[own.length - 1]!;
+  const rank = standings[playerTeam]?.rank;
+  const record = `${tally.w}勝${tally.l}敗${tally.d ? `${tally.d}分` : ''}`;
+  const standing = raceStandingText(standings, playerTeam);
+  return {
+    id: noticeId([GAME_DIGEST_PREFIX.slice(0, -1), first.gameId, last.gameId]),
+    kind: 'game',
+    title: `${monthDay(first.date)}〜${monthDay(last.date)} ${record}${rank ? `（${seasonOver ? '最終' : '現在'}${rank}位）` : ''}`,
+    body: [
+      `${own.length}試合を消化${standing ? `し、${standing}` : ''}。`,
+      highlights.length
+        ? `注目：${highlights.map((pick) => `${pick.description}（${monthDay(pick.box.date)}）`).join('／')}`
+        : '',
+    ].join(''),
+    tone: tally.w > tally.l ? 'good' : tally.w < tally.l ? 'warn' : 'info',
+    date: last.date,
+    teamKey: playerTeam,
+    ...(highlights[0] ? { gameId: highlights[0].box.gameId } : {}),
+  };
+}
+
+/**
+ * Everything one advance announces, in the order the dashboard lists it: the pennant
+ * race, a forced lineup change, the user's awakenings and injuries, the user's (and 推し
+ * 選手') feats, records and record paces, 交流戦, and last the game results — one digest
+ * for a skip, so they never push the rarer news out of sight. Other clubs' records stay
+ * in the news.
+ */
+export function orderAdvanceNotices(parts: {
+  playerTeam: TeamKey;
+  favorites: readonly string[];
+  race: readonly Notice[];
+  lineupRepair: Notice | null;
+  development: readonly Notice[];
+  injuries: readonly Notice[];
+  achievements: readonly Notice[];
+  interleague: Notice | null;
+  games: readonly Notice[];
+  digest: Notice | null;
+}): Notice[] {
+  const followed = (notice: Notice) =>
+    notice.teamKey === parts.playerTeam ||
+    (notice.playerId !== undefined && parts.favorites.includes(notice.playerId));
+  return [
+    ...parts.race,
+    ...(parts.lineupRepair ? [parts.lineupRepair] : []),
+    ...parts.development,
+    ...parts.injuries,
+    ...parts.achievements.filter(followed),
+    ...(parts.interleague ? [parts.interleague] : []),
+    ...(parts.digest ? [parts.digest] : [...parts.games].reverse()),
+  ];
 }
 
 /**

@@ -36,15 +36,10 @@ function leagueOf(team: TeamKey): readonly TeamKey[] {
   return CENTRAL.includes(team) ? CENTRAL : PACIFIC;
 }
 
-/**
- * Where each club in a league stands in the race: magic numbers, clinches and
- * eliminations, all worst case (ties are treated as games that can still be won or lost,
- * never as draws, and each rival is judged on its own).
- */
-export function pennantRace(
-  schedule: ScheduleGame[],
-  league: readonly TeamKey[],
-): Record<TeamKey, RaceStatus> {
+const pairKey = (first: TeamKey, second: TeamKey) => [first, second].sort().join(':');
+
+/** Each club's decided record, its games left, and the games left between each pair. */
+function raceTallies(schedule: readonly ScheduleGame[], league: readonly TeamKey[]) {
   const tally: Record<string, Tally> = {};
   const remaining: Record<string, number> = {};
   const headToHead: Record<string, number> = {};
@@ -52,7 +47,6 @@ export function pennantRace(
     tally[team] = { w: 0, l: 0 };
     remaining[team] = 0;
   }
-  const pairKey = (first: TeamKey, second: TeamKey) => [first, second].sort().join(':');
   for (const game of schedule) {
     const home = tally[game.homeKey];
     const away = tally[game.awayKey];
@@ -72,6 +66,23 @@ export function pennantRace(
     if (home) home[homeWon ? 'w' : 'l'] += 1;
     if (away) away[homeWon ? 'l' : 'w'] += 1;
   }
+  return { tally, remaining, headToHead };
+}
+
+/** Could a club that ends `best` still finish ahead of (or level with) a rival ending `worst`? */
+const canStillPass = (best: Tally, worst: Tally) =>
+  finishesAhead(best, worst) || (pct(best) === pct(worst) && best.w === worst.w);
+
+/**
+ * Where each club in a league stands in the race: magic numbers, clinches and
+ * eliminations, all worst case (ties are treated as games that can still be won or lost,
+ * never as draws, and each rival is judged on its own).
+ */
+export function pennantRace(
+  schedule: ScheduleGame[],
+  league: readonly TeamKey[],
+): Record<TeamKey, RaceStatus> {
+  const { tally, remaining, headToHead } = raceTallies(schedule, league);
 
   // Can `team` be sure of finishing ahead of `rival` after winning `wins` more games?
   // Worst case: its wins come from games against other clubs first, the rival wins every
@@ -102,7 +113,7 @@ export function pennantRace(
     const other = tally[rival]!;
     const best = { w: own.w + remaining[team]!, l: own.l };
     const worst = { w: other.w, l: other.l + remaining[rival]! };
-    return finishesAhead(best, worst) || (pct(best) === pct(worst) && best.w === worst.w);
+    return canStillPass(best, worst);
   };
 
   const leader = [...league].sort((first, second) => {
@@ -129,6 +140,42 @@ export function pennantRace(
     };
   }
   return result;
+}
+
+/**
+ * Display only: how many more losses put `team` out of the race for the top `spots` places
+ * (1: the pennant, CLIMAX_SERIES_SPOTS: the Climax Series) even if it wins every other game
+ * and the clubs above lose all of theirs, a loss to a rival counting as that rival's win.
+ * 0 when it is already out (as pennantRace says); null when its own losses alone cannot
+ * put it out.
+ */
+export function lossesUntilOut(
+  schedule: readonly ScheduleGame[],
+  league: readonly TeamKey[],
+  team: TeamKey,
+  spots = 1,
+): number | null {
+  const { tally, remaining, headToHead } = raceTallies(schedule, league);
+  const own = tally[team];
+  if (!own) return null;
+  const left = remaining[team]!;
+  const rivals = league.filter((rival) => rival !== team);
+  for (let losses = 0; losses <= left; losses += 1) {
+    const best = { w: own.w + left - losses, l: own.l + losses };
+    const out = rivals.filter((rival) => {
+      const other = tally[rival]!;
+      // Losses come from games against other clubs first, as in the best case they would.
+      const shared = headToHead[pairKey(team, rival)] ?? 0;
+      const winsOverTeam = Math.max(0, losses - (left - shared));
+      const worst = {
+        w: other.w + winsOverTeam,
+        l: other.l + remaining[rival]! - winsOverTeam,
+      };
+      return !canStillPass(best, worst);
+    }).length;
+    if (out >= spots) return losses;
+  }
+  return null;
 }
 
 /** Games left at which the magic number starts being shown: earlier in the year a leader

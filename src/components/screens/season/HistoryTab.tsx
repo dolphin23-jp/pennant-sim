@@ -16,7 +16,7 @@ import {
   type HistorySource,
 } from '../../../state/history';
 import type { ChampionRecord } from '../../../state/storage';
-import { Button, Card, EmptyState, SectionTitle, teamTextColor } from '../../ui';
+import { Button, Card, EmptyState, PageIntro, SectionTitle, teamTextColor } from '../../ui';
 import { DraftReportView } from '../../widgets/DraftReportView';
 import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
 
@@ -171,20 +171,27 @@ function FranchiseView({ source }: { source: HistorySource }) {
   const info = TINFO[teamKey];
   return (
     <div className="history-franchise">
-      <label className="history-franchise__team-select">
-        球団
-        <select
-          aria-label="球団史を表示する球団"
-          value={teamKey}
-          onChange={(event) => setTeamKey(event.target.value as TeamKey)}
-        >
-          {(Object.keys(TINFO) as TeamKey[]).map((key) => (
-            <option key={key} value={key}>
-              {TINFO[key].n}
-            </option>
-          ))}
-        </select>
-      </label>
+      <PageIntro
+        title="球団史"
+        lead="優勝の回数、年度別成績、球団での通算記録、表彰をまとめています。"
+        actions={
+          <label className="history-franchise__team-select">
+            球団
+            <select
+              aria-label="球団史を表示する球団"
+              className="ui-select"
+              value={teamKey}
+              onChange={(event) => setTeamKey(event.target.value as TeamKey)}
+            >
+              {(Object.keys(TINFO) as TeamKey[]).map((key) => (
+                <option key={key} value={key}>
+                  {TINFO[key].n}
+                </option>
+              ))}
+            </select>
+          </label>
+        }
+      />
       <Card ariaLabel={`${info.n}の球団史`} style={{ borderLeft: `4px solid ${info.c}` }}>
         <div className="history-franchise__team-name" style={{ color: teamTextColor(info.c) }}>
           {info.n}
@@ -279,11 +286,11 @@ function FranchiseView({ source }: { source: HistorySource }) {
 function HallView({ source }: { source: HistorySource }) {
   const entries = useMemo(() => buildHallOfFame(source), [source]);
   return (
-    <section aria-label="殿堂">
-      <SectionTitle>殿堂</SectionTitle>
-      <p className="history-note">
-        引退した選手のうち、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、三冠王・投手三冠の選手、MVPや沢村賞を2回以上受賞した選手、タイトルとベストナインを重ねた選手です。
-      </p>
+    <section aria-label="殿堂" className="history-view">
+      <PageIntro
+        title="殿堂"
+        lead="引退した選手のうち、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、三冠王・投手三冠の選手、MVPや沢村賞を2回以上受賞した選手、タイトルとベストナインを重ねた選手です。"
+      />
       {entries.length ? (
         <div className="history-hall__list">
           {entries.map((entry) => (
@@ -319,10 +326,12 @@ function HallView({ source }: { source: HistorySource }) {
 function WatchView({ source }: { source: HistorySource }) {
   const entries = useMemo(() => buildRecordWatch(source), [source]);
   return (
-    <section aria-label="記録ウォッチ">
+    <section aria-label="記録ウォッチ" className="history-view">
       <SeasonPaceSections />
-      <SectionTitle>通算記録の節目</SectionTitle>
-      <p className="history-note">現役選手のうち、通算記録の節目が近い選手です（リーグ通算）。</p>
+      <PageIntro
+        title="通算記録の節目"
+        lead="現役選手のうち、通算記録の節目が近い選手です（リーグ通算）。"
+      />
       {entries.length ? (
         <Card ariaLabel="節目の近い選手">
           {entries.map((entry) => (
@@ -401,8 +410,11 @@ export function HistoryTab() {
       {view === 'watch' && <WatchView source={source} />}
       {view === 'draft' && <DraftReportView source={source} />}
       {view === 'champions' && (
-        <section aria-label="優勝球団の歴史">
-          <SectionTitle>優勝球団の歴史</SectionTitle>
+        <section aria-label="優勝球団の歴史" className="history-view">
+          <PageIntro
+            title="日本一の歴史"
+            lead="歴代の日本一球団と、そのシーズンの成績・主力・優勝時のオーダーです。"
+          />
           {champions.length === 0 ? (
             <EmptyState>
               まだ優勝球団の記録がありません。日本シリーズを制覇すると記録されます。
@@ -423,8 +435,11 @@ export function HistoryTab() {
         </section>
       )}
       {view === 'achievements' && (
-        <section aria-label="メモリアル・新記録の歴史">
-          <SectionTitle>メモリアル・新記録</SectionTitle>
+        <section aria-label="メモリアル・新記録の歴史" className="history-view">
+          <PageIntro
+            title="メモリアル・新記録"
+            lead="通算記録の節目、シーズン最多・リーグ通算最多の更新、ノーヒットノーランなどの快挙です。"
+          />
           {achievements.length === 0 ? (
             <EmptyState>まだ達成された記録はありません。</EmptyState>
           ) : (

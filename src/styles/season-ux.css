@@ -1,0 +1,920 @@
+/* In-season information and flow: narrative date lines, editor stat lines, availability
+ * badges, the squad swap, compact phone rows and the race card's chase lines. */
+
+.article-date-line {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+/* Rest badges (休養十分 / 疲労) beside the other status badges. */
+.status-badge--rested {
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+}
+
+.status-badge--tired {
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+/* 登板可 / 疲労 / 休養 for the next game in the rotation and bullpen editors. */
+.availability-badge {
+  --availability-color: var(--color-success);
+
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 20px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--availability-color) 45%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--availability-color) 78%, var(--color-text));
+  background: color-mix(in srgb, var(--availability-color) 14%, transparent);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.availability-badge--tired {
+  --availability-color: var(--color-warning);
+}
+
+.availability-badge--rest {
+  --availability-color: var(--color-danger);
+}
+
+/* Phone lists (選手一覧, 成績): two-line rows, 30 at a time. */
+.compact-list {
+  display: grid;
+  gap: 6px;
+}
+
+.compact-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--color-surface-raised);
+}
+
+.compact-row--own {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface-raised));
+}
+
+.compact-row__lead {
+  display: grid;
+  min-width: 32px;
+  place-items: center;
+}
+
+.compact-row__check {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  cursor: pointer;
+}
+
+.compact-row__check input {
+  width: 20px;
+  height: 20px;
+}
+
+.compact-row__rank {
+  color: var(--color-text-faint);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-row__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.compact-row__line {
+  display: flex;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* A long name gives way before the place and age do. */
+.compact-row__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compact-row__meta {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.compact-row__stats {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+.compact-row__figure {
+  display: grid;
+  justify-items: end;
+  min-width: 44px;
+}
+
+.compact-row__figure span {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.compact-row__figure strong {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-list__more,
+.ranking-card__more {
+  width: 100%;
+  min-height: 40px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 8px;
+  color: var(--color-accent);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ranking-card__more {
+  margin-top: 6px;
+}
+
+/* Game bar: 観戦する and 結果だけ both play the next game; the remembered one is lit. */
+.game-bar__primary:not(.game-bar__primary--chosen) {
+  min-width: 0;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .game-bar__actions {
+    grid-template-columns: 1.3fr 1.3fr 0.8fr 0.8fr 0.8fr;
+  }
+}
+
+/* The narrowest phones (320-380px): the header drops its swatch and tightens so the title
+   never runs under 保存 / メニュー, and the bar's labels shrink a step so 全試合 fits. */
+@media (max-width: 380px) {
+  .season-board__swatch {
+    display: none;
+  }
+
+  .season-board__identity {
+    gap: 0;
+  }
+
+  .season-board__title {
+    font-size: var(--text-md);
+  }
+
+  .season-board__team {
+    font-size: var(--text-xs);
+  }
+
+  .season-board__actions {
+    gap: 6px;
+  }
+
+  .season-board__actions .ui-button,
+  .season-menu summary {
+    padding: 6px 8px;
+  }
+
+  .game-bar__actions {
+    grid-template-columns: 1.2fr 1.2fr 0.9fr 0.9fr 0.9fr;
+    gap: 4px;
+  }
+
+  .game-bar__actions .ui-button {
+    padding: 6px 2px;
+    font-size: var(--text-sm);
+  }
+}
+
+/* ペナントレース, chasing: the leader's lit magic number and how close elimination is. */
+.race-card__line--rival {
+  color: color-mix(in srgb, var(--color-signature-elite) 80%, var(--color-text));
+  font-weight: 800;
+}
+
+.race-card__line--danger {
+  color: color-mix(in srgb, var(--color-danger) 80%, var(--color-text));
+  font-weight: 800;
+}
+
+/* 球団情報: the club's name and league, finance labels and player chips. */
+.team-overview__name {
+  color: var(--team-text, var(--color-text));
+  font-size: var(--text-md);
+  font-weight: 800;
+}
+
+.team-overview__league,
+.club-label {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.club-label {
+  margin-bottom: 4px;
+}
+
+.club-label--spaced {
+  margin-top: 10px;
+}
+
+.club-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--text-sm);
+}
+
+.club-chips__detail {
+  margin-left: 4px;
+  color: var(--color-text-faint);
+}
+
+.club-empty {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.club-note {
+  margin: 10px 0 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+/* 一軍・二軍: why promotion needs a swap, the swap in progress, and the result. */
+.squad-board__full,
+.squad-board__message {
+  margin: 0 0 12px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: var(--text-sm);
+}
+
+.squad-board__full {
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface-raised));
+}
+
+.squad-board__message {
+  border: 1px solid color-mix(in srgb, var(--color-success) 40%, transparent);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-success) 9%, var(--color-surface-raised));
+}
+
+.squad-board__swap {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 8px 11px;
+  border: 1px solid var(--color-accent);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-raised));
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-sm, 0 4px 14px rgb(0 0 0 / 18%));
+}
+
+.squad-row__stats {
+  margin-top: 2px;
+  color: var(--color-text);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.squad-row--dimmed {
+  opacity: 0.45;
+}
+
+.squad-row--selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.squad-row__toggle--swap {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
+}
+
+/* 歴代記録: each view opens with a PageIntro panel, then its cards. */
+.history-view {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* 選手詳細: position conversion, the year cards' club, and title badges. */
+.conversion-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 12px;
+}
+
+.conversion-controls__status {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.conversion-controls__none {
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+}
+
+.year-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.year-card__team {
+  color: var(--team-text, var(--color-text-muted));
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.player-honor-badges,
+.player-title-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.player-honor-badges {
+  margin-bottom: 8px;
+}
+
+/* 契約延長: whether an over-budget offer is still within the club's allowance. */
+.contract-offer__allowance {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+/* 球団情報's FA watch on phones: name over OVR and salary, with the status and 延長を提示
+   beside them instead of wrapping under the name. */
+@media (max-width: 640px) {
+  .extension-candidates__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'name status offer'
+      'detail status offer';
+    gap: 2px 8px;
+  }
+
+  .extension-candidates__name {
+    grid-area: name;
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .extension-candidates__detail {
+    grid-area: detail;
+  }
+
+  .extension-candidates__status {
+    grid-area: status;
+    margin-left: 0;
+  }
+
+  .extension-candidates__offer {
+    grid-area: offer;
+    min-height: 40px;
+  }
+}
+
+/* Dashboard スタメン: the AI button, 元に戻す and what happened. */
+.dashboard-lineup__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboard-lineup__note {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+/* 野手編成 / 投手編成: the toolbar (title, lead, actions, save status) and the columns. */
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.editor-toolbar__lead {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.editor-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editor-toolbar__mode {
+  margin-top: 6px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.editor-status {
+  margin-top: 10px;
+  color: var(--color-text-muted);
+}
+
+.editor-status--dirty {
+  color: var(--color-warning);
+}
+
+.lineup-columns,
+.pitching-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.pitching-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+
+/* 投手編成: card heads, notes and the farm tag. */
+.pitching-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.pitching-card__count {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.pitching-card__count strong {
+  color: var(--color-text);
+  font-family: var(--font-display);
+}
+
+.pitching-card__lead {
+  margin-bottom: 10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.pitching-card__note {
+  margin-top: 9px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.farm-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--color-warning) 82%, var(--color-text));
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+}
+
+/* A pitcher's name, age and badges, then OVR and rest, then this season's line. */
+.pitcher-line {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pitcher-line__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  min-width: 0;
+}
+
+.pitcher-line__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pitcher-line__age {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.pitcher-line__meta,
+.pitcher-line__stats {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.pitcher-line__stats {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 「前回 4/28（中1日）」 wraps as one piece. */
+.pitcher-line__keep {
+  white-space: nowrap;
+}
+
+/* Rotation rows: number, drag grip, the pitcher, and up/down. */
+.order-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-row {
+  display: grid;
+  grid-template-columns: 36px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 62px;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.order-row--drop {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: 0 0 0 2px var(--color-accent);
+  transform: translateY(2px);
+}
+
+.order-row--dragging {
+  opacity: 0.56;
+}
+
+.order-row__index {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+}
+
+.order-row__grip {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  font-size: var(--text-xl);
+  cursor: grab;
+  touch-action: none;
+}
+
+.order-row--dragging .order-row__grip {
+  color: var(--color-accent);
+  cursor: grabbing;
+}
+
+.order-row__moves {
+  display: grid;
+  grid-template-columns: repeat(2, 36px);
+  gap: 5px;
+}
+
+.order-row__move {
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  cursor: pointer;
+}
+
+.order-row__move:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* Rotation candidates and the bullpen. */
+.candidate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 7px;
+}
+
+.candidate-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 62px;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface-raised);
+}
+
+.candidate-card__promote {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  color: var(--color-accent);
+  background: var(--color-surface);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.candidate-card__promote:disabled {
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+}
+
+.bullpen-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+}
+
+.bullpen-slot {
+  min-height: 88px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+}
+
+.bullpen-slot--editable {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.bullpen-slot__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+}
+
+.bullpen-slot--editable .bullpen-slot__label {
+  color: var(--color-accent);
+}
+
+.bullpen-slot__change {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  color: var(--color-accent);
+  background: var(--color-surface);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.bullpen-slot__empty {
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+}
+
+.bullpen-others {
+  margin-top: 12px;
+}
+
+.bullpen-others__title {
+  margin-bottom: 7px;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+}
+
+.bullpen-others__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 7px;
+}
+
+.bullpen-other {
+  display: grid;
+  gap: 2px;
+  min-height: 54px;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-row--batter {
+  grid-template-columns: 34px 36px minmax(0, 1fr) auto;
+  min-height: 58px;
+}
+
+.order-row--batter .order-row__index {
+  width: 30px;
+  height: 30px;
+  font-size: var(--text-lg);
+}
+
+.order-row__slot {
+  color: var(--slot-color, inherit);
+  font-weight: 800;
+}
+
+.order-row__ovr {
+  color: var(--color-text);
+}
+
+/* 控え: cards, and the placement chips of the selected one (full width). */
+.bench-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 7px;
+}
+
+.bench-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface-raised);
+}
+
+.bench-card--armed {
+  grid-column: 1 / -1;
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.bench-card__arm {
+  justify-self: start;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.bench-card--armed .bench-card__arm {
+  color: var(--color-accent);
+}
+
+.bench-card__arm:disabled {
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+}
+
+.bench-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+}
+
+.bench-chip {
+  --chip-color: var(--color-text-muted);
+
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 0 5px;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--chip-color) 55%, var(--color-border));
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bench-chip:hover,
+.bench-chip:focus-visible {
+  background: color-mix(in srgb, var(--chip-color) 12%, var(--color-surface));
+}
+
+.bench-chip__slot {
+  color: color-mix(in srgb, var(--chip-color) 80%, var(--color-text));
+  font-weight: 900;
+}
+
+.bench-chip__delta {
+  grid-column: 1 / -1;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.bench-chip__delta--up {
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
+}
+
+.bench-chip__delta--down {
+  color: color-mix(in srgb, var(--color-danger) 75%, var(--color-text));
+}
+
+.bullpen-picker__pick {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 599px) {
+  /* Phones: the number and grip narrow and the arrows stack, so the stat lines keep room. */
+  .order-row {
+    grid-template-columns: 28px 32px minmax(0, 1fr) 36px;
+    gap: 6px;
+    padding: 8px 7px;
+  }
+
+  .order-row__index,
+  .order-row--batter .order-row__index {
+    width: 28px;
+    height: 28px;
+    font-size: var(--text-base);
+  }
+
+  .order-row__grip {
+    width: 32px;
+  }
+
+  .order-row__moves {
+    grid-template-columns: 36px;
+  }
+}

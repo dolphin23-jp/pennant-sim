@@ -7,8 +7,13 @@ import { Button, Card, SectionTitle, SegmentedControl } from '../ui';
 /** Young players are the ones a training focus still has years to shape. */
 const YOUNG_AGE = 25;
 
-const optionsFor = (isPitcher: boolean) =>
-  trainPoliciesFor(isPitcher).map((id) => ({ id, label: TRAIN_POLICY_LABEL[id] }));
+/** A side left at 変更しない keeps every player's own policy. */
+type BulkChoice = TrainPolicyId | 'keep';
+
+const optionsFor = (isPitcher: boolean): Array<{ id: BulkChoice; label: string }> => [
+  { id: 'keep', label: '変更しない' },
+  ...trainPoliciesFor(isPitcher).map((id) => ({ id, label: TRAIN_POLICY_LABEL[id] })),
+];
 
 function policySummary(players: Player[]): string {
   const counts = new Map<TrainPolicyId, number>();
@@ -27,15 +32,19 @@ export function TrainingPolicyBulkCard({
   team: Team;
   onApply(team: Team): void;
 }) {
-  const [fielderPolicy, setFielderPolicy] = useState<TrainPolicyId>('balanced');
-  const [pitcherPolicy, setPitcherPolicy] = useState<TrainPolicyId>('balanced');
+  const [fielderPolicy, setFielderPolicy] = useState<BulkChoice>('keep');
+  const [pitcherPolicy, setPitcherPolicy] = useState<BulkChoice>('keep');
   const [message, setMessage] = useState<string | null>(null);
   const youngFielders = team.fielders.filter((player) => player.age <= YOUNG_AGE);
   const youngPitchers = team.pitchers.filter((player) => player.age <= YOUNG_AGE);
+  // Only a side the user changed is applied, so setting the pitchers never resets young
+  // fielders who were given a policy one by one, and the other way round.
+  const changesFielders = fielderPolicy !== 'keep' && youngFielders.length > 0;
+  const changesPitchers = pitcherPolicy !== 'keep' && youngPitchers.length > 0;
 
   const apply = () => {
-    const assign = (policy: TrainPolicyId) => (player: Player) =>
-      player.age <= YOUNG_AGE && player.trainPolicy !== policy
+    const assign = (policy: BulkChoice) => (player: Player) =>
+      policy !== 'keep' && player.age <= YOUNG_AGE && player.trainPolicy !== policy
         ? { ...player, trainPolicy: policy }
         : player;
     onApply({
@@ -44,8 +53,19 @@ export function TrainingPolicyBulkCard({
       pitchers: team.pitchers.map(assign(pitcherPolicy)),
     });
     setMessage(
-      `野手${youngFielders.length}人を「${TRAIN_POLICY_LABEL[fielderPolicy]}」、投手${youngPitchers.length}人を「${TRAIN_POLICY_LABEL[pitcherPolicy]}」にしました。`,
+      [
+        changesFielders
+          ? `野手${youngFielders.length}人を「${TRAIN_POLICY_LABEL[fielderPolicy]}」`
+          : null,
+        changesPitchers
+          ? `投手${youngPitchers.length}人を「${TRAIN_POLICY_LABEL[pitcherPolicy]}」`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('、') + 'にしました。',
     );
+    setFielderPolicy('keep');
+    setPitcherPolicy('keep');
   };
 
   return (
@@ -53,7 +73,7 @@ export function TrainingPolicyBulkCard({
       <SectionTitle>若手の練習方針</SectionTitle>
       <p className="training-bulk__lead">
         {YOUNG_AGE}
-        歳以下の選手（一軍・二軍とも）の練習方針をまとめて設定します。一人ずつの設定は、選手詳細の「成長の記録」から変えられます。
+        歳以下の選手（一軍・二軍とも）の練習方針をまとめて設定します。「変更しない」の側は今の方針のままです。一人ずつの設定は、選手詳細の「成長の記録」から変えられます。
       </p>
       <div className="training-bulk__row">
         <div className="training-bulk__label">
@@ -63,7 +83,7 @@ export function TrainingPolicyBulkCard({
             {youngFielders.length ? `（現在 ${policySummary(youngFielders)}）` : ''}
           </small>
         </div>
-        <SegmentedControl<TrainPolicyId>
+        <SegmentedControl<BulkChoice>
           options={optionsFor(false)}
           value={fielderPolicy}
           onChange={setFielderPolicy}
@@ -78,7 +98,7 @@ export function TrainingPolicyBulkCard({
             {youngPitchers.length ? `（現在 ${policySummary(youngPitchers)}）` : ''}
           </small>
         </div>
-        <SegmentedControl<TrainPolicyId>
+        <SegmentedControl<BulkChoice>
           options={optionsFor(true)}
           value={pitcherPolicy}
           onChange={setPitcherPolicy}
@@ -88,8 +108,8 @@ export function TrainingPolicyBulkCard({
       <div className="training-bulk__actions">
         <Button
           onClick={apply}
-          disabled={!youngFielders.length && !youngPitchers.length}
-          ariaLabel="25歳以下の選手の練習方針を一括設定"
+          disabled={!changesFielders && !changesPitchers}
+          ariaLabel="選んだ練習方針を25歳以下の選手に一括設定"
         >
           一括設定
         </Button>

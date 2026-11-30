@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ACTIVE_ROSTER_BALANCE } from '../../data';
 import { calcOVR, effectiveOVR } from '../../engine';
-import type { Player, Team } from '../../engine';
+import type { AccumulatedStats, Player, Team } from '../../engine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+import { compactSeasonText } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 
 function playerOverall(player: Player): number {
@@ -11,21 +12,59 @@ function playerOverall(player: Player): number {
   return effectiveOVR(player, player._assignedPos ?? player.pos);
 }
 
+const injured = (player: Player) => (player.injuryDays ?? 0) > 0;
+
+/** What a row's button does now: the plain move, a swap with a full 一軍, or nothing. */
+type RowAction =
+  | { kind: 'toggle' }
+  | { kind: 'startSwap' }
+  | { kind: 'swapOut' }
+  | { kind: 'blocked'; reason: string };
+
 function SquadRow({
   player,
+  statsSource,
+  restDate,
+  action,
+  dimmed,
+  selected,
   onSelectPlayer,
-  onToggleActive,
-  promotionBlocked,
+  onAction,
 }: {
   player: Player;
+  statsSource: AccumulatedStats;
+  restDate: string | null;
+  action: RowAction;
+  dimmed: boolean;
+  selected: boolean;
   onSelectPlayer(player: Player): void;
-  onToggleActive(player: Player): void;
-  promotionBlocked: boolean;
+  onAction(player: Player): void;
 }) {
   const active = player.activeRoster !== false;
-  const blocked = !active && promotionBlocked;
+  const label =
+    action.kind === 'blocked'
+      ? action.reason
+      : action.kind === 'startSwap'
+        ? '入れ替え'
+        : action.kind === 'swapOut'
+          ? '二軍へ回す'
+          : active
+            ? '二軍へ'
+            : '一軍へ';
+  const ariaLabel =
+    action.kind === 'blocked'
+      ? `${player.name}は${action.reason}のため一軍へ登録できません`
+      : action.kind === 'startSwap'
+        ? `${player.name}を一軍へ。入れ替える一軍選手を選ぶ`
+        : action.kind === 'swapOut'
+          ? `${player.name}を二軍へ回して入れ替え`
+          : active
+            ? `${player.name}を二軍へ登録`
+            : `${player.name}を一軍へ登録`;
   return (
-    <div className="squad-row">
+    <div
+      className={`squad-row${dimmed ? ' squad-row--dimmed' : ''}${selected ? ' squad-row--selected' : ''}`}
+    >
       <div className="squad-row__main">
         <button
           type="button"
@@ -36,49 +75,55 @@ function SquadRow({
           {player.name}
         </button>
         <div className="squad-row__sub">
-          {player.isP ? player.role : (player._assignedPos ?? player.pos)} / OVR{' '}
+          {player.isP ? player.role : (player._assignedPos ?? player.pos)} ・ {player.age}歳 ・ OVR{' '}
           {playerOverall(player)}
         </div>
+        <div className="squad-row__stats">
+          {injured(player)
+            ? `故障 復帰まで${player.injuryDays}日`
+            : compactSeasonText(player, statsSource)}
+        </div>
         <div className="squad-row__badges">
-          <PlayerStatusBadges player={player} compact />
+          <PlayerStatusBadges player={player} compact restDate={restDate} />
         </div>
       </div>
       <button
         type="button"
-        aria-label={
-          blocked
-            ? `一軍登録が上限のため${player.name}を登録できません`
-            : active
-              ? `${player.name}を二軍へ登録`
-              : `${player.name}を一軍へ登録`
-        }
-        disabled={blocked}
-        onClick={() => onToggleActive(player)}
-        className={`squad-row__toggle${active ? ' squad-row__toggle--demote' : ''}`}
+        aria-label={ariaLabel}
+        aria-pressed={action.kind === 'startSwap' ? selected : undefined}
+        disabled={action.kind === 'blocked' || dimmed}
+        onClick={() => onAction(player)}
+        className={`squad-row__toggle${active && action.kind === 'toggle' ? ' squad-row__toggle--demote' : ''}${action.kind === 'swapOut' ? ' squad-row__toggle--swap' : ''}`}
       >
-        {active ? '二軍へ' : '一軍へ'}
+        {selected ? '選択中' : label}
       </button>
     </div>
   );
 }
 
 function SquadColumn({
+  id,
   title,
   players,
   emptyText,
+  rowState,
+  statsSource,
+  restDate,
   onSelectPlayer,
-  onToggleActive,
-  promotionBlocked = false,
+  onAction,
 }: {
+  id?: string;
   title: string;
   players: Player[];
   emptyText: string;
+  rowState(player: Player): { action: RowAction; dimmed: boolean; selected: boolean };
+  statsSource: AccumulatedStats;
+  restDate: string | null;
   onSelectPlayer(player: Player): void;
-  onToggleActive(player: Player): void;
-  promotionBlocked?: boolean;
+  onAction(player: Player): void;
 }) {
   return (
-    <div>
+    <div id={id}>
       <div className="squad-column__head">
         <span className="squad-column__title">{title}</span>
         <span className="squad-column__count">{players.length}名</span>
@@ -91,9 +136,11 @@ function SquadColumn({
             <SquadRow
               key={player.id}
               player={player}
+              statsSource={statsSource}
+              restDate={restDate}
+              {...rowState(player)}
               onSelectPlayer={onSelectPlayer}
-              onToggleActive={onToggleActive}
-              promotionBlocked={promotionBlocked}
+              onAction={onAction}
             />
           ))}
         </div>
@@ -104,16 +151,27 @@ function SquadColumn({
 
 export function SquadBoard({
   team,
+  statsSource,
+  restDate,
   onSelectPlayer,
   onToggleActive,
+  onSwap,
   onAutoAssign,
 }: {
   team: Team;
+  /** This season's stats for the line under each name. */
+  statsSource: AccumulatedStats;
+  /** The next game's date, for how rested each 一軍 pitcher is. */
+  restDate: string | null;
   onSelectPlayer(player: Player): void;
   onToggleActive(player: Player): void;
+  /** With the 一軍 full: register `promoted` and send `demoted` down in one move. */
+  onSwap(promoted: Player, demoted: Player): void;
   /** Let the AI register the 一軍 as CPU clubs do. */
   onAutoAssign?(): void;
 }) {
+  const [swapInId, setSwapInId] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
   const grouped = useMemo(() => {
     const byActive = (players: Player[]) => ({
       active: players
@@ -131,6 +189,96 @@ export function SquadBoard({
 
   const activeTotal = grouped.pitchers.active.length + grouped.fielders.active.length;
   const full = activeTotal >= ACTIVE_ROSTER_BALANCE.limit;
+  const swapIn = full
+    ? ([...grouped.pitchers.inactive, ...grouped.fielders.inactive].find(
+        (player) => player.id === swapInId,
+      ) ?? null)
+    : null;
+
+  const rowState = (player: Player) => {
+    const active = player.activeRoster !== false;
+    if (swapIn) {
+      // Swapping: only 一軍 players of the same kind can make room.
+      const candidate = active && player.isP === swapIn.isP;
+      return {
+        action: (candidate ? { kind: 'swapOut' } : { kind: 'toggle' }) as RowAction,
+        dimmed: !candidate && player.id !== swapIn.id,
+        selected: player.id === swapIn.id,
+      };
+    }
+    if (!active && injured(player))
+      return {
+        action: { kind: 'blocked', reason: '故障中' } as RowAction,
+        dimmed: false,
+        selected: false,
+      };
+    if (!active && full)
+      return { action: { kind: 'startSwap' } as RowAction, dimmed: false, selected: false };
+    return { action: { kind: 'toggle' } as RowAction, dimmed: false, selected: false };
+  };
+
+  const handleAction = (player: Player) => {
+    if (swapIn && player.id === swapIn.id) {
+      setSwapInId(null);
+      return;
+    }
+    const { action } = rowState(player);
+    if (action.kind === 'startSwap') {
+      setSwapInId(player.id);
+      setMessage('');
+      // The 一軍 players who can make room are listed above the 二軍 column.
+      window.requestAnimationFrame(() =>
+        document
+          .getElementById(`squad-active-${player.isP ? 'pitchers' : 'fielders'}`)
+          ?.scrollIntoView({ block: 'start' }),
+      );
+      return;
+    }
+    if (action.kind === 'swapOut' && swapIn) {
+      onSwap(swapIn, player);
+      setSwapInId(null);
+      setMessage(`${swapIn.name}（一軍へ） ⇄ ${player.name}（二軍へ）を入れ替えました。`);
+      return;
+    }
+    if (action.kind === 'toggle') {
+      onToggleActive(player);
+      setMessage(
+        player.activeRoster === false
+          ? `${player.name}を一軍に登録しました。`
+          : `${player.name}を二軍に回しました。`,
+      );
+    }
+  };
+
+  const columns = (group: 'fielders' | 'pitchers', label: string) => (
+    <div>
+      <div className="squad-board__group-title">{label}</div>
+      <div className="squad-board__columns">
+        <SquadColumn
+          id={`squad-active-${group}`}
+          title="一軍"
+          players={grouped[group].active}
+          emptyText={`一軍登録の${label}がいません。`}
+          rowState={rowState}
+          statsSource={statsSource}
+          restDate={restDate}
+          onSelectPlayer={onSelectPlayer}
+          onAction={handleAction}
+        />
+        <SquadColumn
+          title="二軍"
+          players={grouped[group].inactive}
+          emptyText={`二軍登録の${label}はいません。`}
+          rowState={rowState}
+          statsSource={statsSource}
+          restDate={restDate}
+          onSelectPlayer={onSelectPlayer}
+          onAction={handleAction}
+        />
+      </div>
+    </div>
+  );
+
   return (
     <Card ariaLabel="一軍・二軍の登録状況" className="squad-board">
       <SectionTitle>一軍・二軍の登録</SectionTitle>
@@ -147,9 +295,42 @@ export function SquadBoard({
         一軍登録 {activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}人（投手
         {grouped.pitchers.active.length}・野手{grouped.fielders.active.length}）
       </div>
+      {full && !swapIn && (
+        <p className="squad-board__full">
+          一軍は満員です（{activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}
+          ）。二軍の選手の「入れ替え」を押してから、代わりに二軍へ回す一軍選手を選んでください。
+        </p>
+      )}
+      {swapIn && (
+        <div className="squad-board__swap" role="status">
+          <span>
+            <strong>{swapIn.name}</strong>
+            と入れ替えて二軍へ回す一軍の{swapIn.isP ? '投手' : '野手'}を選んでください。
+          </span>
+          <Button
+            onClick={() => setSwapInId(null)}
+            color="var(--color-surface-muted)"
+            ariaLabel="入れ替えをやめる"
+          >
+            やめる
+          </Button>
+        </div>
+      )}
+      {message && !swapIn && (
+        <p className="squad-board__message" role="status">
+          {message}
+        </p>
+      )}
       {onAutoAssign && (
         <div className="squad-board__auto">
-          <Button onClick={onAutoAssign} ariaLabel="AIの判断で一軍登録を組み直す">
+          <Button
+            onClick={() => {
+              setSwapInId(null);
+              setMessage('AIの判断で一軍登録を組み直しました。');
+              onAutoAssign();
+            }}
+            ariaLabel="AIの判断で一軍登録を組み直す"
+          >
             AIで一軍を登録
           </Button>
           <span className="squad-board__auto-note">
@@ -160,46 +341,8 @@ export function SquadBoard({
         </div>
       )}
       <div className="squad-board__groups">
-        <div>
-          <div className="squad-board__group-title">野手</div>
-          <div className="squad-board__columns">
-            <SquadColumn
-              title="一軍"
-              players={grouped.fielders.active}
-              emptyText="一軍登録の野手がいません。"
-              onSelectPlayer={onSelectPlayer}
-              onToggleActive={onToggleActive}
-            />
-            <SquadColumn
-              title="二軍"
-              promotionBlocked={full}
-              players={grouped.fielders.inactive}
-              emptyText="二軍登録の野手はいません。"
-              onSelectPlayer={onSelectPlayer}
-              onToggleActive={onToggleActive}
-            />
-          </div>
-        </div>
-        <div>
-          <div className="squad-board__group-title">投手</div>
-          <div className="squad-board__columns">
-            <SquadColumn
-              title="一軍"
-              players={grouped.pitchers.active}
-              emptyText="一軍登録の投手がいません。"
-              onSelectPlayer={onSelectPlayer}
-              onToggleActive={onToggleActive}
-            />
-            <SquadColumn
-              title="二軍"
-              promotionBlocked={full}
-              players={grouped.pitchers.inactive}
-              emptyText="二軍登録の投手はいません。"
-              onSelectPlayer={onSelectPlayer}
-              onToggleActive={onToggleActive}
-            />
-          </div>
-        </div>
+        {columns('fielders', '野手')}
+        {columns('pitchers', '投手')}
       </div>
     </Card>
   );

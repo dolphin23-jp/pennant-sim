@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { CENTRAL } from '../src/data';
 import {
+  lossesUntilOut,
   magicLit,
   pennantRace,
   raceTimeline,
@@ -113,6 +114,44 @@ test('a club is clinched once no rival can catch it, and out once it cannot catc
   assert.equal(race[baystars].clinchedClimax, true);
   assert.equal(race[dragons].eliminatedClimax, true);
   assert.equal(race[dragons].eliminatedPennant, true);
+});
+
+test('a chasing club sees how many more losses end its pennant or Climax Series hopes', () => {
+  const schedule = [
+    ...record(giants, 80, 50),
+    ...upcoming(giants, 13),
+    ...record(tigers, 75, 55),
+    ...upcoming(tigers, 13),
+    ...record(baystars, 60, 70),
+    ...upcoming(baystars, 13),
+    ...record(dragons, 60, 70),
+    ...upcoming(dragons, 13),
+    ...record(carp, 55, 75),
+    ...upcoming(carp, 13),
+    ...record(swallows, 50, 80),
+    ...upcoming(swallows, 13),
+  ];
+  // Tigers winning out but for x losses: (88 - x)-(55 + x) against the Giants at worst,
+  // 80-63. x = 8 draws level (80-63 each), x = 9 cannot: 9, the leader's magic number.
+  assert.equal(lossesUntilOut(schedule, CENTRAL, tigers), 9);
+  assert.equal(lossesUntilOut(schedule, CENTRAL, giants), null, 'the leader cannot lose it alone');
+  assert.equal(lossesUntilOut(schedule, CENTRAL, swallows), 0, 'already out');
+  assert.equal(pennantRace(schedule, CENTRAL)[swallows].eliminatedPennant, true);
+  // Carp, 3 places: 68-75 at best passes the 60-83 Baystars and Dragons until 9 losses.
+  assert.equal(lossesUntilOut(schedule, CENTRAL, carp, 3), 9);
+  // Losses to the rival itself are the rival's wins.
+  const headToHead = [
+    ...record(giants, 80, 50),
+    ...record(tigers, 75, 55),
+    ...Array.from({ length: 13 }, () => game(giants, tigers, null)),
+    ...record(baystars, 60, 83),
+    ...record(dragons, 60, 83),
+    ...record(carp, 55, 88),
+    ...record(swallows, 50, 93),
+  ];
+  // x Tigers losses to the Giants: (88 - x)-(55 + x) against (80 + x)-(63 - x): x = 4 is
+  // level (84-59 each), x = 5 is out.
+  assert.equal(lossesUntilOut(headToHead, CENTRAL, tigers), 5);
 });
 
 test('the magic number stays dark early in the season', () => {

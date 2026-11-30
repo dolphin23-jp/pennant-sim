@@ -124,6 +124,11 @@ export function gameFactRefs(box: GameBoxScore): NarrativeFactRef[] {
   return refs;
 }
 
+/** Text saved before the decision labels were fixed read 「勝 勝：… / 敗 敗：… / S S：…」. */
+export function withoutDoubledDecisionLabels(text: string): string {
+  return text.replace(/(^| \/ )(勝|敗|S) (?=\2：)/g, '$1');
+}
+
 export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
   const home = TINFO[box.homeKey];
   const away = TINFO[box.awayKey];
@@ -152,10 +157,11 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
     ),
   );
 
+  // The box score's decision texts already carry their label (「勝：…」).
   const decisions = [
-    box.decisions.winnerText ? `勝 ${box.decisions.winnerText}` : null,
-    box.decisions.loserText ? `敗 ${box.decisions.loserText}` : null,
-    box.decisions.saveText ? `S ${box.decisions.saveText}` : null,
+    box.decisions.winnerText,
+    box.decisions.loserText,
+    box.decisions.saveText,
   ].filter((entry): entry is string => Boolean(entry));
   if (decisions.length) {
     segments.push(factual(decisions.join(' / '), [ref('PITCHING_DECISION', box.gameId)]));

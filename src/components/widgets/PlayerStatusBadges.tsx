@@ -1,5 +1,7 @@
-import type { Player } from '../../engine';
+import type { PitcherAvailability, Player } from '../../engine';
 import {
+  IconBatteryFull,
+  IconBatteryLow,
   IconHourglass,
   IconMedicalCross,
   IconSeedling,
@@ -8,12 +10,16 @@ import {
   IconTrendDown,
   IconTrendUp,
 } from '../icons';
+import { AVAILABILITY_LABEL, availabilityDetail, availabilityFor } from './playerLines';
 
-type StatusTone = 'good' | 'slump' | 'injury' | 'growth' | 'convert' | 'rookie' | 'veteran';
+type StatusTone =
+  'good' | 'slump' | 'rested' | 'tired' | 'injury' | 'growth' | 'convert' | 'rookie' | 'veteran';
 
 const TONE_ICONS: Record<StatusTone, typeof IconTrendUp> = {
   good: IconTrendUp,
   slump: IconTrendDown,
+  rested: IconBatteryFull,
+  tired: IconBatteryLow,
   injury: IconMedicalCross,
   growth: IconSparkle,
   convert: IconTarget,
@@ -24,12 +30,15 @@ const TONE_ICONS: Record<StatusTone, typeof IconTrendUp> = {
 /** Mandatory retirement age for CPU teams (see engine/offseason.ts exitReason) — the
  * player's own team isn't forced out at this age, so this badge is the only warning. */
 const RETIREMENT_WARNING_AGE = 42;
+/** Projected fatigue at or under which a 一軍 pitcher reads as 休養十分. */
+const RESTED_FATIGUE = 10;
 interface PlayerStatus {
   tone: StatusTone;
   label: string;
   detail: string;
 }
 
+/** A real form (好調/不調) only, for when one exists; players carry none today. */
 const conditionStatus = (player: Player): PlayerStatus | null => {
   const raw = player.condition ?? player.form;
   if (typeof raw === 'string') {
@@ -43,16 +52,26 @@ const conditionStatus = (player: Player): PlayerStatus | null => {
     if (raw >= 65) return { tone: 'good', label: '好調', detail: `調子 ${raw}` };
     if (raw <= 35) return { tone: 'slump', label: '不調', detail: `調子 ${raw}` };
   }
-  if (typeof player.fatigue === 'number') {
-    if (player.fatigue >= 70)
-      return { tone: 'slump', label: '不調', detail: `疲労 ${Math.round(player.fatigue)}` };
-    if (player.fatigue <= 10)
-      return { tone: 'good', label: '好調', detail: `疲労 ${Math.round(player.fatigue)}` };
-  }
   return null;
 };
 
-export function getPlayerStatuses(player: Player): PlayerStatus[] {
+/**
+ * How rested a 一軍 pitcher will be for the next game (休養十分 / 疲労), from the fatigue
+ * he carries into it. Only in-season screens pass the date: in the offseason, the market or
+ * the draft, fatigue says nothing, and a 二軍 pitcher has no game to rest for.
+ */
+const restStatus = (player: Player, restDate: string | null | undefined): PlayerStatus | null => {
+  if (!player.isP || player.activeRoster === false) return null;
+  const availability = availabilityFor(player, restDate ?? null);
+  if (!availability) return null;
+  if (availability.status !== 'ready')
+    return { tone: 'tired', label: '疲労', detail: availabilityDetail(availability) };
+  if (availability.fatigue <= RESTED_FATIGUE)
+    return { tone: 'rested', label: '休養十分', detail: availabilityDetail(availability) };
+  return null;
+};
+
+export function getPlayerStatuses(player: Player, restDate?: string | null): PlayerStatus[] {
   const statuses: PlayerStatus[] = [];
   if (player.rookieSeason) {
     statuses.push({
@@ -75,7 +94,7 @@ export function getPlayerStatuses(player: Player): PlayerStatus[] {
       detail: `復帰まで${player.injuryDays}日`,
     });
   } else {
-    const condition = conditionStatus(player);
+    const condition = conditionStatus(player) ?? restStatus(player, restDate);
     if (condition) statuses.push(condition);
   }
 
@@ -104,13 +123,16 @@ export function PlayerStatusBadges({
   player,
   compact = false,
   iconsOnly = false,
+  restDate,
 }: {
   player: Player;
   compact?: boolean;
   /** Icons with the label in the tooltip, for one-line rows in dense stats tables. */
   iconsOnly?: boolean;
+  /** In-season screens: the next game's date, to show 休養十分 / 疲労 for 一軍 pitchers. */
+  restDate?: string | null;
 }) {
-  const statuses = getPlayerStatuses(player);
+  const statuses = getPlayerStatuses(player, restDate);
   if (!statuses.length) return null;
   const variant = iconsOnly ? ' status-badges--icons' : compact ? ' status-badges--compact' : '';
   return (
@@ -132,6 +154,29 @@ export function PlayerStatusBadges({
           </span>
         );
       })}
+    </span>
+  );
+}
+
+/**
+ * 登板可 / 疲労 / 休養 for the next game, in the rotation and bullpen editors: the same
+ * recovery and thresholds the game uses to choose its pitchers. Injured pitchers carry the
+ * 故障 badge instead.
+ */
+export function AvailabilityBadge({ availability }: { availability: PitcherAvailability | null }) {
+  if (!availability || availability.reason === 'injury') return null;
+  const label = AVAILABILITY_LABEL[availability.status];
+  const detail = availabilityDetail(availability);
+  const Icon = availability.status === 'ready' ? IconBatteryFull : IconBatteryLow;
+  return (
+    <span
+      className={`availability-badge availability-badge--${availability.status}`}
+      title={`${label}（${detail}）`}
+      role="img"
+      aria-label={`次戦 ${label}: ${detail}`}
+    >
+      <Icon size={11} />
+      {label}
     </span>
   );
 }

@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   CLIMAX_SERIES_SPOTS,
+  lossesUntilOut,
+  MAGIC_SHOWN_FROM_REMAINING,
   magicLit,
   pennantRace,
   raceTimeline,
@@ -19,6 +21,8 @@ import { RaceChart } from './RaceChart';
 const KEY_SERIES_FROM_REMAINING = 45;
 /** Games behind (either way) that make a rival "close". */
 const CLOSE_RIVAL_GAMES = 3;
+/** Losses from elimination at which a chasing club is told how many it has left. */
+const ELIMINATION_SHOWN_FROM = 10;
 
 const gamesBehind = (leader: StandingRecord, team: StandingRecord) =>
   (leader.w - team.w + team.l - leader.l) / 2;
@@ -102,6 +106,27 @@ export function RaceCard({
       : `CS圏の3位と${gamesBehind(third, record).toFixed(1)}差`;
   })();
 
+  // Chasing: the leader's lit magic number, and how few losses would end the chase.
+  const leaderStatus = race[leaderKey];
+  const rivalMagic =
+    leaderKey !== team && magicLit(leaderStatus) && !leaderStatus.clinchedPennant
+      ? `${TINFO[leaderKey].ab}にマジック${leaderStatus.magic}が点灯中`
+      : null;
+  const eliminationLine = (() => {
+    if (rank === 1 || status.remaining > MAGIC_SHOWN_FROM_REMAINING) return null;
+    if (!status.eliminatedPennant) {
+      const losses = lossesUntilOut(schedule, league, team);
+      return losses !== null && losses > 0 && losses <= ELIMINATION_SHOWN_FROM
+        ? `あと${losses}敗で優勝の可能性が消滅`
+        : null;
+    }
+    if (status.eliminatedClimax || status.clinchedClimax) return null;
+    const losses = lossesUntilOut(schedule, league, team, CLIMAX_SERIES_SPOTS);
+    return losses !== null && losses > 0 && losses <= ELIMINATION_SHOWN_FROM
+      ? `あと${losses}敗でCS進出の可能性が消滅`
+      : null;
+  })();
+
   const series = nextSeries(schedule, team, league);
   const keySeries =
     series &&
@@ -144,6 +169,10 @@ export function RaceCard({
         </div>
       )}
       <div className="race-card__lines">
+        {rivalMagic && <span className="race-card__line race-card__line--rival">{rivalMagic}</span>}
+        {eliminationLine && (
+          <span className="race-card__line race-card__line--danger">{eliminationLine}</span>
+        )}
         {climaxLine && <span className="race-card__line">{climaxLine}</span>}
         {keySeries && (
           <span className="race-card__line race-card__line--key">

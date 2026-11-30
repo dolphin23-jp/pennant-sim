@@ -15,7 +15,7 @@ import {
 } from '../../state/draftReport';
 import { useGameState } from '../../state/gameState';
 import type { HistorySource } from '../../state/history';
-import { Card, EmptyState, SectionTitle, teamTextColor } from '../ui';
+import { Card, EmptyState, PageIntro, teamTextColor } from '../ui';
 
 const GRADE_LABEL: Record<DraftGrade, string> = {
   S: '大当たり',
@@ -323,7 +323,10 @@ export function DraftReportView({ source }: { source: HistorySource }) {
 
   return (
     <section aria-label="ドラフト答え合わせ" className="draft-report">
-      <SectionTitle>ドラフト答え合わせ</SectionTitle>
+      <PageIntro
+        title="ドラフト答え合わせ"
+        lead="指名した選手のその後と通算成績から、各球団のドラフトを採点します。"
+      />
       {!report || year === null ? (
         <EmptyState>
           まだドラフトの記録がありません。シーズン終了後のドラフト会議から記録されます。

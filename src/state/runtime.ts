@@ -76,13 +76,16 @@ import {
   createAchievementNotices,
   createForeignLifecycleNotices,
   createFreeAgencyNotices,
+  createGameDigestNotice,
   createGameResultNotice,
+  createInjuryNotices,
   createLineupRepairNotice,
   createPopularityNotices,
   createRaceNotices,
   createOffseasonDevelopmentNotices,
   createSkippedInSeasonDevelopmentNotices,
   mergeNotices,
+  orderAdvanceNotices,
 } from './notices';
 import {
   createCrownNotices,
@@ -363,24 +366,37 @@ export function applySkip(
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
     lineup: repaired.lineup,
-    notices: mergeNotices(current.notices, [
-      // Race milestones lead: a month skip adds 25+ game results and the list shows 20.
-      ...createRaceNotices(
-        leagueRace(current.season.schedule, current.playerTeam)[current.playerTeam],
-        leagueRace(result.sched, current.playerTeam)[current.playerTeam],
-        current.playerTeam,
-        current.season.year,
-        noticeDate,
-      ),
-      ...gameNotices,
-      ...[createLineupRepairNotice(repaired.substitutions, current.playerTeam, noticeDate)].filter(
-        (notice): notice is Notice => notice !== null,
-      ),
-      ...developmentNotices,
-      ...achievementNotices,
-      ...paceNotices,
-      ...(interleagueNotice ? [interleagueNotice] : []),
-    ]),
+    // Race milestones lead; a skip's game results fold into one digest at the end.
+    notices: mergeNotices(
+      current.notices,
+      orderAdvanceNotices({
+        playerTeam: current.playerTeam,
+        favorites: current.favorites,
+        race: createRaceNotices(
+          leagueRace(current.season.schedule, current.playerTeam)[current.playerTeam],
+          leagueRace(result.sched, current.playerTeam)[current.playerTeam],
+          current.playerTeam,
+          current.season.year,
+          noticeDate,
+        ),
+        lineupRepair: createLineupRepairNotice(
+          repaired.substitutions,
+          current.playerTeam,
+          noticeDate,
+        ),
+        development: developmentNotices,
+        injuries: createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
+        achievements: [...achievementNotices, ...paceNotices],
+        interleague: interleagueNotice,
+        games: gameNotices,
+        digest: createGameDigestNotice(
+          Object.values(result.gameBoxScores),
+          current.playerTeam,
+          standings,
+          seasonOver,
+        ),
+      }),
+    ),
     autosaveSeq: nextAutosaveSeq(),
   };
   return next;

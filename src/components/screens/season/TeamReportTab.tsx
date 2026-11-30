@@ -37,8 +37,11 @@ const PHILOSOPHY_LABEL: Record<TeamPhilosophy, string> = {
   youth: '若手育成',
   veteran: 'ベテラン重用',
 };
+import type { CSSProperties } from 'react';
+
 import { ExtensionCandidateList } from '../../widgets/ExtensionCandidateList';
 import { ManagerHistoryCard } from '../../widgets/ManagerReport';
+import { nextGameDate } from '../../widgets/playerLines';
 import { useGameState } from '../../../state/gameState';
 import { Card, LampFigure, SectionTitle, StatChip, teamTextColor } from '../../ui';
 import { TeamFormationOverview } from '../../widgets/TeamFormationOverview';
@@ -58,7 +61,7 @@ function PlayerChips({
   onSelect(player: Player): void;
 }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 12 }}>
+    <div className="club-chips">
       {players.map((player) => (
         <button
           key={player.id}
@@ -67,7 +70,7 @@ function PlayerChips({
           onClick={() => onSelect(player)}
         >
           {player.name}
-          <span style={{ color: 'var(--color-text-faint)', marginLeft: 4 }}>{detail(player)}</span>
+          <span className="club-chips__detail">{detail(player)}</span>
         </button>
       ))}
     </div>
@@ -138,17 +141,13 @@ function ClubFinances({
         />
         <StatChip label="今の成績なら" value={`${CLUB_PLAN_LABEL[plan.mode]}方針`} />
       </div>
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 11, marginBottom: 4 }}>
-        高額年俸
-      </div>
+      <div className="club-label">高額年俸</div>
       <PlayerChips
         players={topSalaries}
         detail={(player) => formatManYen(salaryOf(player))}
         onSelect={onSelect}
       />
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 11, margin: '10px 0 4px' }}>
-        今オフFA権を行使できる見込みの主力
-      </div>
+      <div className="club-label club-label--spaced">今オフFA権を行使できる見込みの主力</div>
       {freeAgencyWatch.length ? (
         isOwnTeam ? (
           <ExtensionCandidateList players={freeAgencyWatch} onSelect={onSelect} />
@@ -160,9 +159,9 @@ function ClubFinances({
           />
         )
       ) : (
-        <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>該当する選手はいません</div>
+        <div className="club-empty">該当する選手はいません</div>
       )}
-      <p style={{ color: 'var(--color-text-faint)', fontSize: 11, margin: '10px 0 0' }}>
+      <p className="club-note">
         CPU球団はオフに、成績と主力の年齢から「勝負」（FAで即戦力を獲る）・「再建」（ベテランを出して若手を集める）・「中庸」の方針を決めます。予算は本拠地の市場規模と前年の成績・ポストシーズン収入で決まります。年俸総額が予算を超えている球団はFA選手を獲得できず、主力がFA宣言しやすくなります。
       </p>
     </Card>
@@ -228,12 +227,13 @@ export function TeamReportTab() {
           }}
         >
           <SectionTitle>チーム概況</SectionTitle>
-          <span style={{ color: teamTextColor(TINFO[viewedKey].c), fontWeight: 800, fontSize: 13 }}>
+          <span
+            className="team-overview__name"
+            style={{ '--team-text': teamTextColor(TINFO[viewedKey].c) } as CSSProperties}
+          >
             {TINFO[viewedKey].n}
           </span>
-          <span style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
-            {leagueLabel(viewedKey)}
-          </span>
+          <span className="team-overview__league">{leagueLabel(viewedKey)}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <LampFigure
@@ -270,6 +270,7 @@ export function TeamReportTab() {
         bullpenClosers={bullpenClosers}
         bullpenRelievers={bullpenRelievers}
         statsSource={statsSource}
+        restDate={nextGameDate(game.season.schedule, viewedKey)}
         onSelectPlayer={game.selectPlayer}
       />
     </div>

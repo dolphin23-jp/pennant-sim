@@ -14,8 +14,10 @@ import {
 import type { AccumulatedStats, Player, PlayerStats, TeamKey } from '../../engine';
 import { ownTeamRowProps } from '../tableRows';
 import { Card, EmptyState, GoldStar, SectionTitle, SegmentedControl } from '../ui';
+import { CompactPlayerRow, ShowMoreRows } from './CompactPlayerRow';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { hasGoldSpecial } from './specialDisplay';
+import { PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
 
 type StatsSource = 'current' | 'career' | 'yearly';
 type PlayerKind = 'bat' | 'pit';
@@ -217,87 +219,53 @@ function highlightedValue(row: StatsRow, key: SortKey): boolean {
   );
 }
 
-function StatsMobileCard({
+/** One player in two lines on phones: the main numbers, and at the right the column the
+ * list is sorted by (打率 by default, 防御率 for pitchers). */
+function StatsCompactRow({
   row,
+  rank,
   playerKind,
-  columns,
+  figureColumn,
+  own,
   onSelect,
 }: {
   row: StatsRow;
+  rank: number;
   playerKind: PlayerKind;
-  columns: Column[];
+  figureColumn: Column;
+  own: boolean;
   onSelect(): void;
 }) {
-  const gold = hasGoldSpecial(row.player);
-  const metrics =
-    playerKind === 'bat'
-      ? [
-          { key: 'average' as const, label: '打率', value: formattedValue(row, 'average') },
-          { key: 'hr' as const, label: '本塁打', value: formattedValue(row, 'hr') },
-          { key: 'rbi' as const, label: '打点', value: formattedValue(row, 'rbi') },
-        ]
-      : [
-          { key: 'era' as const, label: '防御率', value: formattedValue(row, 'era') },
-          {
-            key: 'w' as const,
-            label: '勝敗',
-            value: `${formattedValue(row, 'w')}-${formattedValue(row, 'l')}`,
-          },
-          { key: 'sv' as const, label: 'セーブ', value: formattedValue(row, 'sv') },
-        ];
-  const excluded = new Set<SortKey>(
-    playerKind === 'bat'
-      ? ['name', 'team', 'average', 'hr', 'rbi']
-      : ['name', 'team', 'era', 'w', 'l', 'sv'],
-  );
-  const details = columns.filter((column) => !excluded.has(column.key));
-
+  const figureKey = figureColumn.key;
   return (
-    <article className={`player-summary-card${gold ? ' player-summary-card--gold' : ''}`}>
-      <div className="player-summary-card__header">
-        <div className="player-summary-card__identity">
-          <button
-            className="roster-player-button"
-            type="button"
-            aria-label={`${row.player.name}の詳細を表示`}
-            onClick={onSelect}
-          >
-            {row.player.name}
-          </button>
-          <div className="player-summary-card__meta">
-            {row.teamKey ? TINFO[row.teamKey].ab : '-'}
-            {gold ? ' / ★ゴールド特殊能力' : ''}
-          </div>
-        </div>
-        <PlayerStatusBadges player={row.player} compact />
-      </div>
-      <div className="player-summary-card__metrics">
-        {metrics.map((metric) => (
-          <div className="player-summary-card__metric" key={metric.label}>
-            <span>{metric.label}</span>
-            <strong
-              className={
-                highlightedValue(row, metric.key)
-                  ? 'metric-highlight'
-                  : metric.key === 'hr' && Number(sortValue(row, 'hr')) >= 30
-                    ? 'metric-power'
-                    : undefined
-              }
-            >
-              {metric.value}
-            </strong>
-          </div>
-        ))}
-      </div>
-      <dl className="player-summary-card__details">
-        {details.map((column) => (
-          <div className="player-summary-card__detail" key={column.key}>
-            <dt>{column.label}</dt>
-            <dd>{formattedValue(row, column.key)}</dd>
-          </div>
-        ))}
-      </dl>
-    </article>
+    <CompactPlayerRow
+      name={row.player.name}
+      gold={hasGoldSpecial(row.player)}
+      meta={`${row.teamKey ? TINFO[row.teamKey].ab : '-'} ・ ${row.player.age}歳`}
+      stats={
+        playerKind === 'bat'
+          ? `${formattedValue(row, 'average')} ・ ${formattedValue(row, 'hr')}本 ・ ${formattedValue(row, 'rbi')}打点 ・ OPS ${formattedValue(row, 'ops')}`
+          : `防${formattedValue(row, 'era')} ・ ${formattedValue(row, 'w')}勝${formattedValue(row, 'l')}敗${row.stats.type === 'pit' && row.stats.sv ? ` ${row.stats.sv}S` : ''} ・ WHIP ${formattedValue(row, 'whip')}`
+      }
+      badges={<PlayerStatusBadges player={row.player} iconsOnly />}
+      figureLabel={figureColumn.label}
+      figure={
+        <span
+          className={
+            highlightedValue(row, figureKey)
+              ? 'metric-highlight'
+              : figureKey === 'hr' && Number(sortValue(row, 'hr')) >= 30
+                ? 'metric-power'
+                : undefined
+          }
+        >
+          {formattedValue(row, figureKey)}
+        </span>
+      }
+      leading={<span className="compact-row__rank">{rank}</span>}
+      highlighted={own}
+      onSelect={onSelect}
+    />
   );
 }
 
@@ -319,6 +287,7 @@ export function SortableStatsTable({
   playerTeam?: TeamKey | null;
   onSelect(player: Player): void;
 }) {
+  const phone = useMediaQuery(PHONE_TABLE_QUERY);
   const [source, setSource] = useState<StatsSource>('current');
   const [playerKind, setPlayerKind] = useState<PlayerKind>('bat');
   // null follows the sort: a rate column (打率, 防御率, ...) lists qualified players only,
@@ -392,6 +361,23 @@ export function SortableStatsTable({
     source,
     yearlyStats,
   ]);
+
+  const paged = usePaged(
+    rows,
+    [
+      source,
+      playerKind,
+      qualifiedOnly,
+      selectedYear,
+      effectiveSort.key,
+      effectiveSort.direction,
+    ].join('|'),
+  );
+  // The figure at the right of a phone row is the column the list is sorted by.
+  const figureColumn =
+    effectiveSort.key === 'name' || effectiveSort.key === 'team'
+      ? columns.find((column) => column.key === defaultSort.key)!
+      : columns.find((column) => column.key === effectiveSort.key)!;
 
   const handleSort = (key: SortKey) => {
     setQualifiedChoice(null);
@@ -509,105 +495,113 @@ export function SortableStatsTable({
             </button>
           </div>
 
-          <div className="table-scroll desktop-table-view">
-            <table
-              className="data-table sortable-stats"
-              aria-label={`${playerKind === 'bat' ? '打者' : '投手'}成績一覧`}
-            >
-              <caption>
-                列名を選択すると昇順・降順を切り替えます。{rows.length}名を表示中です。
-              </caption>
-              <thead>
-                <tr>
-                  {columns.map((column) => {
-                    const selected = effectiveSort.key === column.key;
-                    const nextDirection =
-                      selected && effectiveSort.direction === 'asc' ? '降順' : '昇順';
-                    return (
-                      <th
-                        key={column.key}
-                        scope="col"
-                        title={column.description}
-                        className={column.align === 'left' ? 'sortable-stats__left' : undefined}
-                      >
-                        <button
-                          type="button"
-                          aria-label={`${column.label}で${nextDirection}に並べ替え`}
-                          onClick={() => handleSort(column.key)}
-                          className={`sort-button${selected ? ' sort-button--active' : ''}`}
-                        >
-                          {column.label}
-                          {selected ? (effectiveSort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                        </button>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr
-                    key={row.player.id}
-                    {...ownTeamRowProps(
-                      playerTeam !== null && row.teamKey === playerTeam,
-                      playerTeam ? TINFO[playerTeam].c : '',
-                    )}
-                  >
+          {!phone && (
+            <div className="table-scroll desktop-table-view">
+              <table
+                className="data-table sortable-stats"
+                aria-label={`${playerKind === 'bat' ? '打者' : '投手'}成績一覧`}
+              >
+                <caption>
+                  列名を選択すると昇順・降順を切り替えます。{rows.length}名を表示中です。
+                </caption>
+                <thead>
+                  <tr>
                     {columns.map((column) => {
-                      if (column.key === 'name') {
-                        return (
-                          <th key={column.key} scope="row" className="sortable-stats__left">
-                            <span className="stats-name-cell">
-                              <button
-                                className="roster-player-button"
-                                type="button"
-                                aria-label={`${row.player.name}の詳細を表示`}
-                                onClick={() => onSelect(row.player)}
-                              >
-                                {row.player.name}
-                              </button>
-                              {hasGoldSpecial(row.player) && <GoldStar />}
-                              <PlayerStatusBadges player={row.player} iconsOnly />
-                            </span>
-                          </th>
-                        );
-                      }
-                      const value = sortValue(row, column.key);
-                      const highlighted = highlightedValue(row, column.key);
-                      const power = column.key === 'hr' && typeof value === 'number' && value >= 30;
+                      const selected = effectiveSort.key === column.key;
+                      const nextDirection =
+                        selected && effectiveSort.direction === 'asc' ? '降順' : '昇順';
                       return (
-                        <td
+                        <th
                           key={column.key}
-                          className={
-                            highlighted ? 'metric-highlight' : power ? 'metric-power' : undefined
-                          }
+                          scope="col"
+                          title={column.description}
+                          className={column.align === 'left' ? 'sortable-stats__left' : undefined}
                         >
-                          {formattedValue(row, column.key)}
-                        </td>
+                          <button
+                            type="button"
+                            aria-label={`${column.label}で${nextDirection}に並べ替え`}
+                            onClick={() => handleSort(column.key)}
+                            className={`sort-button${selected ? ' sort-button--active' : ''}`}
+                          >
+                            {column.label}
+                            {selected ? (effectiveSort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
+                          </button>
+                        </th>
                       );
                     })}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr
+                      key={row.player.id}
+                      {...ownTeamRowProps(
+                        playerTeam !== null && row.teamKey === playerTeam,
+                        playerTeam ? TINFO[playerTeam].c : '',
+                      )}
+                    >
+                      {columns.map((column) => {
+                        if (column.key === 'name') {
+                          return (
+                            <th key={column.key} scope="row" className="sortable-stats__left">
+                              <span className="stats-name-cell">
+                                <button
+                                  className="roster-player-button"
+                                  type="button"
+                                  aria-label={`${row.player.name}の詳細を表示`}
+                                  onClick={() => onSelect(row.player)}
+                                >
+                                  {row.player.name}
+                                </button>
+                                {hasGoldSpecial(row.player) && <GoldStar />}
+                                <PlayerStatusBadges player={row.player} iconsOnly />
+                              </span>
+                            </th>
+                          );
+                        }
+                        const value = sortValue(row, column.key);
+                        const highlighted = highlightedValue(row, column.key);
+                        const power =
+                          column.key === 'hr' && typeof value === 'number' && value >= 30;
+                        return (
+                          <td
+                            key={column.key}
+                            className={
+                              highlighted ? 'metric-highlight' : power ? 'metric-power' : undefined
+                            }
+                          >
+                            {formattedValue(row, column.key)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-          <div
-            className="mobile-card-list"
-            role="list"
-            aria-label={`${playerKind === 'bat' ? '打者' : '投手'}成績カード一覧`}
-          >
-            {rows.map((row) => (
-              <div role="listitem" key={row.player.id}>
-                <StatsMobileCard
-                  row={row}
-                  playerKind={playerKind}
-                  columns={columns}
-                  onSelect={() => onSelect(row.player)}
-                />
-              </div>
-            ))}
-          </div>
+          {phone && (
+            <div
+              className="compact-list"
+              role="list"
+              aria-label={`${playerKind === 'bat' ? '打者' : '投手'}成績一覧（タップで詳細）`}
+            >
+              {paged.shown.map((row, index) => (
+                <div role="listitem" key={row.player.id}>
+                  <StatsCompactRow
+                    row={row}
+                    rank={index + 1}
+                    playerKind={playerKind}
+                    figureColumn={figureColumn}
+                    own={playerTeam !== null && row.teamKey === playerTeam}
+                    onSelect={() => onSelect(row.player)}
+                  />
+                </div>
+              ))}
+              <ShowMoreRows remaining={paged.remaining} onMore={paged.showMore} />
+            </div>
+          )}
         </>
       )}
     </Card>

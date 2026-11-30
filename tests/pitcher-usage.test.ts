@@ -8,7 +8,11 @@ import {
   generateSchedule,
   initSettledTeams,
   initTeams,
+  isPitcherSelectable,
+  pitcherAvailability,
   prepareTeamPitchersForGame,
+  projectedFatigue,
+  recoverPitcherForGame,
   resetRandom,
   manageActiveRosters,
   simulateGame,
@@ -122,4 +126,54 @@ test('a fixed full season keeps pitcher usage and performance tails in diagnosti
   } finally {
     resetRandom();
   }
+});
+
+test('projected fatigue and availability follow the recovery the game applies', () => {
+  const team = initTeams().giants;
+  const reliever = team.pitchers.find((pitcher) => pitcher.role === 'リリーフ')!;
+  const starter = team.pitchers.find((pitcher) => pitcher.role === '先発')!;
+  // No 鉄人: plain 16-a-day recovery.
+  const plain = { ...reliever, specials: [], specialLevels: {} };
+  const tired = {
+    ...plain,
+    fatigue: 90,
+    fatigueUpdatedOn: '2026-05-01',
+    lastPitchedOn: '2026-05-01',
+    consecutivePitchingGames: 1,
+  };
+  assert.equal(projectedFatigue(tired, '2026-05-03'), 58);
+  for (const player of [tired, { ...starter, fatigue: 77, fatigueUpdatedOn: '2026-04-28' }])
+    for (const date of ['2026-05-01', '2026-05-02', '2026-05-04', '2026-05-09'])
+      assert.equal(
+        projectedFatigue(player, date),
+        Math.round(recoverPitcherForGame(player, date).fatigue ?? 0),
+      );
+
+  assert.equal(pitcherAvailability(tired, '2026-05-02').status, 'rest');
+  assert.equal(pitcherAvailability(tired, '2026-05-02').reason, 'fatigue');
+  assert.equal(pitcherAvailability(tired, '2026-05-03').status, 'tired');
+  assert.equal(pitcherAvailability(tired, '2026-05-06').status, 'ready');
+  // Pitched the last two days: the third day is a rest day for a reliever.
+  const streak = {
+    ...plain,
+    fatigue: 30,
+    fatigueUpdatedOn: '2026-05-02',
+    lastPitchedOn: '2026-05-02',
+    consecutivePitchingGames: 2,
+  };
+  assert.deepEqual(pitcherAvailability(streak, '2026-05-03'), {
+    status: 'rest',
+    fatigue: 14,
+    consecutive: 2,
+    reason: 'streak',
+  });
+  assert.equal(pitcherAvailability(streak, '2026-05-04').status, 'ready');
+  assert.equal(pitcherAvailability({ ...plain, injuryDays: 3 }, '2026-05-03').reason, 'injury');
+  // Selection agrees: what reads as rest is what the game will not pick.
+  for (const player of [tired, streak])
+    for (const date of ['2026-05-02', '2026-05-03', '2026-05-04'])
+      assert.equal(
+        pitcherAvailability(player, date).status === 'rest',
+        !isPitcherSelectable(recoverPitcherForGame(player, date)),
+      );
 });

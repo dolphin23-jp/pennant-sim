@@ -666,3 +666,52 @@ test('CPU消化バッチで同一選手が複数試合に出場しても、他�
     '試合結果画面に表示される試合後打率も9+1+1+1=12安打/72+1+1+1=75打数で正しく計算される',
   );
 });
+
+test('指名打者は本来の守備位置ではなくDHとしてボックススコアに載る', () => {
+  const catcher = { ...makeBatter('hC', 'giants'), pos: '捕手' as const };
+  const designated = { ...makeBatter('hDH', 'giants'), pos: '捕手' as const, _isDH: true };
+  const hP = makePitcher('hP', 'giants');
+  const aB1 = makeBatter('aB1', 'tigers');
+  const aP = makePitcher('aP', 'tigers');
+  const plate = (batterId: string) =>
+    entry({
+      inning: 1,
+      isBot: true,
+      batter: batterId,
+      batterId,
+      bSide: 'giants',
+      pitcher: 'aP',
+      pitcherId: 'aP',
+      pSide: 'tigers',
+      result: 'K',
+      snap: { home: 0, away: 0 },
+    });
+  const gameState = {
+    teams: {
+      home: makeTeam('giants', [catcher, designated], [hP]),
+      away: makeTeam('tigers', [aB1], [aP]),
+    },
+    lineups: { home: [catcher, designated], away: [aB1] },
+    park: { homeRun: 1, hit: 1 },
+    matchupCounts: {},
+    score: { home: 0, away: 0 },
+    innings: [{ home: 0, away: 0 }],
+    atBatLog: [plate('hC'), plate('hDH')],
+    changes: [],
+    curP: { home: hP, away: aP },
+    pc: { home: 0, away: 0 },
+    batIdx: { home: 0, away: 0 },
+    usedR: { home: new Set([hP.id]), away: new Set([aP.id]) },
+    starterH: hP,
+    starterA: aP,
+    winnerPitcherId: null,
+    loserPitcherId: null,
+    savePitcherId: null,
+    holdPitcherIds: [],
+    postGameEvents: { awakenings: [], injuries: [] },
+  } as unknown as GameState;
+  const box = buildGameBoxScore(gameState, 'g-dh', '2026-04-06', 2026, {});
+  const position = (id: string) => box.batterLines.find((line) => line.playerId === id)?.position;
+  assert.equal(position('hC'), '捕手');
+  assert.equal(position('hDH'), 'DH');
+});

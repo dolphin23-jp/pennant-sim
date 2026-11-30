@@ -51,6 +51,22 @@ const BATTER_COLUMNS: Array<{ key: keyof BatterLine; label: string; title: strin
 
 type SelectBoxScorePlayer = (playerId: string, teamKey: BatterLine['teamKey']) => void;
 
+/** One-character positions, as in a newspaper box score. */
+const POSITION_SHORT: Record<NonNullable<BatterLine['position']>, string> = {
+  捕手: '捕',
+  一塁手: '一',
+  二塁手: '二',
+  三塁手: '三',
+  遊撃手: '遊',
+  左翼手: '左',
+  中堅手: '中',
+  右翼手: '右',
+  DH: '指',
+};
+
+const positionTitle = (position: NonNullable<BatterLine['position']>) =>
+  position === 'DH' ? '指名打者' : position;
+
 function BatterTable({
   title,
   lines,
@@ -103,7 +119,12 @@ function BatterTable({
                       line.name
                     )}
                   </th>
-                  <td className="game-detail-table__cell">{line.position ?? '-'}</td>
+                  <td
+                    className="game-detail-table__cell"
+                    title={line.position ? positionTitle(line.position) : undefined}
+                  >
+                    {line.position ? (POSITION_SHORT[line.position] ?? line.position) : '-'}
+                  </td>
                   {BATTER_COLUMNS.map((column) => (
                     <td key={column.key} className="game-detail-table__cell">
                       {line[column.key]}

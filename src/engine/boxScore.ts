@@ -15,7 +15,9 @@ export interface BatterLine {
   name: string;
   teamKey: TeamKey;
   battingOrder: number;
-  position: FieldPosition | null;
+  /** Where he played; 'DH' for the designated hitter. Older saves list a DH under his
+   * own position. */
+  position: FieldPosition | 'DH' | null;
   ab: number;
   r: number;
   h: number;
@@ -203,7 +205,7 @@ function buildBatterLines(
         name: player.name,
         teamKey,
         battingOrder: index + 1,
-        position: player._assignedPos ?? player.pos ?? null,
+        position: player._isDH ? 'DH' : (player._assignedPos ?? player.pos ?? null),
         ab: batStats.ab,
         r: batStats.r,
         h: batStats.h,

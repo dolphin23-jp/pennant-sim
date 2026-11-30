@@ -7,6 +7,7 @@ import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
 import { narrativeArticleService } from '../../narrative/service';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
+import { ArticleDateLine } from './ArticleDateLine';
 import { Button, EmptyState, SectionTitle } from '../ui';
 
 export function DraftNarrativeProfile({
@@ -96,7 +97,7 @@ export function DraftNarrativeProfile({
   }, [profile, connection, worldId, recordNarrativeArticle, stored, request]);
 
   if (!profile || !rendered) {
-    return <EmptyState>この候補のNarrative Profileは現在作成できません。</EmptyState>;
+    return <EmptyState>この候補の人物像は現在作成できません。</EmptyState>;
   }
 
   const articleId = profile.article.id;
@@ -115,7 +116,7 @@ export function DraftNarrativeProfile({
   return (
     <div
       role="region"
-      aria-label="ドラフト候補Narrative Profile"
+      aria-label="ドラフト候補の人物像"
       style={{
         borderTop: '1px solid var(--color-border)',
         marginTop: 12,
@@ -124,10 +125,8 @@ export function DraftNarrativeProfile({
         gap: 8,
       }}
     >
-      <SectionTitle>候補Narrative Profile</SectionTitle>
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
-        {rendered.publishedAt} / as of {rendered.asOfDate}
-      </div>
+      <SectionTitle>候補の人物像</SectionTitle>
+      <ArticleDateLine article={rendered} />
       <h3 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>{rendered.headline}</h3>
       {rendered.dek && (
         <div style={{ color: 'var(--color-text-muted)', fontWeight: 700 }}>{rendered.dek}</div>

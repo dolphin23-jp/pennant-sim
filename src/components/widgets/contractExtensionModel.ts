@@ -1,5 +1,7 @@
+import { FINANCE_BALANCE } from '../../data';
 import { formatManYen } from '../../engine';
 import type {
+  ExtensionBudget,
   ExtensionDemand,
   ExtensionFactor,
   ExtensionResponse,
@@ -87,15 +89,33 @@ export function extensionResponseBody(
     case 'refuse':
       return '交渉は打ち切りになりました。今季はこれ以上提示できません。';
     case 'overBudget':
-      return '来季の年俸総額が予算を超えるため、この条件は提示できません。';
+      return OVER_BUDGET_TEXT;
     case 'unavailable':
       return 'この選手には今は契約延長を提示できません。';
   }
 }
 
+/** Why an offer cannot be made: over the payroll a club may carry (its budget plus the
+ * small overspend canAffordSalary allows). */
+export const OVER_BUDGET_TEXT = `来季の年俸総額が、認められる上限（予算の${Math.round((1 + FINANCE_BALANCE.overspendAllowance) * 100)}%）を超えるため、この条件は提示できません。`;
+
 /** "余力 1億2000万円" / "超過 3000万円". */
 export function budgetRoomText(room: number): string {
   return room >= 0 ? `余力 ${formatManYen(room)}` : `超過 ${formatManYen(-room)}`;
+}
+
+/**
+ * A club may overspend its budget a little to complete a signing (canAffordSalary), so an
+ * offer that leaves the payroll over budget can still be made. Says which it is, so 「超過」
+ * never reads as a refusal while the button still allows the offer.
+ */
+export function budgetAllowanceText(budget: ExtensionBudget): string | null {
+  if (budget.roomAfter >= 0) return null;
+  const percent = Math.round(FINANCE_BALANCE.overspendAllowance * 100);
+  const allowance = formatManYen(Math.round(budget.budget * FINANCE_BALANCE.overspendAllowance));
+  return budget.affordable
+    ? `予算の${percent}%（${allowance}）以内の超過は認められるため、この条件で提示できます。`
+    : `超過が予算の${percent}%（${allowance}）を上回るため、この条件は提示できません。`;
 }
 
 export function agreedExtensionText(player: Player): string | null {

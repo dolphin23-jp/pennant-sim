@@ -13,7 +13,11 @@ import {
   teamTextColor,
 } from '../../ui';
 import { ownTeamRowProps } from '../../tableRows';
+import { PHONE_TABLE_QUERY, useMediaQuery } from '../../widgets/useMediaQuery';
 import { HistoricalRankings } from './HistoricalRankings';
+
+/** Rows of each title ranking a phone shows before 「10位まで見る」. */
+const PHONE_RANKING_ROWS = 5;
 
 type League = 'central' | 'pacific';
 
@@ -168,6 +172,8 @@ function RankingCard({
   statsByPlayer: Record<string, PlayerStats>;
   onSelect(player: Player): void;
 }) {
+  const phone = useMediaQuery(PHONE_TABLE_QUERY);
+  const [expanded, setExpanded] = useState(false);
   const entries = players
     .map<RankingEntry | null>((player) => {
       const stats = statsByPlayer[player.id];
@@ -185,6 +191,8 @@ function RankingCard({
     });
 
   const top10 = entries.slice(0, 10);
+  // Phones list the top five of each title; the rest of the ten open on request.
+  const shown = phone && !expanded ? top10.slice(0, PHONE_RANKING_ROWS) : top10;
   const ownTeamEntries = entries
     .map((entry, leagueIndex) => ({ entry, leagueRank: leagueIndex + 1 }))
     .filter(({ entry }) => entry.teamKey === playerTeam)
@@ -212,7 +220,7 @@ function RankingCard({
             </tr>
           </thead>
           <tbody>
-            {top10.map((entry, index) => (
+            {shown.map((entry, index) => (
               <tr
                 key={entry.player.id}
                 {...ownTeamRowProps(entry.teamKey === playerTeam, TINFO[playerTeam].c)}
@@ -241,6 +249,16 @@ function RankingCard({
             ))}
           </tbody>
         </table>
+      )}
+      {phone && top10.length > PHONE_RANKING_ROWS && (
+        <button
+          type="button"
+          className="ranking-card__more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? `${PHONE_RANKING_ROWS}位までに戻す` : `${top10.length}位まで見る`}
+        </button>
       )}
       <div className="ranking-card__own">
         <div className="ranking-card__own-title">自球団内順位</div>

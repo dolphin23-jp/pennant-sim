@@ -7,6 +7,7 @@ import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
 import { narrativeArticleService } from '../../narrative/service';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
+import { ArticleDateLine } from './ArticleDateLine';
 import { Button, Card, SectionTitle } from '../ui';
 
 function retrospectiveAsOfDate(
@@ -129,13 +130,9 @@ export function CareerRetrospective({ player }: { player: Player }) {
 
   return (
     <Card className="detail-card detail-card--wide" ariaLabel="キャリア回顧">
-      <SectionTitle>
-        {retrospective.retired ? 'Career Retrospective' : 'Career Story So Far'}
-      </SectionTitle>
+      <SectionTitle>{retrospective.retired ? 'キャリア回顧' : 'ここまでの歩み'}</SectionTitle>
       <div style={{ display: 'grid', gap: 8 }}>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
-          {rendered.publishedAt} / as of {rendered.asOfDate}
-        </div>
+        <ArticleDateLine article={rendered} />
         <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{rendered.headline}</h2>
         {rendered.dek && (
           <div style={{ color: 'var(--color-text-muted)', fontWeight: 700 }}>{rendered.dek}</div>

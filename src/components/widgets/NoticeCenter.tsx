@@ -1,8 +1,21 @@
+import { useState } from 'react';
+
 import type { Player, Teams } from '../../engine';
-import { IconBaseball, IconBolt, IconMegaphone, IconSparkle, IconTrophy } from '../icons';
+import {
+  IconBaseball,
+  IconBolt,
+  IconMedicalCross,
+  IconMegaphone,
+  IconSparkle,
+  IconTrophy,
+} from '../icons';
+import { isGameDigestNotice, isInjuryNotice } from '../../state/notices';
 import { useSettings } from '../../state/settings';
 import type { Notice } from '../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+
+/** Notices listed before 「ほかn件」; the rest open on request. */
+const NOTICES_SHOWN = 10;
 
 const KIND_ICONS: Record<NonNullable<Notice['kind']>, typeof IconSparkle> = {
   system: IconMegaphone,
@@ -36,6 +49,7 @@ function toneOf(notice: Notice): 'good' | 'warn' | 'info' {
 }
 
 function kindLabel(notice: Notice): string {
+  if (isInjuryNotice(notice)) return '故障';
   if (notice.kind === 'awakening') return '覚醒';
   if (notice.kind === 'growth') return '成長';
   if (notice.kind === 'game') return '試合結果';
@@ -49,6 +63,7 @@ export function NoticeCenter({
   teams,
   onSelectPlayer,
   onSelectGame,
+  onOpenGameResults,
   onDismiss,
   onClear,
 }: {
@@ -56,13 +71,18 @@ export function NoticeCenter({
   teams: Teams;
   onSelectPlayer(player: Player): void;
   onSelectGame?(gameId: string): void;
+  /** Opens the 試合結果 tab, from a skip's digest of game results. */
+  onOpenGameResults?(): void;
   onDismiss(noticeId: string): void;
   onClear(): void;
 }) {
   const { hiddenNoticeKinds } = useSettings();
+  const [showAll, setShowAll] = useState(false);
   const visibleNotices = notices.filter(
     (notice) => !hiddenNoticeKinds.has(notice.kind ?? 'system'),
   );
+  const listed = showAll ? visibleNotices : visibleNotices.slice(0, NOTICES_SHOWN);
+  const hiddenCount = visibleNotices.length - NOTICES_SHOWN;
 
   return (
     <Card ariaLabel="チーム通知センター">
@@ -70,7 +90,7 @@ export function NoticeCenter({
         <div>
           <SectionTitle>チームのお知らせ</SectionTitle>
           <div className="notice-center__lead">
-            覚醒やオフシーズンの大きな能力変動を記録します。
+            ペナントの動き、故障や覚醒、記録、試合結果など、自球団の出来事を新しい順に並べます。
           </div>
         </div>
         {notices.length > 0 && (
@@ -91,63 +111,95 @@ export function NoticeCenter({
             : '新しいチーム情報はありません。'}
         </EmptyState>
       ) : (
-        <div
-          role="log"
-          aria-live="polite"
-          aria-label="新着チーム情報"
-          className="notice-center__list"
-        >
-          {visibleNotices.slice(0, 20).map((notice) => {
-            const player = noticePlayer(notice, teams);
-            const KindIcon = KIND_ICONS[notice.kind ?? 'system'];
-            return (
-              <article key={notice.id} className={`notice-card notice-card--${toneOf(notice)}`}>
-                <div className="notice-card__main">
-                  <div className="notice-card__head">
-                    <span className="notice-card__kind">
-                      <KindIcon size={11} />
-                      {kindLabel(notice)}
-                    </span>
-                    {player ? (
-                      <button
-                        type="button"
-                        className="roster-player-button"
-                        aria-label={`${notice.title}。${player.name}の詳細を表示`}
-                        onClick={() => onSelectPlayer(player)}
-                      >
-                        {notice.title}
-                      </button>
-                    ) : (
-                      <strong>{notice.title}</strong>
+        <>
+          <div
+            role="log"
+            aria-live="polite"
+            aria-label="新着チーム情報"
+            className="notice-center__list"
+          >
+            {listed.map((notice) => {
+              const player = noticePlayer(notice, teams);
+              const KindIcon = isInjuryNotice(notice)
+                ? IconMedicalCross
+                : KIND_ICONS[notice.kind ?? 'system'];
+              const digest = isGameDigestNotice(notice);
+              return (
+                <article key={notice.id} className={`notice-card notice-card--${toneOf(notice)}`}>
+                  <div className="notice-card__main">
+                    <div className="notice-card__head">
+                      <span className="notice-card__kind">
+                        <KindIcon size={11} />
+                        {kindLabel(notice)}
+                      </span>
+                      {player ? (
+                        <button
+                          type="button"
+                          className="roster-player-button"
+                          aria-label={`${notice.title}。${player.name}の詳細を表示`}
+                          onClick={() => onSelectPlayer(player)}
+                        >
+                          {notice.title}
+                        </button>
+                      ) : (
+                        <strong>{notice.title}</strong>
+                      )}
+                      {notice.date && <span className="notice-card__date">{notice.date}</span>}
+                    </div>
+                    <div className="notice-card__body">{notice.body}</div>
+                    {((notice.gameId && onSelectGame) || (digest && onOpenGameResults)) && (
+                      <div className="notice-card__links">
+                        {notice.gameId && onSelectGame && (
+                          <button
+                            type="button"
+                            className="roster-player-button notice-card__game"
+                            aria-label={
+                              digest
+                                ? `${notice.title}の注目の試合を表示`
+                                : `${notice.title}の試合詳細を表示`
+                            }
+                            onClick={() => onSelectGame(notice.gameId!)}
+                          >
+                            {digest ? '注目の試合' : '試合を見る'}
+                          </button>
+                        )}
+                        {digest && onOpenGameResults && (
+                          <button
+                            type="button"
+                            className="roster-player-button notice-card__game"
+                            onClick={onOpenGameResults}
+                          >
+                            試合結果一覧
+                          </button>
+                        )}
+                      </div>
                     )}
-                    {notice.date && <span className="notice-card__date">{notice.date}</span>}
                   </div>
-                  <div className="notice-card__body">{notice.body}</div>
-                </div>
-                <div className="notice-card__actions">
-                  {notice.gameId && onSelectGame && (
+                  <div className="notice-card__actions">
                     <button
                       type="button"
-                      className="roster-player-button notice-card__game"
-                      aria-label={`${notice.title}の試合詳細を表示`}
-                      onClick={() => onSelectGame(notice.gameId!)}
+                      className="notice-card__dismiss"
+                      aria-label={`${notice.title}の通知を削除`}
+                      onClick={() => onDismiss(notice.id)}
                     >
-                      試合を見る
+                      ×
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="notice-card__dismiss"
-                    aria-label={`${notice.title}の通知を削除`}
-                    onClick={() => onDismiss(notice.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              className="notice-center__more"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((current) => !current)}
+            >
+              {showAll ? `最新${NOTICES_SHOWN}件だけ表示` : `ほか${hiddenCount}件を表示`}
+            </button>
+          )}
+        </>
       )}
     </Card>
   );

@@ -37,6 +37,10 @@ import {
   saveGameToSlot,
   type StorageBackend,
 } from '../src/state/storage';
+import {
+  budgetAllowanceText,
+  OVER_BUDGET_TEXT,
+} from '../src/components/widgets/contractExtensionModel';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -218,6 +222,23 @@ test('an offer the budget cannot carry is refused by the club before the player 
   assert.equal(result.player, player, 'no lock: the club, not the player, said no');
   // A pay cut always fits the budget the current salary already fits.
   assert.equal(extensionBudget(atBudget, player, (player.salary ?? 0) - 100).affordable, true);
+});
+
+test('the offer form says when an over-budget offer is still within the allowance', () => {
+  const budget = 300_000;
+  const allowance = budget * FINANCE_BALANCE.overspendAllowance;
+  const line = (roomAfter: number, affordable: boolean) =>
+    budgetAllowanceText({ budget, roomBefore: 1_000, roomAfter, affordable });
+  assert.equal(line(500, true), null, 'under budget: nothing to explain');
+  // Over budget but inside the 3%: the button allows it, and so does the text.
+  const within = line(-allowance / 2, true);
+  assert.match(
+    within ?? '',
+    /^予算の3%（[^）]+）以内の超過は認められるため、この条件で提示できます。$/,
+  );
+  const beyond = line(-allowance * 2, false);
+  assert.match(beyond ?? '', /を上回るため、この条件は提示できません。$/);
+  assert.match(OVER_BUDGET_TEXT, /予算の103%/);
 });
 
 test('agreed extensions count against the budget of the next offer', () => {

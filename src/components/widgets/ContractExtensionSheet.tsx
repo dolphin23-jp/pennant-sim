@@ -17,8 +17,10 @@ import { useGameState } from '../../state/gameState';
 import { Button, SegmentedControl } from '../ui';
 import {
   agreedExtensionText,
+  budgetAllowanceText,
   budgetRoomText,
   demandMoodText,
+  OVER_BUDGET_TEXT,
   EXTENSION_RESPONSE_TITLE,
   extensionFactorLabel,
   extensionResponseBody,
@@ -154,6 +156,9 @@ export function ContractExtensionOffer({
           現在 {budgetRoomText(budget.roomBefore)} → 提示後{' '}
           <strong>{budgetRoomText(budget.roomAfter)}</strong>
         </span>
+        {budgetAllowanceText(budget) && (
+          <span className="contract-offer__allowance">{budgetAllowanceText(budget)}</span>
+        )}
       </div>
 
       <div className="contract-offer__mood">
@@ -182,7 +187,7 @@ export function ContractExtensionOffer({
       <p className="contract-offer__hint">
         {budget.affordable
           ? '「この条件では難しい」と断られると、今季はこれ以上交渉できません。'
-          : '来季の年俸総額が予算を超えるため、この条件は提示できません。'}
+          : OVER_BUDGET_TEXT}
       </p>
       <Button onClick={submit} disabled={!budget.affordable} ariaLabel="この条件で契約延長を提示">
         この条件で提示

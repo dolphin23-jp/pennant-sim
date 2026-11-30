@@ -1,5 +1,6 @@
 import type { TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
+import { nextGameDate } from '../../widgets/playerLines';
 import { RosterTable } from '../../widgets/RosterTable';
 import { TeamSwitcher } from '../../widgets/TeamSwitcher';
 
@@ -23,6 +24,7 @@ export function RosterTab() {
       <RosterTable
         team={viewedTeam}
         accumulated={viewedKey === game.playerTeam ? game.accumulated : game.leagueAccumulated}
+        restDate={nextGameDate(game.season.schedule, viewedKey)}
         onSelect={game.selectPlayer}
       />
     </>
