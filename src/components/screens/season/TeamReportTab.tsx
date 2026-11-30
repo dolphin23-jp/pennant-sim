@@ -36,6 +36,7 @@ const PHILOSOPHY_LABEL: Record<TeamPhilosophy, string> = {
   youth: '若手育成',
   veteran: 'ベテラン重用',
 };
+import { ExtensionCandidateList } from '../../widgets/ExtensionCandidateList';
 import { ManagerHistoryCard } from '../../widgets/ManagerReport';
 import { useGameState } from '../../../state/gameState';
 import { Card, LampFigure, SectionTitle, StatChip, teamTextColor } from '../../ui';
@@ -78,11 +79,14 @@ function ClubFinances({
   standings,
   schedule,
   onSelect,
+  isOwnTeam,
 }: {
   team: Team;
   standings: Record<TeamKey, StandingRecord>;
   schedule: ScheduleGame[];
   onSelect(player: Player): void;
+  /** The user's club gets contract-extension offers on its FA watch list. */
+  isOwnTeam: boolean;
 }) {
   const homeGames = schedule.filter((game) => game.played && game.homeKey === team.key);
   const attendance = homeGames.length
@@ -145,11 +149,15 @@ function ClubFinances({
         今オフFA権を行使できる見込みの主力
       </div>
       {freeAgencyWatch.length ? (
-        <PlayerChips
-          players={freeAgencyWatch}
-          detail={(player) => `OVR ${calcOVR(player, player.isP ? undefined : player.pos)}`}
-          onSelect={onSelect}
-        />
+        isOwnTeam ? (
+          <ExtensionCandidateList players={freeAgencyWatch} onSelect={onSelect} />
+        ) : (
+          <PlayerChips
+            players={freeAgencyWatch}
+            detail={(player) => `OVR ${calcOVR(player, player.isP ? undefined : player.pos)}`}
+            onSelect={onSelect}
+          />
+        )
       ) : (
         <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>該当する選手はいません</div>
       )}
@@ -250,6 +258,7 @@ export function TeamReportTab() {
         standings={game.standings}
         schedule={game.season.schedule}
         onSelect={game.selectPlayer}
+        isOwnTeam={isOwnTeam}
       />
 
       <TeamFormationOverview

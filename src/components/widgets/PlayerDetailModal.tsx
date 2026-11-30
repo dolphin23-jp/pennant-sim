@@ -64,6 +64,8 @@ import { PlayerEditTab } from './PlayerEditTab';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { PlayerNarrativeProfile } from './PlayerNarrativeProfile';
 import { useFocusTrap } from './useFocusTrap';
+import { ContractExtensionCard } from './ContractExtensionCard';
+import { TrainingPolicyControls } from './TrainingPolicyControls';
 
 const TEAM_KEY_SET = new Set<string>(Object.keys(TINFO));
 
@@ -481,7 +483,13 @@ function BasicTab({
       <Card className="detail-card detail-card--wide" ariaLabel="能力値推移">
         <SectionTitle>成長の記録</SectionTitle>
         <GrowthChart player={player} overall={overall} />
+        {onUpdatePlayer && (
+          <TrainingPolicyControls player={player} onUpdatePlayer={onUpdatePlayer} />
+        )}
       </Card>
+      {onUpdatePlayer && (
+        <ContractExtensionCard key={player.id} player={player} onUpdatePlayer={onUpdatePlayer} />
+      )}
     </div>
   );
 }

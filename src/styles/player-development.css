@@ -1,0 +1,413 @@
+/* Player development choices the user makes for his own club: 練習方針 (training focus)
+   in the player detail and the squad tab, and 契約延長 (contract extension) offers. */
+
+/* ---- 練習方針 ---- */
+.training-policy {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.training-policy__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.training-policy__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.training-policy__focus {
+  color: var(--color-growth);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.training-policy .segmented-control__option {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 0.78rem;
+}
+
+.training-policy__note,
+.training-policy__locked,
+.training-policy__warn,
+.training-policy__last {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+
+.training-policy__note {
+  color: var(--color-text-faint);
+}
+
+.training-policy__locked,
+.training-policy__last {
+  color: var(--color-text-muted);
+}
+
+.training-policy__warn {
+  color: var(--color-warning);
+}
+
+/* ---- 若手の練習方針（一括） ---- */
+.training-bulk {
+  display: grid;
+  gap: 10px;
+}
+
+.training-bulk .section-title {
+  margin-bottom: 0;
+}
+
+.training-bulk__lead {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+  line-height: 1.6;
+}
+
+.training-bulk__row {
+  display: grid;
+  grid-template-columns: minmax(118px, 160px) 1fr;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.training-bulk__label {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.training-bulk__label small {
+  color: var(--color-text-faint);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.training-bulk .segmented-control__option {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 0.78rem;
+}
+
+.training-bulk__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.training-bulk__message {
+  color: var(--color-success);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .training-bulk__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- 契約延長 ---- */
+.contract-extension-card__intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.contract-extension-card__intro p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  line-height: 1.6;
+}
+
+.contract-sheet {
+  width: min(560px, 100%);
+}
+
+.contract-sheet .player-modal__body {
+  overflow-y: auto;
+  max-height: calc(92vh - 96px);
+}
+
+.contract-sheet__meta {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+}
+
+.contract-offer {
+  display: grid;
+  gap: 12px;
+}
+
+.contract-offer__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.contract-offer__facts > div {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+}
+
+.contract-offer__facts dt {
+  color: var(--color-text-faint);
+  font-size: 0.68rem;
+}
+
+.contract-offer__facts dd {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.contract-offer__field {
+  display: grid;
+  gap: 6px;
+}
+
+.contract-offer__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--color-text);
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.contract-offer__label small {
+  color: var(--color-text-faint);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.contract-offer__field .segmented-control__option {
+  min-width: 64px;
+  min-height: 36px;
+}
+
+.contract-offer__salary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.contract-offer__salary input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--color-accent);
+}
+
+.contract-offer__salary strong {
+  min-width: 7.5em;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.contract-offer__budget {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.contract-offer__budget strong {
+  color: var(--color-text);
+}
+
+.contract-offer__budget--over {
+  border-color: var(--color-warning);
+}
+
+.contract-offer__budget--over strong {
+  color: var(--color-warning);
+}
+
+.contract-offer__mood {
+  display: grid;
+  gap: 6px;
+}
+
+.contract-offer__mood ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contract-offer__mood li {
+  padding: 4px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.contract-offer__mood li.contract-offer__mood--harder {
+  border-color: color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
+  color: var(--color-warning);
+}
+
+.contract-offer__mood li.contract-offer__mood--easier {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  color: var(--color-success);
+}
+
+.contract-offer__mood p,
+.contract-offer__hint,
+.contract-offer__status {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+  line-height: 1.6;
+}
+
+.contract-offer__status--agreed {
+  color: var(--color-success);
+  font-weight: 800;
+}
+
+.contract-offer__answer {
+  display: grid;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-size: 0.76rem;
+  line-height: 1.6;
+}
+
+.contract-offer__answer strong {
+  font-size: 0.86rem;
+}
+
+.contract-offer__answer--accept {
+  border-left-color: var(--color-success);
+}
+
+.contract-offer__answer--accept strong {
+  color: var(--color-success);
+}
+
+.contract-offer__answer--consider {
+  border-left-color: var(--color-accent);
+}
+
+.contract-offer__answer--consider strong {
+  color: var(--color-accent);
+}
+
+.contract-offer__answer--refuse,
+.contract-offer__answer--overBudget,
+.contract-offer__answer--unavailable {
+  border-left-color: var(--color-warning);
+}
+
+.contract-offer__answer--refuse strong,
+.contract-offer__answer--overBudget strong,
+.contract-offer__answer--unavailable strong {
+  color: var(--color-warning);
+}
+
+/* ---- 球団情報: FA候補の契約延長 ---- */
+.extension-candidates {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.extension-candidates__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-size: 0.78rem;
+}
+
+.extension-candidates__name {
+  font-size: 0.8rem;
+}
+
+.extension-candidates__detail {
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.extension-candidates__status {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.extension-candidates__status--agreed {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  color: var(--color-success);
+}
+
+.extension-candidates__status--refused {
+  border-color: color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
+  color: var(--color-warning);
+}
+
+.extension-candidates__offer {
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid var(--color-accent);
+  border-radius: 8px;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.extension-candidates__hint {
+  margin: 6px 0 0;
+  color: var(--color-text-faint);
+  font-size: 0.7rem;
+}

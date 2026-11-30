@@ -8,6 +8,7 @@ import {
   pennantClinchEvents,
   seasonReviewEvents,
 } from '../engine/narrativeEvents';
+import { withBalancedTraining, withTrainingPoliciesOnlyAt } from '../engine/training';
 import {
   aggregateTeamStats,
   assignAllActiveRosters,
@@ -458,7 +459,10 @@ export function applyOffseasonCompletion(
   overseas: Player[] = current.overseasPlayers,
 ): RuntimeState {
   // Every club, the user's included, opens the season with a fresh 一軍 registration.
-  const rosteredTeams = assignAllActiveRosters(teams);
+  // A 練習方針 stays with the user's club; players who left it this winter train balanced.
+  const rosteredTeams = assignAllActiveRosters(
+    current.playerTeam ? withTrainingPoliciesOnlyAt(teams, current.playerTeam) : teams,
+  );
   if (!current.playerTeam) return current;
   // A duplicate completion callback belongs to the already committed old year.
   if (events.some((event) => event.year !== current.season.year)) return current;
@@ -520,7 +524,7 @@ export function applyOffseasonCompletion(
     retiredPlayers: [
       ...new Map([...current.retiredPlayers, ...retired].map((p) => [p.id, p])).values(),
     ].filter((player) => !activeIds.has(player.id)),
-    overseasPlayers: overseas,
+    overseasPlayers: overseas.map(withBalancedTraining),
     screen: 'season',
     season: { year, schedule },
     rotN: createEmptyRotations(),
