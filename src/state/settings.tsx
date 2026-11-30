@@ -129,6 +129,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [soundEnabled, volume]);
 
   useEffect(() => {
+    // On the document so every stylesheet can calm its own animations (title art,
+    // newspaper, result flash, hover lifts), not just the live viewer that reads the flag.
+    document.documentElement.dataset.effects = reduceEffects ? 'reduced' : 'full';
     window.localStorage.setItem(REDUCE_EFFECTS_KEY, reduceEffects ? '1' : '0');
   }, [reduceEffects]);
 

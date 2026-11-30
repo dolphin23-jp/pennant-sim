@@ -19,6 +19,8 @@
   --fx-rim-light: inset 0 1px 0 rgb(255 255 255 / 12%);
   --fx-gold-glow: 0 0 24px rgb(255 167 51 / 24%);
   --fx-card-shadow: 0 12px 32px rgb(0 0 0 / 38%), 0 2px 6px rgb(0 0 0 / 28%), var(--fx-rim-light);
+  /* The lighter finish every top-level .card gets (applied in styles.css). */
+  --fx-card-shadow-soft: 0 6px 18px rgb(0 0 0 / 26%), var(--fx-rim-light);
   --fx-button-shadow: var(--fx-rim-light), 0 4px 12px rgb(0 0 0 / 22%);
   --fx-button-shadow-hover: var(--fx-rim-light), 0 8px 20px rgb(0 0 0 / 32%);
   --fx-hero-shadow: 0 18px 44px rgb(0 0 0 / 48%);
@@ -30,13 +32,15 @@
   --fx-gold-glow: 0 0 18px rgb(154 82 0 / 16%);
   --fx-card-shadow:
     0 10px 26px rgb(16 32 22 / 10%), 0 2px 5px rgb(16 32 22 / 6%), var(--fx-rim-light);
+  --fx-card-shadow-soft: 0 4px 12px rgb(16 32 22 / 7%), var(--fx-rim-light);
   /* The dark theme's black drop shadows turn into grey smudges on a light page. */
   --fx-button-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 2px 6px rgb(16 32 22 / 14%);
   --fx-button-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 22%), 0 5px 14px rgb(16 32 22 / 18%);
   --fx-hero-shadow: 0 12px 28px rgb(16 32 22 / 18%);
 }
 
-/* Night & Winter seasonal page backdrops */
+/* Night & Winter seasonal page backdrops. The winter scoreboard sits behind the
+   postseason (whose header shows the postseason crowd) and the end-of-season screens. */
 :root:not([data-theme='light'])[data-scene='night'] .page-shell {
   background-image:
     radial-gradient(ellipse 80% 45% at 50% 0%, rgb(255 190 95 / 10%), transparent 68%),
@@ -57,7 +61,7 @@
   background-image:
     radial-gradient(ellipse 80% 45% at 50% 0%, rgb(255 167 51 / 12%), transparent 70%),
     linear-gradient(180deg, rgb(7 12 9 / 68%) 0%, var(--color-bg) 440px),
-    url('../assets/postseason-night.webp');
+    url('../assets/scoreboard-night.webp');
   background-position:
     center top,
     center top,
@@ -289,6 +293,7 @@
    (teamTextColor mixes with --color-text) stay readable over the dark photo. */
 .postseason-header,
 .postseason-champion,
+.offseason-hero,
 .draft-hero {
   --color-bg: #070c09;
   --color-surface: #142019;
@@ -298,15 +303,20 @@
   --color-border-strong: #4d6c56;
   --color-text: #f4f7f1;
   --color-text-muted: #a2b6a8;
-  --color-text-faint: #76907c;
+  --color-text-faint: #8ca692;
   --color-accent: #4fb0ff;
+  --color-accent-soft: #123049;
+  --color-success: #6ad98a;
+  --color-leader: #ffa733;
 
   color: var(--color-text);
 }
 
 .postseason-header {
   position: relative;
-  overflow: hidden;
+  /* Visible, so the メニュー dropdown can open past the panel's edge; the border radius
+     still clips the background art. */
+  overflow: visible;
   padding: clamp(20px, 3vw, 30px) clamp(20px, 3.2vw, 32px);
   border: 1px solid rgb(255 186 82 / 34%);
   border-radius: var(--radius-lg);
@@ -333,6 +343,53 @@
 .postseason-header__lead {
   color: rgb(238 244 238 / 88%);
   text-shadow: 0 1px 6px rgb(0 0 0 / 75%);
+}
+
+/* Offseason hero (OffseasonScreen; layout and step tracker in offseason.css): the quiet
+   winter scoreboard, framed like the postseason header. */
+.offseason-hero {
+  position: relative;
+  overflow: visible;
+  padding: clamp(18px, 2.8vw, 28px) clamp(18px, 3vw, 30px);
+  border: 1px solid rgb(255 186 82 / 34%);
+  border-radius: var(--radius-lg);
+  background-image:
+    linear-gradient(96deg, rgb(6 11 9 / 92%) 0%, rgb(6 11 9 / 72%) 55%, rgb(6 11 9 / 48%) 100%),
+    url('../assets/scoreboard-night.webp');
+  background-position:
+    center,
+    center 38%;
+  background-size: cover, cover;
+  box-shadow:
+    inset 0 1px 0 rgb(255 224 166 / 24%),
+    var(--fx-hero-shadow),
+    var(--fx-gold-glow);
+}
+
+.offseason-hero__title {
+  color: #fff6e3;
+  text-shadow:
+    0 2px 14px rgb(0 0 0 / 80%),
+    0 0 22px rgb(255 167 51 / 38%);
+}
+
+.offseason-hero__lead {
+  color: rgb(238 244 238 / 88%);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 75%);
+}
+
+/* The メニュー dropdown sits on the photo in these heroes: give its button a frame. */
+.postseason-header .season-menu summary,
+.offseason-hero .season-menu summary {
+  border-color: rgb(255 186 82 / 40%);
+  background: rgb(6 11 9 / 72%);
+}
+
+/* The hero already shows the scoreboard, so the page behind it keeps only the glow. */
+:root:not([data-theme='light'])[data-scene='winter'] .page-shell:has(.offseason-hero) {
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% 0%, rgb(255 167 51 / 10%), transparent 70%),
+    linear-gradient(180deg, #0c1511 0%, var(--color-bg) 440px);
 }
 
 .postseason-champion {
@@ -451,4 +508,19 @@
   .ui-button:active:not(:disabled) {
     transform: none;
   }
+}
+
+/* 演出を控えめに in the settings: the same guards as the OS reduced-motion setting. */
+:root[data-effects='reduced'] .title-screen .stadium-backdrop,
+:root[data-effects='reduced'] .title-board::after,
+:root[data-effects='reduced'] .live__banner {
+  animation: none;
+}
+
+:root[data-effects='reduced'] .title-slot:hover,
+:root[data-effects='reduced'] .ui-button:hover:not(:disabled),
+:root[data-effects='reduced'] .ui-button:active:not(:disabled),
+:root[data-effects='reduced'] .team-choice:hover,
+:root[data-effects='reduced'] .team-choice:focus-within {
+  transform: none;
 }

@@ -266,14 +266,13 @@ function MetricRows({ metrics, players }: { metrics: CompareMetric[]; players: P
         const maximum = available.length ? Math.max(...available) : null;
         return (
           <tr key={metric.id}>
-            <th scope="row" style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
+            <th scope="row" className="compare-table__label">
               {metric.label}
             </th>
             {values.map((value, index) => (
               <td
                 key={players[index]?.id ?? `${metric.id}-${index}`}
-                className={value !== null && value === maximum ? 'metric-highlight' : undefined}
-                style={{ textAlign: 'center', whiteSpace: 'nowrap', fontWeight: 800 }}
+                className={`compare-table__value${value !== null && value === maximum ? ' metric-highlight' : ''}`}
               >
                 {value === null ? '-' : metric.format(value)}
               </td>
@@ -358,28 +357,20 @@ export function PlayerCompareModal({
           ) : (
             <>
               {radarSeries.length > 0 && (
-                <Card
-                  className="detail-card"
-                  style={{ marginBottom: 12 }}
-                  ariaLabel="能力比較レーダー"
-                >
+                <Card className="detail-card compare-radar" ariaLabel="能力比較レーダー">
                   <SectionTitle>能力の比較</SectionTitle>
                   <AbilityRadarChart series={radarSeries} />
                 </Card>
               )}
               <div className="table-scroll">
-                <table className="data-table" aria-label="選手能力と今季成績の比較">
+                <table className="data-table compare-table" aria-label="選手能力と今季成績の比較">
                   <thead>
                     <tr>
-                      <th scope="col" style={{ textAlign: 'left' }}>
+                      <th scope="col" className="compare-table__label">
                         項目
                       </th>
                       {players.map((player) => (
-                        <th
-                          scope="col"
-                          key={player.id}
-                          style={{ minWidth: 150, textAlign: 'center' }}
-                        >
+                        <th scope="col" key={player.id} className="compare-table__player">
                           <button
                             type="button"
                             className="roster-player-button"
@@ -388,9 +379,7 @@ export function PlayerCompareModal({
                           >
                             {player.name}
                           </button>
-                          <div
-                            style={{ marginTop: 4, color: 'var(--color-text-muted)', fontSize: 11 }}
-                          >
+                          <div className="compare-table__role">
                             {player.isP ? player.role : (player._assignedPos ?? player.pos)}
                           </div>
                         </th>
@@ -399,10 +388,7 @@ export function PlayerCompareModal({
                   </thead>
                   <tbody>
                     <tr>
-                      <th
-                        colSpan={players.length + 1}
-                        style={{ textAlign: 'left', color: 'var(--color-accent)' }}
-                      >
+                      <th colSpan={players.length + 1} className="compare-table__section">
                         <SectionTitle>基本情報</SectionTitle>
                       </th>
                     </tr>
@@ -410,10 +396,7 @@ export function PlayerCompareModal({
                     {hasBatter && (
                       <>
                         <tr>
-                          <th
-                            colSpan={players.length + 1}
-                            style={{ textAlign: 'left', color: 'var(--color-accent)' }}
-                          >
+                          <th colSpan={players.length + 1} className="compare-table__section">
                             <SectionTitle>打者能力</SectionTitle>
                           </th>
                         </tr>
@@ -423,10 +406,7 @@ export function PlayerCompareModal({
                     {hasPitcher && (
                       <>
                         <tr>
-                          <th
-                            colSpan={players.length + 1}
-                            style={{ textAlign: 'left', color: 'var(--color-accent)' }}
-                          >
+                          <th colSpan={players.length + 1} className="compare-table__section">
                             <SectionTitle>投手能力</SectionTitle>
                           </th>
                         </tr>
@@ -434,10 +414,7 @@ export function PlayerCompareModal({
                       </>
                     )}
                     <tr>
-                      <th
-                        colSpan={players.length + 1}
-                        style={{ textAlign: 'left', color: 'var(--color-accent)' }}
-                      >
+                      <th colSpan={players.length + 1} className="compare-table__section">
                         <SectionTitle>今季成績</SectionTitle>
                       </th>
                     </tr>

@@ -327,7 +327,7 @@ function LineupEditor({
         >
           <div>
             <SectionTitle>オーダー編集</SectionTitle>
-            <div style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
+            <div style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)' }}>
               守備位置はタップまたはグリップのドラッグ、打順はドラッグまたは矢印、ベンチ選手はタップしてから配置先をタップで変更します。
             </div>
           </div>

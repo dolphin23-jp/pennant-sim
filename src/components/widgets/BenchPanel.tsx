@@ -39,7 +39,9 @@ export function BenchPanel({
   return (
     <Card ariaLabel="ベンチの野手一覧">
       <SectionTitle>控え</SectionTitle>
-      <div style={{ color: 'var(--color-text-muted)', fontSize: 12, marginBottom: 10 }}>
+      <div
+        style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 10 }}
+      >
         選手をタップしてから守備位置をタップすると入れ替えます。もう一度タップすると解除します。
       </div>
       {players.length > 0 && (
@@ -95,10 +97,22 @@ export function BenchPanel({
                   >
                     {player.name}
                   </button>
-                  <div style={{ marginTop: 3, color: 'var(--color-text-muted)', fontSize: 10 }}>
+                  <div
+                    style={{
+                      marginTop: 3,
+                      color: 'var(--color-text-muted)',
+                      fontSize: 'var(--text-2xs)',
+                    }}
+                  >
                     {player.pos ?? '-'} / {breakdown.base} → <strong>{breakdown.total}</strong>
                   </div>
-                  <div style={{ marginTop: 2, color: 'var(--color-text-muted)', fontSize: 10 }}>
+                  <div
+                    style={{
+                      marginTop: 2,
+                      color: 'var(--color-text-muted)',
+                      fontSize: 'var(--text-2xs)',
+                    }}
+                  >
                     <BatterStatLine player={player} accumulated={accumulated} />
                   </div>
                   <div style={{ marginTop: 3 }}>
@@ -126,7 +140,7 @@ export function BenchPanel({
                         ? 'var(--color-accent)'
                         : 'var(--color-text-muted)',
                     background: 'var(--color-surface)',
-                    fontSize: 11,
+                    fontSize: 'var(--text-xs)',
                     fontWeight: 900,
                     cursor: injured ? 'not-allowed' : 'pointer',
                   }}

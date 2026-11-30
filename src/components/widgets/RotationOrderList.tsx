@@ -43,7 +43,7 @@ export function RotationOrderList({
         }}
       >
         <SectionTitle>先発ローテーション</SectionTitle>
-        <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
+        <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)' }}>
           <strong style={{ fontFamily: 'var(--font-display)', color: 'var(--color-text)' }}>
             {pitchers.length}
           </strong>
@@ -92,7 +92,7 @@ export function RotationOrderList({
                     color: 'var(--color-accent)',
                     background: 'var(--color-accent-soft)',
                     fontFamily: 'var(--font-display)',
-                    fontSize: 16,
+                    fontSize: 'var(--text-lg)',
                   }}
                 >
                   {index + 1}
@@ -123,7 +123,7 @@ export function RotationOrderList({
                     background: 'var(--color-surface-muted)',
                     cursor: dragging ? 'grabbing' : 'grab',
                     touchAction: 'none',
-                    fontSize: 18,
+                    fontSize: 'var(--text-xl)',
                   }}
                 >
                   ⠿
@@ -138,7 +138,13 @@ export function RotationOrderList({
                   >
                     {pitcher.name}
                   </button>
-                  <div style={{ marginTop: 3, color: 'var(--color-text-muted)', fontSize: 11 }}>
+                  <div
+                    style={{
+                      marginTop: 3,
+                      color: 'var(--color-text-muted)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                  >
                     OVR {calcOVR(pitcher)} / スタミナ {Math.round(pitcher.p.stam)}
                     {pitcher.activeRoster === false && (
                       <span
@@ -149,7 +155,7 @@ export function RotationOrderList({
                           borderRadius: 4,
                           color: 'var(--color-warning)',
                           background: 'color-mix(in srgb, var(--color-warning) 20%, transparent)',
-                          fontSize: 9,
+                          fontSize: 'var(--text-2xs)',
                           fontWeight: 900,
                         }}
                       >
@@ -202,7 +208,7 @@ export function RotationOrderList({
           })}
         </ol>
       )}
-      <div style={{ marginTop: 9, color: 'var(--color-text-faint)', fontSize: 11 }}>
+      <div style={{ marginTop: 9, color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
         グリップを別の投手へドラッグするか、矢印で登板順を変更できます。故障時は自動選出へフォールバックします。
       </div>
     </Card>

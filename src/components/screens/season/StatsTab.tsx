@@ -31,8 +31,8 @@ export function StatsTab() {
   ) as Record<TeamKey, number>;
 
   return (
-    <>
-      <Card style={{ marginBottom: 12 }} ariaLabel="成績の表示範囲">
+    <div className="stack">
+      <Card ariaLabel="成績の表示範囲">
         <SectionTitle>表示範囲</SectionTitle>
         <SegmentedControl<StatsScope>
           ariaLabel="成績を表示する範囲"
@@ -50,8 +50,9 @@ export function StatsTab() {
         careerStats={scope === 'team' ? game.careerAccumulated : game.leagueCareerAccumulated}
         yearlyStats={game.yearlyStats}
         gamesByTeam={gamesByTeam}
+        playerTeam={scope === 'league' ? game.playerTeam : null}
         onSelect={game.selectPlayer}
       />
-    </>
+    </div>
   );
 }

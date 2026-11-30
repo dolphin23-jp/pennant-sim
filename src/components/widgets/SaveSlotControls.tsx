@@ -157,24 +157,14 @@ export function SaveSlotControls({
   };
 
   return (
-    <div
-      aria-label="セーブスロット操作"
-      style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
-    >
-      <label style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
+    <div aria-label="セーブスロット操作" className="save-slot-controls">
+      <label className="ui-field ui-field--inline">
         セーブ枠
         <select
           aria-label="使用するセーブスロット"
+          className="ui-select"
           value={selectedSlot}
           onChange={(event) => void handleSlotChange(Number(event.target.value) as SaveSlot)}
-          style={{
-            marginLeft: 6,
-            background: 'var(--color-bg-soft)',
-            color: 'var(--color-text)',
-            border: '1px solid var(--color-border)',
-            borderRadius: 7,
-            padding: '8px 10px',
-          }}
         >
           {SAVE_SLOTS.map((slot) => {
             const summary = summaries.find((candidate) => candidate.slot === slot),
@@ -183,7 +173,8 @@ export function SaveSlotControls({
               <option key={slot} value={slot}>
                 スロット{slot} —{' '}
                 {summary?.exists ? `${team ?? '未選択'} ${summary.year ?? '-'}年` : '空き'}
-                {slot === activeSlot ? '（読込中）' : ''}
+                {/* The slot the game autosaves to (and resumes from), not a load in progress. */}
+                {slot === activeSlot ? '（使用中）' : ''}
               </option>
             );
           })}

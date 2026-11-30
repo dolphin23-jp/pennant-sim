@@ -132,7 +132,9 @@ function HeadToHeadLeagueTable({
   return (
     <Card ariaLabel={`${title}星取表`}>
       <SectionTitle>{title} 星取表</SectionTitle>
-      <div style={{ color: 'var(--color-text-faint)', fontSize: 11, marginBottom: 6 }}>
+      <div
+        style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)', marginBottom: 6 }}
+      >
         対戦相手ごとの勝-敗-分
       </div>
       <div className="table-scroll">

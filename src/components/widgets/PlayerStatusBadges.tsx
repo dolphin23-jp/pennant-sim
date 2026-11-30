@@ -103,15 +103,20 @@ export function getPlayerStatuses(player: Player): PlayerStatus[] {
 export function PlayerStatusBadges({
   player,
   compact = false,
+  iconsOnly = false,
 }: {
   player: Player;
   compact?: boolean;
+  /** Icons with the label in the tooltip, for one-line rows in dense stats tables. */
+  iconsOnly?: boolean;
 }) {
   const statuses = getPlayerStatuses(player);
   if (!statuses.length) return null;
+  const variant = iconsOnly ? ' status-badges--icons' : compact ? ' status-badges--compact' : '';
   return (
     <span
-      className={`status-badges${compact ? ' status-badges--compact' : ''}`}
+      className={`status-badges${variant}`}
+      role="img"
       aria-label={statuses.map((status) => `${status.label}: ${status.detail}`).join('、')}
     >
       {statuses.map((status) => {
@@ -120,10 +125,10 @@ export function PlayerStatusBadges({
           <span
             className={`status-badge status-badge--${status.tone}`}
             key={status.tone}
-            title={status.detail}
+            title={`${status.label}（${status.detail}）`}
           >
-            <Icon size={11} />
-            {status.label}
+            <Icon size={iconsOnly ? 13 : 11} />
+            {!iconsOnly && status.label}
           </span>
         );
       })}

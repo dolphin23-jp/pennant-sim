@@ -5,6 +5,7 @@ import { deriveTeamForm, leagueRace, magicLit } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
+import { HeaderMenu } from './HeaderMenu';
 
 /**
  * The season screen's header as a ballpark scoreboard: the club and season on the left,
@@ -15,6 +16,7 @@ export function SeasonScoreboard() {
   const game = useGameState();
   const [saveStatus, setSaveStatus] = useState('');
   const openSettings = useOpenSettings();
+
   if (!game.teams || !game.playerTeam) return null;
   const team = TINFO[game.playerTeam];
   const record = game.standings[game.playerTeam];
@@ -89,20 +91,13 @@ export function SeasonScoreboard() {
         >
           保存
         </Button>
-        <details className="season-menu">
-          <summary aria-label="その他のメニュー">メニュー</summary>
-          <div className="season-menu__panel">
-            <Button
-              onClick={openSettings}
-              color="var(--color-surface-muted)"
-              ariaLabel="設定を開く"
-            >
-              設定
-            </Button>
-            <NewGameButton onStartNewGame={game.startNewGame} />
-            <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
-          </div>
-        </details>
+        <HeaderMenu>
+          <Button onClick={openSettings} color="var(--color-surface-muted)" ariaLabel="設定を開く">
+            設定
+          </Button>
+          <NewGameButton onStartNewGame={game.startNewGame} />
+          <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+        </HeaderMenu>
       </div>
     </header>
   );

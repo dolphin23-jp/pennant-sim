@@ -32,7 +32,7 @@ export function Linescore({
         <table className="linescore__table" aria-label="イニング別得点">
           <thead>
             <tr>
-              <th scope="col" style={{ textAlign: 'left' }}>
+              <th scope="col" className="linescore__team-head">
                 Team
               </th>
               {innings.map((_, index) => (
@@ -55,9 +55,7 @@ export function Linescore({
           </thead>
           <tbody>
             <tr>
-              <th scope="row" style={{ textAlign: 'left' }}>
-                {awayAbbreviation}
-              </th>
+              <th scope="row">{awayAbbreviation}</th>
               {innings.map((inning, index) => (
                 <td key={index}>{inning.away ?? 'X'}</td>
               ))}
@@ -66,9 +64,7 @@ export function Linescore({
               {showErrors && <td className="linescore__totals">{awayErrors}</td>}
             </tr>
             <tr>
-              <th scope="row" style={{ textAlign: 'left' }}>
-                {homeAbbreviation}
-              </th>
+              <th scope="row">{homeAbbreviation}</th>
               {innings.map((inning, index) => (
                 <td key={index}>{inning.home ?? 'X'}</td>
               ))}

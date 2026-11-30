@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import type { ScheduleGame, TeamKey } from '../../engine';
@@ -116,14 +116,45 @@ export function GameControlBar() {
     return () => window.clearTimeout(timer);
   }, [flash]);
 
+  // Publish the bar's height (result flash included) as --game-bar-h, so other bars fixed
+  // to the bottom of the screen, such as the roster compare bar, can sit above it.
+  const barObserver = useRef<ResizeObserver | null>(null);
+  const barRef = useCallback((element: HTMLDivElement | null) => {
+    barObserver.current?.disconnect();
+    barObserver.current = null;
+    const root = document.documentElement;
+    if (!element) {
+      root.style.removeProperty('--game-bar-h');
+      return;
+    }
+    const update = () =>
+      root.style.setProperty(
+        '--game-bar-h',
+        `${Math.ceil(element.getBoundingClientRect().height)}px`,
+      );
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    barObserver.current = new ResizeObserver(update);
+    barObserver.current.observe(element);
+  }, []);
+
   if (!team || !game.teams) return null;
   const nextGame = game.season.schedule.find(
     (scheduled) => !scheduled.played && (scheduled.homeKey === team || scheduled.awayKey === team),
   );
   const teamColor = TINFO[team].c;
+  const matchup = nextGame
+    ? nextGame.homeKey === team
+      ? `vs ${TINFO[nextGame.awayKey].ab}`
+      : `@ ${TINFO[nextGame.homeKey].ab}`
+    : '';
 
   return (
-    <div className="game-bar" style={{ '--game-bar-color': teamColor } as CSSProperties}>
+    <div
+      className="game-bar"
+      ref={barRef}
+      style={{ '--game-bar-color': teamColor } as CSSProperties}
+    >
       {flash && (
         <div
           key={flash.key}
@@ -169,13 +200,10 @@ export function GameControlBar() {
       <nav className="game-bar__inner" aria-label="試合進行">
         {nextGame ? (
           <>
-            <div className="game-bar__next">
+            <div className="game-bar__next game-bar__next--upcoming">
               <span className="game-bar__label">次の試合</span>
               <span className="game-bar__matchup">
-                {nextGame.date.slice(5).replace('-', '/')}{' '}
-                {nextGame.homeKey === team
-                  ? `vs ${TINFO[nextGame.awayKey].ab}`
-                  : `@ ${TINFO[nextGame.homeKey].ab}`}
+                {nextGame.date.slice(5).replace('-', '/')} {matchup}
               </span>
             </div>
             <div className="game-bar__actions">
@@ -191,6 +219,10 @@ export function GameControlBar() {
                 className="game-bar__primary"
               >
                 次の試合
+                {/* Phones hide the matchup block above and show the opponent here. */}
+                <span className="game-bar__primary-matchup" aria-hidden="true">
+                  {matchup}
+                </span>
               </Button>
               <Button
                 onClick={() => run(() => game.skip('week'))}
@@ -223,7 +255,7 @@ export function GameControlBar() {
             <div className="game-bar__next">
               <span className="game-bar__label">レギュラーシーズン終了</span>
             </div>
-            <div className="game-bar__actions">
+            <div className="game-bar__actions game-bar__actions--single">
               <Button
                 onClick={() => game.setScreen('postseason')}
                 disabled={busy}

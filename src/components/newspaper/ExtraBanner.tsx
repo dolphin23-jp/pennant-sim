@@ -75,7 +75,7 @@ export function ExtraBanner() {
   const key = `${game.worldId}:${article.id}`;
   const stamp = article.kind === 'achievement' ? '特報' : '号外';
   return (
-    <div style={{ display: 'flex', gap: 4 }}>
+    <div className="extra-banner-row">
       <button
         type="button"
         className="extra-banner"

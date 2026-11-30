@@ -1,0 +1,251 @@
+/* OffseasonScreen: the hero (art in graphics-upgrade.css), the step tracker, and the
+   growth and retirement steps. */
+
+.offseason-banner {
+  margin-bottom: 12px;
+}
+
+.offseason-banner:empty {
+  display: none;
+}
+
+.offseason-hero {
+  margin-bottom: 16px;
+}
+
+/* The メニュー stays at the top right (its dropdown opens leftward from there), and the
+   title and lead wrap beside it. */
+.offseason-hero__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.offseason-hero__top > :first-child {
+  min-width: 0;
+}
+
+.offseason-hero__top > .season-menu {
+  flex: none;
+}
+
+.offseason-hero__title {
+  margin: 0;
+  font-size: clamp(1.25rem, 3.4vw + 0.4rem, 2rem);
+}
+
+.offseason-hero__lead {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* Step tracker: done steps carry a check, the current one the leader tick. */
+.offseason-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offseason-stepper__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.offseason-stepper__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-faint);
+  background: rgb(7 12 9 / 45%);
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.offseason-stepper__step--done {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.offseason-stepper__step--current {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.offseason-stepper__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--color-border-strong);
+}
+
+.offseason-stepper__step--current .offseason-stepper__dot {
+  background: var(--color-leader);
+  box-shadow: 0 0 5px 1px color-mix(in srgb, var(--color-leader) 55%, transparent);
+}
+
+.offseason-stepper__arrow {
+  color: var(--color-border-strong);
+  font-size: var(--text-2xs);
+}
+
+/* On the draft step the draft header becomes a sub-hero under the offseason hero. */
+.offseason-hero ~ .draft-screen .draft-hero {
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+}
+
+.offseason-hero ~ .draft-screen .draft-hero__title {
+  font-size: var(--text-xl);
+}
+
+/* Step contents */
+.offseason-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.offseason-step__note {
+  margin: 0 0 8px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.offseason-step__nav {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.offseason-step__nav--split {
+  justify-content: space-between;
+}
+
+.offseason-notices {
+  display: grid;
+  gap: 7px;
+}
+
+.offseason-notice {
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-success);
+  border-radius: 9px;
+  background: var(--color-surface-raised);
+}
+
+.offseason-notice--warn {
+  border-left-color: var(--color-warning);
+}
+
+.offseason-notice--awakening {
+  border-left-color: var(--color-growth);
+  background: color-mix(in srgb, var(--color-growth) 8%, var(--color-surface-raised));
+}
+
+.offseason-notice__body {
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.offseason-retire-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.offseason-retire-row__name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* TradeScreen: offers from other clubs. */
+.trade-offer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.trade-offer__from {
+  font-size: var(--text-sm);
+  font-weight: 900;
+}
+
+.trade-offer__diff {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.trade-offer__diff--loss {
+  color: var(--color-danger);
+}
+
+.trade-offer__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.trade-offer__cash {
+  margin-bottom: 10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.trade-side {
+  --trade-side-color: var(--color-danger);
+
+  padding: 10px;
+  border: 1px solid var(--trade-side-color);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--trade-side-color) 10%, var(--color-surface-raised));
+}
+
+.trade-side--receive {
+  --trade-side-color: var(--color-success);
+}
+
+.trade-side__label {
+  color: color-mix(in srgb, var(--trade-side-color) 80%, var(--color-text));
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.trade-side__players {
+  display: grid;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.trade-side__name {
+  font-weight: 900;
+}
+
+.trade-side__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}

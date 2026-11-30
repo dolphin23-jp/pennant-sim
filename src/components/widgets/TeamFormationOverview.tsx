@@ -56,87 +56,37 @@ function FormationRow({
   onSelectPlayer(player: Player): void;
 }) {
   return (
-    <li
-      style={{
-        display: 'grid',
-        gridTemplateColumns: '30px minmax(0,1fr) auto',
-        alignItems: 'center',
-        gap: 8,
-        minHeight: 72,
-        padding: '8px 9px',
-        border: '1px solid var(--color-border)',
-        borderRadius: 9,
-        background: 'var(--color-surface-raised)',
-      }}
-    >
-      <strong
-        aria-hidden="true"
-        style={{
-          display: 'grid',
-          width: 28,
-          height: 28,
-          placeItems: 'center',
-          borderRadius: 999,
-          color: 'var(--color-accent)',
-          background: 'var(--color-accent-soft)',
-          fontFamily: 'var(--font-display)',
-          fontSize: 13,
-        }}
-      >
+    <li className="formation-row">
+      <strong aria-hidden="true" className="formation-row__index">
         {index + 1}
       </strong>
-      <div style={{ minWidth: 0 }}>
+      <div className="formation-row__main">
         <button
           type="button"
-          className="roster-player-button"
+          className="roster-player-button formation-row__name"
           aria-label={`${player.name}の詳細を表示${player.activeRoster === false ? '、二軍登録中' : ''}`}
           onClick={() => onSelectPlayer(player)}
-          style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
         >
           {player.name}
         </button>
-        <div style={{ marginTop: 2, color: 'var(--color-text-muted)', fontSize: 11 }}>
+        <div className="formation-row__sub">
           {subLabel} / {player.age}歳
           {player.activeRoster === false && (
-            <span
-              title="二軍に登録されています"
-              style={{
-                marginLeft: 5,
-                padding: '1px 4px',
-                borderRadius: 4,
-                color: 'var(--color-warning)',
-                background: 'color-mix(in srgb, var(--color-warning) 20%, transparent)',
-                fontSize: 9,
-                fontWeight: 900,
-              }}
-            >
+            <span title="二軍に登録されています" className="formation-row__farm">
               二軍
             </span>
           )}
         </div>
-        <div style={{ marginTop: 3, color: 'var(--color-text)', fontSize: 11, fontWeight: 700 }}>
-          {seasonStatLine(player, statsSource)}
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            gap: 8,
-            marginTop: 3,
-            color: 'var(--color-text-faint)',
-            fontSize: 10,
-            flexWrap: 'wrap',
-          }}
-        >
+        <div className="formation-row__stats">{seasonStatLine(player, statsSource)}</div>
+        <div className="formation-row__status">
           <span>{conditionLabel(player)}</span>
           <span>{workloadLabel(player)}</span>
           <PlayerStatusBadges player={player} compact />
         </div>
       </div>
-      <div style={{ textAlign: 'right' }}>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 9, fontWeight: 800 }}>OVR</div>
-        <strong style={{ fontFamily: 'var(--font-display)', fontSize: 16 }}>
-          {calcOVR(player)}
-        </strong>
+      <div className="formation-row__ovr">
+        <div className="formation-row__ovr-label">OVR</div>
+        <strong className="formation-row__ovr-value">{calcOVR(player)}</strong>
       </div>
     </li>
   );
@@ -163,7 +113,7 @@ function FormationList({
       {!rows.length ? (
         <EmptyState>{emptyText}</EmptyState>
       ) : (
-        <ol style={{ display: 'grid', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
+        <ol className="formation-list">
           {rows.map(({ player, subLabel }, index) => (
             <FormationRow
               key={player.id}
@@ -201,14 +151,7 @@ export function TeamFormationOverview({
   ];
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,340px),1fr))',
-        gap: 12,
-        alignItems: 'start',
-      }}
-    >
+    <div className="formation-overview">
       <FormationList
         title="打順"
         ariaLabel="現在の打順"

@@ -133,14 +133,14 @@ export function CareerRetrospective({ player }: { player: Player }) {
         {retrospective.retired ? 'Career Retrospective' : 'Career Story So Far'}
       </SectionTitle>
       <div style={{ display: 'grid', gap: 8 }}>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
+        <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
           {rendered.publishedAt} / as of {rendered.asOfDate}
         </div>
-        <h2 style={{ margin: 0, fontSize: 18 }}>{rendered.headline}</h2>
+        <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{rendered.headline}</h2>
         {rendered.dek && (
           <div style={{ color: 'var(--color-text-muted)', fontWeight: 700 }}>{rendered.dek}</div>
         )}
-        <div style={{ display: 'grid', gap: 7, fontSize: 13, lineHeight: 1.8 }}>
+        <div style={{ display: 'grid', gap: 7, fontSize: 'var(--text-md)', lineHeight: 1.8 }}>
           {rendered.segments.map((segment, index) => (
             <p
               key={`${rendered.id}:${index}`}
@@ -158,12 +158,12 @@ export function CareerRetrospective({ player }: { player: Player }) {
             </p>
           ))}
         </div>
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 10 }}>
+        <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-2xs)' }}>
           pre-pro history → frozen draft evaluation → career facts → retrospective analysis
         </div>
         {connection.enabled && (
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span role="status" style={{ fontSize: 11 }}>
+            <span role="status" style={{ fontSize: 'var(--text-xs)' }}>
               {busy ? 'キャリア回顧を準備中…' : status}
             </span>
             <Button
@@ -187,7 +187,7 @@ export function CareerRetrospective({ player }: { player: Player }) {
           </div>
         )}
         {!connection.enabled && (
-          <div style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
+          <div style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
             AI記事が無効のため、保存された事実から作った標準キャリア回顧を表示しています。
           </div>
         )}

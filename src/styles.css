@@ -11,7 +11,8 @@
   --color-border-strong: #4d6c56;
   --color-text: #f4f7f1;
   --color-text-muted: #a2b6a8;
-  --color-text-faint: #76907c;
+  /* 5.5:1 on --color-surface-raised: faint labels are often the smallest text. */
+  --color-text-faint: #8ca692;
   --color-accent: #4fb0ff;
   --color-accent-soft: #123049;
   --color-success: #6ad98a;
@@ -52,8 +53,9 @@
   --space-5: 20px;
   --space-6: 24px;
   /* Type scale. Small steps on purpose: the screens are dense tables and cards, and the
-     steps below 14px carry most of the text. Components use these, not raw px values. */
-  --text-2xs: 10px;
+     steps below 14px carry most of the text. Components use these, not raw px values.
+     11px is the floor for running text; desktops step the small sizes up (below). */
+  --text-2xs: 11px;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -90,7 +92,8 @@
   --color-text: #16241a;
   --color-text-muted: #4c6350;
   --color-text-faint: #557059;
-  --color-accent: #0b6fb0;
+  /* 5.3:1 on --color-accent-soft (selected tabs, own-team rows), 6.4:1 on white. */
+  --color-accent: #0a63a0;
   --color-accent-soft: #dcecf6;
   --color-success: #157a48;
   --color-warning: #9a5d00;
@@ -114,6 +117,15 @@
   --field-chalk-strong: rgb(255 255 255 / 80%);
 }
 
+/* Desktops sit further from the eye than phones: the small steps go up one pixel so the
+   dense tables stay readable at 1280px and wider. */
+@media (min-width: 1024px) {
+  :root {
+    --text-xs: 12px;
+    --text-sm: 13px;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -131,6 +143,11 @@ a,
 select,
 input {
   font: inherit;
+}
+
+/* The browser's `smaller` would drop under the 11px floor inside small text. */
+small {
+  font-size: max(var(--text-2xs), 0.8em);
 }
 
 button:focus-visible,
@@ -205,12 +222,22 @@ input:focus-visible,
   margin: 0 auto;
 }
 
+/* Every card gets the soft finish (sheen and shadow tokens in graphics-upgrade.css). It is
+   set here, on the base rule, so a screen's own card background still wins over it. */
 .card {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+  background-image: var(--fx-sheen, none);
+  box-shadow: var(--fx-card-shadow-soft, inset 0 1px 0 rgb(255 255 255 / 4%));
+}
+
+/* Cards inside cards and inside dialogs stay flat: depth only at the top level. */
+.card .card,
+.player-modal .card {
+  background-image: none;
+  box-shadow: var(--fx-rim-light, none);
 }
 
 .section-title {
@@ -241,7 +268,8 @@ input:focus-visible,
   padding: 8px 14px;
   border: 0;
   border-radius: 8px;
-  color: #fff;
+  /* <Button> sets both properties from its color prop (ui.tsx). */
+  color: var(--button-text, #fff);
   background: var(--button-color, var(--color-accent));
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 16%),
@@ -255,9 +283,14 @@ input:focus-visible,
   transform: translateY(1px);
 }
 
+/* Unavailable, but still legible: flat, with a dashed rim instead of the raised look.
+   The outline draws inside the box, so the size matches the enabled button. */
 .ui-button:disabled {
   color: var(--color-text-faint);
   background: var(--color-surface-muted);
+  box-shadow: none;
+  outline: 1px dashed var(--color-border-strong);
+  outline-offset: -1px;
   cursor: not-allowed;
 }
 
@@ -290,6 +323,100 @@ input:focus-visible,
   font-size: 0.78rem;
 }
 
+/* PageIntro (ui.tsx): a heading panel for text that would otherwise sit on the photo. */
+.page-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface) 86%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.page-intro__text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.page-intro .section-title {
+  margin-bottom: 4px;
+}
+
+.page-intro__lead {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.page-intro__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-intro > :not(.page-intro__text, .page-intro__actions) {
+  flex: 1 1 100%;
+}
+
+/* A <details> whose summary reads as a quiet button (settings that are rarely opened). */
+.disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-muted);
+  background: var(--color-surface-raised);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary::before {
+  content: '▸';
+  transition: transform 120ms ease;
+}
+
+.disclosure[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.stat-chip {
+  min-width: 76px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+  text-align: center;
+}
+
+.stat-chip__label {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.stat-chip__value {
+  margin-top: 2px;
+  color: var(--stat-chip-tone, var(--color-text));
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
 /* Lamp figure: the one loud signature. A digit lit inside a recessed
    scoreboard panel. Reserved for a small number of headline stats per
    screen — everywhere else, numbers stay plain tabular-nums text. */
@@ -307,9 +434,9 @@ input:focus-visible,
 }
 
 .lamp-figure__label {
-  color: var(--color-text-faint);
+  color: var(--lamp-text-muted);
   font-family: var(--font-display);
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -355,33 +482,221 @@ input:focus-visible,
   cursor: pointer;
 }
 
+/* Outside the season screen the settings button is fixed over the top-right corner.
+   Headers that start there leave room for it: --settings-fab-reserve is the width the
+   button covers past a header's right edge (0 once the centered page leaves a margin). */
+:root {
+  --settings-fab-reserve: 36px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --settings-fab-reserve: 40px;
+  }
+}
+
+@media (min-width: 1300px) {
+  :root {
+    --settings-fab-reserve: 0px;
+  }
+}
+
+:root:has(.settings-button) .team-select__header,
+:root:has(.settings-button) .extra-banner-row {
+  padding-right: var(--settings-fab-reserve);
+}
+
+/* These scene panels have their own padding (graphics-upgrade.css). */
+:root:has(.settings-button) .postseason-header,
+:root:has(.settings-button) .offseason-hero,
+:root:has(.settings-button) .draft-hero {
+  padding-right: max(clamp(18px, 3vw, 30px), var(--settings-fab-reserve));
+}
+
 .settings-sheet__section + .settings-sheet__section {
   margin-top: 16px;
 }
 
+/* Label and description on the left, the control always in one right-hand column
+   however long the description runs. */
 .settings-sheet__row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  column-gap: 16px;
 }
 
 .settings-sheet__row + .settings-sheet__row {
-  margin-top: 10px;
+  margin-top: 12px;
+}
+
+.settings-sheet__label {
+  font-weight: 700;
 }
 
 .settings-sheet__description {
   margin-top: 2px;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
+  line-height: 1.55;
 }
 
-.settings-sheet__checkbox {
+.settings-sheet__lead {
+  margin-bottom: 8px;
+}
+
+.save-slot-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-sheet__checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 0 12px;
+}
+
+/* On/off switch (ui.tsx Switch): a pill with a sliding thumb plus the state as text, so
+   the state never relies on color alone. */
+.ui-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 2px;
+  border: 0;
+  color: var(--color-text-muted);
+  background: transparent;
+  font-size: var(--text-sm);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ui-switch__track {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 26px;
+  flex: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.ui-switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  transition: transform 140ms ease;
+}
+
+.ui-switch[aria-checked='true'] {
+  color: var(--color-accent);
+}
+
+.ui-switch[aria-checked='true'] .ui-switch__track {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.ui-switch[aria-checked='true'] .ui-switch__thumb {
+  background: var(--color-bg);
+  transform: translateX(18px);
+}
+
+.ui-switch__text {
+  min-width: 2em;
+  text-align: left;
+}
+
+/* Shared form controls. The older per-screen select classes and the selects of screens
+   that keep their own markup share the same look and the 40px touch height. */
+.ui-select,
+.roster-filters__select,
+.mobile-table-sort select,
+.history-franchise__team-select select,
+.year-review__year-picker select {
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 30px 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  color: var(--color-text);
+  background-color: var(--color-bg-soft);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+    linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+  font-weight: 700;
+  appearance: none;
+  cursor: pointer;
+}
+
+.ui-input {
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-bg-soft);
+}
+
+/* A labeled control: the label stacked above it (or beside it with --inline). */
+.ui-field {
+  display: grid;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.ui-field--inline {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+/* A checkbox and its text: the whole 40px row is the touch target. */
+.ui-check,
+.settings-sheet__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
   font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+/* Fingers need more than the 16px line of a name link in a dense table: grow the hit
+   area without changing the row height. */
+@media (pointer: coarse) {
+  .data-table .roster-player-button,
+  .roster-table .roster-player-button {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
 }
 
 .term-tooltip {
@@ -441,9 +756,15 @@ input:focus-visible,
   background: rgb(22 36 48 / 60%);
 }
 
+/* The shared dialog (player, game, compare, settings, pickers) is a flex column: the
+   header, tabs and footer keep their natural height and the body takes what is left, so
+   the footer stays inside the dialog however tall the header wraps. */
 .player-modal {
+  display: flex;
+  flex-direction: column;
   width: min(960px, 100%);
   max-height: 92vh;
+  max-height: 92dvh;
   overflow: hidden;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-lg);
@@ -453,11 +774,29 @@ input:focus-visible,
 
 .player-modal__header {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-5);
   border-bottom: 1px solid var(--color-border);
+}
+
+.player-modal__header > :first-child {
+  min-width: 0;
+}
+
+.player-modal__header .ui-button {
+  white-space: nowrap;
+}
+
+/* OVR lamp, favorite toggle, extra actions and 閉じる on the header's right. */
+.player-modal__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .player-modal__title {
@@ -484,6 +823,7 @@ input:focus-visible,
 
 .player-modal__tabs {
   display: flex;
+  flex: 0 0 auto;
   gap: 4px;
   padding: 10px var(--space-5) 0;
   overflow-x: auto;
@@ -507,14 +847,28 @@ input:focus-visible,
 }
 
 .player-modal__body {
-  max-height: calc(92vh - 190px);
+  flex: 1 1 auto;
+  min-height: 0;
   padding: var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+/* Settings and other short forms. */
+.player-modal--narrow {
+  max-width: 560px;
+}
+
+/* The player dialog keeps one height across its tabs, so the header and tab strip stay
+   put under the pointer while the body scrolls. */
+.player-modal--player {
+  height: 92vh;
+  height: min(860px, 92dvh);
+}
+
 .player-modal__footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -529,7 +883,7 @@ input:focus-visible,
 
 .detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: var(--space-3);
 }
 
@@ -539,6 +893,51 @@ input:focus-visible,
 
 .detail-card--wide {
   grid-column: 1 / -1;
+}
+
+/* 基本情報: one column on narrow dialogs; from 900px the profile becomes a compact list on
+   the left with the ability chart beside it, and the remaining cards run full width. */
+@media (min-width: 900px) {
+  .basic-layout {
+    grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .basic-layout > .detail-card--abilities {
+    grid-column: auto;
+  }
+
+  .basic-layout .identity-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .basic-layout .identity-list > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 7px 2px;
+    border: 0;
+    border-bottom: 1px solid var(--color-border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .basic-layout .identity-list > div:last-child {
+    border-bottom: 0;
+  }
+
+  .basic-layout .identity-list dt {
+    flex: 0 0 auto;
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .basic-layout .identity-list dd {
+    font-size: 0.95rem;
+    text-align: right;
+  }
 }
 
 .identity-list,
@@ -561,7 +960,7 @@ input:focus-visible,
 .stat-grid dt {
   margin-bottom: 4px;
   color: var(--color-text-faint);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
 }
 
 .identity-list dd,
@@ -711,7 +1110,7 @@ input:focus-visible,
 
 .special-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 8px;
 }
 
@@ -745,7 +1144,7 @@ input:focus-visible,
 }
 
 .special-badge--gold {
-  color: var(--color-gold);
+  color: color-mix(in srgb, var(--color-gold) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-gold) 12%, transparent);
 }
 
@@ -772,7 +1171,7 @@ input:focus-visible,
   min-height: 24px;
   padding: 3px 8px;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   font-weight: 900;
 }
 
@@ -780,41 +1179,56 @@ input:focus-visible,
   min-height: 20px;
   padding: 2px 6px;
   gap: 3px;
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
+}
+
+/* Icons only (dense tables): small round chips that keep the row on one line. */
+.status-badges--icons {
+  flex-wrap: nowrap;
+  gap: 2px;
+  vertical-align: middle;
+}
+
+.status-badges--icons .status-badge {
+  display: inline-grid;
+  width: 20px;
+  min-height: 20px;
+  padding: 0;
+  place-items: center;
 }
 
 .status-badge--good {
-  color: var(--color-success);
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-success) 16%, transparent);
 }
 
 .status-badge--slump {
-  color: var(--color-warning);
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
 }
 
 .status-badge--injury {
-  color: var(--color-danger);
+  color: color-mix(in srgb, var(--color-danger) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-danger) 16%, transparent);
 }
 
 .status-badge--growth {
-  color: var(--color-growth);
+  color: color-mix(in srgb, var(--color-growth) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-growth) 16%, transparent);
 }
 
 .status-badge--convert {
-  color: var(--color-accent);
+  color: color-mix(in srgb, var(--color-accent) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
 .status-badge--rookie {
-  color: var(--color-leader);
+  color: color-mix(in srgb, var(--color-leader) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-leader) 16%, transparent);
 }
 
 .status-badge--veteran {
-  color: var(--color-warning);
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
 }
 
@@ -860,7 +1274,7 @@ input:focus-visible,
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
 }
 
 .roster-table caption,
@@ -881,10 +1295,23 @@ input:focus-visible,
 .data-table th {
   color: var(--color-text-faint);
   font-family: var(--font-display);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
+}
+
+/* Column headers get the label tracking. No uppercase: headers and row headers carry
+   club names (「De」「Orix」 in the 星取表) that must keep their own case. Row headers
+   (clubs, players) read as body text. */
+.roster-table thead th,
+.data-table thead th {
   letter-spacing: 0.05em;
-  text-transform: uppercase;
+}
+
+.roster-table tbody th,
+.data-table tbody th {
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: inherit;
 }
 
 .roster-table thead tr,
@@ -897,9 +1324,25 @@ input:focus-visible,
   border-top: 1px solid var(--color-border);
 }
 
+/* Zebra rows keep the eye on one line across a wide table. */
+.roster-table tbody tr:nth-child(even),
+.data-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--color-surface-muted) 35%, transparent);
+}
+
+/* The user's club: a light tint of its color and a color edge on the first cell. */
+.roster-table tbody tr.stats-row--own,
+.data-table tbody tr.stats-row--own {
+  background: color-mix(in srgb, var(--row-team-color, var(--color-accent)) 12%, transparent);
+}
+
+.stats-row--own > :first-child {
+  box-shadow: inset 3px 0 0 var(--row-team-color, var(--color-accent));
+}
+
 .roster-table tbody tr:hover,
 .data-table tbody tr:hover {
-  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
 
 .roster-player-button {
@@ -936,7 +1379,7 @@ input:focus-visible,
 
 .linescore__table thead th {
   color: var(--lamp-text-muted);
-  font-size: 0.64rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -945,6 +1388,11 @@ input:focus-visible,
 .linescore__table tbody th {
   color: var(--lamp-text);
   font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.linescore__table .linescore__team-head {
   text-align: left;
 }
 
@@ -1046,9 +1494,9 @@ input:focus-visible,
   .settings-button {
     top: 8px;
     right: 8px;
-    width: 34px;
-    height: 34px;
-    font-size: 1rem;
+    width: 40px;
+    height: 40px;
+    font-size: 1.05rem;
   }
 
   .player-modal-backdrop {
@@ -1058,7 +1506,13 @@ input:focus-visible,
 
   .player-modal {
     max-height: 94vh;
+    max-height: 94dvh;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .player-modal--player {
+    height: 94vh;
+    height: 94dvh;
   }
 
   .player-modal__header,
@@ -1066,6 +1520,34 @@ input:focus-visible,
   .player-modal__footer {
     padding-right: 14px;
     padding-left: 14px;
+  }
+
+  .player-modal__header {
+    gap: var(--space-2);
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  /* Phones: a header with an actions group puts it on the first row and gives the title
+     and its badges the full width below, so a long name or many badges no longer squeeze
+     into a narrow column beside the buttons. */
+  .player-modal__header:has(> .player-modal__actions) {
+    flex-wrap: wrap;
+  }
+
+  .player-modal__header:has(> .player-modal__actions) > :first-child {
+    flex: 1 1 100%;
+    order: 2;
+  }
+
+  .player-modal__actions {
+    order: 1;
+    width: 100%;
+    align-items: center;
+  }
+
+  .player-modal__meta {
+    gap: 4px 6px;
   }
 
   .player-modal__footer {
@@ -1084,6 +1566,17 @@ input:focus-visible,
   }
 }
 
+/* 演出を控えめに (settings.tsx sets data-effects): the same calm as the OS setting.
+   Near-zero durations still fire animationend/transitionend for code that waits on them. */
+:root[data-effects='reduced'] *,
+:root[data-effects='reduced'] *::before,
+:root[data-effects='reduced'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1095,9 +1588,12 @@ input:focus-visible,
   border: 0;
 }
 
-/* Layout utilities for the two patterns most screens repeat. */
+/* Layout utilities for the two patterns most screens repeat. The single minmax(0, 1fr)
+   column keeps a wide child (a box-score table, a card grid) from stretching the stack
+   past its container; such children scroll inside their own .table-scroll instead. */
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -1105,6 +1601,24 @@ input:focus-visible,
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--space-3);
+}
+
+/* Cards or choices that fill the row. min(100%, X) lets the last column shrink below X
+   when the container itself is narrower (the 320px minimum page width). */
+.fill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-3);
+}
+
+.fill-grid--compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-2);
+}
+
+.fill-grid--narrow {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
 }
 
 .debug-field__hint {

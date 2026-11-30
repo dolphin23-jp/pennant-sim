@@ -28,7 +28,7 @@ function BudgetSummary({
         border: '1px solid var(--color-border)',
         borderRadius: 8,
         background: 'var(--color-surface-raised)',
-        fontSize: 12,
+        fontSize: 'var(--text-sm)',
       }}
     >
       <span>予算 {formatManYen(finances.budget)}</span>
@@ -85,7 +85,9 @@ export function MarketScreen({
     <section aria-label={title}>
       <Card style={{ marginBottom: 14 }} ariaLabel={title}>
         <SectionTitle>{title}</SectionTitle>
-        <p style={{ color: 'var(--color-text-faint)', fontSize: 12, marginTop: 0 }}>{subtitle}</p>
+        <p style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-sm)', marginTop: 0 }}>
+          {subtitle}
+        </p>
         {finances && <BudgetSummary finances={finances} selected={selected} />}
         {!players.length ? (
           <EmptyState>候補選手はいません。</EmptyState>
@@ -93,11 +95,7 @@ export function MarketScreen({
           <div
             role="listbox"
             aria-label={`${title}の候補選手`}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))',
-              gap: 8,
-            }}
+            className="fill-grid fill-grid--compact"
           >
             {players.map((player) => {
               const overall = player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
@@ -126,11 +124,17 @@ export function MarketScreen({
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                     <div>
                       <div style={{ fontWeight: 800 }}>{player.name}</div>
-                      <div style={{ color: 'var(--color-text-faint)', fontSize: 11, marginTop: 4 }}>
+                      <div
+                        style={{
+                          color: 'var(--color-text-faint)',
+                          fontSize: 'var(--text-xs)',
+                          marginTop: 4,
+                        }}
+                      >
                         {player.isP ? player.role : player.pos} / {player.age}歳 / {player.note}
                       </div>
                       {former && (
-                        <div style={{ fontSize: 11, marginTop: 3 }}>
+                        <div style={{ fontSize: 'var(--text-xs)', marginTop: 3 }}>
                           <span style={{ color: teamTextColor(former.c), fontWeight: 800 }}>
                             {former.ab}
                           </span>
@@ -142,11 +146,11 @@ export function MarketScreen({
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 18, fontWeight: 900 }}>{overall}</div>
+                      <div style={{ fontSize: 'var(--text-xl)', fontWeight: 900 }}>{overall}</div>
                       <div
                         style={{
                           color: blocked ? 'var(--color-warning)' : 'var(--color-text-faint)',
-                          fontSize: 10,
+                          fontSize: 'var(--text-2xs)',
                           whiteSpace: 'nowrap',
                         }}
                       >

@@ -9,6 +9,12 @@ function recordText(record: { w: number; l: number; d: number }): string {
 
 const CLIMAX_SERIES_SPOTS = 3;
 
+/** "2026-05-26" -> "5月26日". */
+function monthDayText(date: string): string {
+  const [, month, day] = date.split('-').map(Number);
+  return `${month}月${day}日`;
+}
+
 /** One league's standings; the dashboard shows only the user's league. */
 export function LeagueTable({
   title,
@@ -172,6 +178,10 @@ export function StandingsTable({
   schedule?: ScheduleGame[];
   onSelectTeam?(teamKey: TeamKey): void;
 }) {
+  // Before its first game the 交流戦 table is twelve rows of 0-0 .000, so it waits for
+  // the first interleague game and says when that is.
+  const firstInterleague = schedule.find((game) => game.isInterleague);
+  const interleagueStarted = schedule.some((game) => game.isInterleague && game.played);
   return (
     <div className="stack">
       <section aria-label="両リーグ順位表" className="card-grid">
@@ -190,7 +200,7 @@ export function StandingsTable({
           onSelectTeam={onSelectTeam}
         />
       </section>
-      {interleagueStandings && (
+      {interleagueStandings && interleagueStarted && (
         <LeagueTable
           title="交流戦"
           teams={[...CENTRAL, ...PACIFIC]}
@@ -199,6 +209,15 @@ export function StandingsTable({
           onSelectTeam={onSelectTeam}
           variant="interleague"
         />
+      )}
+      {interleagueStandings && !interleagueStarted && firstInterleague && (
+        <Card ariaLabel="交流戦">
+          <SectionTitle>交流戦</SectionTitle>
+          <p className="standings-note">
+            交流戦は{monthDayText(firstInterleague.date)}
+            に開幕します。最初の試合が終わると、ここに交流戦の順位表を表示します。
+          </p>
+        </Card>
       )}
     </div>
   );

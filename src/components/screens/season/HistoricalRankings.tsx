@@ -83,18 +83,11 @@ export function HistoricalRankings() {
               { id: 'pit', label: '投手', ariaLabel: '投手の歴代記録を表示' },
             ]}
           />
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
-              gap: 10,
-            }}
-          >
-            <label
-              style={{ display: 'grid', gap: 5, color: 'var(--color-text-muted)', fontSize: 12 }}
-            >
+          <div className="fill-grid fill-grid--narrow">
+            <label className="ui-field">
               記録項目
               <select
+                className="ui-select"
                 value={metric}
                 onChange={(event) => {
                   const value = event.target.value as HistoricalRankingMetric;
@@ -109,11 +102,10 @@ export function HistoricalRankings() {
                 ))}
               </select>
             </label>
-            <label
-              style={{ display: 'grid', gap: 5, color: 'var(--color-text-muted)', fontSize: 12 }}
-            >
+            <label className="ui-field">
               球団別
               <select
+                className="ui-select"
                 value={teamFilter}
                 onChange={(event) => setTeamFilter(event.target.value as TeamKey | 'all')}
               >
@@ -126,7 +118,7 @@ export function HistoricalRankings() {
               </select>
             </label>
           </div>
-          <div style={{ color: 'var(--color-text-faint)', fontSize: 12 }}>
+          <div className="historical-rankings__note">
             完了済みシーズンの年度台帳を集計しています。球団別の通算記録は、その球団在籍中の成績だけを合算します。
           </div>
         </div>
@@ -137,11 +129,11 @@ export function HistoricalRankings() {
           <EmptyState>年度別成績がまだありません。最初のシーズン終了後に記録されます。</EmptyState>
         ) : (
           <div className="table-scroll">
-            <table className="data-table" aria-label="歴代記録上位20選手">
+            <table className="data-table historical-rankings" aria-label="歴代記録上位20選手">
               <thead>
                 <tr>
                   <th scope="col">順</th>
-                  <th scope="col" style={{ textAlign: 'left' }}>
+                  <th scope="col" className="historical-rankings__left">
                     選手
                   </th>
                   <th scope="col">記録</th>
@@ -156,8 +148,8 @@ export function HistoricalRankings() {
                   const player = playerById.get(entry.playerId);
                   return (
                     <tr key={`${scope}:${metric}:${entry.playerId}:${entry.year}`}>
-                      <td style={{ textAlign: 'center', fontWeight: 900 }}>{index + 1}</td>
-                      <th scope="row" style={{ textAlign: 'left' }}>
+                      <td className="historical-rankings__rank">{index + 1}</td>
+                      <th scope="row" className="historical-rankings__left">
                         {player ? (
                           <button
                             className="roster-player-button"
@@ -171,34 +163,20 @@ export function HistoricalRankings() {
                           entry.playerName
                         )}
                         {scope === 'career' && (
-                          <span
-                            style={{
-                              marginLeft: 6,
-                              color: 'var(--color-text-faint)',
-                              fontSize: 11,
-                            }}
-                          >
-                            {entry.seasons}季
-                          </span>
+                          <span className="historical-rankings__seasons">{entry.seasons}季</span>
                         )}
                       </th>
                       <td
-                        className={index === 0 ? 'rank-leader-value' : undefined}
-                        style={{ textAlign: 'center', fontWeight: 900 }}
+                        className={`historical-rankings__value${index === 0 ? ' rank-leader-value' : ''}`}
                       >
                         {formatHistoricalRankingValue(metric, entry.value)}
                       </td>
-                      <td style={{ textAlign: 'center' }}>{entry.year}</td>
-                      <td style={{ textAlign: 'center' }}>{entry.age}歳</td>
-                      <td
-                        style={{
-                          textAlign: 'center',
-                          color: teamTextColor(TINFO[entry.teamKey].c),
-                        }}
-                      >
+                      <td>{entry.year}</td>
+                      <td>{entry.age}歳</td>
+                      <td style={{ color: teamTextColor(TINFO[entry.teamKey].c) }}>
                         {entry.teamAbbreviation}
                       </td>
-                      <td style={{ textAlign: 'center' }}>{entry.isActive ? '現役' : '引退'}</td>
+                      <td>{entry.isActive ? '現役' : '引退'}</td>
                     </tr>
                   );
                 })}

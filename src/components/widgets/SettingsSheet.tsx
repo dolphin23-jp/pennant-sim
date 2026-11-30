@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import {
   NOTICE_KIND_LABEL,
@@ -6,7 +6,7 @@ import {
   useSettings,
   type Theme,
 } from '../../state/settings';
-import { Button, SectionTitle, SegmentedControl } from '../ui';
+import { Button, SectionTitle, SegmentedControl, Switch } from '../ui';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { SaveSlotControls } from './SaveSlotControls';
 import { useFocusTrap } from './useFocusTrap';
@@ -15,6 +15,27 @@ const THEME_OPTIONS = [
   { id: 'dark' as Theme, label: 'ダーク' },
   { id: 'light' as Theme, label: 'ライト' },
 ];
+
+/** One setting: the label and its description on the left, the control on the right. */
+function SettingRow({
+  label,
+  description,
+  children,
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="settings-sheet__row">
+      <div>
+        <div className="settings-sheet__label">{label}</div>
+        {description && <div className="settings-sheet__description">{description}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export function SettingsSheet({
   debugMode,
@@ -74,13 +95,12 @@ export function SettingsSheet({
       }}
     >
       <div
-        className="player-modal"
+        className="player-modal player-modal--narrow"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-sheet-title"
         tabIndex={-1}
-        style={{ maxWidth: 560 }}
       >
         <header className="player-modal__header">
           <div>
@@ -95,46 +115,40 @@ export function SettingsSheet({
         <div className="player-modal__body">
           <section className="settings-sheet__section">
             <SectionTitle>表示</SectionTitle>
-            <div className="settings-sheet__row">
-              <span>テーマ</span>
+            <SettingRow label="テーマ">
               <SegmentedControl
                 options={THEME_OPTIONS}
                 value={theme}
                 onChange={setTheme}
                 ariaLabel="テーマ"
               />
-            </div>
+            </SettingRow>
           </section>
 
           <section className="settings-sheet__section">
             <SectionTitle>サウンドと演出</SectionTitle>
-            <div className="settings-sheet__row">
-              <div>
-                <span>効果音</span>
-                <div className="settings-sheet__description">
-                  打球音・歓声・オルガン・サイレンなど。音声ファイルは使わず、ブラウザ内で合成します。
-                </div>
-              </div>
-              <label className="settings-sheet__checkbox">
-                <input
-                  type="checkbox"
-                  checked={soundEnabled}
-                  onChange={(event) => {
-                    setSoundEnabled(event.target.checked);
-                    if (event.target.checked) {
-                      sound.configure(true, volume);
-                      sound.unlock();
-                      sound.play('chime');
-                    }
-                  }}
-                  aria-label="効果音を鳴らす"
-                />
-                {soundEnabled ? 'ON' : 'OFF'}
-              </label>
-            </div>
+            <SettingRow
+              label="効果音"
+              description="打球音・歓声・オルガン・サイレンなど。音声ファイルは使わず、ブラウザ内で合成します。"
+            >
+              <Switch
+                checked={soundEnabled}
+                onChange={(next) => {
+                  setSoundEnabled(next);
+                  if (next) {
+                    sound.configure(true, volume);
+                    sound.unlock();
+                    sound.play('chime');
+                  }
+                }}
+                ariaLabel="効果音を鳴らす"
+              />
+            </SettingRow>
             {soundEnabled && (
               <div className="settings-sheet__row">
-                <label htmlFor="settings-volume">音量</label>
+                <label htmlFor="settings-volume" className="settings-sheet__label">
+                  音量
+                </label>
                 <div className="settings-sheet__volume">
                   <input
                     id="settings-volume"
@@ -159,90 +173,56 @@ export function SettingsSheet({
                 </div>
               </div>
             )}
-            <div className="settings-sheet__row">
-              <div>
-                <span>演出を控えめに</span>
-                <div className="settings-sheet__description">
-                  画面の揺れ・紙吹雪・アニメーションを止めます。
-                </div>
-              </div>
-              <label className="settings-sheet__checkbox">
-                <input
-                  type="checkbox"
-                  checked={reduceEffects}
-                  onChange={(event) => setReduceEffects(event.target.checked)}
-                  aria-label="演出を控えめにする"
-                />
-                {reduceEffects ? 'ON' : 'OFF'}
-              </label>
-            </div>
-            <div className="settings-sheet__row">
-              <div>
-                <span>次の試合をライブで観戦</span>
-                <div className="settings-sheet__description">
-                  「次の試合」のあと、自球団の試合を1打席ずつ再生します。スキップやおまかせ進行では開きません。
-                </div>
-              </div>
-              <label className="settings-sheet__checkbox">
-                <input
-                  type="checkbox"
-                  checked={autoLiveWatch}
-                  onChange={(event) => setAutoLiveWatch(event.target.checked)}
-                  aria-label="次の試合をライブで観戦する"
-                />
-                {autoLiveWatch ? 'ON' : 'OFF'}
-              </label>
-            </div>
+            <SettingRow
+              label="演出を控えめに"
+              description="画面の揺れ・紙吹雪・タイトル画面や紙面のアニメーションを止めます。"
+            >
+              <Switch
+                checked={reduceEffects}
+                onChange={setReduceEffects}
+                ariaLabel="演出を控えめにする"
+              />
+            </SettingRow>
+            <SettingRow
+              label="次の試合をライブで観戦"
+              description="「次の試合」のあと、自球団の試合を1打席ずつ再生します。スキップやおまかせ進行では開きません。"
+            >
+              <Switch
+                checked={autoLiveWatch}
+                onChange={setAutoLiveWatch}
+                ariaLabel="次の試合をライブで観戦する"
+              />
+            </SettingRow>
           </section>
 
           <section className="settings-sheet__section">
             <SectionTitle>操作</SectionTitle>
-            <div className="settings-sheet__row">
-              <div>
-                <span>確認ダイアログを省略</span>
-                <div className="settings-sheet__description">
-                  新しいゲームの開始やセーブ枠の切替・上書きの確認をスキップします。データを完全に削除する操作は対象外です。
-                </div>
-              </div>
-              <label className="settings-sheet__checkbox">
-                <input
-                  type="checkbox"
-                  checked={skipConfirmations}
-                  onChange={(event) => setSkipConfirmations(event.target.checked)}
-                  aria-label="確認ダイアログを省略する"
-                />
-                省略する
-              </label>
-            </div>
-            <div className="settings-sheet__row">
-              <div>
-                <span>デバッグモード</span>
-                <div className="settings-sheet__description">
-                  選手エディット機能（デバッグ用）の表示切替です。試合結果には影響しません。
-                </div>
-              </div>
-              <label className="settings-sheet__checkbox">
-                <input
-                  type="checkbox"
-                  checked={debugMode}
-                  onChange={onToggleDebugMode}
-                  aria-label={
-                    debugMode ? 'デバッグモードを無効にする' : 'デバッグモードを有効にする'
-                  }
-                />
-                {debugMode ? 'ON' : 'OFF'}
-              </label>
-            </div>
+            <SettingRow
+              label="確認ダイアログを省略"
+              description="新しいゲームの開始やセーブ枠の切替・上書きの確認をスキップします。データを完全に削除する操作は対象外です。"
+            >
+              <Switch
+                checked={skipConfirmations}
+                onChange={setSkipConfirmations}
+                ariaLabel="確認ダイアログを省略する"
+              />
+            </SettingRow>
+            <SettingRow
+              label="デバッグモード"
+              description="選手エディット機能（デバッグ用）の表示切替です。試合結果には影響しません。"
+            >
+              <Switch checked={debugMode} onChange={onToggleDebugMode} ariaLabel="デバッグモード" />
+            </SettingRow>
           </section>
 
           <section className="settings-sheet__section">
             <SectionTitle>お知らせの表示</SectionTitle>
-            <div className="settings-sheet__description" style={{ marginBottom: 8 }}>
+            <div className="settings-sheet__description settings-sheet__lead">
               チーム通知センターに表示する種類を選べます。
             </div>
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div className="settings-sheet__checks">
               {NOTICE_KIND_ORDER.map((kind) => (
-                <label key={kind} className="settings-sheet__checkbox">
+                <label key={kind} className="ui-check">
                   <input
                     type="checkbox"
                     checked={!hiddenNoticeKinds.has(kind)}

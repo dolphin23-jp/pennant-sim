@@ -40,7 +40,10 @@
 .roster-card__compare {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px;
+  cursor: pointer;
   font-size: var(--text-xs);
 }
 
@@ -57,15 +60,6 @@
   gap: var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-}
-
-.roster-filters__select {
-  min-height: 38px;
-  padding: 7px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  color: var(--color-text);
-  background: var(--color-bg-soft);
 }
 
 .roster-filters__count {
@@ -93,10 +87,11 @@
   color: var(--color-text-faint);
 }
 
+/* Floats just above the game control bar (GameControlBar publishes --game-bar-h). */
 .roster-compare-bar {
   position: fixed;
   right: var(--space-3);
-  bottom: var(--space-3);
+  bottom: calc(var(--game-bar-h, 0px) + var(--space-2));
   left: var(--space-3);
   z-index: 80;
   display: flex;

@@ -41,6 +41,7 @@ import {
   PageShell,
   SectionTitle,
 } from '../ui';
+import { HeaderMenu } from '../widgets/HeaderMenu';
 import { PlayerStatusBadges } from '../widgets/PlayerStatusBadges';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
@@ -61,74 +62,25 @@ const OFFSEASON_STEPS: Array<{ id: OffseasonPhase; label: string }> = [
 function OffseasonStepper({ phase }: { phase: OffseasonPhase }) {
   const currentIndex = OFFSEASON_STEPS.findIndex((step) => step.id === phase);
   return (
-    <ol
-      aria-label="オフシーズンの進行状況"
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 4,
-        margin: '10px 0 0',
-        padding: 0,
-        listStyle: 'none',
-      }}
-    >
+    <ol aria-label="オフシーズンの進行状況" className="offseason-stepper">
       {OFFSEASON_STEPS.map((step, index) => {
         const state =
           index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'upcoming';
         return (
-          <li key={step.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <li key={step.id} className="offseason-stepper__item">
             <span
               aria-current={state === 'current' ? 'step' : undefined}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '5px 10px',
-                border: `1px solid ${
-                  state === 'current'
-                    ? 'var(--color-accent)'
-                    : state === 'done'
-                      ? 'var(--color-success)'
-                      : 'var(--color-border)'
-                }`,
-                borderRadius: 999,
-                background: state === 'current' ? 'var(--color-accent-soft)' : 'transparent',
-                color:
-                  state === 'current'
-                    ? 'var(--color-accent)'
-                    : state === 'done'
-                      ? 'var(--color-success)'
-                      : 'var(--color-text-faint)',
-                fontSize: 12,
-                fontWeight: 800,
-              }}
+              className={`offseason-stepper__step offseason-stepper__step--${state}`}
             >
               {state === 'done' ? (
                 <span aria-hidden="true">✓</span>
               ) : (
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 2,
-                    background:
-                      state === 'current' ? 'var(--color-leader)' : 'var(--color-border-strong)',
-                    boxShadow:
-                      state === 'current'
-                        ? '0 0 5px 1px color-mix(in srgb, var(--color-leader) 55%, transparent)'
-                        : undefined,
-                  }}
-                />
+                <span aria-hidden="true" className="offseason-stepper__dot" />
               )}
               {step.label}
             </span>
             {index < OFFSEASON_STEPS.length - 1 && (
-              <span
-                aria-hidden="true"
-                style={{ color: 'var(--color-border-strong)', fontSize: 11 }}
-              >
+              <span aria-hidden="true" className="offseason-stepper__arrow">
                 →
               </span>
             )}
@@ -285,47 +237,40 @@ function OffseasonContent({
 
   return (
     <PageShell>
-      <div style={{ marginBottom: 12 }}>
+      <div className="offseason-banner">
         <ExtraBanner />
       </div>
-      <header style={{ marginBottom: 16 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <h1 style={{ margin: 0 }}>{game.season.year}年オフシーズン</h1>
-          <NewGameButton onStartNewGame={game.startNewGame} />
-          <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+      <header className="offseason-hero">
+        <div className="offseason-hero__top">
+          <div>
+            <h1 className="offseason-hero__title">{game.season.year}年オフシーズン</h1>
+            <p className="offseason-hero__lead">
+              成長・引退・FA・外国人・トレード・ドラフトの順に進めます。
+            </p>
+          </div>
+          <HeaderMenu>
+            <NewGameButton onStartNewGame={game.startNewGame} />
+            <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+          </HeaderMenu>
         </div>
         <OffseasonStepper phase={phase} />
       </header>
 
       {phase === 'growth' && (
-        <div>
-          <Card style={{ marginBottom: 12 }}>
+        <div className="offseason-step">
+          <Card>
             <SectionTitle>主な成長</SectionTitle>
-            <div style={{ color: 'var(--color-text-muted)', fontSize: 11, marginBottom: 8 }}>
+            <p className="offseason-step__note">
               OVRが3以上変動した選手を最大10名表示します。この内容は翌季の通知にも保存されます。
-            </div>
+            </p>
             {growthSummary.length ? (
-              <div style={{ display: 'grid', gap: 7 }}>
+              <div className="offseason-notices">
                 {growthSummary.map((notice) => {
                   const player = notice.playerId ? grownPlayerById.get(notice.playerId) : null;
                   return (
                     <article
                       key={notice.id}
-                      style={{
-                        padding: '9px 10px',
-                        border: '1px solid var(--color-border)',
-                        borderLeft: `4px solid ${notice.tone === 'warn' ? 'var(--color-warning)' : 'var(--color-success)'}`,
-                        borderRadius: 9,
-                        background: 'var(--color-surface-raised)',
-                      }}
+                      className={`offseason-notice${notice.tone === 'warn' ? ' offseason-notice--warn' : ''}`}
                     >
                       {player ? (
                         <button
@@ -339,16 +284,7 @@ function OffseasonContent({
                       ) : (
                         <strong>{notice.title}</strong>
                       )}
-                      <div
-                        style={{
-                          marginTop: 4,
-                          color: 'var(--color-text-muted)',
-                          fontSize: 11,
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        {notice.body}
-                      </div>
+                      <div className="offseason-notice__body">{notice.body}</div>
                     </article>
                   );
                 })}
@@ -357,23 +293,16 @@ function OffseasonContent({
               <EmptyState>大きな能力変動はありません。</EmptyState>
             )}
           </Card>
-          <Card style={{ marginBottom: 12 }}>
+          <Card>
             <SectionTitle>覚醒イベント</SectionTitle>
             {awakeningSummary.length ? (
-              <div style={{ display: 'grid', gap: 7 }}>
+              <div className="offseason-notices">
                 {awakeningSummary.map((notice) => {
                   const player = notice.playerId ? grownPlayerById.get(notice.playerId) : null;
                   return (
                     <article
                       key={notice.id}
-                      style={{
-                        padding: '9px 10px',
-                        border: '1px solid var(--color-border)',
-                        borderLeft: '4px solid var(--color-growth)',
-                        borderRadius: 9,
-                        background:
-                          'color-mix(in srgb, var(--color-growth) 8%, var(--color-surface-raised))',
-                      }}
+                      className="offseason-notice offseason-notice--awakening"
                     >
                       {player ? (
                         <button
@@ -387,16 +316,7 @@ function OffseasonContent({
                       ) : (
                         <strong>{notice.title}</strong>
                       )}
-                      <div
-                        style={{
-                          marginTop: 4,
-                          color: 'var(--color-text-muted)',
-                          fontSize: 11,
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        {notice.body}
-                      </div>
+                      <div className="offseason-notice__body">{notice.body}</div>
                     </article>
                   );
                 })}
@@ -405,7 +325,7 @@ function OffseasonContent({
               <EmptyState>覚醒イベントはありません。</EmptyState>
             )}
           </Card>
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="offseason-step__nav">
             <Button onClick={() => setPhase('retire')} color={teamInfo.c}>
               引退管理へ
             </Button>
@@ -414,8 +334,8 @@ function OffseasonContent({
       )}
 
       {phase === 'retire' && (
-        <div>
-          <Card style={{ marginBottom: 12 }}>
+        <div className="offseason-step">
+          <Card>
             <SectionTitle>引退管理</SectionTitle>
             {!retirementCandidates.length ? (
               <EmptyState>引退検討対象はいません。</EmptyState>
@@ -423,17 +343,7 @@ function OffseasonContent({
               retirementCandidates.map((player) => {
                 const selected = retireIds.includes(player.id);
                 return (
-                  <label
-                    key={player.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 0',
-                      borderTop: '1px solid var(--color-border)',
-                      cursor: 'pointer',
-                    }}
-                  >
+                  <label key={player.id} className="offseason-retire-row">
                     <input
                       type="checkbox"
                       checked={selected}
@@ -445,15 +355,7 @@ function OffseasonContent({
                         )
                       }
                     />
-                    <span
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                      }}
-                    >
+                    <span className="offseason-retire-row__name">
                       {player.name} / {player.age}歳
                       <PlayerStatusBadges player={player} compact />
                     </span>
@@ -463,7 +365,7 @@ function OffseasonContent({
               })
             )}
           </Card>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <div className="offseason-step__nav offseason-step__nav--split">
             <Button onClick={() => setPhase('growth')} color="var(--color-surface-muted)">
               戻る
             </Button>
