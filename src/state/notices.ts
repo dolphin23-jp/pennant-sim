@@ -614,6 +614,8 @@ export function orderAdvanceNotices(parts: {
   injuries: readonly Notice[];
   achievements: readonly Notice[];
   interleague: Notice | null;
+  /** The All-Star game, in the advance that played it. */
+  allStar?: readonly Notice[];
   games: readonly Notice[];
   digest: Notice | null;
 }): Notice[] {
@@ -627,6 +629,7 @@ export function orderAdvanceNotices(parts: {
     ...parts.injuries,
     ...parts.achievements.filter(followed),
     ...(parts.interleague ? [parts.interleague] : []),
+    ...(parts.allStar ?? []),
     ...(parts.digest ? [parts.digest] : [...parts.games].reverse()),
   ];
 }

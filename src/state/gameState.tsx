@@ -122,6 +122,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     awardHistory: state.awardHistory,
     achievementHistory: state.achievementHistory,
     honorHistory: state.honorHistory,
+    allStarHistory: state.allStarHistory,
     narrativeEvents: state.narrativeEvents,
     ...(state.narrativeQuarantine?.length
       ? { narrativeQuarantine: state.narrativeQuarantine }
@@ -196,6 +197,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           narrativeEvents: saved.narrativeEvents ?? {},
           overseasPlayers: saved.overseasPlayers ?? [],
           honorHistory: saved.honorHistory ?? [],
+          allStarHistory: saved.allStarHistory ?? [],
           recentPlayLogs: saved.recentPlayLogs ?? {},
           favorites: saved.favorites ?? [],
           // Saves from before owner goals start with this season's goal already set.

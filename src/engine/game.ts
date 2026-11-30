@@ -121,7 +121,7 @@ function orderByPriority(
 }
 
 /** Start a new outing record for a pitcher taking the mound. */
-function openAppearance(
+export function openAppearance(
   gameState: GameState,
   side: Side,
   pitcher: Player,
@@ -157,7 +157,11 @@ function openAppearanceFor(gameState: GameState, pitcherId: string) {
 }
 
 /** Stamp the score a pitcher left with, for the lead-preserved rules. */
-function closeAppearance(gameState: GameState, side: Side, score: Score = gameState.score): void {
+export function closeAppearance(
+  gameState: GameState,
+  side: Side,
+  score: Score = gameState.score,
+): void {
   const records = gameState.appearances ?? [];
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index]!;
@@ -919,7 +923,7 @@ const leadFor = (side: Side, score: Score): number =>
  * Assign the winning, losing and saving pitchers by the official rules rather than by
  * counting batters faced and runs allowed.
  */
-function assignDecisions(gameState: GameState): void {
+export function assignDecisions(gameState: GameState): void {
   const appearances = gameState.appearances ?? [];
   const homeWon = gameState.score.home > gameState.score.away;
   const winningSide: Side = homeWon ? 'home' : 'away';

@@ -8,6 +8,7 @@ import {
   SEASON_HONOR_LABEL,
   type TeamKey,
 } from '../../../engine';
+import { AllStarReviewSection } from '../../widgets/AllStarHistory';
 import { ManagerSeasonCard } from '../../widgets/ManagerReport';
 import { useGameState } from '../../../state/gameState';
 import {
@@ -133,6 +134,7 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
               championHistory: game.championHistory,
               awardHistory: game.awardHistory,
               honorHistory: game.honorHistory,
+              allStarHistory: game.allStarHistory,
               achievementHistory: game.achievementHistory,
               narrativeEvents: game.narrativeEvents,
               yearlyStats: game.yearlyStats,
@@ -145,6 +147,7 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
       game.championHistory,
       game.awardHistory,
       game.honorHistory,
+      game.allStarHistory,
       game.achievementHistory,
       game.narrativeEvents,
       game.yearlyStats,
@@ -318,6 +321,8 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
             )}
           </Section>
         )}
+
+        {review.allStar && <AllStarReviewSection record={review.allStar} />}
 
         {review.leaders.length > 0 && (
           <Section title="個人成績の上位">

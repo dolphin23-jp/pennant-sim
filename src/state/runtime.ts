@@ -45,6 +45,7 @@ import {
   CLIMAX_SERIES_SPOTS,
   GRADE_LABEL,
   INITIAL_TRUST,
+  allStarHonorees,
   applyInSeasonPopularity,
   applyOwnerBudget,
   evaluateSeason,
@@ -58,6 +59,7 @@ import {
 import type {
   AccumulatedStats,
   AchievementEvent,
+  AllStarRecord,
   GameBoxScore,
   GamePlayLog,
   GameState,
@@ -97,6 +99,7 @@ import {
   withAnnouncedPace,
 } from './recordNotices';
 import { buildSeasonPaceWatch } from './recordPace';
+import { allStarBreakHook, createAllStarNotices } from './allStarSeason';
 import {
   createEmptyPitcherPlan,
   createEmptyRotations,
@@ -136,6 +139,8 @@ export interface RuntimeState {
   awardHistory: SeasonTitleRecord[];
   achievementHistory: AchievementEvent[];
   honorHistory: SeasonHonorRecord[];
+  /** Each year's All-Star game, played once in the break (see allStarBreakHook). */
+  allStarHistory: AllStarRecord[];
   narrativeEvents: NarrativeEventLedger;
   narrativeQuarantine?: unknown[];
   lastGame: GameState | null;
@@ -182,6 +187,7 @@ export const initialState: RuntimeState = {
   awardHistory: [],
   achievementHistory: [],
   honorHistory: [],
+  allStarHistory: [],
   narrativeEvents: {},
   lastGame: null,
   selectedPlayer: null,
@@ -273,6 +279,8 @@ export function applySkip(
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
   const teams = { ...current.teams };
+  // The All-Star game, played when this skip crosses the break (once a year).
+  const allStar = allStarBreakHook(current);
   const result = skipGamesWithPitcherPlan(
     current.season.schedule,
     teams,
@@ -285,7 +293,9 @@ export function applySkip(
     current.leagueAccumulated,
     manageUserRoster,
     manageUserRoster ? null : current.lineup,
+    allStar?.hook ?? null,
   );
+  const allStarRecord = allStar?.record() ?? null;
   const repaired = repairLineup(teams[current.playerTeam], current.lineup);
   const accumulated = mergeStats(current.accumulated, result.distStats);
   const leagueAccumulated = mergeStats(current.leagueAccumulated, result.leagueDistStats);
@@ -375,6 +385,9 @@ export function applySkip(
     ]),
     gameSummaries: { ...current.gameSummaries, ...result.gameSummaries },
     gameBoxScores: { ...current.gameBoxScores, ...result.gameBoxScores },
+    allStarHistory: allStarRecord
+      ? [...(current.allStarHistory ?? []), allStarRecord]
+      : current.allStarHistory,
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
     lineup: repaired.lineup,
@@ -401,6 +414,9 @@ export function applySkip(
         injuries: createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
         achievements: [...achievementNotices, ...paceNotices],
         interleague: interleagueNotice,
+        allStar: allStarRecord
+          ? createAllStarNotices(allStarRecord, current.playerTeam, current.favorites)
+          : [],
         games: gameNotices,
         digest: createGameDigestNotice(
           Object.values(result.gameBoxScores),
@@ -619,6 +635,7 @@ export function applyOffseasonCompletion(
     honors: [...seasonHonors, ...keptHonors.filter((record) => record.year === completedYear)],
     achievements: current.achievementHistory.filter((event) => event.year === completedYear),
     champion: current.championHistory.find((record) => record.year === completedYear)?.champion,
+    allStar: allStarHonorees(current.allStarHistory ?? [], completedYear),
   });
   const nextTeams = popularity.teams;
   const year = completedYear + 1;

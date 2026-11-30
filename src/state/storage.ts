@@ -20,6 +20,7 @@ import type {
   ManagerSeason,
   AccumulatedStats,
   AchievementEvent,
+  AllStarRecord,
   GameBoxScore,
   GamePlayLog,
   GameSummary,
@@ -50,6 +51,7 @@ import {
 } from './worldArchive';
 import type { ArchiveChunkRef, WorldArchiveIndex } from './worldArchive';
 import { migrateClubChoices } from './clubChoicesMigration';
+import { migrateAllStarHistory, seasonAllStar } from './allStarStorage';
 
 export const LEGACY_SAVE_KEY = 'npb_sim_v3_restored';
 /** Set once the legacy single-slot save has been considered for slot 1, so clearing slot 1
@@ -148,6 +150,8 @@ export interface GameSaveData {
   achievementHistory: AchievementEvent[];
   /** MVP, 新人王, ベストナイン, ゴールデングラブ. Missing on saves before honors. */
   honorHistory?: SeasonHonorRecord[];
+  /** Each year's All-Star game. Missing on saves from before it: no All-Star history. */
+  allStarHistory?: AllStarRecord[];
   gameSummaries?: Record<string, GameSummary>;
   gameBoxScores?: Record<string, GameBoxScore>;
   /** Play-by-play of the user's latest games; part of the current state, never archived. */
@@ -199,6 +203,8 @@ interface SeasonArchiveChunk {
   achievementHistory: AchievementEvent[];
   /** Written only for years that have honors, so older chunks keep their revisions. */
   honorHistory?: SeasonHonorRecord[];
+  /** Written only for years with an All-Star game, likewise. */
+  allStar?: AllStarRecord;
   /** Only on chunks written before games moved to month chunks; read, never written. */
   gameSummaries?: Record<string, GameSummary>;
   gameBoxScores?: Record<string, GameBoxScore>;
@@ -1019,6 +1025,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     awardHistory: migrateAwardHistory(legacy.awardHistory),
     achievementHistory: migrateAchievementHistory(legacy.achievementHistory),
     honorHistory: migrateHonorHistory(legacy.honorHistory),
+    allStarHistory: migrateAllStarHistory(legacy.allStarHistory),
     gameSummaries: migrateGameSummaries(legacy.gameSummaries),
     gameBoxScores: migrateGameBoxScores(legacy.gameBoxScores),
     recentPlayLogs: migratePlayLogs(legacy.recentPlayLogs),
@@ -1072,6 +1079,7 @@ function buildSeasonArchives(data: GameSaveData): Map<number, SeasonArchiveChunk
     const chunk = getChunk(honor.year);
     chunk.honorHistory = [...(chunk.honorHistory ?? []), honor];
   }
+  for (const record of data.allStarHistory ?? []) getChunk(record.year).allStar = record;
   for (const [year, events] of Object.entries(data.narrativeEvents ?? {})) {
     if (events.length) getChunk(Number(year)).narrativeEvents = events;
   }
@@ -1154,6 +1162,7 @@ function currentStateWithoutArchive(data: GameSaveData, timestamp: number): Game
     awardHistory: [],
     achievementHistory: [],
     honorHistory: [],
+    allStarHistory: [],
     gameSummaries: {},
     gameBoxScores: {},
     narrativeEvents: {},
@@ -1243,6 +1252,7 @@ function migrateSeasonArchive(value: unknown, expectedYear: number): SeasonArchi
     ...(raw.honorHistory === undefined
       ? {}
       : { honorHistory: migrateHonorHistory(raw.honorHistory) }),
+    ...seasonAllStar(raw.allStar, expectedYear),
     gameSummaries: migrateGameSummaries(raw.gameSummaries),
     gameBoxScores: migrateGameBoxScores(raw.gameBoxScores),
     ...(raw.narrativeEvents === undefined ? {} : seasonNarrativeEvents(raw, expectedYear)),
@@ -1344,6 +1354,7 @@ function seasonChunkParts(chunk: SeasonArchiveChunk): unknown[] {
     ...chunk.achievementHistory,
     chunk.honorHistory?.length ?? 0,
     ...(chunk.honorHistory ?? []),
+    chunk.allStar,
     events.length,
     ...events,
   ];
@@ -1595,6 +1606,7 @@ async function loadPersistedSaveV4(
   const awardHistory: SeasonTitleRecord[] = [];
   const achievementHistory: AchievementEvent[] = [];
   const honorHistory: SeasonHonorRecord[] = [];
+  const allStarHistory: AllStarRecord[] = [...(current.allStarHistory ?? [])];
   const gameSummaries: Record<string, GameSummary> = {};
   const gameBoxScores: Record<string, GameBoxScore> = {};
   const rejectedEvents: unknown[] = [];
@@ -1611,6 +1623,8 @@ async function loadPersistedSaveV4(
     awardHistory.push(...chunk.awardHistory);
     achievementHistory.push(...chunk.achievementHistory);
     honorHistory.push(...(chunk.honorHistory ?? []));
+    if (chunk.allStar && !allStarHistory.some((record) => record.year === chunk.allStar?.year))
+      allStarHistory.push(chunk.allStar);
     Object.assign(gameSummaries, chunk.gameSummaries);
     Object.assign(gameBoxScores, chunk.gameBoxScores);
     if (chunk.rejectedNarrativeEvents) rejectedEvents.push(...chunk.rejectedNarrativeEvents);
@@ -1660,6 +1674,7 @@ async function loadPersistedSaveV4(
     awardHistory,
     achievementHistory,
     honorHistory,
+    allStarHistory: allStarHistory.sort((first, second) => first.year - second.year),
     gameSummaries,
     gameBoxScores,
     ...mergedNarrative(current.narrativeQuarantine, narrativeEvents, rejectedEvents),

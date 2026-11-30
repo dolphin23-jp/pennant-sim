@@ -267,9 +267,8 @@ function fillDayFromPool(
 // Interleague clusters into a single mid-season window (day index, roughly two months
 // in - late May in a season starting late March) instead of being scattered evenly
 // across the whole year. Once it drains, a break of ALL_STAR_BREAK_LENGTH days with no
-// games at all stands in for the All-Star break (no games are simulated for it - it's a
-// pure rest window, which matters once a fatigue system needs real off-days to recover
-// against).
+// league games is the All-Star break: a rest window for the clubs, in which the two
+// All-Star games are played apart from the season (engine/allStar.ts, CalendarBreakHook).
 const INTERLEAGUE_WINDOW_START = 58;
 const ALL_STAR_BREAK_MINIMUM_GAP = 28;
 const ALL_STAR_BREAK_LENGTH = 9;
@@ -684,6 +683,21 @@ export function simCpuUntilNext(
   };
 }
 
+/**
+ * Something that happens once on a fixed day of the calendar, between the games before it
+ * and those on or after it (the All-Star games in the break). `run` sees the league as it
+ * stands then; it must not change `teams` or draw from the main random stream, so the games
+ * around it play exactly as they would without it.
+ */
+export interface CalendarBreakHook {
+  date: string;
+  run(state: {
+    teams: Teams;
+    seasonStats: AccumulatedStats;
+    schedule: readonly ScheduleGame[];
+  }): void;
+}
+
 export function skipGames(
   schedule: ScheduleGame[],
   teams: Teams,
@@ -698,6 +712,8 @@ export function skipGames(
   /** The user's saved lineup, played (and repaired) in the user's games; null lets the
    * AI pick the lineup, as おまかせ進行 does. */
   userLineup: Player[] | null = null,
+  /** Runs once, before the first game this skip plays on or after its date. */
+  breakHook: CalendarBreakHook | null = null,
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -732,11 +748,20 @@ export function skipGames(
   // The day the user's last game fell on: the rest of that day's games are played too, so a
   // skip never leaves the league half a day behind (results and standings stay whole days).
   let lastDate: string | null = null;
+  let pendingBreak = breakHook;
   const rosterReviews = new Map<TeamKey, string>();
   for (let index = 0; index < nextSchedule.length; index += 1) {
     const game = nextSchedule[index] as ScheduleGame;
     if (skipped >= target && game.date !== lastDate) break;
     if (game.played) continue;
+    if (pendingBreak && game.date >= pendingBreak.date) {
+      pendingBreak.run({
+        teams,
+        seasonStats: mergeStatMaps(seasonStatsSoFar, leagueStats),
+        schedule: nextSchedule,
+      });
+      pendingBreak = null;
+    }
     manageActiveRosters(
       teams,
       [game.homeKey, game.awayKey],

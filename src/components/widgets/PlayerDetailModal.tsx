@@ -63,6 +63,7 @@ import { DisplayOVRValue } from './DisplayOVRValue';
 import { CareerRetrospective } from './CareerRetrospective';
 import { PlayerEditTab } from './PlayerEditTab';
 import { handText, nextGameDate } from './playerLines';
+import { AllStarTicket } from './AllStarHistory';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { useGameState } from '../../state/gameState';
 import { PlayerNarrativeProfile } from './PlayerNarrativeProfile';
@@ -724,6 +725,7 @@ export function PlayerDetailModal({
               >
                 {TEMPERAMENT_LABEL[temperamentOf(player)]}
               </span>
+              <AllStarTicket playerId={player.id} />
               <PlayerStatusBadges player={player} restDate={restDate} />
             </div>
           </div>

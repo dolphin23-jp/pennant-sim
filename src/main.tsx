@@ -30,6 +30,7 @@ import './styles/year-review.css';
 import './styles/records.css';
 import './styles/draft-report.css';
 import './styles/season-ux.css';
+import './styles/all-star.css';
 import './styles/graphics-upgrade.css';
 
 const root = document.getElementById('root');

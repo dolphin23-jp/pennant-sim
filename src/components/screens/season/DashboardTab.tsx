@@ -9,6 +9,7 @@ import { useSettings } from '../../../state/settings';
 import { useConfirm } from '../../ConfirmDialog';
 import { useSpoilerFreeSeason } from '../../live/useSpoilerFreeSeason';
 import { Button, Card, SectionTitle, teamTextColor } from '../../ui';
+import { AllStarCard } from '../../widgets/AllStarCard';
 import { AutoAdvancePanel } from '../../widgets/AutoAdvancePanel';
 import { Linescore } from '../../widgets/Linescore';
 import { NoticeCenter } from '../../widgets/NoticeCenter';
@@ -337,6 +338,7 @@ export function DashboardTab({
         manager={game.manager}
       />
       <RecordPaceBand />
+      <AllStarCard />
 
       <div className="dashboard-grid">
         <LeagueTable
