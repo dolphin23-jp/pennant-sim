@@ -579,15 +579,17 @@ export function advBases(
   forceOutAt?: 'second' | 'third',
 ): { bases: BaseState; runs: number; scorers: Player[] } {
   const [runnerOnFirst, runnerOnSecond, runnerOnThird] = bases;
+  // Scorers are listed in the order they cross the plate, lead runner first: the scoring
+  // sequence (and so the go-ahead run that decides the losing pitcher) is read from it.
   switch (result) {
     case 'HR': {
-      const scorers = [batter, runnerOnFirst, runnerOnSecond, runnerOnThird]
+      const scorers = [runnerOnThird, runnerOnSecond, runnerOnFirst, batter]
         .map(asPlayer)
         .filter((player): player is Player => player !== null);
       return { bases: [false, false, false], runs: scorers.length, scorers };
     }
     case '3B': {
-      const scorers = [runnerOnFirst, runnerOnSecond, runnerOnThird]
+      const scorers = [runnerOnThird, runnerOnSecond, runnerOnFirst]
         .map(asPlayer)
         .filter((player): player is Player => player !== null);
       return { bases: [false, false, batter], runs: scorers.length, scorers };
@@ -739,6 +741,9 @@ export interface PlayDescriptionDetail {
   forceOutAt?: 'second' | 'third';
   /** A sacrifice bunt attempt that failed. */
   failedBunt?: boolean;
+  /** Runs that scored on the play. Those not credited as RBI (on an error or a double play)
+   * are still named, so the play-by-play never shows the score change without a cause. */
+  runs?: number;
 }
 
 const FORCE_OUT_LABEL = { second: '二塁封殺', third: '三塁封殺' } as const;
@@ -751,13 +756,17 @@ export function buildDesc(
   detail: PlayDescriptionDetail = {},
 ): string {
   const runsText = rbi > 0 ? `で${rbi}点` : '';
+  const runsWithoutRbi = Math.max(0, (detail.runs ?? 0) - rbi);
   if (detail.failedBunt)
     return `${batterName}、送りバント失敗（${detail.forceOutAt ? FORCE_OUT_LABEL[detail.forceOutAt] : (direction ?? '小飛')}）`;
   if (detail.forceOutAt && (result === 'GO' || result === 'FO'))
     return `${batterName}、${direction}${runsText}（${FORCE_OUT_LABEL[detail.forceOutAt]}）`;
   if (result === 'K') return `${batterName}、三振`;
-  if (result === 'BB') return `${batterName}、四球`;
-  if (result === 'HBP') return `${batterName}、死球`;
+  // With the bases loaded the walk forces a run in (押し出し).
+  if (result === 'BB')
+    return rbi > 0 ? `${batterName}、押し出し四球で${rbi}点` : `${batterName}、四球`;
+  if (result === 'HBP')
+    return rbi > 0 ? `${batterName}、押し出し死球で${rbi}点` : `${batterName}、死球`;
   if (result === 'HR') return `${batterName}、${direction}本塁打${rbi > 1 ? `（${rbi}ラン）` : ''}`;
   if (result === '3B') return `${batterName}、${direction}三塁打${rbi > 0 ? `で${rbi}点` : ''}`;
   if (result === '2B') return `${batterName}、${direction}二塁打${rbi > 0 ? `で${rbi}点` : ''}`;
@@ -766,11 +775,15 @@ export function buildDesc(
   if (result === 'SF') return `${batterName}、${direction}で${rbi}点`;
   if (result === 'GO' || result === 'FO')
     return `${batterName}、${direction}${rbi > 0 ? `で${rbi}点` : ''}`;
-  if (result === 'DP') return `${batterName}、${direction}併殺打`;
+  if (result === 'DP')
+    return `${batterName}、${direction}併殺打${runsWithoutRbi > 0 ? `の間に${runsWithoutRbi}点` : ''}`;
   if (result === 'E') {
     const fielder =
       detail.fieldingSlot && SLOT_LABEL[detail.fieldingSlot] ? detail.fieldingSlot : '';
-    return fielder ? `${batterName}、${fielder}の失策で出塁` : `${batterName}、失策で出塁`;
+    const scored = runsWithoutRbi > 0 ? `（${runsWithoutRbi}点）` : '';
+    return fielder
+      ? `${batterName}、${fielder}の失策で出塁${scored}`
+      : `${batterName}、失策で出塁${scored}`;
   }
   return batterName;
 }

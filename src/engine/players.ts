@@ -17,11 +17,13 @@ import {
   SN,
   TINFO,
 } from '../data';
+import { foreignNameForOrigin } from './foreign';
 import { clamp, gaussian, random, randomChoice, randomInt, uid, weightedRandom } from './random';
 import { calcOVR } from './ratings';
 import { syncSpecialsFromLevels } from './specials';
 import type {
   FieldPosition,
+  ForeignOrigin,
   Maturity,
   PitcherRole,
   Player,
@@ -34,6 +36,13 @@ import type {
   Teams,
 } from './types';
 const usedNames = new Set<string>();
+/**
+ * Names foreign players were given when their drawn name moved into the pool of their
+ * origin (claimForeignNameForOrigin). They are kept apart from usedNames on purpose:
+ * usedNames decides how many draws a new name takes, so adding them there would change
+ * every later draw of a seeded league.
+ */
+const relocatedNames = new Set<string>();
 const japaneseName = (): string => `${randomChoice(SN)} ${randomChoice(GN)}`;
 const foreignName = (): string => `${randomChoice(FOREIGN_SN)} ${randomChoice(FOREIGN_GN)}`;
 function generatedName(baseName: () => string): string {
@@ -62,10 +71,28 @@ function generatedName(baseName: () => string): string {
  */
 export function registerExistingNames(teams: Partial<Teams>): void {
   usedNames.clear();
+  relocatedNames.clear();
   for (const team of Object.values(teams)) {
     for (const player of [...(team?.fielders ?? []), ...(team?.pitchers ?? [])])
       if (player.name) usedNames.add(player.name);
   }
+}
+
+/**
+ * A new foreign player's name in the pool of his origin (foreignNameForOrigin), kept apart
+ * from every name already given out and recorded so the next player cannot get it. His own
+ * drawn name, which nobody wears once it has moved, does not count as taken. No random
+ * draw is made and usedNames is left alone, so a seeded league draws exactly as before.
+ */
+export function claimForeignNameForOrigin(drawnName: string, origin: ForeignOrigin): string {
+  const name = foreignNameForOrigin(
+    drawnName,
+    origin,
+    (candidate) =>
+      relocatedNames.has(candidate) || (candidate !== drawnName && usedNames.has(candidate)),
+  );
+  relocatedNames.add(name);
+  return name;
 }
 function maturityModifier(age: number, maturity: Maturity): number {
   const years = age - MATURITY_PEAK_AGE[maturity];

@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import {
   accumulateStatsAll,
+  batterRunnerResponsibility,
   buildGameBoxScore,
   configureRandom,
   generateSchedule,
@@ -13,7 +14,7 @@ import {
   resetRandom,
   simulateGame,
 } from '../src/engine';
-import type { AccumulatedStats, GameState, PitcherStats, TeamKey } from '../src/engine';
+import type { AccumulatedStats, GameState, PitcherStats, Player, TeamKey } from '../src/engine';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -254,6 +255,35 @@ test('得点者IDの総数がチーム得点と一致する', () => {
   resetRandom();
 });
 
+test('1プレーで複数の走者が生還したときは、先頭の走者から本塁を踏んだ順に記録される', () => {
+  // The scoring sequence is read in this order to find the go-ahead run, and with it the
+  // losing pitcher, so a trailing runner listed first can charge the loss to the wrong arm.
+  const games = simulateGames(300, 20260727);
+  let multiRunPlays = 0;
+  for (const game of games) {
+    let half = '';
+    let lastBatted = new Map<string, number>();
+    game.atBatLog.forEach((entry, index) => {
+      const key = `${entry.inning}:${entry.isBot}`;
+      if (key !== half) {
+        half = key;
+        lastBatted = new Map();
+      }
+      if (!RUNNING_RESULTS.has(entry.result)) lastBatted.set(entry.batterId, index);
+      // Runners cannot pass each other, so whoever batted earlier in the half is further on.
+      const order = (entry.runsScored ?? []).map((run) => lastBatted.get(run.runnerId) ?? -1);
+      if (order.length > 1) multiRunPlays += 1;
+      assert.deepEqual(
+        order,
+        [...order].sort((first, second) => first - second),
+        `${entry.desc}: 先頭の走者から順に生還する`,
+      );
+    });
+  }
+  assert.ok(multiRunPlays > 50, '検証に足りる複数得点のプレーがあること');
+  resetRandom();
+});
+
 test('引き分け試合には勝利投手・敗戦投手・セーブを付けない', () => {
   // Ties are rare, so scan enough games to be sure at least one shows up.
   const games = simulateGames(858, 20260725);
@@ -338,6 +368,117 @@ test('失策で出塁した走者の得点は自責点にならない', () => {
   }
   assert.ok(errorsSeen > 0, '検証に足りる失策が発生していること');
   assert.ok(unearnedSeen > 0, '検証に足りる非自責点が発生していること');
+  resetRandom();
+});
+
+test('野選で出塁した打者は封殺された走者の責任を引き継ぐ（9.16(g)）', () => {
+  const earlier = { pitcherId: 'p1', reachedOnError: false };
+  const onError = { pitcherId: 'p1', reachedOnError: true };
+  const runner = { id: 'r1' } as Player;
+  const lead = { id: 'r2' } as Player;
+  const lookup =
+    (entries: Record<string, { pitcherId: string; reachedOnError: boolean }>) => (id: string) =>
+      entries[id];
+  // Reaching cleanly or on an error, the batter answers to the pitcher who faced him.
+  assert.deepEqual(
+    batterRunnerResponsibility(
+      { pitcherId: 'p2', result: '1B', basesBefore: [runner, false, false] },
+      lookup({ r1: earlier }),
+    ),
+    { pitcherId: 'p2', reachedOnError: false },
+  );
+  assert.deepEqual(
+    batterRunnerResponsibility(
+      { pitcherId: 'p2', result: 'E', basesBefore: [false, false, false] },
+      lookup({}),
+    ),
+    { pitcherId: 'p2', reachedOnError: true },
+  );
+  // Safe on a fielder's choice that retires the previous pitcher's runner at second.
+  assert.deepEqual(
+    batterRunnerResponsibility(
+      { pitcherId: 'p2', result: 'GO', forceOutAt: 'second', basesBefore: [runner, false, false] },
+      lookup({ r1: earlier }),
+    ),
+    earlier,
+  );
+  // A failed bunt that cuts down the runner from second at third; he had reached on an error.
+  assert.deepEqual(
+    batterRunnerResponsibility(
+      { pitcherId: 'p2', result: 'GO', forceOutAt: 'third', basesBefore: [runner, lead, false] },
+      lookup({ r1: earlier, r2: onError }),
+    ),
+    onError,
+  );
+});
+
+test('失点は走者を出した投手に記録され、野選の打者走者は封殺された走者の投手が負う', () => {
+  // Replay each half-inning with runner identities (runners cannot pass each other, so the
+  // runners left on base fill the occupied bases lead runner first) and check every run.
+  const games = simulateGames(858, 20260725);
+  let runsChecked = 0;
+  let inheritedOnFieldersChoice = 0;
+  for (const game of games) {
+    let half = '';
+    let runners: Array<string | null> = [null, null, null];
+    // `fromEarlierPitcher`: safe on a fielder's choice that retired another pitcher's runner.
+    let responsibility = new Map<
+      string,
+      { pitcherId: string; error: boolean; fromEarlierPitcher?: boolean }
+    >();
+    for (const entry of game.atBatLog) {
+      const key = `${entry.inning}:${entry.isBot}`;
+      if (key !== half) {
+        half = key;
+        runners = [null, null, null];
+        responsibility = new Map();
+      }
+      const running = RUNNING_RESULTS.has(entry.result);
+      for (const run of entry.runsScored ?? []) {
+        // The batter scoring on his own home run is always the current pitcher's.
+        const expected =
+          run.runnerId === entry.batterId && !running
+            ? { pitcherId: entry.pitcherId, error: false }
+            : responsibility.get(run.runnerId);
+        assert.ok(expected, `${entry.desc}: 生還した走者の出塁が記録されている`);
+        assert.equal(run.chargedPitcherId, expected.pitcherId, `${entry.desc}: 失点の責任投手`);
+        if (expected.error) assert.equal(run.earned, false, `${entry.desc}: 失策の走者は非自責`);
+        if (expected.fromEarlierPitcher) inheritedOnFieldersChoice += 1;
+        runsChecked += 1;
+      }
+      const retired =
+        entry.result === 'GO' && entry.forceOutAt
+          ? runners[entry.forceOutAt === 'second' ? 0 : 1]
+          : entry.result === 'DP'
+            ? runners[0]
+            : entry.result === 'CS'
+              ? entry.batterId
+              : null;
+      const batterSafe =
+        !running &&
+        (REACHED_BASE_RESULTS.has(entry.result) || Boolean(retired && entry.forceOutAt));
+      const scored = new Set((entry.runsScored ?? []).map((run) => run.runnerId));
+      const remaining = [runners[2], runners[1], runners[0]].filter(
+        (id): id is string => Boolean(id) && id !== retired && !scored.has(id!),
+      );
+      if (batterSafe && !scored.has(entry.batterId)) {
+        remaining.push(entry.batterId);
+        const replaced = entry.forceOutAt && retired ? responsibility.get(retired) : undefined;
+        responsibility.set(
+          entry.batterId,
+          replaced
+            ? { ...replaced, fromEarlierPitcher: replaced.pitcherId !== entry.pitcherId }
+            : { pitcherId: entry.pitcherId, error: entry.result === 'E' },
+        );
+      }
+      const occupied = [2, 1, 0].filter((base) => entry.basesAfter?.[base]);
+      runners = [null, null, null];
+      if (occupied.length === remaining.length)
+        remaining.forEach((id, index) => (runners[occupied[index]!] = id));
+    }
+  }
+  assert.ok(runsChecked > 5_000, '検証に足りる得点があること');
+  assert.ok(inheritedOnFieldersChoice > 0, '野選で前の投手の走者を引き継いだ得点があること');
   resetRandom();
 });
 

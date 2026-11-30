@@ -4,6 +4,7 @@ import {
   sacrificeBuntDecision,
   sacrificeBuntSuccessRate,
   stealAttemptRate,
+  stealDecisionReason,
   stealSuccessRate,
   stealThrowingErrorChance,
   stealThirdAttemptRate,
@@ -26,7 +27,11 @@ import {
 } from './pitcherUsage';
 import { clamp, random, randomChoice, randomInt } from './random';
 import { effectiveOVR, masteryFromAccum } from './ratings';
-import { progressiveScoringEvents } from './scoring';
+import {
+  batterRunnerResponsibility,
+  progressiveScoringEvents,
+  type RunnerResponsibility,
+} from './scoring';
 import { specialLevel } from './specials';
 import type {
   AccumulatedStats,
@@ -47,6 +52,7 @@ import type {
   Teams,
 } from './types';
 const teamKeyForSide = (gameState: GameState, side: Side): TeamKey => gameState.teams[side].key;
+const HIT_RESULTS: ReadonlySet<string> = new Set(['1B', '2B', '3B', 'HR']);
 
 /** Every game permanently uses a DH. Normalise old/custom ninth-fielder saves here. */
 function normalizeDesignatedHitter(lineup: Player[]): Player[] {
@@ -188,6 +194,20 @@ export function simHalf(
   // bullpen (the AI's is its best relievers), whatever role each is listed in.
   const closerOrder = resolveClosers(gameState.teams[fieldingSide], closerPriority),
     closerIds = new Set(closerOrder.map((pitcher) => pitcher.id));
+  // The hits and baserunners (hits, walks, hit batsmen) a pitcher has allowed in this game,
+  // in earlier half-innings and this one.
+  const allowedBy = (pitcherId: string): { hits: number; baserunners: number } => {
+    let hits = 0;
+    let baserunners = 0;
+    for (const entries of [gameState.atBatLog, atBats])
+      for (const entry of entries) {
+        if (entry.pitcherId !== pitcherId) continue;
+        if (HIT_RESULTS.has(entry.result)) hits += 1;
+        if (HIT_RESULTS.has(entry.result) || entry.result === 'BB' || entry.result === 'HBP')
+          baserunners += 1;
+      }
+    return { hits, baserunners };
+  };
   const maybeChangePitcher = (): void => {
     const currentPitcher = gameState.curP[fieldingSide],
       pitchCount = gameState.pc[fieldingSide],
@@ -222,13 +242,19 @@ export function simHalf(
         inning + 1 < hook.beforeInning && runsOffStarter >= hook.minimumRuns
           ? runsOffStarter * hook.pitchesPerRun
           : 0;
+    // A starter throwing a no-hitter late is given extra pitches, so the bid is decided on
+    // the field and he comes out only when he is clearly spent.
+    const allowed = isStartingPitcher ? allowedBy(currentPitcher.id) : null;
+    const noHitBid =
+      isStartingPitcher && inning + 1 >= pitchBalance.noHitBid.fromInning && allowed?.hits === 0;
     const maximumPitchCount = Math.max(
       5,
       Math.round(
         baseMaximumPitchCount +
           reliefPitchBuffer -
           earlyHookPitches -
-          (fieldingStrategy.bullpenAggression - 1) * 16,
+          (fieldingStrategy.bullpenAggression - 1) * 16 +
+          (noHitBid ? pitchBalance.noHitBid.extraPitches : 0),
       ),
     );
     const unusedBullpen = gameState.teams[fieldingSide].pitchers.filter(
@@ -262,10 +288,36 @@ export function simHalf(
       // The closer protects a lead (or holds a tie) late, not a deficit.
       close = fieldingLead >= 0 && fieldingLead <= 3,
       availableIds = new Set(available.map((pitcher) => pitcher.id)),
-      closers = closerOrder.filter((pitcher) => availableIds.has(pitcher.id)),
-      relievers = available.filter((p) => p.role !== '先発' && !closerIds.has(p.id));
-    // `inning` counts from 0 here: 8 is the ninth.
-    const forceLateCloser = inning >= 8 && close && !isCloser && closers.length > 0;
+      // Today's closer is the first closer-slot arm still available. Only he is kept back for
+      // the ninth; the other one works the high-leverage innings (a setup man), not the early
+      // innings or a lopsided game, unless nobody else is left.
+      todaysCloser = closerOrder.find((pitcher) => availableIds.has(pitcher.id)),
+      relievers = available.filter((p) => p.role !== '先発' && p.id !== todaysCloser?.id),
+      lowLeverageRelievers = relievers.filter((pitcher) => !closerIds.has(pitcher.id));
+    const closerRank = (pitcher: Player | undefined): number => {
+      const rank = pitcher ? closerOrder.findIndex((closer) => closer.id === pitcher.id) : -1;
+      return rank < 0 ? closerOrder.length : rank;
+    };
+    // `inning` counts from 0 here: 8 is the ninth. From then on a lead of three or fewer, or a
+    // tie, belongs to the closer: whoever comes in next is today's closer, including when
+    // the closer himself runs out of pitches (the second closer follows him directly).
+    const lateClose = inning >= 8 && close && todaysCloser !== undefined,
+      // A starter throwing a shutout or a dominant game is sent out for the inning only with a
+      // reasonable pitch count (an inning's work left); once he has taken the mound for it he
+      // stays while he has pitches left. A no-hitter keeps the ball until he is spent.
+      dominantStart =
+        runsOffStarter === 0 ||
+        (runsOffStarter <= pitchBalance.lateStarter.dominantMaximumRuns &&
+          (allowed?.baserunners ?? Number.POSITIVE_INFINITY) <=
+            pitchBalance.lateStarter.dominantMaximumBaserunners),
+      sentOutForInning =
+        atBats.some((entry) => entry.pitcherId === currentPitcher.id) ||
+        maximumPitchCount - pitchCount >= pitchBalance.lateStarter.pitchesForInning,
+      starterKeepsBall = isStartingPitcher && (noHitBid || (dominantStart && sentOutForInning)),
+      // The closer is brought in at once for anyone but a starter keeping the ball and a
+      // closer ranked ahead of today's (the first closer, still with pitches left).
+      forceLateCloser =
+        lateClose && !starterKeepsBall && closerRank(todaysCloser) < closerRank(currentPitcher);
     if (pitchCount < maximumPitchCount && !forceLateCloser) return;
     const strategicScores = new Map(
       strategicPitcherOrder(
@@ -277,12 +329,19 @@ export function simHalf(
     );
     let nextPitcher: Player;
     let reason: string;
-    if (forceLateCloser) {
-      nextPitcher = closers[0] as Player;
-      reason = '9回以降の同点または3点差以内のリードでクローザーを投入';
+    if (lateClose) {
+      nextPitcher = todaysCloser as Player;
+      reason =
+        closerRank(currentPitcher) < closerRank(todaysCloser)
+          ? '抑えの球数が限界に達したため2人目の抑えを投入'
+          : '9回以降の同点または3点差以内のリードでクローザーを投入';
     } else if (relievers.length) {
-      const ordered = orderByPriority(relievers, bullpenPriority, strategicScores);
       const lowLeverage = inning < 6 || Math.abs(fieldingLead) >= 4;
+      const ordered = orderByPriority(
+        lowLeverage && lowLeverageRelievers.length ? lowLeverageRelievers : relievers,
+        bullpenPriority,
+        strategicScores,
+      );
       nextPitcher = ordered[lowLeverage ? Math.min(2, ordered.length - 1) : 0] as Player;
       reason = lowLeverage
         ? '低レバレッジのため主力以外の救援を選択'
@@ -333,10 +392,7 @@ export function simHalf(
   // scores, and is unearned when it would not have scored had the defence been clean.
   // `advancedOnError`: an error moved him up a base after he reached; his run is then
   // treated as unearned (an approximation of the official reconstruction).
-  const runnerResponsibility = new Map<
-    string,
-    { pitcherId: string; reachedOnError: boolean; advancedOnError?: boolean }
-  >();
+  const runnerResponsibility = new Map<string, RunnerResponsibility>();
   // Outs the defence should have recorded but did not, because of an error. Once the
   // inning would have been over without them, every later run is unearned.
   let phantomOuts = 0;
@@ -379,14 +435,11 @@ export function simHalf(
               boolean,
               boolean,
             ],
-            reason:
-              scoreDifference <= -2
-                ? '複数点を追うため企図を抑制'
-                : outs >= 2
-                  ? '二死から得点圏へ進める'
-                  : inning + 1 >= 7 && Math.abs(scoreDifference) <= 1
-                    ? '終盤接戦で次の塁を狙う'
-                    : '走力・相手バッテリー・球団方針から判断',
+            reason: stealDecisionReason('second', attempted, {
+              inning: inning + 1,
+              outs,
+              scoreDifference,
+            }),
             runsAtDecision: runs,
           };
         decision.playIndex = atBats.length;
@@ -489,12 +542,11 @@ export function simHalf(
               boolean,
               boolean,
             ],
-            reason:
-              scoreDifference <= -2
-                ? '複数点を追うため企図を抑制'
-                : inning + 1 >= 7 && Math.abs(scoreDifference) <= 1
-                  ? '終盤接戦で三塁を狙う'
-                  : '走力・相手バッテリー・球団方針から三塁を判断',
+            reason: stealDecisionReason('third', attempted, {
+              inning: inning + 1,
+              outs,
+              scoreDifference,
+            }),
             runsAtDecision: runs,
           };
         decision.playIndex = atBats.length;
@@ -639,7 +691,12 @@ export function simHalf(
         scoreDifference,
         outs,
         bases: basesBefore,
-        reason: buntDecision?.reason ?? '打者の犠打能力・打力・球団方針から判断',
+        // The reason follows what the manager actually did on this pitch.
+        reason: buntDecision
+          ? buntAttempted
+            ? buntDecision.attemptReason
+            : buntDecision.holdReason
+          : '犠打の場面ではない',
         runsAtDecision: runs,
       });
     }
@@ -770,8 +827,10 @@ export function simHalf(
     if (playAppearance) playAppearance.outsRecorded += outs - outsBefore;
 
     const runsScored: ScoredRun[] = scorers.map((runner) => {
-      const responsibility = runnerResponsibility.get(runner.id);
-      // The batter scoring on his own hit is the current pitcher's responsibility.
+      // The batter scoring on his own hit is the current pitcher's responsibility, even when
+      // he was on base (for another pitcher) earlier in a half-inning that batted around.
+      const responsibility =
+        runner.id === batter.id ? undefined : runnerResponsibility.get(runner.id);
       const chargedPitcherId = responsibility?.pitcherId ?? pitcher.id;
       const reachedOnError =
         (responsibility?.reachedOnError ?? result === 'E') ||
@@ -798,12 +857,16 @@ export function simHalf(
     });
 
     // Register the batter if he is now standing on a base, so a later run is charged to
-    // the pitcher who let him on.
+    // the pitcher who let him on (or, safe on a fielder's choice, to whoever put the retired
+    // runner on).
     if (bases.some((runner) => typeof runner === 'object' && runner.id === batter.id)) {
-      runnerResponsibility.set(batter.id, {
-        pitcherId: pitcher.id,
-        reachedOnError: result === 'E',
-      });
+      runnerResponsibility.set(
+        batter.id,
+        batterRunnerResponsibility(
+          { pitcherId: pitcher.id, result, forceOutAt, basesBefore: runnersBefore },
+          (runnerId) => runnerResponsibility.get(runnerId),
+        ),
+      );
     }
     const snapshot = {
       home: gameState.score.home + (battingSide === 'home' ? runs : 0),
@@ -837,6 +900,7 @@ export function simHalf(
         fieldingSlot,
         forceOutAt,
         failedBunt: Boolean(failedBunt),
+        runs: runsScored.length,
       }),
     });
     if (battingSide === 'home' && inning >= 8 && snapshot.home > snapshot.away) {

@@ -361,6 +361,16 @@ export const PITCHER_USAGE_BALANCE = {
     /** Extra pitches the current pitcher throws when no rested reliever is left. */
     exhaustedBullpenStretch: 30,
     exhaustedBullpenReliefStretch: 18,
+    /** From `fromInning` on, a starter who has not allowed a hit works `extraPitches` past
+     * his usual limit: a no-hitter is decided on the field, and he leaves only when he is
+     * clearly spent. */
+    noHitBid: { fromInning: 7, extraPitches: 25 },
+    /** From the ninth, with a lead of three or fewer or a tie, the closer takes over from the
+     * starter unless he is throwing a shutout or dominating (at most `dominantMaximumRuns`
+     * runs and `dominantMaximumBaserunners` hits, walks and hit batsmen) with a reasonable
+     * pitch count: `pitchesForInning` left before his limit when he goes out for the inning.
+     * Then he keeps the ball while he has pitches left. */
+    lateStarter: { dominantMaximumRuns: 1, dominantMaximumBaserunners: 4, pitchesForInning: 20 },
   },
   strikeoutTail: {
     ratingDeltaSoftness: 45,

@@ -12,6 +12,7 @@ import {
   simulateGame,
   type AccumulatedStats,
   type BatterStats,
+  type GameState,
   type Player,
   type PlayerParams,
   type PlayerStats,
@@ -19,6 +20,7 @@ import {
   type Teams,
 } from '../src/engine/index';
 import { evaluateNpbScoringTargets, NPB_SCORING_TARGETS } from './npb-targets.mjs';
+import { babip, eraUnderTwoCount, lineBabip } from './season-metrics';
 const DEFAULT_SEASONS = 100,
   DEFAULT_SEED = 20260723,
   DEFAULT_OUTPUT = 'baseline/new-season-stats.json';
@@ -151,7 +153,46 @@ function rosterMetrics(teams: Teams) {
     ...potentialMetrics(allPlayers),
   };
 }
-function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
+const HIT_RESULTS: ReadonlySet<string> = new Set(['1B', '2B', '3B', 'HR']);
+/** What the season's stat lines do not keep about starters, tallied game by game. */
+interface StarterTally {
+  /** NPB's 完投: the starter was the only pitcher his club used (an eight-inning complete
+   * game lost on the road included). */
+  completeGames: number;
+  completeGamesByPitcher: Map<string, number>;
+  /** Nine innings or more by one pitcher without a hit or a run. */
+  noHitters: number;
+  /** Starters lifted after eight innings or more without allowing a hit. */
+  noHitStartersLifted: number;
+}
+function emptyStarterTally(): StarterTally {
+  return {
+    completeGames: 0,
+    completeGamesByPitcher: new Map(),
+    noHitters: 0,
+    noHitStartersLifted: 0,
+  };
+}
+function tallyStarters(game: GameState, tally: StarterTally): void {
+  for (const side of ['home', 'away'] as const) {
+    const outings = (game.appearances ?? []).filter((outing) => outing.side === side),
+      starter = outings.find((outing) => outing.isStarter);
+    if (!starter) continue;
+    const hitless = !game.atBatLog.some(
+        (entry) => entry.pitcherId === starter.pitcherId && HIT_RESULTS.has(entry.result),
+      ),
+      runsAllowed = side === 'home' ? game.score.away : game.score.home;
+    if (outings.length === 1) {
+      tally.completeGames += 1;
+      tally.completeGamesByPitcher.set(
+        starter.pitcherId,
+        (tally.completeGamesByPitcher.get(starter.pitcherId) ?? 0) + 1,
+      );
+      if (hitless && runsAllowed === 0 && starter.outsRecorded >= 27) tally.noHitters += 1;
+    } else if (hitless && starter.outsRecorded >= 24) tally.noHitStartersLifted += 1;
+  }
+}
+function finalizeSeason(accumulatedStats: AccumulatedStats, games: number, starters: StarterTally) {
   const lines = Object.values(accumulatedStats),
     batting = lines.filter((line) => line.type === 'bat'),
     pitching = lines.filter((line) => line.type === 'pit'),
@@ -185,16 +226,11 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
       sumStats(qualifiedPitchers, 'ip3'),
     ),
     era = safeRatio(earnedRuns * 27, pitchingOuts),
-    battingAverageOf = (line: BatterStats) => safeRatio(line.h, line.ab),
-    babipOf = (line: BatterStats) =>
-      safeRatio(line.h - line.hr, line.ab - line.k - line.hr + line.sf);
+    battingAverageOf = (line: BatterStats) => safeRatio(line.h, line.ab);
   return {
     games,
     battingAverage: safeRatio(hits, atBats),
-    babip: safeRatio(
-      hits - homeRuns,
-      atBats - sumStats(batting, 'k') - homeRuns + sumStats(batting, 'sf'),
-    ),
+    babip: babip(batting),
     era,
     homeRuns,
     doublesPerTeam: sumStats(batting, 'd') / 12,
@@ -203,7 +239,7 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
     hitsLeader,
     hits200PlusCount: batting.filter((line) => line.h >= 200).length,
     battingAverageLeader: Math.max(0, ...qualifiedBatters.map(battingAverageOf)),
-    qualifiedBabipLeader: Math.max(0, ...qualifiedBatters.map(babipOf)),
+    qualifiedBabipLeader: Math.max(0, ...qualifiedBatters.map(lineBabip)),
     homeRunLeader,
     homeRuns30Plus: batting.filter((line) => line.hr >= 30).length,
     homeRuns40Plus: batting.filter((line) => line.hr >= 40).length,
@@ -222,10 +258,16 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
     runsPerTeam: runsAllowed / 12,
     walkRate: safeRatio(walks, plateAppearances),
     battingAverage300PlusCount: qualifiedBatters.filter((line) => line.h / line.ab >= 0.3).length,
-    era200MinusCount: qualifiedPitchers.filter((line) => (line.er * 27) / line.ip3 < 2).length,
+    era200MinusCount: eraUnderTwoCount(qualifiedPitchers),
     qualifiedPitcherCount: qualifiedPitchers.length,
     qualifiedEraGap: qualifiedPitchers.length ? era - qualifiedEra : 0,
     savesLeader,
+    holdsLeader: Math.max(0, ...pitching.map((line) => line.hld)),
+    holdsPerTeam: sumStats(pitching, 'hld') / 12,
+    completeGames: starters.completeGames,
+    completeGamesLeader: Math.max(0, ...starters.completeGamesByPitcher.values()),
+    noHitters: starters.noHitters,
+    noHitStartersLiftedAfter8: starters.noHitStartersLifted,
     // Bullpen workload tails: the busiest reliever and how many arms pass 60 relief outings.
     reliefAppearanceLeader: Math.max(0, ...reliefAppearances),
     relief60PlusCount: reliefAppearances.filter((count) => count >= 60).length,
@@ -254,7 +296,8 @@ async function simulateSeason(seasonIndex: number, baseSeed: number) {
       number
     >;
   let accumulatedStats: AccumulatedStats = {};
-  const rosterReviews = new Map<TeamKey, string>();
+  const rosterReviews = new Map<TeamKey, string>(),
+    starters = emptyStarterTally();
   for (const game of schedule) {
     // The same weekly 一軍 moves the game makes for CPU clubs.
     manageActiveRosters(teams, [game.homeKey, game.awayKey], game.date, rosterReviews);
@@ -275,10 +318,14 @@ async function simulateSeason(seasonIndex: number, baseSeed: number) {
       game.date,
     );
     accumulatedStats = accumulateStatsAll(result, accumulatedStats);
+    tallyStarters(result, starters);
     rotations[game.homeKey] += 1;
     rotations[game.awayKey] += 1;
   }
-  return { ...finalizeSeason(accumulatedStats, schedule.length), ...rosterMetrics(teams) };
+  return {
+    ...finalizeSeason(accumulatedStats, schedule.length, starters),
+    ...rosterMetrics(teams),
+  };
 }
 async function main(): Promise<void> {
   const options = parseArguments(process.argv.slice(2)),
@@ -385,6 +432,18 @@ async function main(): Promise<void> {
         6,
       ),
       savesLeader: roundSummary(summarize(seasonStats.map((stats) => stats.savesLeader)), 3),
+      holdsLeader: roundSummary(summarize(seasonStats.map((stats) => stats.holdsLeader)), 3),
+      holdsPerTeam: roundSummary(summarize(seasonStats.map((stats) => stats.holdsPerTeam)), 3),
+      completeGames: roundSummary(summarize(seasonStats.map((stats) => stats.completeGames)), 3),
+      completeGamesLeader: roundSummary(
+        summarize(seasonStats.map((stats) => stats.completeGamesLeader)),
+        3,
+      ),
+      noHitters: roundSummary(summarize(seasonStats.map((stats) => stats.noHitters)), 3),
+      noHitStartersLiftedAfter8: roundSummary(
+        summarize(seasonStats.map((stats) => stats.noHitStartersLiftedAfter8)),
+        3,
+      ),
       reliefAppearanceLeader: roundSummary(
         summarize(seasonStats.map((stats) => stats.reliefAppearanceLeader)),
         3,
@@ -467,6 +526,8 @@ async function main(): Promise<void> {
           ['qualifiedBabipLeader', 4],
           ['stolenBaseLeader', 0],
           ['savesLeader', 0],
+          ['holdsLeader', 0],
+          ['completeGamesLeader', 0],
           ['reliefAppearanceLeader', 0],
         ] as const
       ).map(([metric, digits]) => {
@@ -482,7 +543,7 @@ async function main(): Promise<void> {
       }),
     ),
     output = {
-      schemaVersion: 8,
+      schemaVersion: 9,
       source: 'src/engine',
       seasons: options.seasons,
       seed: options.seed,
