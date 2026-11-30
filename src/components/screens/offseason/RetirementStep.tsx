@@ -1,0 +1,165 @@
+import type { AccumulatedStats, Player } from '../../../engine';
+import { formatManYen } from '../../../engine';
+import {
+  contractStatus,
+  playerOverall,
+  roleLabel,
+  signedNumber,
+} from '../../../state/offseasonView';
+import { Button, Card, EmptyState, SectionTitle } from '../../ui';
+import { PlayerStatusBadges } from '../../widgets/PlayerStatusBadges';
+import { BatterStatLine, PitcherStatLine } from '../../widgets/StatLine';
+
+function RetirementRow({
+  player,
+  before,
+  accumulated,
+  selected,
+  onToggle,
+  onSelectPlayer,
+}: {
+  player: Player;
+  /** The same player before this winter's growth. */
+  before: Player | undefined;
+  accumulated: AccumulatedStats;
+  selected: boolean;
+  onToggle(): void;
+  onSelectPlayer(player: Player): void;
+}) {
+  const now = playerOverall(player);
+  const previous = before ? playerOverall(before) : null;
+  const change = previous === null ? null : now - previous;
+  return (
+    <tr className={`retire-table__row${selected ? ' retire-table__row--selected' : ''}`}>
+      <td className="retire-table__check">
+        <label className="ui-check">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={onToggle}
+            aria-label={`${player.name}を引退させる`}
+          />
+        </label>
+      </td>
+      <td className="retire-table__player">
+        <button
+          type="button"
+          className="roster-player-button"
+          onClick={() => onSelectPlayer(player)}
+          aria-label={`${player.name}の詳細を表示`}
+        >
+          {player.name}
+        </button>
+        <PlayerStatusBadges player={player} iconsOnly />
+      </td>
+      <td className="retire-table__role">{roleLabel(player)}</td>
+      <td className="retire-table__age">{player.age}歳</td>
+      <td className="retire-table__line">
+        {player.isP ? (
+          <PitcherStatLine player={player} accumulated={accumulated} />
+        ) : (
+          <BatterStatLine player={player} accumulated={accumulated} />
+        )}
+      </td>
+      <td className="retire-table__salary">
+        {player.salary != null ? formatManYen(player.salary) : '—'}
+        <span className="retire-table__contract">{contractStatus(player)}</span>
+      </td>
+      <td
+        className="retire-table__ovr"
+        aria-label={
+          previous === null
+            ? `OVR ${now}`
+            : `OVR 今季${previous}から来季${now}（${signedNumber(change ?? 0)}）`
+        }
+      >
+        {previous !== null && <span className="retire-table__ovr-before">{previous}→</span>}
+        <strong>{now}</strong>
+        {change !== null && (
+          <span
+            className={`retire-table__ovr-change${change < 0 ? ' retire-table__ovr-change--down' : change > 0 ? ' retire-table__ovr-change--up' : ''}`}
+          >
+            {signedNumber(change)}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** 引退: veterans the user may retire this winter, with what they did and what they cost. */
+export function RetirementStep({
+  candidates,
+  previous,
+  accumulated,
+  selectedIds,
+  onToggle,
+  onSelectPlayer,
+  onBack,
+  onConfirm,
+  accent,
+}: {
+  candidates: Player[];
+  /** Players as they were before this winter's growth, by id. */
+  previous: Map<string, Player>;
+  accumulated: AccumulatedStats;
+  selectedIds: readonly string[];
+  onToggle(playerId: string): void;
+  onSelectPlayer(player: Player): void;
+  onBack(): void;
+  onConfirm(): void;
+  accent: string;
+}) {
+  const count = candidates.filter((player) => selectedIds.includes(player.id)).length;
+  return (
+    <div className="offseason-step">
+      <Card ariaLabel="引退管理">
+        <SectionTitle>引退管理</SectionTitle>
+        <p className="offseason-step__note">
+          チェックした選手は今オフで引退します。35歳以上の選手から、衰えの大きい順に最大10人を表示しています。
+        </p>
+        {!candidates.length ? (
+          <EmptyState>引退を検討する選手はいません。</EmptyState>
+        ) : (
+          <table className="retire-table">
+            <caption className="visually-hidden">引退を検討する選手</caption>
+            <thead>
+              <tr>
+                <th scope="col">引退</th>
+                <th scope="col">選手</th>
+                <th scope="col">役割</th>
+                <th scope="col">年齢</th>
+                <th scope="col">今季成績</th>
+                <th scope="col">年俸</th>
+                <th scope="col" className="retire-table__ovr">
+                  OVR（今季→来季）
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {candidates.map((player) => (
+                <RetirementRow
+                  key={player.id}
+                  player={player}
+                  before={previous.get(player.id)}
+                  accumulated={accumulated}
+                  selected={selectedIds.includes(player.id)}
+                  onToggle={() => onToggle(player.id)}
+                  onSelectPlayer={onSelectPlayer}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      <div className="offseason-step__nav offseason-step__nav--split">
+        <Button onClick={onBack} color="var(--color-surface-muted)">
+          戻る
+        </Button>
+        <Button onClick={onConfirm} color={accent}>
+          {count ? `${count}人を引退させてFA市場へ` : '引退者なしでFA市場へ'}
+        </Button>
+      </div>
+    </div>
+  );
+}

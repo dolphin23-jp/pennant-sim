@@ -1,4 +1,6 @@
-/* PostseasonScreen: season titles, CS / Japan Series bracket and champion pennant. */
+/* PostseasonScreen: header (art in graphics-upgrade.css), champion banner, season titles
+   and the CS / Japan Series bracket. --team-color is set inline from TINFO wherever a club
+   is drawn; team-tinted text mixes it with --color-text like teamTextColor() in ui.tsx. */
 .postseason-header {
   display: flex;
   justify-content: space-between;
@@ -6,6 +8,11 @@
   align-items: center;
   margin-bottom: var(--space-4);
   flex-wrap: wrap;
+}
+
+.postseason-header__text {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
 .postseason-header__title {
@@ -28,6 +35,60 @@
 .postseason-header__status {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+}
+
+/* The header is a night scene in both themes (graphics-upgrade.css gives it the dark text
+   and surface tokens); the champion's gold follows suit. */
+.postseason-header {
+  --color-gold: #ffd166;
+}
+
+/* How the user's club fares: one line under the lead. */
+.postseason-fate {
+  --fate-color: var(--color-accent);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-2);
+  margin: 10px 0 0;
+  font-size: var(--text-md);
+  font-weight: 800;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 75%);
+}
+
+.postseason-fate--champion {
+  --fate-color: var(--color-gold);
+}
+
+.postseason-fate--advanced {
+  --fate-color: var(--color-success);
+}
+
+.postseason-fate--eliminated,
+.postseason-fate--out {
+  --fate-color: var(--color-text-muted);
+}
+
+.postseason-fate__tag {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--fate-color);
+  border-radius: 999px;
+  color: var(--fate-color);
+  background: rgb(6 11 9 / 60%);
+  font-size: var(--text-2xs);
+  text-shadow: none;
+}
+
+.postseason-fate--champion,
+.postseason-fate--advanced {
+  color: var(--fate-color);
+}
+
+/* The record wraps as one piece where it can. */
+.postseason-header__detail {
+  display: inline-block;
 }
 
 .postseason-body {
@@ -71,16 +132,17 @@
   color: var(--color-leader);
 }
 
-/* Team color is set inline (teamTextColor). */
 .postseason-titles__team {
+  color: color-mix(in srgb, var(--team-color) 45%, var(--color-text) 55%);
   font-weight: 900;
   white-space: nowrap;
 }
 
-/* Team pills; --team-color is set inline from TINFO. */
+/* Team pills */
 .postseason-pill {
   display: flex;
   align-items: center;
+  min-height: 36px;
   padding: 6px 10px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -104,6 +166,46 @@
   font-weight: 800;
 }
 
+/* The user's club: a club-color edge and a 自球団 tag. */
+.postseason-pill--own {
+  box-shadow: inset 3px 0 0 var(--team-color);
+}
+
+.postseason-pill--won.postseason-pill--own {
+  box-shadow:
+    inset 3px 0 0 var(--team-color),
+    0 0 8px color-mix(in srgb, var(--team-color) 45%, transparent);
+}
+
+.postseason-pill__own {
+  padding: 0 6px;
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* A slot no club holds yet: the series that decides it, and who can still take it. */
+.postseason-pill--placeholder {
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  border-style: dashed;
+  background: transparent;
+}
+
+.postseason-pill__placeholder {
+  color: var(--color-text-muted);
+  font-weight: 800;
+}
+
+.postseason-pill__hint {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
 .postseason-pill__name {
   display: flex;
   align-items: center;
@@ -111,18 +213,26 @@
   font-weight: 800;
 }
 
-/* Background is the team color, set inline. */
 .postseason-pill__swatch {
   width: 8px;
   height: 8px;
   border-radius: 2px;
   flex: none;
+  background: var(--team-color);
 }
 
-/* Winner's count takes the team text color inline. */
 .postseason-pill__wins {
   font-family: var(--font-display);
   color: var(--color-text-muted);
+}
+
+.postseason-pill--won .postseason-pill__wins {
+  color: color-mix(in srgb, var(--team-color) 45%, var(--color-text) 55%);
+}
+
+/* A series the user's club plays in. */
+.postseason-series--own {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
 }
 
 .postseason-series__note {
@@ -145,22 +255,92 @@
   gap: var(--space-1);
 }
 
+/* One game: mark, number, date, then away score-score home lined up down the card. */
 .postseason-series__game {
-  display: flex;
-  justify-content: space-between;
-  padding: 5px 7px;
-  background: var(--color-surface-muted);
+  display: grid;
+  grid-template-columns: 1.1em 2em 3.1em minmax(0, 1fr) 2.2em;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 7px;
   border: none;
   border-radius: 5px;
   color: var(--color-text-muted);
+  background: var(--color-surface-muted);
   font: inherit;
-  cursor: pointer;
+  font-size: var(--text-sm);
   text-align: left;
-  width: 100%;
+  cursor: pointer;
+}
+
+.postseason-series__game:hover,
+.postseason-series__game:focus-visible {
+  outline: 1px solid var(--color-accent);
+}
+
+.postseason-series__mark {
+  font-weight: 900;
+  text-align: center;
+}
+
+.postseason-series__game--win .postseason-series__mark {
+  color: var(--color-success);
+}
+
+.postseason-series__game--loss .postseason-series__mark {
+  color: var(--color-danger);
+}
+
+.postseason-series__game--tie .postseason-series__mark {
+  color: var(--color-text-muted);
+}
+
+.postseason-series__game-no,
+.postseason-series__date {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.postseason-series__matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.postseason-series__away {
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.postseason-series__home {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.postseason-series__club--own {
+  color: var(--color-text);
+  font-weight: 900;
 }
 
 .postseason-series__game-score {
+  color: var(--color-text);
   font-family: var(--font-display);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.postseason-series__tie {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  text-align: right;
+  white-space: nowrap;
 }
 
 .postseason-bracket__arrow {
@@ -180,7 +360,7 @@
 
 .postseason-bracket__final {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px minmax(200px, 320px);
+  grid-template-columns: minmax(0, 1fr) 30px minmax(200px, 360px);
   gap: var(--space-2);
   align-items: center;
 }
@@ -205,29 +385,32 @@
   .postseason-bracket__final > :first-child:empty {
     display: none;
   }
-
-  .postseason-series__game {
-    gap: var(--space-2);
-    font-size: var(--text-sm);
-  }
 }
 
+/* The champion, right under the header once the series are played. */
 .postseason-champion-wrap {
   display: flex;
-  justify-content: center;
-  margin-top: var(--space-2);
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
 }
 
-/* --team-color is set inline from TINFO. */
 .postseason-champion {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: min(100%, 360px);
   padding: 14px 18px;
   border: 1px solid var(--team-color);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--team-color) 12%, var(--color-surface-raised));
   box-shadow: 0 0 20px color-mix(in srgb, var(--team-color) 35%, transparent);
+}
+
+.postseason-champion__flag {
+  flex: none;
+}
+
+.postseason-champion__flag path {
+  fill: var(--team-color);
 }
 
 .postseason-champion__label {
@@ -236,8 +419,26 @@
   font-weight: 700;
 }
 
-/* Team color is set inline (teamTextColor). */
 .postseason-champion__name {
+  color: color-mix(in srgb, var(--team-color) 45%, var(--color-text) 55%);
   font-size: var(--text-2xl);
   font-weight: 900;
+}
+
+.postseason-champion__series {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .postseason-champion {
+    width: 100%;
+    padding: 12px 14px;
+  }
+
+  .postseason-champion__name {
+    font-size: var(--text-xl);
+  }
 }
