@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { LeadLine, PostseasonFate } from '../../../state/postseasonView';
-import { BackToTitleButton, NewGameButton } from '../../ui';
+import { BackToTitleButton, Button, NewGameButton } from '../../ui';
 import { HeaderMenu } from '../../widgets/HeaderMenu';
 
 /** A line whose bracketed record wraps as one piece where it can. */
@@ -15,19 +15,24 @@ function Line({ line }: { line: LeadLine }) {
 }
 
 /** The postseason scene header: what happens here (or who won), how the user's club fares,
- * and the step's action beside the メニュー. */
+ * the way back to the season's standings and records, and the メニュー. */
 export function PostseasonHeader({
   lead,
   fate,
   actions,
+  onBackToSeason,
   onStartNewGame,
   onGoToTitle,
+  atRisk,
 }: {
   lead: LeadLine;
   fate: PostseasonFate | null;
-  actions: ReactNode;
+  actions?: ReactNode;
+  onBackToSeason(): void;
   onStartNewGame(): void;
   onGoToTitle(): void;
+  /** Why leaving for the title could lose progress now (asked first), or null. */
+  atRisk: string | null;
 }) {
   return (
     <header className="postseason-header">
@@ -47,9 +52,16 @@ export function PostseasonHeader({
       </div>
       <div className="postseason-header__actions">
         {actions}
+        <Button
+          onClick={onBackToSeason}
+          color="var(--color-surface-muted)"
+          ariaLabel="シーズン画面へ戻る（順位表・成績・記録）"
+        >
+          シーズン画面
+        </Button>
         <HeaderMenu>
           <NewGameButton onStartNewGame={onStartNewGame} />
-          <BackToTitleButton onGoToTitle={onGoToTitle} />
+          <BackToTitleButton onGoToTitle={onGoToTitle} atRisk={atRisk} />
         </HeaderMenu>
       </div>
     </header>

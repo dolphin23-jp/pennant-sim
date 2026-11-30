@@ -24,8 +24,11 @@ import {
   initSettledWorld,
   registerExistingNames,
 } from '../engine';
-import type { GameBoxScore, Player, TeamKey, Teams } from '../engine';
+import type { Player, TeamKey, Teams } from '../engine';
+import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
 import { mergeNotices } from './notices';
+import type { OffseasonProgress } from './offseasonProgress';
+import { applyPostseasonStep, openPostseason, type PostseasonStep } from './postseasonFlow';
 import {
   createEmptyRotations,
   loadGame,
@@ -35,14 +38,20 @@ import {
   type PitcherPlan,
 } from './storage';
 import {
-  advanceOneYear,
-  applyChampionship,
+  AUTO_ADVANCE_PHASES,
+  advanceYearPhase,
   applyOffseasonCompletion,
   applySkip,
+  autoSeasonDone,
+  autoSeasonNextDate,
   expectationNotice,
+  finishAutoSeason,
   initialState,
   nextAutosaveSeq,
+  playAutoSeasonMonth,
+  startAutoSeason,
   type AdvanceProgress,
+  type AutoSeasonRun,
   type GameScreen,
   type RuntimeState,
 } from './runtime';
@@ -57,11 +66,24 @@ interface GameContextValue extends RuntimeState {
   chooseTeam(teamKey: TeamKey): void;
   simulateNextGame(): void;
   skip(mode: 'next' | 'week' | 'month' | 'season'): void;
-  /** Hand whole years to the CPU (season, postseason, offseason), one year per render. */
+  /** Hand whole years to the CPU (season, postseason, offseason), painting between parts. */
   advanceYears(years: number): Promise<void>;
   /** Stop a running advanceYears after the year in progress. */
   cancelAdvance(): void;
   advanceProgress: AdvanceProgress | null;
+  /** What the last おまかせ進行 did, year by year, until it is dismissed. */
+  advanceReport: AutoAdvanceYear[] | null;
+  dismissAdvanceReport(): void;
+  /** Go to the postseason screen; its bracket is saved from then on. */
+  openPostseason(): void;
+  /** Play on in the postseason (see PostseasonStep); every game is saved as it is played. */
+  playPostseason(step: PostseasonStep): void;
+  /** Keep the offseason's progress in the save (called after every step). */
+  saveOffseasonProgress(progress: OffseasonProgress): void;
+  /** Why leaving for the title could lose progress right now, or null when nothing would. */
+  progressAtRisk: string | null;
+  /** From the title, back to the screen it was opened from (or where a reload resumes). */
+  resumeFromTitle(): void;
   saveCurrent(): Promise<boolean>;
   setScreen(screen: GameScreen): void;
   setViewTeam(teamKey: TeamKey): void;
@@ -86,12 +108,6 @@ interface GameContextValue extends RuntimeState {
     events?: NarrativeEvent[],
     retired?: Player[],
     overseas?: Player[],
-  ): void;
-  recordChampionship(
-    champion: TeamKey,
-    runnerUp: TeamKey,
-    events?: NarrativeEvent[],
-    boxScores?: Record<string, GameBoxScore>,
   ): void;
 }
 
@@ -131,6 +147,9 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     recentPlayLogs: state.recentPlayLogs,
     manager: state.manager,
     favorites: state.favorites,
+    // October and the winter in progress, so a reload resumes them instead of replaying.
+    ...(state.postseason ? { postseason: state.postseason } : {}),
+    ...(state.offseason ? { offseason: state.offseason } : {}),
     uiVersion: 1,
   };
 }
@@ -139,15 +158,58 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
  * `autosaveSeq`; the provider's effect calls this once per committed state, so a replayed
  * updater (StrictMode) never persists twice and saves are issued in commit order. A failed
  * autosave leaves the explicit save button as the fallback; it must never surface as an
- * error to the player.
+ * error to the player. Resolves whether the save reached storage.
  */
-function autosave(next: RuntimeState): void {
+async function autosave(next: RuntimeState): Promise<boolean> {
   const snapshot = snapshotFromState(next);
-  if (!snapshot) return;
-  void saveGame(snapshot).catch((error: unknown) => {
+  if (!snapshot) return true;
+  try {
+    return await saveGame(snapshot);
+  } catch (error: unknown) {
     console.error('Autosave failed', error);
-  });
+    return false;
+  }
 }
+
+/** Resolves after the browser has had a chance to paint (progress text, a spinner), or
+ * shortly anyway in a hidden tab, where animation frames stop. */
+const nextPaint = () =>
+  new Promise<void>((resolve) => {
+    let resolved = false;
+    const finish = () => {
+      if (resolved) return;
+      resolved = true;
+      resolve();
+    };
+    window.requestAnimationFrame?.(() => setTimeout(finish, 0));
+    setTimeout(finish, 60);
+  });
+
+/** The rest of the regular season, a month per task, with `onMonth` told before each. */
+async function playSeasonByMonth(
+  start: RuntimeState,
+  onMonth: (month: number) => void,
+): Promise<AutoSeasonRun | null> {
+  if (!start.teams || !start.playerTeam) return null;
+  if (start.season.schedule.every((game) => game.played)) return null;
+  let run = startAutoSeason(start);
+  while (!autoSeasonDone(run)) {
+    const next = autoSeasonNextDate(run);
+    if (next) onMonth(Number(next.slice(5, 7)));
+    await nextPaint();
+    run = playAutoSeasonMonth(run);
+  }
+  return run;
+}
+
+/** Whether a state still has what a played season was simulated from. */
+const samePlayInputs = (current: RuntimeState, start: RuntimeState) =>
+  current.season === start.season &&
+  current.teams === start.teams &&
+  current.rotN === start.rotN &&
+  current.leagueAccumulated === start.leagueAccumulated &&
+  current.playerTeam === start.playerTeam;
+
 export function GameProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RuntimeState>(initialState);
   const [debugMode, setDebugMode] = useState<boolean>(() => {
@@ -159,19 +221,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem(DEBUG_MODE_KEY, debugMode ? '1' : '0');
   }, [debugMode]);
 
-  // Resolved once React has committed a state update, so advanceYears renders between years.
+  // Resolved once React has committed a state update, so advanceYears renders between
+  // the parts of a year; `latest` is the committed state it can read back.
   const commitWaiter = useRef<(() => void) | null>(null);
+  const latest = useRef<RuntimeState>(state);
   useEffect(() => {
+    latest.current = state;
     commitWaiter.current?.();
     commitWaiter.current = null;
   }, [state]);
 
+  // The last sequence number known to be in storage. Until a change reaches it, leaving
+  // for the title (and loading a slot there) or closing the tab could lose it.
   const lastAutosaveSeq = useRef(0);
+  const [savedSeq, setSavedSeq] = useState(0);
   useEffect(() => {
     if (state.autosaveSeq === lastAutosaveSeq.current) return;
-    lastAutosaveSeq.current = state.autosaveSeq;
-    autosave(state);
+    const seq = state.autosaveSeq;
+    lastAutosaveSeq.current = seq;
+    void autosave(state).then((saved) => {
+      if (saved) setSavedSeq((current) => Math.max(current, seq));
+    });
   }, [state]);
+  const unsaved = state.teams !== null && state.autosaveSeq > savedSeq;
+  useEffect(() => {
+    if (!unsaved) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [unsaved]);
 
   useEffect(() => {
     let active = true;
@@ -208,6 +289,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
                 }
               : initialState.manager),
           lineup,
+          // October and the winter pick up where they were (migrateSaveData keeps them only
+          // for the save's own year).
+          postseason: saved.postseason ?? null,
+          offseason: saved.offseason ?? null,
           loading: false,
           screen: resumeSeasonScreen(saved),
           lastGame: null,
@@ -362,17 +447,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const recordChampionship = useCallback(
-    (
-      champion: TeamKey,
-      runnerUp: TeamKey,
-      events: NarrativeEvent[] = [],
-      boxScores: Record<string, GameBoxScore> = {},
-    ) => {
-      setState((current) => applyChampionship(current, champion, runnerUp, events, boxScores));
-    },
-    [],
-  );
+  const openPostseasonScreen = useCallback(() => {
+    setState((current) => openPostseason(current));
+  }, []);
+
+  const playPostseason = useCallback((step: PostseasonStep) => {
+    setState((current) => applyPostseasonStep(current, step));
+  }, []);
+
+  const saveOffseasonProgress = useCallback((progress: OffseasonProgress) => {
+    setState((current) =>
+      current.offseason === progress || current.season.year !== progress.year
+        ? current
+        : { ...current, offseason: progress, autosaveSeq: nextAutosaveSeq() },
+    );
+  }, []);
 
   const recordNarrativeArticle = useCallback((world: string, snapshot: ArticleSnapshot) => {
     if (!validSnapshot(snapshot)) return;
@@ -394,51 +483,111 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const [advanceProgress, setAdvanceProgress] = useState<AdvanceProgress | null>(null);
+  const [advanceReport, setAdvanceReport] = useState<AutoAdvanceYear[] | null>(null);
   const advanceRunning = useRef(false);
   const advanceCancelled = useRef(false);
   const advanceYears = useCallback(async (years: number) => {
     if (advanceRunning.current) return;
     advanceRunning.current = true;
     advanceCancelled.current = false;
+    let failed = false;
+    setAdvanceReport(null);
     setAdvanceProgress({ done: 0, total: years });
+    const report: AutoAdvanceYear[] = [];
     try {
+      // 「この年で止める」 lets the year in progress finish; an error stops at once.
       for (let done = 0; done < years && !advanceCancelled.current; done += 1) {
-        // Let the progress indicator paint before the next (multi-second) year runs.
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        await new Promise<void>((resolve) => {
-          commitWaiter.current = resolve;
-          setState((current) => {
+        const year = latest.current.season.year;
+        let afterPostseason: RuntimeState | null = null;
+        // A year runs in three parts (advanceOneYear's own), with a paint between them so
+        // the progress moves; the parts draw exactly what advanceOneYear would.
+        for (const phase of AUTO_ADVANCE_PHASES) {
+          if (failed) break;
+          setAdvanceProgress({ done, total: years, year, phase });
+          await nextPaint();
+          // The regular season goes a month at a time outside the state, painting the
+          // progress between months; the months together are one whole-season skip.
+          let season: AutoSeasonRun | null = null;
+          if (phase === 'season') {
             try {
-              return advanceOneYear(current);
+              season = await playSeasonByMonth(latest.current, (month) =>
+                setAdvanceProgress({ done, total: years, year, phase, month }),
+              );
             } catch (error) {
               console.error('Automatic advance failed', error);
-              advanceCancelled.current = true;
-              return {
-                ...current,
-                notices: mergeNotices(current.notices, [
-                  {
-                    id: `system:advance-error:${Date.now()}`,
-                    kind: 'system',
-                    title: 'おまかせ進行を中断しました',
-                    body: '処理中にエラーが発生したため、直前の状態で停止しています。',
-                    tone: 'warn',
-                    date: `${current.season.year}年`,
-                  },
-                ]),
-              };
+              season = null;
             }
+          }
+          await new Promise<void>((resolve) => {
+            commitWaiter.current = resolve;
+            setState((current) => {
+              try {
+                // The months apply to the state they were played from; anything else
+                // (nothing should change meanwhile) plays the part again in one go.
+                if (season && samePlayInputs(current, season.start))
+                  return finishAutoSeason({ ...season, start: current });
+                // Always a new object, so the commit (and the waiter) happens even when a
+                // part has nothing left to do.
+                return { ...advanceYearPhase(current, phase) };
+              } catch (error) {
+                console.error('Automatic advance failed', error);
+                failed = true;
+                advanceCancelled.current = true;
+                return {
+                  ...current,
+                  notices: mergeNotices(current.notices, [
+                    {
+                      id: `system:advance-error:${Date.now()}`,
+                      kind: 'system',
+                      title: 'おまかせ進行を中断しました',
+                      body: '処理中にエラーが発生したため、直前の状態で停止しています。',
+                      tone: 'warn',
+                      date: `${current.season.year}年`,
+                    },
+                  ]),
+                };
+              }
+            });
           });
-        });
+          if (phase === 'postseason') afterPostseason = latest.current;
+        }
+        const closed = latest.current.season.year > year;
+        const summary =
+          closed && afterPostseason
+            ? summarizeAutoYear(afterPostseason, latest.current, year)
+            : null;
+        if (summary) report.push(summary);
+        if (!closed) break;
         setAdvanceProgress({ done: done + 1, total: years });
       }
     } finally {
       advanceRunning.current = false;
       setAdvanceProgress(null);
+      setAdvanceReport(report.length ? report : null);
     }
   }, []);
   const cancelAdvance = useCallback(() => {
     advanceCancelled.current = true;
   }, []);
+  const dismissAdvanceReport = useCallback(() => setAdvanceReport(null), []);
+
+  // The screen the title was opened from. Resuming goes back there when it is still where
+  // the game stands (the season screen always is); otherwise where a reload would resume.
+  const titleReturn = useRef<GameScreen | null>(null);
+  const resumeFromTitle = useCallback(() => {
+    setState((current) => {
+      if (!current.playerTeam) return current;
+      const resumed = resumeSeasonScreen(current);
+      const left = titleReturn.current;
+      return { ...current, screen: left === 'season' || left === resumed ? left : resumed };
+    });
+  }, []);
+
+  const progressAtRisk = advanceProgress
+    ? 'おまかせ進行の途中です。いま進めている年はまだ保存されていません。'
+    : unsaved
+      ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
+      : null;
 
   const value = useMemo<GameContextValue>(
     () => ({
@@ -454,8 +603,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
       advanceYears,
       cancelAdvance,
       advanceProgress,
+      advanceReport,
+      dismissAdvanceReport,
+      openPostseason: openPostseasonScreen,
+      playPostseason,
+      saveOffseasonProgress,
+      progressAtRisk,
+      resumeFromTitle,
       saveCurrent,
-      setScreen: (screen) => setState((current) => ({ ...current, screen })),
+      setScreen: (screen) =>
+        setState((current) => {
+          if (screen === 'welcome' && current.screen !== 'welcome')
+            titleReturn.current = current.screen;
+          return { ...current, screen };
+        }),
       setViewTeam: (viewTeam) => setState((current) => ({ ...current, viewTeam })),
       // A saved lineup or staff plan reaches the save at once, not only after the next game.
       setLineup: (lineup) =>
@@ -487,7 +648,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
       updatePlayer,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,
-      recordChampionship,
     }),
     [
       state,
@@ -500,10 +660,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
       advanceYears,
       cancelAdvance,
       advanceProgress,
+      advanceReport,
+      dismissAdvanceReport,
+      openPostseasonScreen,
+      playPostseason,
+      saveOffseasonProgress,
+      progressAtRisk,
+      resumeFromTitle,
       saveCurrent,
       updatePlayer,
       completeOffseason,
-      recordChampionship,
     ],
   );
 

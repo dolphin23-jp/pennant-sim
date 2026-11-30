@@ -1,7 +1,8 @@
+import type { OffseasonPhase } from '../../../state/offseasonProgress';
 import { BackToTitleButton, NewGameButton } from '../../ui';
 import { HeaderMenu } from '../../widgets/HeaderMenu';
 
-export type OffseasonPhase = 'growth' | 'retire' | 'fa' | 'foreign' | 'trade' | 'draft';
+export type { OffseasonPhase };
 
 const OFFSEASON_STEPS: Array<{ id: OffseasonPhase; label: string }> = [
   { id: 'growth', label: '成長' },
@@ -50,11 +51,14 @@ export function OffseasonHero({
   phase,
   onStartNewGame,
   onGoToTitle,
+  atRisk = null,
 }: {
   year: number;
   phase: OffseasonPhase;
   onStartNewGame(): void;
   onGoToTitle(): void;
+  /** Why leaving for the title could lose progress now (asked first), or null. */
+  atRisk?: string | null;
 }) {
   return (
     <header className="offseason-hero">
@@ -67,7 +71,7 @@ export function OffseasonHero({
         </div>
         <HeaderMenu>
           <NewGameButton onStartNewGame={onStartNewGame} />
-          <BackToTitleButton onGoToTitle={onGoToTitle} />
+          <BackToTitleButton onGoToTitle={onGoToTitle} atRisk={atRisk} />
         </HeaderMenu>
       </div>
       <OffseasonStepper phase={phase} />

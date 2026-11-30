@@ -136,12 +136,9 @@ export function TitleScreen() {
     game.startNewGame();
   };
 
-  const handleResume = () => {
-    const seasonOver =
-      game.season.schedule.length > 0 &&
-      game.season.schedule.every((scheduled) => scheduled.played);
-    game.setScreen(seasonOver ? 'postseason' : 'season');
-  };
+  // Back to the screen the title was opened from (the postseason or offseason in progress
+  // included), never to a step that was already finished.
+  const handleResume = () => game.resumeFromTitle();
 
   const resumeTeam = canResume && game.playerTeam ? TINFO[game.playerTeam] : null;
 

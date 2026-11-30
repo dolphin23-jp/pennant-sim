@@ -1,4 +1,4 @@
-import { ACTIVE_ROSTER_BALANCE } from '../data';
+import { ACTIVE_ROSTER_BALANCE, CENTRAL } from '../data';
 import type { ArticleArchive } from '../narrative/protocol';
 import { appendNarrativeEventsSafe } from '../narrative/ledger';
 
@@ -16,6 +16,8 @@ import {
   calcInterleagueStandings,
   calcOVR,
   calcStandings,
+  completePostseason,
+  createPostseason,
   leagueRace,
   CLUB_PLAN_LABEL,
   clubPlanFor,
@@ -32,11 +34,11 @@ import {
   generateSchedule,
   postseasonNarrativeEvents,
   postseasonBoxScores,
+  postseasonResults,
   postseasonRunnerUp,
   recommendedLineup,
   repairLineup,
   runFullOffseason,
-  runPostseason,
   selectSeasonHonors,
   toSummary,
   selectSeasonTitles,
@@ -52,6 +54,7 @@ import {
   updateSeasonPopularity,
   type ManagerRecord,
   type PostseasonReach,
+  type PostseasonState,
   type SeasonExpectation,
 } from '../engine';
 import type {
@@ -93,6 +96,7 @@ import {
   createPaceNotices,
   createPostseasonHonorNotices,
 } from './recordNotices';
+import type { OffseasonProgress } from './offseasonProgress';
 import { buildSeasonPaceWatch } from './recordPace';
 import {
   createEmptyPitcherPlan,
@@ -145,6 +149,12 @@ export interface RuntimeState {
   /** Players the user follows (推し選手), by id; they may move clubs or retire. */
   favorites: string[];
   selectedGameId: string | null;
+  /** This October's postseason as far as it has been played (null before it opens and
+   * once the next season starts). Saved, so a reload never replays a game. */
+  postseason: PostseasonState | null;
+  /** The interactive offseason's rosters, markets and decisions so far (null outside the
+   * offseason). Saved after every step, so a reload resumes the same winter. */
+  offseason: OffseasonProgress | null;
   /** Set to a fresh sequence number by any update that should be persisted; the autosave
    * effect saves whenever it changes. */
   autosaveSeq: number;
@@ -185,6 +195,8 @@ export const initialState: RuntimeState = {
   manager: { trust: INITIAL_TRUST, expectation: null, history: [] },
   favorites: [],
   selectedGameId: null,
+  postseason: null,
+  offseason: null,
   autosaveSeq: 0,
 };
 
@@ -258,16 +270,21 @@ function lastNewPlayerGameDate(
   );
 }
 
-/** Play out the schedule in bulk (the "skip" buttons). */
+type SkipResult = ReturnType<typeof skipGamesWithPitcherPlan>;
+
+/** Play out the schedule in bulk (the "skip" buttons). `played` hands in games already
+ * simulated from `current` (おまかせ進行's month-by-month season, see AutoSeasonRun). */
 export function applySkip(
   current: RuntimeState,
   mode: 'next' | 'week' | 'month' | 'season',
   manageUserRoster = false,
+  played?: { teams: Teams; result: SkipResult },
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
-  const teams = { ...current.teams };
-  const result = skipGamesWithPitcherPlan(
+  const teams = played?.teams ?? { ...current.teams };
+  let result = played?.result;
+  result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
     teams,
     current.rotN,
@@ -340,9 +357,10 @@ export function applySkip(
     Object.values(result.gameBoxScores),
     recorded.added,
   );
+  // The season ends on the season screen (its final standings card); the postseason opens
+  // from there.
   const next: RuntimeState = {
     ...current,
-    screen: seasonOver ? 'postseason' : 'season',
     teams: popularTeams,
     season: { ...current.season, schedule: result.sched },
     rotN: result.rotN,
@@ -417,14 +435,7 @@ function managerEvaluation(
     return null;
   if (current.manager.history.some((season) => season.year === expectation.year)) return null;
   const finalRank = current.standings[team].rank ?? 6;
-  const postseason: PostseasonReach =
-    champion === team
-      ? 'champion'
-      : runnerUp === team
-        ? 'japanSeries'
-        : finalRank <= CLIMAX_SERIES_SPOTS
-          ? 'climax'
-          : 'none';
+  const postseason = postseasonReach(current, team, champion, runnerUp, finalRank);
   const season = evaluateSeason(current.manager, expectation, finalRank, postseason);
   const budgetText =
     season.budgetChange > 0
@@ -451,6 +462,28 @@ function managerEvaluation(
       },
     ]),
   };
+}
+
+/** How far the club went in October: the round it went out in when the series are known
+ * (a postseason recorded without them only knows it reached the Climax Series). */
+export function postseasonReach(
+  current: Pick<RuntimeState, 'postseason' | 'season'>,
+  team: TeamKey,
+  champion: TeamKey,
+  runnerUp: TeamKey,
+  finalRank: number,
+): PostseasonReach {
+  if (champion === team) return 'champion';
+  if (runnerUp === team) return 'japanSeries';
+  if (finalRank > CLIMAX_SERIES_SPOTS) return 'none';
+  const state = current.postseason?.year === current.season.year ? current.postseason : null;
+  if (!state) return 'climax';
+  const central = CENTRAL.includes(team);
+  const plays = (series: PostseasonState['series'][keyof PostseasonState['series']]) =>
+    Boolean(series && (series.first === team || series.second === team));
+  if (plays(state.series[central ? 'centralFinal' : 'pacificFinal'])) return 'climaxFinal';
+  if (plays(state.series[central ? 'centralFirst' : 'pacificFirst'])) return 'climaxFirst';
+  return 'climax';
 }
 
 /** The year's 交流戦 winner, once every interleague game has been played. */
@@ -636,6 +669,9 @@ export function applyOffseasonCompletion(
     ].filter((player) => !activeIds.has(player.id)),
     overseasPlayers: overseas.map(withBalancedTraining),
     screen: 'season',
+    // The year's postseason is in the record books now, and the winter is over.
+    postseason: null,
+    offseason: null,
     season: { year, schedule },
     rotN: createEmptyRotations(),
     lineup: recommendedLineup(nextTeams[current.playerTeam]),
@@ -744,6 +780,14 @@ export function seasonOutcome(
   };
 }
 
+/** The three parts of a year handed to the CPU, in order. */
+export type AutoAdvancePhase = 'season' | 'postseason' | 'offseason';
+export const AUTO_ADVANCE_PHASES: readonly AutoAdvancePhase[] = [
+  'season',
+  'postseason',
+  'offseason',
+];
+
 /**
  * One whole year handed to the CPU: the rest of the regular season, the postseason, and an
  * offseason in which the user's club is managed like every other (cuts, signings, the
@@ -751,28 +795,127 @@ export function seasonOutcome(
  */
 export function advanceOneYear(current: RuntimeState): RuntimeState {
   if (!current.teams || !current.playerTeam) return { ...current };
-  const playerTeam = current.playerTeam;
-  let state = current.season.schedule.every((game) => game.played)
-    ? current
-    : applySkip(current, 'season', true);
-  const year = state.season.year;
-  if (!state.championHistory.some((record) => record.year === year)) {
-    const teams = { ...(state.teams as Teams) };
-    const results = runPostseason({
-      teams,
-      standings: state.standings,
-      schedule: state.season.schedule,
-      year,
-      leagueAccumulated: state.leagueAccumulated,
-    });
-    state = applyChampionship(
-      { ...state, teams },
-      results.japanSeries.winner,
-      postseasonRunnerUp(results),
-      postseasonNarrativeEvents(results),
-      postseasonBoxScores(results),
-    );
+  return AUTO_ADVANCE_PHASES.reduce(advanceYearPhase, current);
+}
+
+/**
+ * One part of advanceOneYear. Running the three in order is advanceOneYear itself, so the
+ * app can paint its progress between them without changing a single draw.
+ */
+export function advanceYearPhase(current: RuntimeState, phase: AutoAdvancePhase): RuntimeState {
+  if (!current.teams || !current.playerTeam) return { ...current };
+  if (phase === 'season') {
+    if (current.season.schedule.every((game) => game.played)) return current;
+    let run = startAutoSeason(current);
+    while (!autoSeasonDone(run)) run = playAutoSeasonMonth(run);
+    return finishAutoSeason(run);
   }
+  if (phase === 'postseason') return autoPostseason(current);
+  return autoOffseason(current, current.playerTeam);
+}
+
+/**
+ * The rest of a regular season handed to the CPU, played about a month at a time so the
+ * app can paint between months. It draws exactly what one whole-season skip
+ * (applySkip(current, 'season', true)) draws: every part plays on the same rosters with
+ * the same 一軍 review dates, sees the season's stats as they were when the run began (as
+ * one skip does) and adds its games to the season so far; the results are put together
+ * and applied once at the end, as one skip's would be.
+ */
+export interface AutoSeasonRun {
+  start: RuntimeState;
+  teams: Teams;
+  reviews: Map<TeamKey, string>;
+  /** The season's stats before the next part: the start plus every part played. */
+  seasonSoFar: AccumulatedStats;
+  result: SkipResult;
+}
+
+export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
+  return {
+    start: current,
+    teams: { ...(current.teams as Teams) },
+    reviews: new Map(),
+    seasonSoFar: current.leagueAccumulated,
+    result: {
+      sched: current.season.schedule,
+      rotN: current.rotN,
+      distStats: {},
+      leagueDistStats: {},
+      gameSummaries: {},
+      gameBoxScores: {},
+      narrativeEvents: [],
+      playLogs: {},
+    },
+  };
+}
+
+export const autoSeasonDone = (run: AutoSeasonRun): boolean =>
+  run.result.sched.every((game) => game.played);
+
+/** The date of the next game the run will play, for its progress line. */
+export const autoSeasonNextDate = (run: AutoSeasonRun): string | null =>
+  run.result.sched.find((game) => !game.played)?.date ?? null;
+
+export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
+  const { start, result } = run;
+  const part = skipGamesWithPitcherPlan(
+    result.sched,
+    run.teams,
+    result.rotN,
+    start.playerTeam as TeamKey,
+    'month',
+    start.leagueAccumulated,
+    createEmptyPitcherPlan(),
+    run.seasonSoFar,
+    true,
+    null,
+    run.reviews,
+  );
+  return {
+    ...run,
+    seasonSoFar: mergeStats(run.seasonSoFar, part.leagueDistStats),
+    result: {
+      sched: part.sched,
+      rotN: part.rotN,
+      distStats: mergeStats(result.distStats, part.distStats),
+      leagueDistStats: mergeStats(result.leagueDistStats, part.leagueDistStats),
+      gameSummaries: { ...result.gameSummaries, ...part.gameSummaries },
+      gameBoxScores: { ...result.gameBoxScores, ...part.gameBoxScores },
+      narrativeEvents: [...result.narrativeEvents, ...part.narrativeEvents],
+      playLogs: { ...result.playLogs, ...part.playLogs },
+    },
+  };
+}
+
+export function finishAutoSeason(run: AutoSeasonRun): RuntimeState {
+  return applySkip(run.start, 'season', true, { teams: run.teams, result: run.result });
+}
+
+/** The rest of the postseason, played by the CPU from wherever it stands. */
+function autoPostseason(state: RuntimeState): RuntimeState {
+  const year = state.season.year;
+  if (state.championHistory.some((record) => record.year === year)) return state;
+  const teams = { ...(state.teams as Teams) };
+  const opened =
+    state.postseason?.year === year
+      ? state.postseason
+      : createPostseason({ standings: state.standings, schedule: state.season.schedule, year });
+  const played = completePostseason(opened, teams, { accumulated: state.leagueAccumulated });
+  const results = postseasonResults(played.state);
+  if (!results) return state;
+  return applyChampionship(
+    { ...state, teams, postseason: played.state },
+    results.japanSeries.winner,
+    postseasonRunnerUp(results),
+    postseasonNarrativeEvents(results),
+    postseasonBoxScores(results),
+  );
+}
+
+/** The whole offseason with the user's club managed like the others. */
+function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
+  const year = state.season.year;
   const events: NarrativeEvent[] = [];
   const offseason = runFullOffseason(
     state.teams as Teams,
@@ -812,6 +955,12 @@ export function advanceOneYear(current: RuntimeState): RuntimeState {
 }
 
 export interface AdvanceProgress {
+  /** Years finished so far. */
   done: number;
   total: number;
+  /** The year being played and the part of it, while a year is in progress. */
+  year?: number;
+  phase?: AutoAdvancePhase;
+  /** The month the regular season has reached. */
+  month?: number;
 }

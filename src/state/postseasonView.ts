@@ -1,5 +1,19 @@
 import { CENTRAL, TINFO } from '../data';
-import type { PostseasonResults, SeriesGame, SeriesResult, TeamKey } from '../engine';
+import {
+  nextPostseasonDate,
+  postseasonGameDate,
+  postseasonResults,
+  type PostseasonResults,
+  type PostseasonSeries,
+  type PostseasonSeriesId,
+  type PostseasonState,
+  type SeriesGame,
+  type SeriesResult,
+  type TeamKey,
+} from '../engine';
+
+/** The part of a series the record lines read: a finished one or one still being played. */
+type SeriesLine = Pick<SeriesResult, 'first' | 'firstWins' | 'secondWins' | 'games'>;
 
 /** A club's line in one series: the Final Stage leader's advantage win counts as a win
  * (and as the opponent's loss), the way the series standings are reported. */
@@ -9,7 +23,7 @@ export interface SeriesRecord {
   ties: number;
 }
 
-export function seriesRecord(series: SeriesResult, team: TeamKey): SeriesRecord {
+export function seriesRecord(series: SeriesLine, team: TeamKey): SeriesRecord {
   const first = team === series.first;
   return {
     wins: first ? series.firstWins : series.secondWins,
@@ -18,7 +32,7 @@ export function seriesRecord(series: SeriesResult, team: TeamKey): SeriesRecord 
   };
 }
 
-export function seriesRecordText(series: SeriesResult, team: TeamKey): string {
+export function seriesRecordText(series: SeriesLine, team: TeamKey): string {
   const record = seriesRecord(series, team);
   return `${record.wins}勝${record.losses}敗${record.ties ? `${record.ties}分` : ''}`;
 }
@@ -39,7 +53,7 @@ export const GAME_OUTCOME_LABEL: Record<GameOutcome, string> = {
   tie: '引き分け',
 };
 
-const opponentIn = (series: SeriesResult, team: TeamKey): TeamKey =>
+const opponentIn = (series: Pick<SeriesResult, 'first' | 'second'>, team: TeamKey): TeamKey =>
   team === series.first ? series.second : series.first;
 
 /** A line and the record behind it, kept apart so a narrow screen breaks before the
@@ -130,5 +144,99 @@ export function ownPostseasonFate(
     tone: 'eliminated',
     headline: `${name}：CSファーストステージ敗退`,
     detail: `（${against(firstStage)}）`,
+  };
+}
+
+export const SERIES_LABEL: Record<PostseasonSeriesId, string> = {
+  centralFirst: 'CSファーストステージ',
+  pacificFirst: 'CSファーストステージ',
+  centralFinal: 'CSファイナルステージ',
+  pacificFinal: 'CSファイナルステージ',
+  japanSeries: '日本シリーズ',
+};
+
+/** 「10月11日」 */
+export function japaneseDate(date: string): string {
+  const [, month, day] = date.split('-').map(Number);
+  return `${month}月${day}日`;
+}
+
+/** The header lead while October is being played: the next day's round and game. */
+export function nextDayLead(state: PostseasonState): LeadLine | null {
+  const date = nextPostseasonDate(state);
+  if (!date) return null;
+  const series = (Object.values(state.series) as PostseasonSeries[]).find(
+    (entry) => !entry.finished && postseasonGameDate(entry, entry.games.length) === date,
+  );
+  if (!series) return null;
+  return {
+    headline: `${SERIES_LABEL[series.id]} 第${series.games.length + 1}戦`,
+    detail: `（${japaneseDate(date)}）`,
+  };
+}
+
+const CLUB_ROUTE: Record<'central' | 'pacific', PostseasonSeriesId[]> = {
+  central: ['centralFirst', 'centralFinal', 'japanSeries'],
+  pacific: ['pacificFirst', 'pacificFinal', 'japanSeries'],
+};
+
+/**
+ * The user's line while October is being played: the round in progress and its record
+ * so far, a round won and the next one waiting, or where the club went out. Once the
+ * Japan Series is over it is ownPostseasonFate's line.
+ */
+export function ownPostseasonProgress(
+  state: PostseasonState,
+  team: TeamKey,
+  rank: number,
+  firstStageOpponent: TeamKey | null = null,
+): PostseasonFate {
+  const results = postseasonResults(state);
+  if (results || rank > 3) return ownPostseasonFate(results, team, rank, firstStageOpponent);
+  const name = TINFO[team].ab;
+  const route = CLUB_ROUTE[CENTRAL.includes(team) ? 'central' : 'pacific'].slice(
+    rank === 1 ? 1 : 0,
+  );
+  let last: PostseasonSeries | null = null;
+  for (const id of route) {
+    const series = state.series[id];
+    if (!series || (series.first !== team && series.second !== team)) break;
+    last = series;
+    if (!series.finished || series.winner !== team) break;
+  }
+  if (!last) return ownPostseasonFate(null, team, rank, firstStageOpponent);
+  const label = SERIES_LABEL[last.id];
+  const opponent = TINFO[opponentIn(last, team)].ab;
+  const record = seriesRecordText(last, team);
+  if (last.finished && last.winner !== team)
+    return {
+      tone: 'eliminated',
+      headline: `${name}：${label}敗退`,
+      detail: `（${opponent}に${record}${last.advantage ? '、アドバンテージ1勝を含む' : ''}）`,
+    };
+  if (last.finished) {
+    const next = route[route.indexOf(last.id) + 1];
+    return {
+      tone: 'advanced',
+      headline: `${name}：${label}突破${next ? `。${SERIES_LABEL[next]}へ` : ''}`,
+      detail: `（${opponent}に${record}）`,
+    };
+  }
+  const advantage = last.advantage ? '、アドバンテージ1勝を含む' : '';
+  if (!last.games.length) {
+    if (last.id === route[0] && rank > 1)
+      return ownPostseasonFate(null, team, rank, firstStageOpponent);
+    if (rank === 1 && last.id === route[0])
+      return {
+        tone: 'waiting',
+        headline: `${name}：リーグ優勝。${label}で${opponent}と対戦します`,
+        detail: '（1勝のアドバンテージ）',
+      };
+    return { tone: 'advanced', headline: `${name}：${label}進出`, detail: `（${opponent}と対戦）` };
+  }
+  return {
+    tone: 'waiting',
+    headline: `${name}：${label} ${record}`,
+    detail: `（${opponent}と対戦中${advantage}）`,
   };
 }

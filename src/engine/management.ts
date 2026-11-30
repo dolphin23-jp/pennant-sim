@@ -13,7 +13,12 @@ export interface SeasonExpectation {
   strengthRank: number;
 }
 
-export type PostseasonReach = 'champion' | 'japanSeries' | 'climax' | 'none';
+/**
+ * How far October went. 'climaxFirst' and 'climaxFinal' name the Climax Series round the
+ * club went out in; 'climax' is kept for seasons recorded before the rounds were.
+ */
+export type PostseasonReach =
+  'champion' | 'japanSeries' | 'climaxFinal' | 'climaxFirst' | 'climax' | 'none';
 export type ManagerGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 
 export interface ManagerSeason {
@@ -66,6 +71,8 @@ const GRADE_BUDGET: Record<ManagerGrade, number> = { S: 0.04, A: 0.02, B: 0, C: 
 const POSTSEASON_BONUS: Record<PostseasonReach, number> = {
   champion: 3,
   japanSeries: 2,
+  climaxFinal: 0,
+  climaxFirst: 0,
   climax: 0,
   none: 0,
 };
@@ -150,3 +157,19 @@ export const GRADE_LABEL: Record<ManagerGrade, string> = {
   C: '不満',
   D: '失望',
 };
+
+/** Where October ended, as the evaluation and the year's summaries print it. */
+export const POSTSEASON_REACH_LABEL: Record<PostseasonReach, string> = {
+  champion: '日本一',
+  japanSeries: '日本シリーズ敗退',
+  climaxFinal: 'CSファイナル敗退',
+  climaxFirst: 'CSファースト敗退',
+  climax: 'CS進出',
+  none: 'CS進出ならず',
+};
+
+/** 「リーグ優勝・CSファイナル敗退」「3位・日本一」: the final place, then how far October went. */
+export function seasonResultLabel(season: Pick<ManagerSeason, 'finalRank' | 'postseason'>): string {
+  const place = season.finalRank === 1 ? 'リーグ優勝' : `${season.finalRank}位`;
+  return `${place}・${POSTSEASON_REACH_LABEL[season.postseason]}`;
+}

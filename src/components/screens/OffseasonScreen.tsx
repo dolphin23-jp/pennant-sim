@@ -13,8 +13,6 @@ import {
   draftOrderFromStandings,
   finalizeCpuRosters,
   financeOf,
-  genForeignMarket,
-  openOffseason,
   renewContracts,
   settleFreeAgency,
   signFreeAgent,
@@ -23,11 +21,12 @@ import {
 } from '../../engine';
 import type { Player, TeamKey, Teams } from '../../engine';
 import { useGameState } from '../../state/gameState';
+import { createFreeAgencyNotices } from '../../state/notices';
 import {
-  createForeignLifecycleNotices,
-  createFreeAgencyNotices,
-  createOffseasonDevelopmentNotices,
-} from '../../state/notices';
+  openOffseasonProgress,
+  type DraftProgressSnapshot,
+  type OffseasonProgress,
+} from '../../state/offseasonProgress';
 import {
   askText,
   departedPlayers,
@@ -36,7 +35,6 @@ import {
   retirementCandidates,
 } from '../../state/offseasonView';
 import { seasonOutcome } from '../../state/runtime';
-import type { Notice } from '../../state/storage';
 import { applyTrade, generateTradeOffers } from '../../state/offseason';
 import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
@@ -53,7 +51,14 @@ type GameStateValue = ReturnType<typeof useGameState>;
 export function OffseasonScreen() {
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
-  return <OffseasonContent game={game} initialTeams={game.teams} playerTeam={game.playerTeam} />;
+  return (
+    <OffseasonContent
+      game={game}
+      initialTeams={game.teams}
+      playerTeam={game.playerTeam}
+      resume={game.offseason?.year === game.season.year ? game.offseason : null}
+    />
+  );
 }
 
 /** The toast after a signing: the contract, and the player a 人的補償 takes away. */
@@ -75,37 +80,33 @@ function OffseasonContent({
   game,
   initialTeams,
   playerTeam,
+  resume,
 }: {
   game: GameStateValue;
   initialTeams: Teams;
   playerTeam: TeamKey;
+  /** This winter's saved progress, resumed as it was; null opens the winter. */
+  resume: OffseasonProgress | null;
 }) {
-  const [phase, setPhase] = useState<OffseasonPhase>('growth');
   const [outcome] = useState(() => seasonOutcome(game));
-  const [preparation] = useState(() => {
-    const events: NarrativeEvent[] = [];
-    const context: NarrativeEventContext = {
-      year: game.season.year,
-      date: `${game.season.year}年オフ`,
-      emit: (e) => events.push(e),
-    };
-    const opened = openOffseason(
-      initialTeams,
-      {
+  // The winter opens once (growth, markets, offers) and is saved from then on, so a reload
+  // or a trip to the title resumes it instead of drawing a new one.
+  const [initial] = useState<OffseasonProgress>(
+    () =>
+      resume ??
+      openOffseasonProgress({
+        teams: initialTeams,
         year: game.season.year,
         seasonStats: game.leagueAccumulated,
         outcome,
-        userTeam: playerTeam,
+        playerTeam,
         overseas: game.overseasPlayers,
-      },
-      context,
-    );
-    return { opened, events };
-  });
-  const { opened } = preparation;
-  const { foreignReview, growth: growthResult } = opened;
-  const [pendingEvents, setPendingEvents] = useState<NarrativeEvent[]>(preparation.events);
-  const [retired, setRetired] = useState<Player[]>([]);
+      }),
+  );
+  const { opening } = initial;
+  const [phase, setPhase] = useState<OffseasonPhase>(initial.phase);
+  const [pendingEvents, setPendingEvents] = useState<NarrativeEvent[]>(initial.events);
+  const [retired, setRetired] = useState<Player[]>(initial.retired);
   // Collect facts alongside the staged roster; publish only at offseason completion.
   const capture = <T,>(operation: (context: NarrativeEventContext) => T, scope?: string): T => {
     const events: NarrativeEvent[] = [];
@@ -118,37 +119,54 @@ function OffseasonContent({
     setPendingEvents((current) => [...current, ...events]);
     return value;
   };
-  const [foreignNotices] = useState<Notice[]>(() => [
-    ...createForeignLifecycleNotices(foreignReview.events, playerTeam, game.season.year),
-    ...createFreeAgencyNotices(preparation.events, playerTeam, game.season.year),
-  ]);
-  const [developmentNotices] = useState(() => [
-    ...createOffseasonDevelopmentNotices(
-      foreignReview.teams[playerTeam],
-      growthResult.teams[playerTeam],
-      growthResult.awakeEvents,
-      playerTeam,
-      game.season.year,
-    ),
-    ...foreignNotices,
-  ]);
-  const [workTeams, setWorkTeams] = useState<Teams>(opened.teams);
-  const [faMarket, setFaMarket] = useState<Player[]>(opened.freeAgentMarket);
+  const developmentNotices = opening.developmentNotices;
+  const [workTeams, setWorkTeams] = useState<Teams>(initial.teams);
+  const [faMarket, setFaMarket] = useState<Player[]>(initial.faMarket);
   // Players in MLB after this winter: those who stayed, plus returnees nobody signed.
-  const [overseas, setOverseas] = useState<Player[]>(opened.overseas);
-  const [foreignMarket, setForeignMarket] = useState<Player[]>(() =>
-    genForeignMarket(game.season.year + 1),
-  );
+  const [overseas, setOverseas] = useState<Player[]>(initial.overseas);
+  const [foreignMarket, setForeignMarket] = useState<Player[]>(initial.foreignMarket);
   const [retireIds, setRetireIds] = useState<string[]>([]);
-  const [signed, setSigned] = useState<{ fa: Player[]; foreign: Player[] }>({
-    fa: [],
-    foreign: [],
-  });
+  const [signed, setSigned] = useState<{ fa: Player[]; foreign: Player[] }>(initial.signed);
   const [toast, setToast] = useState<SigningToastMessage | null>(null);
-  const [tradeBatch, setTradeBatch] = useState(0);
-  const [tradeOffers, setTradeOffers] = useState(() =>
-    generateTradeOffers(opened.teams, playerTeam),
-  );
+  const [tradeBatch, setTradeBatch] = useState(initial.tradeBatch);
+  const [tradeOffers, setTradeOffers] = useState(initial.tradeOffers);
+  const [draft, setDraft] = useState<DraftProgressSnapshot | null>(initial.draft);
+
+  // Every step reaches the save: the winter so far, its markets and offers, the draft.
+  const { saveOffseasonProgress } = game;
+  const year = game.season.year;
+  useEffect(() => {
+    saveOffseasonProgress({
+      year,
+      phase,
+      opening,
+      teams: workTeams,
+      faMarket,
+      foreignMarket,
+      overseas,
+      retired,
+      events: pendingEvents,
+      signed,
+      tradeOffers,
+      tradeBatch,
+      draft,
+    });
+  }, [
+    saveOffseasonProgress,
+    year,
+    phase,
+    opening,
+    workTeams,
+    faMarket,
+    foreignMarket,
+    overseas,
+    retired,
+    pendingEvents,
+    signed,
+    tradeOffers,
+    tradeBatch,
+    draft,
+  ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
   // edits) belong to the offseason's rosters, which replace the season's at completion.
@@ -167,19 +185,6 @@ function OffseasonContent({
   );
   usePublishOffseasonWorkspace(workspace);
 
-  // Offseason progress (growth, retirements, FA/foreign signings, trades, the
-  // draft) only becomes part of the save when completeOffseason runs at the very
-  // end — closing or reloading mid-offseason discards all of it, so warn for as
-  // long as this screen is mounted.
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, []);
-
   const teamInfo = TINFO[playerTeam];
   // The club's players as the winter found them (growth notices can name a player who
   // has since declared FA), with the current version of everyone still on the roster.
@@ -187,13 +192,12 @@ function OffseasonContent({
     () =>
       new Map(
         [
-          ...growthResult.teams[playerTeam].fielders,
-          ...growthResult.teams[playerTeam].pitchers,
+          ...opening.growthPlayers,
           ...workTeams[playerTeam].fielders,
           ...workTeams[playerTeam].pitchers,
         ].map((player) => [player.id, player]),
       ),
-    [growthResult.teams, workTeams, playerTeam],
+    [opening.growthPlayers, workTeams, playerTeam],
   );
   const beforeWinter = useMemo(
     () =>
@@ -257,6 +261,7 @@ function OffseasonContent({
         phase={phase}
         onStartNewGame={game.startNewGame}
         onGoToTitle={() => game.setScreen('welcome')}
+        atRisk={game.progressAtRisk}
       />
 
       {phase === 'growth' && (
@@ -399,6 +404,8 @@ function OffseasonContent({
           )}
           narrativeYear={game.season.year}
           onSelectPlayer={game.selectPlayer}
+          resume={draft}
+          onProgress={setDraft}
           onComplete={(draftedTeams, _picks, draftEvents) => {
             const events = [...pendingEvents, ...draftEvents];
             const finalized = finalizeCpuRosters(
@@ -411,16 +418,12 @@ function OffseasonContent({
               },
             );
             // Everyone who left a roster this winter keeps a place in the record books.
-            const departed = [
-              ...foreignReview.exits,
-              ...opened.mlb.exits,
-              ...opened.prepared.exits,
-              ...finalized.exits,
-            ].map((exit) => exit.player);
+            const departed = [...opening.exits, ...finalized.exits.map((exit) => exit.player)];
             const offseasonNotices = [
               ...developmentNotices,
+              // The opening's own FA facts were announced with the development notices.
               ...createFreeAgencyNotices(
-                events.filter((event) => !preparation.events.includes(event)),
+                events.slice(opening.eventCount),
                 playerTeam,
                 game.season.year,
               ),

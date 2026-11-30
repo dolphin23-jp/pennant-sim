@@ -340,13 +340,41 @@ export function NewGameButton({ onStartNewGame }: { onStartNewGame(): void }) {
 }
 
 /**
- * Pure navigation back to the title screen - doesn't touch save data, so it needs no
- * confirmation. Lets a player review save slots (switch, export, start fresh) without
- * committing to anything; the title screen itself offers a way back into this same game.
+ * Navigation back to the title screen. It doesn't touch save data, and the title screen
+ * offers a way back into this same game, so it only asks first when `atRisk` says some
+ * progress is not in the save yet (loading a slot there would lose it).
  */
-export function BackToTitleButton({ onGoToTitle }: { onGoToTitle(): void }) {
+export function BackToTitleButton({
+  onGoToTitle,
+  atRisk = null,
+}: {
+  onGoToTitle(): void;
+  /** Why leaving now could lose progress (e.g. a save still being written), or null. */
+  atRisk?: string | null;
+}) {
+  const { skipConfirmations } = useSettings();
+  const confirm = useConfirm();
   return (
-    <Button onClick={onGoToTitle} color="var(--color-surface-muted)" ariaLabel="タイトル画面へ戻る">
+    <Button
+      onClick={() => {
+        void (async () => {
+          if (
+            !atRisk ||
+            skipConfirmations ||
+            (await confirm({
+              title: 'タイトルへ戻りますか？',
+              message: atRisk,
+              confirmLabel: 'タイトルへ戻る',
+              cancelLabel: 'このまま続ける',
+              danger: true,
+            }))
+          )
+            onGoToTitle();
+        })();
+      }}
+      color="var(--color-surface-muted)"
+      ariaLabel="タイトル画面へ戻る"
+    >
       タイトルへ戻る
     </Button>
   );

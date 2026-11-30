@@ -1,0 +1,133 @@
+import { genForeignMarket, openOffseason } from '../engine';
+import type { AccumulatedStats, DraftPick, Player, SeasonOutcome, TeamKey, Teams } from '../engine';
+import type { NarrativeEvent } from '../narrative/types';
+import type { FirstRoundBid, LotteryOutcome } from './draftBoard';
+import {
+  createForeignLifecycleNotices,
+  createFreeAgencyNotices,
+  createOffseasonDevelopmentNotices,
+} from './notices';
+import { generateTradeOffers, type TradeOffer } from './offseason';
+import type { Notice } from './storage';
+
+export type OffseasonPhase = 'growth' | 'retire' | 'fa' | 'foreign' | 'trade' | 'draft';
+
+export const OFFSEASON_PHASES: readonly OffseasonPhase[] = [
+  'growth',
+  'retire',
+  'fa',
+  'foreign',
+  'trade',
+  'draft',
+];
+
+/** The draft as far as it has gone, so a reload resumes it with the same lotteries. */
+export interface DraftProgressSnapshot {
+  round: number;
+  /** The whole class as it was announced (the board and the summary read from it). */
+  initialProspects: Player[];
+  prospects: Player[];
+  picks: DraftPick[];
+  pendingFirstRoundTeams: TeamKey[];
+  bids: FirstRoundBid[];
+  waves: number;
+  lottery: LotteryOutcome | null;
+  /** Every pick, once the last round is over (shown as the class summary). */
+  finished: DraftPick[] | null;
+}
+
+/** What the winter opened with: growth, the foreign review, MLB moves and pre-draft cuts. */
+export interface OffseasonOpening {
+  /** The user's club right after growth (the growth step names these players). */
+  growthPlayers: Player[];
+  /** Growth, awakening, foreign-player and FA notices for the user's club. */
+  developmentNotices: Notice[];
+  /** How many of the progress' first `events` the opening emitted. */
+  eventCount: number;
+  /** Everyone who left a roster as the winter opened; they keep a place in the records. */
+  exits: Player[];
+}
+
+/**
+ * The interactive offseason as far as it has gone: the step, the working rosters and
+ * markets, and every decision already made. It replaces the season's rosters only when
+ * the draft completes, and is saved after every step so a reload resumes the same winter
+ * (the same growth, markets, offers and lotteries) instead of drawing a new one.
+ */
+export interface OffseasonProgress {
+  year: number;
+  phase: OffseasonPhase;
+  opening: OffseasonOpening;
+  teams: Teams;
+  faMarket: Player[];
+  foreignMarket: Player[];
+  /** Players in MLB after this winter so far. */
+  overseas: Player[];
+  /** The user's own retirements. */
+  retired: Player[];
+  /** Ledger facts collected this winter; published when the offseason completes. */
+  events: NarrativeEvent[];
+  signed: { fa: Player[]; foreign: Player[] };
+  tradeOffers: TradeOffer[];
+  tradeBatch: number;
+  draft: DraftProgressSnapshot | null;
+}
+
+/**
+ * The winter as it opens: the foreign review, growth, MLB moves, FA declarations and the
+ * pre-draft cuts, then the foreign market and the first trade offers, drawn in that order
+ * (the order the offseason screen has always drawn them in). Done once per winter; the
+ * result is saved, so a reload shows the same growth, markets and offers.
+ */
+export function openOffseasonProgress(input: {
+  teams: Teams;
+  year: number;
+  seasonStats: AccumulatedStats;
+  outcome: SeasonOutcome;
+  playerTeam: TeamKey;
+  overseas: Player[];
+}): OffseasonProgress {
+  const { teams, year, seasonStats, outcome, playerTeam, overseas } = input;
+  const events: NarrativeEvent[] = [];
+  const opened = openOffseason(
+    teams,
+    { year, seasonStats, outcome, userTeam: playerTeam, overseas },
+    { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
+  );
+  const { foreignReview, growth } = opened;
+  const grown = growth.teams[playerTeam];
+  const developmentNotices = [
+    ...createOffseasonDevelopmentNotices(
+      foreignReview.teams[playerTeam],
+      grown,
+      growth.awakeEvents,
+      playerTeam,
+      year,
+    ),
+    ...createForeignLifecycleNotices(foreignReview.events, playerTeam, year),
+    ...createFreeAgencyNotices(events, playerTeam, year),
+  ];
+  const foreignMarket = genForeignMarket(year + 1);
+  return {
+    year,
+    phase: 'growth',
+    opening: {
+      growthPlayers: [...grown.fielders, ...grown.pitchers],
+      developmentNotices,
+      eventCount: events.length,
+      exits: [...foreignReview.exits, ...opened.mlb.exits, ...opened.prepared.exits].map(
+        (exit) => exit.player,
+      ),
+    },
+    teams: opened.teams,
+    faMarket: opened.freeAgentMarket,
+    foreignMarket,
+    overseas: opened.overseas,
+    retired: [],
+    events,
+    signed: { fa: [], foreign: [] },
+    tradeOffers: generateTradeOffers(opened.teams, playerTeam),
+    tradeBatch: 0,
+    draft: null,
+  };
+}
