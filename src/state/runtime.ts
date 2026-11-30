@@ -19,7 +19,14 @@ import {
   CLUB_PLAN_LABEL,
   clubPlanFor,
   createPlayerSeasonRecords,
+  completeGamesByPitcher,
   detectAchievements,
+  detectFeatAchievements,
+  mergeAchievements,
+  refreshSeasonRecordValues,
+  selectPostseasonHonors,
+  POSTSEASON_HONOR_IDS,
+  REGULAR_SEASON_HONOR_IDS,
   draftOrderFromStandings,
   generateSchedule,
   postseasonNarrativeEvents,
@@ -76,6 +83,13 @@ import {
   createSkippedInSeasonDevelopmentNotices,
   mergeNotices,
 } from './notices';
+import {
+  createCrownNotices,
+  createInterleagueNotice,
+  createPaceNotices,
+  createPostseasonHonorNotices,
+} from './recordNotices';
+import { buildSeasonPaceWatch } from './recordPace';
 import {
   createEmptyPitcherPlan,
   createEmptyRotations,
@@ -292,13 +306,35 @@ export function applySkip(
     afterCareerStats: leagueCareerAccumulated,
     yearlyStats: current.yearlyStats,
   });
-  const achievementNotices = createAchievementNotices(achievements);
-  // Walk-offs, shutouts, milestones and records make names during the season too.
+  // A record extended over several skips stays one entry; only new ones are announced.
+  const recorded = mergeAchievements(current.achievementHistory, [
+    ...detectFeatAchievements(Object.values(result.gameBoxScores), current.achievementHistory),
+    ...achievements,
+  ]);
+  const achievementNotices = createAchievementNotices(recorded.added);
+  const standings = calcStandings(result.sched);
+  const paceNotices = createPaceNotices(
+    buildSeasonPaceWatch(current),
+    buildSeasonPaceWatch({ ...current, standings, leagueAccumulated }),
+    current.notices,
+    current.season.year,
+    current.playerTeam,
+    current.favorites,
+    noticeDate,
+  );
+  const interleagueNotice = createInterleagueNotice(
+    current.season.schedule,
+    result.sched,
+    current.season.year,
+    current.playerTeam,
+    noticeDate,
+  );
+  // Walk-offs, shutouts, feats, milestones and records make names during the season too.
   const popularTeams = applyInSeasonPopularity(
     teams,
     current.season.year,
     Object.values(result.gameBoxScores),
-    achievements,
+    recorded.added,
   );
   const next: RuntimeState = {
     ...current,
@@ -306,12 +342,17 @@ export function applySkip(
     teams: popularTeams,
     season: { ...current.season, schedule: result.sched },
     rotN: result.rotN,
-    standings: calcStandings(result.sched),
+    standings,
     accumulated,
     leagueAccumulated,
     careerAccumulated: mergeStats(current.careerAccumulated, result.distStats),
     leagueCareerAccumulated,
-    achievementHistory: [...current.achievementHistory, ...achievements],
+    achievementHistory: refreshSeasonRecordValues(
+      recorded.history,
+      current.season.year,
+      leagueAccumulated,
+      noticeDate,
+    ),
     ...withNarrativeEvents(current, [
       ...result.narrativeEvents,
       ...pennantClinchEvents(current.season.year, current.season.schedule, result.sched),
@@ -336,6 +377,8 @@ export function applySkip(
       ),
       ...developmentNotices,
       ...achievementNotices,
+      ...paceNotices,
+      ...(interleagueNotice ? [interleagueNotice] : []),
     ]),
     autosaveSeq: nextAutosaveSeq(),
   };
@@ -393,6 +436,17 @@ function managerEvaluation(
   };
 }
 
+/** The year's 交流戦 winner, once every interleague game has been played. */
+function interleagueChampion(schedule: SeasonState['schedule']): ChampionRecord['interleague'] {
+  const games = schedule.filter((game) => game.isInterleague);
+  if (!games.length || games.some((game) => !game.played)) return undefined;
+  const standings = calcInterleagueStandings(schedule);
+  const champion = (Object.keys(standings) as TeamKey[]).find((key) => standings[key].rank === 1);
+  if (!champion) return undefined;
+  const { w, l, d } = standings[champion];
+  return { champion, w, l, d };
+}
+
 /** Record the Japan Series champion and the postseason's facts. */
 export function applyChampionship(
   current: RuntimeState,
@@ -428,8 +482,18 @@ export function applyChampionship(
     lineup,
     teamStats,
     record: standing ? { w: standing.w, l: standing.l, d: standing.d } : undefined,
+    interleague: interleagueChampion(current.season.schedule),
   };
   const evaluation = managerEvaluation(current, champion, runnerUp);
+  const year = current.season.year;
+  // Postseason feats count apart from the regular season's; the series MVPs are kept
+  // when the year is closed (applyOffseasonCompletion replaces only regular-season honors).
+  const recorded = mergeAchievements(
+    current.achievementHistory,
+    detectFeatAchievements(Object.values(boxScores), current.achievementHistory),
+  );
+  const seriesHonors = selectPostseasonHonors(year, Object.values(boxScores), champion, runnerUp);
+  const noticesBefore = evaluation?.notices ?? current.notices;
   const next: RuntimeState = {
     ...current,
     ...(evaluation ?? {}),
@@ -438,6 +502,21 @@ export function applyChampionship(
       ...current.championHistory.filter((entry) => entry.year !== current.season.year),
       record,
     ],
+    achievementHistory: recorded.history,
+    honorHistory: seriesHonors.length
+      ? [
+          ...current.honorHistory.filter(
+            (honor) => honor.year !== year || !POSTSEASON_HONOR_IDS.includes(honor.honorId),
+          ),
+          ...seriesHonors,
+        ]
+      : current.honorHistory,
+    notices: current.playerTeam
+      ? mergeNotices(noticesBefore, [
+          ...createPostseasonHonorNotices(seriesHonors, current.playerTeam, year),
+          ...createAchievementNotices(recorded.added),
+        ])
+      : noticesBefore,
     gameBoxScores: { ...current.gameBoxScores, ...boxScores },
     gameSummaries: {
       ...current.gameSummaries,
@@ -482,14 +561,29 @@ export function applyOffseasonCompletion(
       )
     : [];
   const seasonHonors = current.teams
-    ? selectSeasonHonors(completedYear, current.teams, current.leagueAccumulated, current.standings)
+    ? selectSeasonHonors(
+        completedYear,
+        current.teams,
+        current.leagueAccumulated,
+        current.standings,
+        completeGamesByPitcher(Object.values(current.gameBoxScores), completedYear),
+      )
     : [];
+  // The series MVPs were chosen when the postseason ended; only the regular season's
+  // honors are (re)decided here.
+  const keptHonors = current.honorHistory.filter(
+    (record) => record.year !== completedYear || !REGULAR_SEASON_HONOR_IDS.includes(record.honorId),
+  );
+  const vacantHonors =
+    current.teams && !seasonHonors.some((honor) => honor.honorId === 'sawamura')
+      ? (['sawamura'] as const)
+      : [];
   // The season just finished moves every player's popularity.
   const popularity = updateSeasonPopularity(rosteredTeams, {
     year: completedYear,
     stats: current.leagueAccumulated,
     titles: seasonTitles,
-    honors: seasonHonors,
+    honors: [...seasonHonors, ...keptHonors.filter((record) => record.year === completedYear)],
     achievements: current.achievementHistory.filter((event) => event.year === completedYear),
     champion: current.championHistory.find((record) => record.year === completedYear)?.champion,
   });
@@ -538,12 +632,15 @@ export function applyOffseasonCompletion(
       ...current.awardHistory.filter((record) => record.year !== completedYear),
       ...seasonTitles,
     ],
-    honorHistory: [
-      ...current.honorHistory.filter((record) => record.year !== completedYear),
-      ...seasonHonors,
-    ],
+    honorHistory: [...keptHonors, ...seasonHonors],
+    championHistory: current.championHistory.map((record) =>
+      record.year === completedYear && current.teams
+        ? { ...record, vacantHonors: vacantHonors.length ? [...vacantHonors] : undefined }
+        : record,
+    ),
     manager: { ...current.manager, expectation: nextExpectation },
     notices: mergeNotices(current.notices, [
+      ...createCrownNotices(seasonHonors, vacantHonors, current.playerTeam, completedYear),
       expectationNotice(nextExpectation, current.playerTeam, current.manager.trust),
       ...createPopularityNotices(popularity.changes, current.playerTeam, completedYear),
       ...developmentNotices,

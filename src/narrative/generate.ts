@@ -8,6 +8,7 @@ import type {
   TeamKey,
   YearlyPlayerRecords,
 } from '../engine';
+import { ACHIEVEMENT_KIND_LABEL, featOrdinalText } from '../engine/achievements';
 import type { ChampionRecord } from '../state/storage';
 import {
   NARRATIVE_GENERATOR_VERSION,
@@ -193,13 +194,38 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
   });
 }
 
-function achievementLabel(kind: AchievementEvent['kind']): string {
-  if (kind === 'milestone') return 'メモリアル';
-  if (kind === 'seasonRecord') return 'シーズン新記録';
-  return '球団史新記録';
+/** 【快挙】 articles: what was done, against whom, and its place in history. */
+function articleFromFeat(event: AchievementEvent): NarrativeArticle {
+  const info = TINFO[event.teamKey];
+  const eventRef = ref('ACHIEVEMENT', event.id);
+  const feat = event.feat;
+  const opponent = feat ? TINFO[feat.opponentKey].n : null;
+  const combined = feat?.type === 'combinedNoHitter';
+  const segments = [
+    factual(
+      combined
+        ? `${info.n}は${(feat?.pitcherNames ?? [event.playerName]).join('、')}の継投で${opponent ?? '相手'}打線を無安打無得点に抑え、${event.metricLabel}を達成した。`
+        : `${info.n}の${event.playerName}が${opponent ? `${opponent}戦で` : ''}${event.metricLabel}を達成した。`,
+      [eventRef],
+    ),
+  ];
+  if (feat) segments.push(factual(`${featOrdinalText(feat)}の快挙となった。`, [eventRef]));
+  return makeArticle({
+    id: `achievement:${event.id}`,
+    kind: 'achievement',
+    year: event.year,
+    publishedAt: event.date,
+    asOfDate: normalizeAsOfDate(event.date, event.year),
+    viewMode: 'archival',
+    headline: `【${ACHIEVEMENT_KIND_LABEL.feat}】${combined ? info.ab : event.playerName}、${event.metricLabel}`,
+    teamKeys: unique([event.teamKey, ...(feat ? [feat.opponentKey] : [])]),
+    playerIds: [event.playerId],
+    segments,
+  });
 }
 
 export function articleFromAchievement(event: AchievementEvent): NarrativeArticle {
+  if (event.kind === 'feat') return articleFromFeat(event);
   const info = TINFO[event.teamKey];
   const eventRef = ref('ACHIEVEMENT', event.id);
   const segments = [
@@ -222,7 +248,7 @@ export function articleFromAchievement(event: AchievementEvent): NarrativeArticl
     publishedAt: event.date,
     asOfDate: normalizeAsOfDate(event.date, event.year),
     viewMode: 'archival',
-    headline: `【${achievementLabel(event.kind)}】${event.playerName}、${event.metricLabel}${event.value}`,
+    headline: `【${ACHIEVEMENT_KIND_LABEL[event.kind]}】${event.playerName}、${event.metricLabel}${event.value}`,
     teamKeys: [event.teamKey],
     playerIds: [event.playerId],
     segments,

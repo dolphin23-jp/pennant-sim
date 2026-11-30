@@ -79,6 +79,12 @@ const HONOR_BONUS: Record<SeasonHonorRecord['honorId'], number> = {
   rookieOfYear: 10,
   bestNine: 4,
   goldenGlove: 2,
+  // The crowns come on top of the three titles each is made of.
+  tripleCrown: 10,
+  pitchingTripleCrown: 8,
+  sawamura: 8,
+  japanSeriesMvp: 6,
+  climaxMvp: 3,
 };
 
 export interface PopularitySeason {
@@ -196,6 +202,10 @@ const GAME_MOMENT_BONUS: Partial<Record<NotableEventType, number>> = {
   tenK: 1,
   multiHr: 1,
   completeGame: 1,
+  // On top of the shutout (and the feat's own achievement), still inside the season cap.
+  perfectGame: 6,
+  noHitter: 4,
+  cycle: 2,
 };
 
 /**

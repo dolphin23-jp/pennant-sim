@@ -1,5 +1,5 @@
 import { TINFO } from '../data';
-import { calcOVR, magicLit } from '../engine';
+import { ACHIEVEMENT_KIND_LABEL, calcOVR, featOrdinalText, magicLit } from '../engine';
 import type {
   ForeignLifecycleEvent,
   LineupSubstitution,
@@ -209,18 +209,36 @@ export function createOffseasonDevelopmentNotices(
 
 function achievementTitle(event: AchievementEvent): string {
   const team = TINFO[event.teamKey].ab;
+  const label = ACHIEVEMENT_KIND_LABEL[event.kind];
   if (event.kind === 'milestone') {
     return `【メモリアル達成】${team} ${event.playerName} ${event.metricLabel}${event.value}到達`;
   }
-  if (event.kind === 'seasonRecord') {
-    return `【今季新記録】${team} ${event.playerName} が${event.metricLabel}で${event.value}に到達`;
+  if (event.kind === 'feat') {
+    return event.feat?.type === 'combinedNoHitter'
+      ? `【${label}】${team} ${event.metricLabel}達成`
+      : `【${label}】${team} ${event.playerName} ${event.metricLabel}達成`;
   }
-  return `【球団史上最多】${team} ${event.playerName} が通算${event.metricLabel}で${event.value}に到達`;
+  if (event.kind === 'seasonRecord') {
+    return `【${label}】${team} ${event.playerName}が${event.metricLabel}${event.value}でシーズン最多を更新`;
+  }
+  return `【${label}】${team} ${event.playerName}が通算${event.metricLabel}${event.value}で歴代最多を更新`;
 }
 
 function achievementBody(event: AchievementEvent): string {
   if (event.kind === 'milestone') {
     return `${event.metricLabel}が${event.value}に到達しました。`;
+  }
+  if (event.kind === 'feat') {
+    const feat = event.feat;
+    if (!feat) return `${event.metricLabel}を達成しました。`;
+    const opponent = TINFO[feat.opponentKey].ab;
+    const how =
+      feat.type === 'combinedNoHitter'
+        ? `${(feat.pitcherNames ?? [event.playerName]).join('→')}の継投で${opponent}打線を無安打無得点に抑えました。`
+        : feat.type === 'cycle'
+          ? `${opponent}戦で単打・二塁打・三塁打・本塁打を放ちました。`
+          : `${opponent}打線を${feat.type === 'perfectGame' ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`;
+    return `${how}${featOrdinalText(feat)}。`;
   }
   if (!event.previousHolderName || event.previousValue == null) {
     return `現在チームが把握している中で最多の${event.metricLabel}です。`;

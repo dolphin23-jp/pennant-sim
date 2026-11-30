@@ -1,9 +1,10 @@
 import { CENTRAL, PACIFIC } from '../data';
-import { qualifiesForRate, STATS_QUALIFICATION } from '../engine';
+import { dedupeAchievements, qualifiesForRate, STATS_QUALIFICATION } from '../engine';
 import type {
   AccumulatedStats,
   AchievementEvent,
   PlayerSeasonRecord,
+  SeasonHonorId,
   SeasonHonorRecord,
   SeasonTitleRecord,
   TeamKey,
@@ -53,8 +54,13 @@ export interface YearReview {
   standings: Record<'central' | 'pacific', SeasonReviewNarrativeEvent[]>;
   champion: ChampionRecord | null;
   titles: Record<'central' | 'pacific', SeasonTitleRecord[]>;
-  /** MVP and 新人王 first, then Best Nine and Golden Gloves. */
+  /** MVP, the crowns, 沢村賞 and 新人王 first, then the CS MVPs, Best Nine and Golden
+   * Gloves. The 日本シリーズMVP is apart, with the champion. */
   honors: SeasonHonorRecord[];
+  japanSeriesMvp: SeasonHonorRecord | null;
+  /** Honors nobody qualified for (沢村賞 該当者なし). */
+  vacantHonors: SeasonHonorId[];
+  interleague: ChampionRecord['interleague'] | null;
   leaders: Array<{ label: string; entries: YearReviewLeader[] }>;
   achievements: AchievementEvent[];
   moves: { total: number; highlights: TransactionNarrativeEvent[] };
@@ -67,9 +73,10 @@ const LEAGUE_OF = (teamKey: TeamKey): 'central' | 'pacific' =>
   (CENTRAL as readonly TeamKey[]).includes(teamKey) ? 'central' : 'pacific';
 
 const ACHIEVEMENT_PRIORITY: Record<AchievementEvent['kind'], number> = {
-  careerRecord: 0,
-  seasonRecord: 1,
-  milestone: 2,
+  feat: 0,
+  careerRecord: 1,
+  seasonRecord: 2,
+  milestone: 3,
 };
 
 /** Order of the year's moves: MLB departures and FA moves, compensation, trades, then the
@@ -108,9 +115,14 @@ export function moveLabel(event: TransactionNarrativeEvent): string {
 
 const HONOR_ORDER: Record<SeasonHonorRecord['honorId'], number> = {
   mvp: 0,
-  rookieOfYear: 1,
-  bestNine: 2,
-  goldenGlove: 3,
+  tripleCrown: 1,
+  pitchingTripleCrown: 2,
+  sawamura: 3,
+  rookieOfYear: 4,
+  japanSeriesMvp: 5,
+  climaxMvp: 6,
+  bestNine: 7,
+  goldenGlove: 8,
 };
 
 const rate = (numerator: number, denominator: number): number =>
@@ -237,22 +249,29 @@ export function buildYearReview(source: YearReviewSource, year: number): YearRev
     })
     .sort((first, second) => second.weight - first.weight)
     .slice(0, 15);
+  const yearHonors = (source.honorHistory ?? []).filter((honor) => honor.year === year);
+  const champion = source.championHistory.find((record) => record.year === year) ?? null;
   const growth = (event: DevelopmentNarrativeEvent) =>
     event.developmentKind === 'awakening' ? 100 : (event.ovrAfter ?? 0) - (event.ovrBefore ?? 0);
   return {
     year,
     standings,
-    champion: source.championHistory.find((record) => record.year === year) ?? null,
+    champion,
     titles: {
       central: yearTitles.filter((title) => title.league === 'central'),
       pacific: yearTitles.filter((title) => title.league === 'pacific'),
     },
-    honors: (source.honorHistory ?? [])
-      .filter((honor) => honor.year === year)
+    honors: yearHonors
+      .filter((honor) => honor.honorId !== 'japanSeriesMvp')
       .sort((first, second) => HONOR_ORDER[first.honorId] - HONOR_ORDER[second.honorId]),
+    japanSeriesMvp: yearHonors.find((honor) => honor.honorId === 'japanSeriesMvp') ?? null,
+    vacantHonors: champion?.vacantHonors ?? [],
+    interleague: champion?.interleague ?? null,
     leaders: seasonLeaders(source.yearlyStats[String(year)] ?? []),
-    achievements: source.achievementHistory
-      .filter((event) => event.year === year)
+    // Older saves appended a record once per skip that extended it.
+    achievements: dedupeAchievements(
+      source.achievementHistory.filter((event) => event.year === year),
+    )
       .sort(
         (first, second) =>
           ACHIEVEMENT_PRIORITY[first.kind] - ACHIEVEMENT_PRIORITY[second.kind] ||

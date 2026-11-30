@@ -1,3 +1,4 @@
+import { detectGameFeats, gameFeatLabel, type GameFeat } from './feats';
 import { accumulateStatsAll, mergeStatMaps } from './stats';
 import type {
   AccumulatedStats,
@@ -77,7 +78,11 @@ export type NotableEventType =
   | 'loseStreak'
   | 'comeback'
   | 'firstWinOfSeason'
-  | 'firstHrOfSeason';
+  | 'firstHrOfSeason'
+  | 'perfectGame'
+  | 'noHitter'
+  | 'combinedNoHitter'
+  | 'cycle';
 
 export interface NotableEvent {
   type: NotableEventType;
@@ -442,8 +447,29 @@ function detectNotableEvents(
   return events;
 }
 
+/** A feat as the game's notable event; it leads the box score's list. */
+function featEvent(feat: GameFeat): NotableEvent {
+  const label = gameFeatLabel(feat);
+  return {
+    type: feat.type,
+    // A combined no-hitter belongs to the staff, not to one pitcher.
+    ...(feat.type === 'combinedNoHitter'
+      ? {}
+      : { playerId: feat.playerId, playerName: feat.playerName }),
+    teamKey: feat.teamKey,
+    description:
+      feat.type === 'combinedNoHitter'
+        ? `${(feat.pitcherNames ?? []).join('→')}の${label}`
+        : `${feat.playerName}、${label}達成`,
+  };
+}
+
 function buildHeadline(events: NotableEvent[]): string | null {
   const priority: NotableEventType[] = [
+    'perfectGame',
+    'noHitter',
+    'combinedNoHitter',
+    'cycle',
     'walkoffHr',
     'walkoff',
     'grandSlam',
@@ -497,13 +523,22 @@ export function buildGameBoxScore(
       : homeScore === 0 && awayScore > 0
         ? gameState.teams.away.key
         : null;
-  const notableEvents = detectNotableEvents(
-    gameState,
+  const homeErrors = countErrors(gameState, gameState.teams.home.key);
+  const awayErrors = countErrors(gameState, gameState.teams.away.key);
+  const feats = detectGameFeats({
+    homeKey: gameState.teams.home.key,
+    awayKey: gameState.teams.away.key,
+    homeScore,
+    awayScore,
+    homeErrors,
+    awayErrors,
     batterLines,
     pitcherLines,
-    seasonStatsBefore,
-    innings,
-  );
+  });
+  const notableEvents = [
+    ...feats.map(featEvent),
+    ...detectNotableEvents(gameState, batterLines, pitcherLines, seasonStatsBefore, innings),
+  ];
 
   return {
     gameId,
@@ -516,8 +551,8 @@ export function buildGameBoxScore(
     homeHits: countHits(gameState, gameState.teams.home.key),
     awayHits: countHits(gameState, gameState.teams.away.key),
     // An error is charged to the side that was in the field, i.e. the pitching side.
-    homeErrors: countErrors(gameState, gameState.teams.home.key),
-    awayErrors: countErrors(gameState, gameState.teams.away.key),
+    homeErrors,
+    awayErrors,
     innings,
     extraInnings: innings.length > 9,
     tie,
@@ -584,7 +619,17 @@ export function isNotableGame(box: GameBoxScore): boolean {
     box.tie ||
     Math.abs(box.homeScore - box.awayScore) >= BLOWOUT_MARGIN ||
     box.notableEvents.some((event) =>
-      ['grandSlam', 'multiHr', 'bigGame', 'tenK', 'completeGame'].includes(event.type),
+      [
+        'grandSlam',
+        'multiHr',
+        'bigGame',
+        'tenK',
+        'completeGame',
+        'perfectGame',
+        'noHitter',
+        'combinedNoHitter',
+        'cycle',
+      ].includes(event.type),
     )
   );
 }

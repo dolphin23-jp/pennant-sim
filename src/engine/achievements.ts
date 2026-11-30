@@ -1,3 +1,5 @@
+import type { GameBoxScore } from './boxScore';
+import { detectGameFeats, gameFeatLabel, type GameFeatType } from './feats';
 import type {
   AccumulatedStats,
   BatterStats,
@@ -7,7 +9,32 @@ import type {
   YearlyPlayerRecords,
 } from './types';
 
-export type AchievementKind = 'milestone' | 'seasonRecord' | 'careerRecord';
+export type AchievementKind = 'milestone' | 'seasonRecord' | 'careerRecord' | 'feat';
+
+/** How each kind is named wherever it is shown: notices, articles, the record books. */
+export const ACHIEVEMENT_KIND_LABEL: Record<AchievementKind, string> = {
+  milestone: 'メモリアル',
+  // The best single season anyone in the league has had.
+  seasonRecord: 'シーズン最多記録',
+  // Career totals are compared across every club, so this is the league's record.
+  careerRecord: 'リーグ通算最多記録',
+  feat: '快挙',
+};
+
+/** A single-game feat's place in history. */
+export interface AchievementFeat {
+  type: GameFeatType;
+  gameId: string;
+  opponentKey: TeamKey;
+  /** Climax Series and Japan Series feats are counted apart from the regular season's. */
+  postseason: boolean;
+  /** Times the feat has been achieved, this one included. */
+  occurrence: number;
+  /** Different players who have achieved it, this one's player included. */
+  playerCount: number;
+  /** A combined no-hitter's pitchers, in order. */
+  pitcherNames?: string[];
+}
 
 export interface AchievementEvent {
   id: string;
@@ -22,6 +49,8 @@ export interface AchievementEvent {
   previousHolderName?: string | null;
   year: number;
   date: string;
+  /** Only on feats (kind 'feat'). */
+  feat?: AchievementFeat;
 }
 
 interface CountingMetricDefinition {
@@ -332,4 +361,163 @@ export function detectAchievements(input: {
       input.date,
     ),
   ];
+}
+
+// ---------------------------------------------------------------------------------------
+// 快挙 (single-game feats)
+
+export const isPostseasonGameId = (gameId: string): boolean => gameId.startsWith('postseason:');
+
+const featGroup = (feat: Pick<AchievementFeat, 'type' | 'postseason'>): string =>
+  `${feat.type}:${feat.postseason ? 'post' : 'regular'}`;
+
+/**
+ * Feats in a batch of finished games, numbered against every feat already in `history`
+ * (史上○人目). The regular season and the postseason keep separate counts.
+ */
+export function detectFeatAchievements(
+  boxes: readonly GameBoxScore[],
+  history: readonly AchievementEvent[],
+): AchievementEvent[] {
+  const seenIds = new Set(history.map((event) => event.id));
+  const tallies = new Map<string, { occurrences: number; players: Set<string> }>();
+  const tally = (group: string) => {
+    let entry = tallies.get(group);
+    if (!entry) {
+      entry = { occurrences: 0, players: new Set() };
+      tallies.set(group, entry);
+    }
+    return entry;
+  };
+  for (const event of history) {
+    if (event.kind !== 'feat' || !event.feat) continue;
+    const entry = tally(featGroup(event.feat));
+    entry.occurrences += 1;
+    entry.players.add(event.playerId);
+  }
+  const ordered = [...boxes].sort(
+    (first, second) =>
+      first.date.localeCompare(second.date) || first.gameId.localeCompare(second.gameId),
+  );
+  const events: AchievementEvent[] = [];
+  for (const box of ordered) {
+    const postseason = isPostseasonGameId(box.gameId);
+    for (const feat of detectGameFeats(box)) {
+      const id = `feat:${box.gameId}:${feat.playerId}:${feat.type}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const entry = tally(featGroup({ type: feat.type, postseason }));
+      entry.occurrences += 1;
+      entry.players.add(feat.playerId);
+      const playerCount = feat.type === 'combinedNoHitter' ? entry.occurrences : entry.players.size;
+      events.push({
+        id,
+        kind: 'feat',
+        playerId: feat.playerId,
+        playerName: feat.playerName,
+        teamKey: feat.teamKey,
+        metricLabel: gameFeatLabel(feat),
+        value: playerCount,
+        previousValue: null,
+        previousHolderName: null,
+        year: box.seasonYear,
+        date: box.date,
+        feat: {
+          type: feat.type,
+          gameId: box.gameId,
+          opponentKey: feat.opponentKey,
+          postseason,
+          occurrence: entry.occurrences,
+          playerCount,
+          ...(feat.pitcherNames ? { pitcherNames: feat.pitcherNames } : {}),
+        },
+      });
+    }
+  }
+  return events;
+}
+
+/** 「史上3人目」, 「史上3人目（4度目）」 when someone did it twice, or 「史上2度目」 for a
+ * combined no-hitter, which belongs to no single player. */
+export function featOrdinalText(feat: AchievementFeat): string {
+  const prefix = feat.postseason ? 'ポストシーズン史上' : '史上';
+  if (feat.type === 'combinedNoHitter') return `${prefix}${feat.occurrence}度目`;
+  return feat.occurrence === feat.playerCount
+    ? `${prefix}${feat.playerCount}人目`
+    : `${prefix}${feat.playerCount}人目（${feat.occurrence}度目）`;
+}
+
+/** The figure shown after an achievement's name: the value, or a feat's place in history. */
+export function achievementValueText(event: AchievementEvent): string {
+  if (event.kind === 'feat') return event.feat ? featOrdinalText(event.feat) : '';
+  return String(event.value);
+}
+
+// ---------------------------------------------------------------------------------------
+// One entry per record
+
+/** A record is one entry per player, metric, kind and year, however often it is extended;
+ * every other achievement is its own event. */
+function achievementKey(event: AchievementEvent): string {
+  return event.kind === 'seasonRecord' || event.kind === 'careerRecord'
+    ? `${event.kind}:${event.year}:${event.playerId}:${event.metricLabel}`
+    : event.id;
+}
+
+/**
+ * Adds a batch of detected achievements to the history. A record already in it is updated
+ * in place to the latest value and date, keeping the record it originally broke (従来の記録);
+ * duplicates already in the history (older saves appended every detection) are folded the
+ * same way. `added` holds only what is new, for notices and popularity.
+ */
+export function mergeAchievements(
+  history: readonly AchievementEvent[],
+  incoming: readonly AchievementEvent[] = [],
+): { history: AchievementEvent[]; added: AchievementEvent[] } {
+  const merged: AchievementEvent[] = [];
+  const index = new Map<string, number>();
+  const added: AchievementEvent[] = [];
+  const fold = (event: AchievementEvent, isNew: boolean) => {
+    const key = achievementKey(event);
+    const at = index.get(key);
+    if (at === undefined) {
+      index.set(key, merged.length);
+      merged.push(event);
+      if (isNew) added.push(event);
+      return;
+    }
+    const existing = merged[at]!;
+    if (existing.value === event.value && existing.date === event.date) return;
+    merged[at] = { ...existing, value: event.value, date: event.date };
+  };
+  for (const event of history) fold(event, false);
+  for (const event of incoming) fold(event, true);
+  return { history: merged, added };
+}
+
+/** One entry per record, for histories saved before records were merged. */
+export const dedupeAchievements = (events: readonly AchievementEvent[]): AchievementEvent[] =>
+  mergeAchievements(events).history;
+
+/**
+ * A single-season record is detected the day it is broken; this keeps that year's entry at
+ * the player's running total, so the year's review shows how far he took it.
+ */
+export function refreshSeasonRecordValues(
+  history: AchievementEvent[],
+  year: number,
+  seasonStats: AccumulatedStats,
+  date: string,
+): AchievementEvent[] {
+  let changed = false;
+  const next = history.map((event) => {
+    if (event.kind !== 'seasonRecord' || event.year !== year) return event;
+    const definition = RECORD_METRICS.find((metric) => metric.label === event.metricLabel);
+    if (!definition) return event;
+    const value = metricValue(definition, seasonStats[event.playerId]);
+    if (value <= event.value) return event;
+    changed = true;
+    return { ...event, value, date };
+  });
+  return changed ? next : history;
 }

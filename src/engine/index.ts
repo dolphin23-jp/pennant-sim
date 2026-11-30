@@ -5,6 +5,7 @@ export * from './awards';
 export * from './honors';
 export * from './atBat';
 export * from './boxScore';
+export * from './feats';
 export * from './careerLedger';
 export * from './draft';
 export * from './draftEvaluation';

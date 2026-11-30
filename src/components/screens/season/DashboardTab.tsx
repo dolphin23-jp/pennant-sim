@@ -11,6 +11,7 @@ import { Linescore } from '../../widgets/Linescore';
 import { NoticeCenter } from '../../widgets/NoticeCenter';
 import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
+import { RecordPaceBand } from '../../widgets/RecordPaceBand';
 import { LeagueTable } from '../../widgets/StandingsTable';
 
 const shortDate = (date: string) => {
@@ -228,6 +229,7 @@ export function DashboardTab({
         team={game.playerTeam}
         manager={game.manager}
       />
+      <RecordPaceBand />
 
       <div className="dashboard-grid">
         <LeagueTable

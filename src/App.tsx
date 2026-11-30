@@ -130,6 +130,7 @@ function GameRouter() {
             yearlyStats={game.yearlyStats}
             awardHistory={game.awardHistory}
             honorHistory={game.honorHistory}
+            achievementHistory={game.achievementHistory}
             roster={modalRoster}
             onSelect={game.selectPlayer}
             onClose={() => game.selectPlayer(null)}

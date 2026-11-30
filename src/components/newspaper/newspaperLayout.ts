@@ -69,7 +69,11 @@ function bannerFor(article: NarrativeArticle, news: string): string {
     case 'achievement': {
       // 「村上 宗隆、通算300本塁打」→ the achievement itself.
       const [, what] = splitHeadline(news);
-      return (what || news).replace(/^通算/, '').slice(0, 10);
+      const banner = (what || news).replace(/^通算/, '');
+      // 「継投ノーヒットノーラン」 is one character too long for the banner.
+      return (
+        banner.length > 10 && banner.includes('ノーヒットノーラン') ? 'ノーヒットノーラン' : banner
+      ).slice(0, 10);
     }
     default:
       return news.slice(0, 8);

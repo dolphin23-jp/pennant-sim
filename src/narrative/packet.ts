@@ -78,7 +78,10 @@ export function buildFactPacket(
         typeof child === 'string'
       )
         names.add(child);
-      else visit(child);
+      // A combined no-hitter's staff.
+      else if (k === 'pitcherNames' && Array.isArray(child)) {
+        for (const name of child) if (typeof name === 'string') names.add(name);
+      } else visit(child);
     }
   }
   visit(value);

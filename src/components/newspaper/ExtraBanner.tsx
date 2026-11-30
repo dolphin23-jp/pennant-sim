@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { buildNarrativeFeed } from '../../narrative/generate';
+import type { NarrativeArticleKind } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
 import { useOpenNewspaper } from './newspaperContext';
 
@@ -26,34 +27,53 @@ function markSeen(seen: Set<string>, id: string): Set<string> {
   return next;
 }
 
-/** 号外 for the user's club this year: a pennant or a Japan Series title, until opened
- * or dismissed. */
+/** What the banner leads with: a title, then a pennant, then a feat (特報). */
+const EXTRA_PRIORITY: NarrativeArticleKind[] = ['championship', 'pennantClinch', 'achievement'];
+
+/** 号外 for the user's club this year: a pennant or a Japan Series title, or a 特報 for one
+ * of its players' feats (ノーヒットノーラン, 完全試合, サイクル安打), until opened or
+ * dismissed. */
 export function ExtraBanner() {
   const game = useGameState();
   const openNewspaper = useOpenNewspaper();
   const [seen, setSeen] = useState(readSeen);
-  const article = useMemo(() => {
-    if (!game.playerTeam) return null;
+  const articles = useMemo(() => {
+    if (!game.playerTeam) return [];
     const feed = buildNarrativeFeed(
       {
         gameBoxScores: {},
-        achievementHistory: [],
+        achievementHistory: game.achievementHistory.filter(
+          (event) =>
+            event.kind === 'feat' &&
+            event.teamKey === game.playerTeam &&
+            event.year === game.season.year,
+        ),
         championHistory: game.championHistory,
         awardHistory: [],
         narrativeEvents: game.narrativeEvents,
       },
       {
-        kinds: ['championship', 'pennantClinch'],
+        kinds: EXTRA_PRIORITY,
         teamKey: game.playerTeam,
         year: game.season.year,
-        limit: 1,
+        limit: 10,
       },
     );
-    return feed.articles[0] ?? null;
-  }, [game.championHistory, game.narrativeEvents, game.playerTeam, game.season.year]);
+    return [...feed.articles].sort(
+      (first, second) => EXTRA_PRIORITY.indexOf(first.kind) - EXTRA_PRIORITY.indexOf(second.kind),
+    );
+  }, [
+    game.achievementHistory,
+    game.championHistory,
+    game.narrativeEvents,
+    game.playerTeam,
+    game.season.year,
+  ]);
 
-  if (!article || seen.has(`${game.worldId}:${article.id}`)) return null;
+  const article = articles.find((candidate) => !seen.has(`${game.worldId}:${candidate.id}`));
+  if (!article) return null;
   const key = `${game.worldId}:${article.id}`;
+  const stamp = article.kind === 'achievement' ? '特報' : '号外';
   return (
     <div style={{ display: 'flex', gap: 4 }}>
       <button
@@ -64,14 +84,14 @@ export function ExtraBanner() {
           openNewspaper(article);
         }}
       >
-        <span className="extra-banner__stamp">号外</span>
+        <span className="extra-banner__stamp">{stamp}</span>
         <span className="extra-banner__headline">{article.headline}</span>
         <span aria-hidden="true">紙面を開く ›</span>
       </button>
       <button
         type="button"
         className="extra-banner__close"
-        aria-label="号外の案内を閉じる"
+        aria-label={`${stamp}の案内を閉じる`}
         onClick={() => setSeen((current) => markSeen(current, key))}
       >
         ×

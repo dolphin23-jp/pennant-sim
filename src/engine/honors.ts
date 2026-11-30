@@ -1,7 +1,9 @@
 import { CENTRAL, PACIFIC } from '../data';
-import type { AwardLeague } from './awards';
+import { selectSeasonTitles, type AwardLeague, type SeasonTitleId } from './awards';
+import type { GameBoxScore } from './boxScore';
 import { isForeignPlayer } from './foreign';
 import { aptitudeFor } from './ratings';
+import { inningsText } from './statsFormat';
 import type {
   AccumulatedStats,
   BatterStats,
@@ -14,7 +16,30 @@ import type {
 } from './types';
 
 /** Season honors voted on after the season, kept apart from the statistical titles. */
-export type SeasonHonorId = 'mvp' | 'rookieOfYear' | 'bestNine' | 'goldenGlove';
+export type SeasonHonorId =
+  | 'mvp'
+  | 'rookieOfYear'
+  | 'bestNine'
+  | 'goldenGlove'
+  | 'tripleCrown'
+  | 'pitchingTripleCrown'
+  | 'sawamura'
+  | 'japanSeriesMvp'
+  | 'climaxMvp';
+
+/** Chosen from the regular season when the year is closed (selectSeasonHonors). */
+export const REGULAR_SEASON_HONOR_IDS: readonly SeasonHonorId[] = [
+  'mvp',
+  'rookieOfYear',
+  'bestNine',
+  'goldenGlove',
+  'tripleCrown',
+  'pitchingTripleCrown',
+  'sawamura',
+];
+
+/** Chosen when the postseason ends (selectPostseasonHonors), before the year is closed. */
+export const POSTSEASON_HONOR_IDS: readonly SeasonHonorId[] = ['japanSeriesMvp', 'climaxMvp'];
 
 export interface SeasonHonorRecord {
   year: number;
@@ -34,6 +59,11 @@ export const SEASON_HONOR_LABEL: Record<SeasonHonorId, string> = {
   rookieOfYear: '新人王',
   bestNine: 'ベストナイン',
   goldenGlove: 'ゴールデングラブ賞',
+  tripleCrown: '三冠王',
+  pitchingTripleCrown: '投手三冠',
+  sawamura: '沢村賞',
+  japanSeriesMvp: '日本シリーズMVP',
+  climaxMvp: 'CSファイナルMVP',
 };
 
 const LEAGUES: Record<AwardLeague, readonly TeamKey[]> = { central: CENTRAL, pacific: PACIFIC };
@@ -151,8 +181,28 @@ const best = <T>(items: T[], score: (item: T) => number): T | undefined =>
  *   and the most valuable pitcher.
  * - ゴールデングラブ賞: the best fielder at each position among players who played most of
  *   the season there, and among pitchers with a full season of innings.
+ * - 三冠王・投手三冠, and 沢村賞 (one for both leagues, or none): see below.
+ *
+ * `completeGames` counts each pitcher's complete games this season, from the box scores.
  */
 export function selectSeasonHonors(
+  year: number,
+  teams: Teams,
+  accumulated: AccumulatedStats,
+  standings: Record<TeamKey, StandingRecord>,
+  completeGames: Readonly<Record<string, number>> = {},
+): SeasonHonorRecord[] {
+  return [
+    ...selectVotedHonors(year, teams, accumulated, standings),
+    ...selectCrowns(year, teams, accumulated, standings),
+    ...(() => {
+      const winner = selectSawamura(year, teams, accumulated, completeGames);
+      return winner ? [winner] : [];
+    })(),
+  ];
+}
+
+function selectVotedHonors(
   year: number,
   teams: Teams,
   accumulated: AccumulatedStats,
@@ -233,5 +283,313 @@ export function selectSeasonHonors(
     ))
       honors.push(record(year, league, 'goldenGlove', candidate, '外野手'));
   }
+  return honors;
+}
+
+// ---------------------------------------------------------------------------------------
+// 三冠王・投手三冠
+
+const CROWNS: Array<{ honorId: SeasonHonorId; titles: SeasonTitleId[] }> = [
+  { honorId: 'tripleCrown', titles: ['battingAverage', 'homeRuns', 'runsBattedIn'] },
+  { honorId: 'pitchingTripleCrown', titles: ['wins', 'earnedRunAverage', 'strikeouts'] },
+];
+
+const crownLine = (stats: BatterStats | PitcherStats): string =>
+  stats.type === 'bat'
+    ? batterLine(stats)
+    : `${stats.w}勝 防御率${rate(stats.er * 27, stats.ip3).toFixed(2)} ${stats.k}奪三振`;
+
+/** 三冠王 (batting average, home runs and RBI) and 投手三冠 (wins, ERA and strikeouts):
+ * one player holding all three titles of his league, a shared title included. */
+export function selectCrowns(
+  year: number,
+  teams: Teams,
+  accumulated: AccumulatedStats,
+  standings: Record<TeamKey, StandingRecord>,
+): SeasonHonorRecord[] {
+  const titles = selectSeasonTitles(
+    year,
+    teams,
+    accumulated,
+    Object.fromEntries(
+      Object.entries(standings).map(([teamKey, standing]) => [teamKey, standing.g]),
+    ),
+  );
+  const honors: SeasonHonorRecord[] = [];
+  for (const league of ['central', 'pacific'] as const)
+    for (const crown of CROWNS) {
+      const holders = crown.titles.map(
+        (titleId) =>
+          new Set(
+            titles
+              .filter((title) => title.league === league && title.titleId === titleId)
+              .map((title) => title.playerId),
+          ),
+      );
+      for (const candidate of leagueCandidates(teams, league, accumulated))
+        if (holders.every((set) => set.has(candidate.player.id)))
+          honors.push({
+            ...record(year, league, crown.honorId, candidate),
+            summary: crownLine(candidate.stats),
+          });
+    }
+  return honors;
+}
+
+// ---------------------------------------------------------------------------------------
+// 沢村賞
+
+/**
+ * 沢村賞's selection criteria, scaled to this league: with six-man rotations an ace makes
+ * about 24 starts and 160-195 innings, so NPB's 15 wins / 200 innings / 10 complete games
+ * would leave the award empty every year. Each bar is met by only a handful of starters a
+ * season (13 wins and 3 complete games by about three to six each).
+ */
+export const SAWAMURA_CRITERIA: ReadonlyArray<{
+  label: string;
+  met(stats: PitcherStats, completeGames: number): boolean;
+}> = [
+  { label: '13勝', met: (stats) => stats.w >= 13 },
+  { label: '勝率.650', met: (stats) => rate(stats.w, stats.w + stats.l) >= 0.65 },
+  { label: '170奪三振', met: (stats) => stats.k >= 170 },
+  { label: '防御率2.50', met: (stats) => stats.ip3 > 0 && rate(stats.er * 27, stats.ip3) <= 2.5 },
+  { label: '175投球回', met: (stats) => stats.ip3 >= 175 * 3 },
+  { label: '3完投', met: (_stats, completeGames) => completeGames >= 3 },
+];
+
+/** Criteria a winner must meet; with none meeting them, the award goes to nobody. */
+export const SAWAMURA_REQUIRED = 4;
+/** Only a season in the rotation counts. */
+export const SAWAMURA_MIN_STARTS = 20;
+
+export const SAWAMURA_RULE_TEXT = `先発${SAWAMURA_MIN_STARTS}試合以上の投手から、${SAWAMURA_CRITERIA.map(
+  (criterion) => criterion.label,
+).join(
+  '・',
+)}の${SAWAMURA_CRITERIA.length}項目のうち${SAWAMURA_REQUIRED}項目以上を満たした投手を両リーグで1人選びます。満たす投手がいなければ該当者なしです。`;
+
+export const sawamuraCriteriaMet = (stats: PitcherStats, completeGames = 0): number =>
+  SAWAMURA_CRITERIA.filter((criterion) => criterion.met(stats, completeGames)).length;
+
+/** The starter who meets the most criteria (runs saved breaks a tie), or null when nobody
+ * meets SAWAMURA_REQUIRED of them. */
+export function selectSawamura(
+  year: number,
+  teams: Teams,
+  accumulated: AccumulatedStats,
+  completeGames: Readonly<Record<string, number>> = {},
+): SeasonHonorRecord | null {
+  const starters = (['central', 'pacific'] as const).flatMap((league) =>
+    leagueCandidates(teams, league, accumulated)
+      .filter(
+        (candidate): candidate is Candidate & { stats: PitcherStats } =>
+          candidate.stats.type === 'pit' && candidate.stats.gs >= SAWAMURA_MIN_STARTS,
+      )
+      .map((candidate) => ({
+        candidate,
+        league,
+        met: sawamuraCriteriaMet(candidate.stats, completeGames[candidate.player.id] ?? 0),
+      })),
+  );
+  const winner = best(
+    starters.filter((entry) => entry.met >= SAWAMURA_REQUIRED),
+    (entry) => entry.met * 1000 + pitcherValue(entry.candidate.stats),
+  );
+  if (!winner) return null;
+  const stats = winner.candidate.stats;
+  return {
+    ...record(year, winner.league, 'sawamura', winner.candidate),
+    summary: `${stats.w}勝${stats.l}敗 防御率${rate(stats.er * 27, stats.ip3).toFixed(2)} ${stats.k}奪三振（基準${SAWAMURA_CRITERIA.length}項目中${winner.met}項目）`,
+  };
+}
+
+/** Each pitcher's complete games in a regular season: nine innings or more with nobody
+ * else pitching for his club. Every such game's box score is kept (it is notable). */
+export function completeGamesByPitcher(
+  boxes: Iterable<GameBoxScore>,
+  year: number,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const box of boxes) {
+    if (box.seasonYear !== year || box.gameId.startsWith('postseason:')) continue;
+    for (const teamKey of [box.homeKey, box.awayKey]) {
+      const lines = box.pitcherLines.filter((line) => line.teamKey === teamKey);
+      const only = lines.length === 1 ? lines[0]! : null;
+      if (only && only.role === 'start' && only.ip3 >= 27)
+        counts[only.playerId] = (counts[only.playerId] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+// ---------------------------------------------------------------------------------------
+// 日本シリーズMVP・CSファイナルMVP
+
+interface SeriesLine {
+  playerId: string;
+  name: string;
+  teamKey: TeamKey;
+  games: number;
+  ab: number;
+  h: number;
+  totalBases: number;
+  hr: number;
+  rbi: number;
+  r: number;
+  walks: number;
+  sb: number;
+  ip3: number;
+  k: number;
+  er: number;
+  w: number;
+  sv: number;
+}
+
+const leagueOf = (teamKey: TeamKey): AwardLeague =>
+  (CENTRAL as readonly TeamKey[]).includes(teamKey) ? 'central' : 'pacific';
+
+/** A series' contribution: bases, runs driven in and scored for a hitter; innings,
+ * strikeouts, earned runs against, wins and saves for a pitcher. */
+const seriesScore = (line: SeriesLine): number =>
+  line.totalBases +
+  line.rbi +
+  line.r +
+  0.5 * (line.walks + line.sb) +
+  1.5 * (line.ip3 / 3) +
+  0.5 * line.k -
+  2 * line.er +
+  2 * line.w +
+  1.5 * line.sv;
+
+function seriesSummary(line: SeriesLine): string {
+  if (line.ip3 > 0 && line.ab === 0) {
+    const era = rate(line.er * 27, line.ip3).toFixed(2);
+    const decisions = [line.w ? `${line.w}勝` : '', line.sv ? `${line.sv}セーブ` : '']
+      .filter(Boolean)
+      .join(' ');
+    return `${line.games}登板 ${decisions ? `${decisions} ` : ''}${inningsText(line.ip3)}回 防御率${era}`;
+  }
+  return `${line.games}試合 打率${rate(line.h, line.ab).toFixed(3).replace(/^0/, '')} ${line.hr}本 ${line.rbi}打点`;
+}
+
+function seriesMvp(boxes: GameBoxScore[], winner: TeamKey): SeriesLine | null {
+  const lines = new Map<string, SeriesLine>();
+  const lineFor = (playerId: string, name: string): SeriesLine => {
+    let line = lines.get(playerId);
+    if (!line) {
+      line = {
+        playerId,
+        name,
+        teamKey: winner,
+        games: 0,
+        ab: 0,
+        h: 0,
+        totalBases: 0,
+        hr: 0,
+        rbi: 0,
+        r: 0,
+        walks: 0,
+        sb: 0,
+        ip3: 0,
+        k: 0,
+        er: 0,
+        w: 0,
+        sv: 0,
+      };
+      lines.set(playerId, line);
+    }
+    return line;
+  };
+  for (const box of boxes) {
+    const played = new Set<string>();
+    for (const batter of box.batterLines) {
+      if (batter.teamKey !== winner) continue;
+      const line = lineFor(batter.playerId, batter.name);
+      played.add(batter.playerId);
+      line.ab += batter.ab;
+      line.h += batter.h;
+      line.totalBases += batter.h + batter.d + batter.t * 2 + batter.hr * 3;
+      line.hr += batter.hr;
+      line.rbi += batter.rbi;
+      line.r += batter.r;
+      line.walks += batter.bb + batter.hbp;
+      line.sb += batter.sb;
+    }
+    for (const pitcher of box.pitcherLines) {
+      if (pitcher.teamKey !== winner) continue;
+      const line = lineFor(pitcher.playerId, pitcher.name);
+      played.add(pitcher.playerId);
+      line.ip3 += pitcher.ip3;
+      line.k += pitcher.k;
+      line.er += pitcher.er;
+      if (pitcher.decision === 'W') line.w += 1;
+      if (pitcher.decision === 'S') line.sv += 1;
+    }
+    for (const playerId of played) lines.get(playerId)!.games += 1;
+  }
+  return best([...lines.values()], seriesScore) ?? null;
+}
+
+/** A finished series' MVP from the winner's box-score lines, for display while the series
+ * is shown; selectPostseasonHonors records the same choice. */
+export function selectSeriesMvp(
+  boxes: readonly GameBoxScore[],
+  winner: TeamKey,
+): Pick<SeasonHonorRecord, 'playerId' | 'playerName' | 'teamKey' | 'summary'> | null {
+  const line = seriesMvp(
+    [...boxes].sort((first, second) => first.date.localeCompare(second.date)),
+    winner,
+  );
+  return line
+    ? {
+        playerId: line.playerId,
+        playerName: line.name,
+        teamKey: winner,
+        summary: seriesSummary(line),
+      }
+    : null;
+}
+
+/**
+ * 日本シリーズMVP from the champion, and each league's CSファイナルMVP from the club the
+ * Final Stage sent to the Japan Series: the player who did the most in that series, from
+ * its box scores. Series are told apart by their game ids (`postseason:<start>:<a>:<b>:<n>`).
+ */
+export function selectPostseasonHonors(
+  year: number,
+  boxes: Iterable<GameBoxScore>,
+  champion: TeamKey,
+  runnerUp: TeamKey,
+): SeasonHonorRecord[] {
+  const series = new Map<string, { start: string; teams: Set<TeamKey>; boxes: GameBoxScore[] }>();
+  for (const box of boxes) {
+    const parts = box.gameId.split(':');
+    if (parts[0] !== 'postseason' || parts.length < 5) continue;
+    const key = parts.slice(0, -1).join(':');
+    const entry = series.get(key) ?? { start: parts[1]!, teams: new Set<TeamKey>(), boxes: [] };
+    entry.teams.add(box.homeKey).add(box.awayKey);
+    entry.boxes.push(box);
+    series.set(key, entry);
+  }
+  const ordered = [...series.values()].sort((first, second) =>
+    first.start.localeCompare(second.start),
+  );
+  const honors: SeasonHonorRecord[] = [];
+  const push = (honorId: SeasonHonorId, games: GameBoxScore[], winner: TeamKey) => {
+    const mvp = selectSeriesMvp(games, winner);
+    if (mvp) honors.push({ year, league: leagueOf(winner), honorId, ...mvp });
+  };
+  for (const league of ['central', 'pacific'] as const) {
+    const final = ordered
+      .filter((entry) => [...entry.teams].every((teamKey) => leagueOf(teamKey) === league))
+      .at(-1);
+    const finalist = [champion, runnerUp].find((teamKey) => final?.teams.has(teamKey));
+    if (final && finalist) push('climaxMvp', final.boxes, finalist);
+  }
+  const japanSeries = ordered.find(
+    (entry) => entry.teams.has(champion) && entry.teams.has(runnerUp) && entry.teams.size === 2,
+  );
+  if (japanSeries && leagueOf(champion) !== leagueOf(runnerUp))
+    push('japanSeriesMvp', japanSeries.boxes, champion);
   return honors;
 }

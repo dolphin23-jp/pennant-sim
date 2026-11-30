@@ -3,9 +3,13 @@ import { migrateNarrativeEventsLenient } from '../narrative/ledger';
 import type { NarrativeEvent, NarrativeEventLedger } from '../narrative/types';
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
+  GAME_FEAT_LABEL,
+  POSTSEASON_HONOR_IDS,
+  REGULAR_SEASON_HONOR_IDS,
   calcStandings,
   createBatterStats,
   createPitcherStats,
+  dedupeAchievements,
   ensureCatcherAttributes,
   ensureSpecialLevels,
   syncSpecialsFromLevels,
@@ -22,6 +26,7 @@ import type {
   Player,
   PlayerStats,
   ScheduleGame,
+  SeasonHonorId,
   SeasonHonorRecord,
   SeasonTitleRecord,
   StandingRecord,
@@ -94,6 +99,10 @@ export interface ChampionRecord {
   teamStats?: TeamStatLine;
   /** The champion's regular-season record, frozen at the moment of winning. */
   record?: { w: number; l: number; d: number };
+  /** The year's 交流戦 winner and its interleague record. Missing on older years. */
+  interleague?: { champion: TeamKey; w: number; l: number; d: number };
+  /** Honors nobody qualified for that year (沢村賞 該当者なし). Missing on older years. */
+  vacantHonors?: SeasonHonorId[];
 }
 
 export interface PitcherPlan {
@@ -597,7 +606,7 @@ function migrateAwardHistory(value: unknown): SeasonTitleRecord[] {
   });
 }
 
-const HONOR_IDS = new Set(['mvp', 'rookieOfYear', 'bestNine', 'goldenGlove']);
+const HONOR_IDS = new Set<string>([...REGULAR_SEASON_HONOR_IDS, ...POSTSEASON_HONOR_IDS]);
 
 function migrateHonorHistory(value: unknown): SeasonHonorRecord[] {
   if (!Array.isArray(value)) return [];
@@ -772,6 +781,20 @@ function migrateChampionRecordSeries(
   return { w: raw.w, l: raw.l, d: raw.d };
 }
 
+function migrateInterleagueRecord(value: unknown): ChampionRecord['interleague'] {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Partial<NonNullable<ChampionRecord['interleague']>>;
+  const series = migrateChampionRecordSeries(raw);
+  if (!series || !isValidTeamKey(raw.champion)) return undefined;
+  return { champion: raw.champion, ...series };
+}
+
+function migrateVacantHonors(value: unknown): SeasonHonorId[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids = value.filter((id): id is SeasonHonorId => HONOR_IDS.has(String(id)));
+  return ids.length ? ids : undefined;
+}
+
 function migrateChampionHistory(value: unknown): ChampionRecord[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((candidate) => {
@@ -793,19 +816,52 @@ function migrateChampionHistory(value: unknown): ChampionRecord[] {
         lineup: migrateChampionLineup(raw.lineup),
         teamStats: migrateTeamStatLine(raw.teamStats),
         record: migrateChampionRecordSeries(raw.record),
+        interleague: migrateInterleagueRecord(raw.interleague),
+        vacantHonors: migrateVacantHonors(raw.vacantHonors),
       },
     ];
   });
 }
 
+const FEAT_TYPES = new Set<string>(Object.keys(GAME_FEAT_LABEL));
+
+function migrateAchievementFeat(value: unknown): AchievementEvent['feat'] | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Partial<NonNullable<AchievementEvent['feat']>>;
+  if (
+    !FEAT_TYPES.has(String(raw.type)) ||
+    typeof raw.gameId !== 'string' ||
+    !isValidTeamKey(raw.opponentKey) ||
+    typeof raw.occurrence !== 'number' ||
+    typeof raw.playerCount !== 'number'
+  )
+    return undefined;
+  const pitcherNames = Array.isArray(raw.pitcherNames)
+    ? raw.pitcherNames.filter((name): name is string => typeof name === 'string')
+    : undefined;
+  return {
+    type: raw.type as NonNullable<AchievementEvent['feat']>['type'],
+    gameId: raw.gameId,
+    opponentKey: raw.opponentKey,
+    postseason: raw.postseason === true,
+    occurrence: raw.occurrence,
+    playerCount: raw.playerCount,
+    ...(pitcherNames?.length ? { pitcherNames } : {}),
+  };
+}
+
+const ACHIEVEMENT_KINDS = new Set<string>(['milestone', 'seasonRecord', 'careerRecord', 'feat']);
+
+/** Records extended over several skips used to be appended once per skip; they load as
+ * one entry each (see mergeAchievements). */
 function migrateAchievementHistory(value: unknown): AchievementEvent[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((candidate) => {
+  const events = value.flatMap((candidate): AchievementEvent[] => {
     if (!candidate || typeof candidate !== 'object') return [];
     const raw = candidate as Partial<AchievementEvent>;
     if (
       typeof raw.id !== 'string' ||
-      (raw.kind !== 'milestone' && raw.kind !== 'seasonRecord' && raw.kind !== 'careerRecord') ||
+      !ACHIEVEMENT_KINDS.has(String(raw.kind)) ||
       typeof raw.playerId !== 'string' ||
       typeof raw.playerName !== 'string' ||
       !isValidTeamKey(raw.teamKey) ||
@@ -816,10 +872,11 @@ function migrateAchievementHistory(value: unknown): AchievementEvent[] {
     ) {
       return [];
     }
+    const feat = raw.kind === 'feat' ? migrateAchievementFeat(raw.feat) : undefined;
     return [
       {
         id: raw.id,
-        kind: raw.kind,
+        kind: raw.kind as AchievementEvent['kind'],
         playerId: raw.playerId,
         playerName: raw.playerName,
         teamKey: raw.teamKey,
@@ -830,9 +887,11 @@ function migrateAchievementHistory(value: unknown): AchievementEvent[] {
           typeof raw.previousHolderName === 'string' ? raw.previousHolderName : null,
         year: raw.year,
         date: raw.date,
+        ...(feat ? { feat } : {}),
       },
     ];
   });
+  return dedupeAchievements(events);
 }
 
 function isValidStandingRecord(value: unknown): value is StandingRecord {

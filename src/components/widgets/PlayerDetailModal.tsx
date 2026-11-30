@@ -39,6 +39,7 @@ import {
 } from '../../engine';
 import type {
   AccumulatedStats,
+  AchievementEvent,
   FieldPosition,
   Player,
   PlayerStats,
@@ -526,6 +527,7 @@ export function PlayerDetailModal({
   yearlyStats,
   awardHistory,
   honorHistory = [],
+  achievementHistory = [],
   roster,
   onSelect,
   onClose,
@@ -541,6 +543,8 @@ export function PlayerDetailModal({
   yearlyStats: Record<string, unknown[]>;
   awardHistory: SeasonTitleRecord[];
   honorHistory?: SeasonHonorRecord[];
+  /** For the player's feats (ノーヒットノーラン, サイクル安打...) among his honors. */
+  achievementHistory?: AchievementEvent[];
   roster: Player[];
   onSelect(player: Player): void;
   onClose(): void;
@@ -597,6 +601,9 @@ export function PlayerDetailModal({
   const honors = honorHistory
     .filter((record) => record.playerId === player.id)
     .sort((first, second) => second.year - first.year);
+  const feats = achievementHistory
+    .filter((event) => event.kind === 'feat' && event.playerId === player.id)
+    .sort((first, second) => second.date.localeCompare(first.date));
   const currentIndex = roster.findIndex((candidate) => candidate.id === player.id);
   const canNavigate = roster.length > 1 && currentIndex >= 0;
 
@@ -792,6 +799,15 @@ export function PlayerDetailModal({
                         >
                           {record.year} {SEASON_HONOR_LABEL[record.honorId]}
                           {record.position ? `（${record.position}）` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {feats.length > 0 && (
+                    <div aria-label="快挙" className="player-feat-badges">
+                      {feats.map((event) => (
+                        <span className="special-badge special-badge--gold" key={event.id}>
+                          {event.year} {event.metricLabel}
                         </span>
                       ))}
                     </div>

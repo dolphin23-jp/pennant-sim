@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../../data';
-import type { AchievementEvent, TeamKey } from '../../../engine';
+import {
+  ACHIEVEMENT_KIND_LABEL,
+  achievementValueText,
+  dedupeAchievements,
+  SEASON_HONOR_LABEL,
+} from '../../../engine';
+import type { AchievementEvent, SeasonHonorRecord, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import {
   buildFranchiseHistory,
@@ -11,20 +17,22 @@ import {
 } from '../../../state/history';
 import type { ChampionRecord } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle, teamTextColor } from '../../ui';
-
-const ACHIEVEMENT_KIND_LABEL: Record<AchievementEvent['kind'], string> = {
-  milestone: 'メモリアル',
-  seasonRecord: '今季新記録',
-  careerRecord: '球団史新記録',
-};
+import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
 
 const ACHIEVEMENT_KIND_CLASS: Record<AchievementEvent['kind'], string> = {
   milestone: 'history-achievement__kind--milestone',
   seasonRecord: 'history-achievement__kind--season-record',
   careerRecord: 'history-achievement__kind--career-record',
+  feat: 'history-achievement__kind--feat',
 };
 
-function ChampionCard({ record }: { record: ChampionRecord }) {
+function ChampionCard({
+  record,
+  seriesMvp,
+}: {
+  record: ChampionRecord;
+  seriesMvp?: SeasonHonorRecord;
+}) {
   const [expanded, setExpanded] = useState(false);
   const champion = TINFO[record.champion];
   return (
@@ -48,6 +56,17 @@ function ChampionCard({ record }: { record: ChampionRecord }) {
       {record.runnerUp && (
         <div className="history-champion__runner-up">
           日本シリーズ相手：{TINFO[record.runnerUp].n}
+        </div>
+      )}
+      {seriesMvp && (
+        <div className="history-champion__runner-up">
+          日本シリーズMVP：{seriesMvp.playerName}（{seriesMvp.summary}）
+        </div>
+      )}
+      {record.interleague && (
+        <div className="history-champion__runner-up">
+          交流戦優勝：{TINFO[record.interleague.champion].n}（{record.interleague.w}勝
+          {record.interleague.l}敗{record.interleague.d}分）
         </div>
       )}
       {record.teamStats && (
@@ -99,11 +118,12 @@ function AchievementRow({ event }: { event: AchievementEvent }) {
         <span className="history-achievement__team" style={{ color: teamTextColor(info.c) }}>
           {info.ab}
         </span>{' '}
-        {event.playerName} ― {event.metricLabel} {event.value}
+        {event.feat?.pitcherNames?.join('→') ?? event.playerName} ― {event.metricLabel}{' '}
+        {achievementValueText(event)}
         {event.previousHolderName && event.previousValue != null && (
           <span className="history-achievement__previous">
             {' '}
-            （前記録：{event.previousHolderName} {event.previousValue}）
+            （従来：{event.previousHolderName} {event.previousValue}）
           </span>
         )}
       </span>
@@ -221,9 +241,12 @@ function FranchiseView({ source }: { source: HistorySource }) {
           {history.honors.length || history.titles.length ? (
             <div className="history-franchise__scroll">
               {history.honors.map((honor) => (
-                <div key={`mvp:${honor.year}:${honor.playerId}`} className="history-row">
+                <div
+                  key={`${honor.honorId}:${honor.year}:${honor.playerId}`}
+                  className="history-row"
+                >
                   <span>
-                    {honor.year} MVP{' '}
+                    {honor.year} {SEASON_HONOR_LABEL[honor.honorId]}{' '}
                     <PlayerName playerId={honor.playerId} name={honor.playerName} />
                   </span>
                   <span className="history-row__muted">{honor.summary}</span>
@@ -257,7 +280,7 @@ function HallView({ source }: { source: HistorySource }) {
     <section aria-label="殿堂">
       <SectionTitle>殿堂</SectionTitle>
       <p className="history-note">
-        引退した選手のうち、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、MVPを2回以上受賞した選手、タイトルとベストナインを重ねた選手です。
+        引退した選手のうち、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、三冠王・投手三冠の選手、MVPや沢村賞を2回以上受賞した選手、タイトルとベストナインを重ねた選手です。
       </p>
       {entries.length ? (
         <div className="history-hall__list">
@@ -295,7 +318,8 @@ function WatchView({ source }: { source: HistorySource }) {
   const entries = useMemo(() => buildRecordWatch(source), [source]);
   return (
     <section aria-label="記録ウォッチ">
-      <SectionTitle>記録ウォッチ</SectionTitle>
+      <SeasonPaceSections />
+      <SectionTitle>通算記録の節目</SectionTitle>
       <p className="history-note">現役選手のうち、通算記録の節目が近い選手です（リーグ通算）。</p>
       {entries.length ? (
         <Card ariaLabel="節目の近い選手">
@@ -327,7 +351,10 @@ export function HistoryTab() {
   const game = useGameState();
   const [view, setView] = useState<HistoryView>('franchise');
   const champions = [...game.championHistory].sort((first, second) => second.year - first.year);
-  const achievements = [...game.achievementHistory].reverse().slice(0, 200);
+  const achievements = useMemo(
+    () => dedupeAchievements(game.achievementHistory).reverse().slice(0, 200),
+    [game.achievementHistory],
+  );
   const source: HistorySource = useMemo(
     () => ({
       teams: game.teams,
@@ -380,7 +407,13 @@ export function HistoryTab() {
           ) : (
             <div className="history-tab__champions">
               {champions.map((record) => (
-                <ChampionCard key={record.year} record={record} />
+                <ChampionCard
+                  key={record.year}
+                  record={record}
+                  seriesMvp={game.honorHistory.find(
+                    (honor) => honor.year === record.year && honor.honorId === 'japanSeriesMvp',
+                  )}
+                />
               ))}
             </div>
           )}

@@ -57,6 +57,19 @@ const CAREER_MARKS: Array<{ key: string; kind: 'bat' | 'pit'; value: number; lab
   { key: 'k', kind: 'pit', value: 2500, label: '通算2500奪三振' },
 ];
 
+/** Honors that alone earn a place (a crown, two 沢村賞) and count toward the order. */
+const CROWN_MARKS: Array<{
+  honorId: SeasonHonorRecord['honorId'];
+  label: string;
+  qualifies: number;
+  score: number;
+}> = [
+  { honorId: 'tripleCrown', label: '三冠王', qualifies: 1, score: 40 },
+  { honorId: 'pitchingTripleCrown', label: '投手三冠', qualifies: 1, score: 35 },
+  { honorId: 'sawamura', label: '沢村賞', qualifies: 2, score: 20 },
+  { honorId: 'japanSeriesMvp', label: '日本シリーズMVP', qualifies: Infinity, score: 8 },
+];
+
 function careerLine(stats: PlayerStats): string {
   if (stats.type === 'bat')
     return `${stats.g}試合 ${stats.h}安打 ${stats.hr}本塁打 打率${(stats.ab
@@ -91,10 +104,16 @@ export function buildHallOfFame(source: HistorySource): HallOfFameEntry[] {
   const retired = retirementYears(source.narrativeEvents);
   const mvps = new Map<string, number>();
   const honors = new Map<string, number>();
+  const crowns = new Map<string, Partial<Record<SeasonHonorRecord['honorId'], number>>>();
   for (const honor of source.honorHistory) {
     if (honor.honorId === 'mvp') mvps.set(honor.playerId, (mvps.get(honor.playerId) ?? 0) + 1);
     if (honor.honorId === 'bestNine')
       honors.set(honor.playerId, (honors.get(honor.playerId) ?? 0) + 1);
+    if (CROWN_MARKS.some((mark) => mark.honorId === honor.honorId)) {
+      const counts = crowns.get(honor.playerId) ?? {};
+      counts[honor.honorId] = (counts[honor.honorId] ?? 0) + 1;
+      crowns.set(honor.playerId, counts);
+    }
   }
   const titles = new Map<string, number>();
   for (const title of source.awardHistory)
@@ -113,6 +132,13 @@ export function buildHallOfFame(source: HistorySource): HallOfFameEntry[] {
     const mvp = mvps.get(player.id) ?? 0;
     const titleCount = titles.get(player.id) ?? 0;
     const bestNine = honors.get(player.id) ?? 0;
+    const crownCounts = crowns.get(player.id) ?? {};
+    let crownScore = 0;
+    for (const mark of CROWN_MARKS) {
+      const count = crownCounts[mark.honorId] ?? 0;
+      if (count >= mark.qualifies) reasons.push(`${mark.label}${count}回`);
+      crownScore += count * mark.score;
+    }
     if (mvp >= 2) reasons.push(`MVP ${mvp}回`);
     if (!reasons.length && titleCount + bestNine >= 8 && stats.g >= 1000)
       reasons.push(`タイトル${titleCount}回・ベストナイン${bestNine}回`);
@@ -134,8 +160,13 @@ export function buildHallOfFame(source: HistorySource): HallOfFameEntry[] {
         ...(titleCount && !reasons.some((reason) => reason.startsWith('タイトル'))
           ? [`タイトル${titleCount}回`]
           : []),
+        ...CROWN_MARKS.filter(
+          (mark) =>
+            (crownCounts[mark.honorId] ?? 0) > 0 &&
+            (crownCounts[mark.honorId] ?? 0) < mark.qualifies,
+        ).map((mark) => `${mark.label}${crownCounts[mark.honorId]}回`),
       ],
-      score: score + mvp * 30 + titleCount * 5 + bestNine * 3,
+      score: score + mvp * 30 + titleCount * 5 + bestNine * 3 + crownScore,
     });
   }
   return entries.sort((first, second) => second.score - first.score);
@@ -179,6 +210,15 @@ const FRANCHISE_LEADERS: Array<{ key: string; kind: 'bat' | 'pit'; label: string
   { key: 'w', kind: 'pit', label: '勝利' },
   { key: 'sv', kind: 'pit', label: 'セーブ' },
   { key: 'k', kind: 'pit', label: '奪三振' },
+];
+
+/** The honors a club's history lists next to its titles. */
+const FRANCHISE_HONOR_IDS: ReadonlyArray<SeasonHonorRecord['honorId']> = [
+  'mvp',
+  'tripleCrown',
+  'pitchingTripleCrown',
+  'sawamura',
+  'japanSeriesMvp',
 ];
 
 /**
@@ -249,7 +289,7 @@ export function buildFranchiseHistory(source: HistorySource, teamKey: TeamKey): 
     championships: seasons.filter((season) => season.champion).length,
     leaders,
     honors: source.honorHistory
-      .filter((honor) => honor.teamKey === teamKey && honor.honorId === 'mvp')
+      .filter((honor) => honor.teamKey === teamKey && FRANCHISE_HONOR_IDS.includes(honor.honorId))
       .sort((a, b) => b.year - a.year),
     titles: source.awardHistory
       .filter((title) => title.teamKey === teamKey)
