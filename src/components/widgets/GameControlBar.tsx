@@ -5,7 +5,11 @@ import type { ScheduleGame, TeamKey } from '../../engine';
 import { sound } from '../../audio/sound';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
-import { useLiveGameId, useOpenLiveViewer } from '../live/liveViewerContext';
+import {
+  useLiveGameId,
+  useOpenLiveViewer,
+  useProvideLiveNextGame,
+} from '../live/liveViewerContext';
 import { useBusyAction } from '../useBusyAction';
 import { Button } from '../ui';
 
@@ -133,6 +137,8 @@ export function GameControlBar() {
     setAutoLiveWatch(mode === 'watch');
     run(game.simulateNextGame);
   };
+  // The live viewer's end panel (次の試合へ) plays the next game through this same flow.
+  useProvideLiveNextGame(playNext);
   const skip = (mode: 'week' | 'month' | 'season') => {
     setFlash(null);
     pendingFlash.current = null;

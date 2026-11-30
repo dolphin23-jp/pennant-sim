@@ -12,6 +12,8 @@
 }
 
 .live {
+  /* Dark in both themes: native controls (the lineups checkbox, scrollbars) follow. */
+  color-scheme: dark;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   gap: 10px;
@@ -75,10 +77,34 @@
   text-shadow: 0 0 8px color-mix(in srgb, var(--color-signature) 55%, transparent);
 }
 
+/* Column widths come from the header row (fixed layout): the club, then R H E. */
+.live__line thead th:first-child {
+  width: 3.4rem;
+}
+
+.live__line th.live__total--runs {
+  width: 2.4rem;
+}
+
+.live__line th.live__total--hits,
+.live__line th.live__total--errors {
+  width: 2rem;
+}
+
 .live__line .live__total {
-  width: 2.4em;
   color: var(--lamp-text);
   text-shadow: 0 0 8px rgb(255 255 255 / 35%);
+}
+
+.live__line .live__total--runs {
+  border-left: 2px solid #34432f;
+}
+
+.live__line td.live__total--hits,
+.live__line td.live__total--errors {
+  color: color-mix(in srgb, var(--lamp-text) 82%, transparent);
+  font-size: var(--text-lg);
+  text-shadow: none;
 }
 
 .live__lamp--now {
@@ -89,12 +115,73 @@
   background: color-mix(in srgb, var(--team) 20%, transparent);
 }
 
+/* Runners, count and outs, the inning and the pitch count: always in view, whether the
+   plate or the field is on the stage. */
+.live__situation {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'diamond bso'
+    'status status';
+  gap: 4px 10px;
+  align-content: center;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--lamp-bg);
+}
+
+.live-diamond {
+  grid-area: diamond;
+  display: block;
+  width: 50px;
+  height: auto;
+}
+
+.live-diamond__base {
+  fill: #1f2a1e;
+  stroke: rgb(238 244 238 / 30%);
+  stroke-width: 0.8;
+  transition: fill 0.25s;
+}
+
+.live-diamond__base--on {
+  fill: var(--color-signature);
+  stroke: #ffe1ad;
+  filter: drop-shadow(0 0 2px var(--color-signature));
+}
+
+.live--calm .live-diamond__base {
+  transition: none;
+}
+
+.live__status {
+  grid-area: status;
+  display: flex;
+  gap: 4px 10px;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.live__status-half {
+  color: var(--color-signature);
+  font-weight: 900;
+}
+
+.live__status-pitches b {
+  color: var(--lamp-text);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+}
+
 .live__bso {
+  grid-area: bso;
   display: grid;
   align-content: center;
   gap: 4px;
-  padding: 6px 10px;
-  background: var(--lamp-bg);
   font-family: var(--font-display);
   font-weight: 700;
 }
@@ -743,12 +830,552 @@
     gap: 14px;
   }
 
+  .live__line thead th:first-child {
+    width: 2.75rem;
+  }
+
+  .live__line th.live__total--runs {
+    width: 2rem;
+  }
+
+  .live__line th.live__total--hits,
+  .live__line th.live__total--errors {
+    width: 1.6rem;
+  }
+
+  .live__line td.live__total--hits,
+  .live__line td.live__total--errors {
+    font-size: var(--text-md);
+  }
+
+  /* One row under the line score: diamond, lamps, then the inning and pitch count. */
+  .live__situation {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-areas: 'diamond bso status';
+    padding: 4px 10px;
+  }
+
+  .live-diamond {
+    width: 44px;
+  }
+
+  .live__status {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+
   .live__field {
     max-height: 42dvh;
   }
 
+  /* Two rows of controls on a phone, スタメン included. */
   .live__button {
     padding: 8px 10px;
+    font-size: var(--text-base);
+  }
+}
+
+/* A no-hitter still going from the 7th inning (read from the plays so far only). */
+.live__watch {
+  justify-self: start;
+  padding: 2px 10px;
+  border: 1px solid rgb(255 209 102 / 45%);
+  border-radius: 999px;
+  background: rgb(255 209 102 / 12%);
+  color: #ffd166;
+  font-size: var(--text-sm);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  animation: live-watch-glow 2.4s ease-in-out infinite;
+}
+
+.live__watch--perfect {
+  border-color: rgb(255 167 51 / 70%);
+  background: rgb(255 167 51 / 18%);
+  color: var(--color-signature);
+}
+
+@keyframes live-watch-glow {
+  50% {
+    box-shadow: 0 0 14px rgb(255 196 90 / 45%);
+  }
+}
+
+.live--calm .live__watch {
+  animation: none;
+}
+
+/* Starting lineups (components/live/LiveLineupCard.tsx): over the stage before the first
+   pitch, and on request during the game. */
+.live-lineups {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 12px;
+  background: linear-gradient(180deg, rgb(10 17 12 / 97%) 0%, rgb(5 9 7 / 98%) 100%);
+  color: var(--lamp-text);
+}
+
+.live-lineups__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.live-lineups__title {
+  margin: 0;
+  color: var(--color-signature);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.live-lineups__note {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+}
+
+.live-lineups__teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.live-lineups__team {
+  min-width: 0;
+  padding: 6px 8px 8px;
+  border-top: 3px solid var(--team);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: rgb(255 255 255 / 3%);
+}
+
+.live-lineups__team-name {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 4px;
+  font-size: var(--text-base);
+  font-weight: 900;
+}
+
+.live-lineups__team-name span {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.live-lineups__order {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-lineups__batter {
+  display: grid;
+  grid-template-columns: 1.1em 1.3em minmax(0, 1fr) auto 2.6em;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 4px;
+  font-size: var(--text-sm);
+}
+
+.live-lineups__batter:nth-child(odd) {
+  background: rgb(255 255 255 / 3.5%);
+}
+
+.live-lineups__n {
+  color: var(--color-signature);
+  font-family: var(--font-display);
+  font-weight: 900;
+  text-align: right;
+}
+
+.live-lineups__pos {
+  color: var(--lamp-text-muted);
+  font-weight: 800;
+  text-align: center;
+}
+
+.live-lineups__name {
+  overflow: hidden;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-lineups__avg {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.live-lineups__hr {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+
+.live-lineups__starter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  margin: 6px 0 0;
+  padding: 6px 4px 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  font-size: var(--text-sm);
+}
+
+.live-lineups__starter-label {
+  color: var(--color-signature);
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.live-lineups__starter-line {
+  color: var(--lamp-text-muted);
+}
+
+.live-lineups__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.live-lineups__skip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.live-lineups__skip input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-signature);
+}
+
+@media (max-width: 480px) {
+  .live-lineups {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .live-lineups__teams {
+    gap: 6px;
+  }
+
+  .live-lineups__team {
+    padding: 4px 4px 6px;
+  }
+
+  /* Phones keep the average and leave the home runs out. */
+  .live-lineups__batter {
+    grid-template-columns: 0.9em 1.1em minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: 1px 3px;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .live-lineups__hr {
+    display: none;
+  }
+
+  .live-lineups__starter {
+    margin-top: 4px;
+    padding-top: 4px;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .live-lineups__skip {
+    min-height: 36px;
+  }
+}
+
+/* End of the game (components/live/LiveEndPanel.tsx): the result card takes the stage,
+   the commentary and the controls; the final line score stays on the board above. */
+/* The panel takes the place of the stage, the commentary and the controls. */
+.live--ended > .live__stage,
+.live--ended > .live__telop,
+.live--ended > .live__controls {
+  display: none;
+}
+
+.live-end {
+  grid-row: 2 / -1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: min(440px, calc(100dvh - 200px));
+  animation: live-end-in 0.35s ease-out both;
+}
+
+@keyframes live-end-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.live--calm .live-end {
+  animation: none;
+}
+
+.live-end__body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  background: radial-gradient(ellipse 95% 70% at 50% 0%, #183526 0%, #0b1811 62%, #060a07 100%);
+  box-shadow:
+    inset 0 0 40px rgb(0 0 0 / 55%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.live-end__title {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin: 0;
+  font-family: var(--font-display);
+  outline: none;
+}
+
+.live-end__kicker {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-lg);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.live-end__outcome {
+  color: var(--lamp-text);
+  font-size: var(--text-2xl);
+  font-weight: 900;
+}
+
+.live-end--win .live-end__outcome {
+  color: var(--color-signature);
+  text-shadow: 0 0 14px rgb(255 167 51 / 55%);
+}
+
+.live-end--loss .live-end__outcome {
+  color: #a9bcd0;
+}
+
+.live-end__score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  margin: 0;
+}
+
+.live-end__side {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.live-end__team {
+  padding-left: 8px;
+  border-left: 4px solid var(--team);
+  font-size: var(--text-lg);
+  font-weight: 900;
+}
+
+.live-end__runs {
+  color: var(--lamp-text);
+  font-family: var(--font-display);
+  font-size: 2.6rem;
+  line-height: 1;
+  text-shadow: 0 0 12px rgb(255 255 255 / 30%);
+}
+
+.live-end__dash {
+  color: var(--lamp-text-muted);
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+}
+
+.live-end__notes {
+  margin: 0;
+  color: #ffd166;
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.live-end__feat {
+  margin: 0;
+  color: var(--color-signature);
+  font-size: var(--text-lg);
+  font-weight: 900;
+}
+
+.live-end__decisions {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.live-end__decision {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.live-end__decision dd {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.live-end__decision dd span {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-sm);
+}
+
+.live-end__mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 5px;
+  color: #0b100c;
+  font-size: var(--text-sm);
+  font-weight: 900;
+}
+
+.live-end__mark--win {
+  background: var(--color-signature);
+}
+
+.live-end__mark--loss {
+  background: #8fa3b8;
+}
+
+.live-end__mark--save {
+  background: #6ad98a;
+}
+
+.live-end__heading {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.live-end__performers ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-end__performers li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+}
+
+.live-end__team--small {
+  padding-left: 5px;
+  border-left-width: 3px;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+}
+
+.live-end__performer-line {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-sm);
+}
+
+.live-end__record {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  font-size: var(--text-base);
+  font-weight: 800;
+}
+
+.live-end__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.live-end__next {
+  display: inline-grid;
+  gap: 1px;
+  justify-items: start;
+  min-width: 11em;
+  text-align: left;
+}
+
+.live-end__next small {
+  color: color-mix(in srgb, var(--lamp-text) 72%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .live-end {
+    min-height: min(420px, calc(100dvh - 170px));
+  }
+
+  .live-end__body {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .live-end__runs {
+    font-size: 2.1rem;
+  }
+
+  .live-end__actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .live-end__next {
+    grid-column: 1 / -1;
+    justify-items: center;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live__watch,
+  .live-end {
+    animation: none;
+  }
+
+  .live-diamond__base {
+    transition: none;
   }
 }
 
