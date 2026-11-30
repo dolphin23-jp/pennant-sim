@@ -169,7 +169,10 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
     stolenBaseLeader = Math.max(0, ...batting.map((line) => line.sb)),
     hitsLeader = Math.max(0, ...batting.map((line) => line.h)),
     savesLeader = Math.max(0, ...pitching.map((line) => line.sv)),
-    errors = sumStats(batting, 'e'),
+    // Errors sit on whichever line the fielder has: a pitcher's own misplays are on his
+    // pitching line (PitcherStats.e), everyone else's on a batting line.
+    errors = sumStats(lines, 'e'),
+    reliefAppearances = pitching.map((line) => line.g - line.gs),
     runsAllowed = sumStats(pitching, 'r'),
     // Rate titles are only open to players who reached the qualifying thresholds, so the
     // distribution of .300 hitters and sub-2.00 ERAs must be measured the same way.
@@ -212,12 +215,20 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
     stolenBaseSuccessRate: safeRatio(stolenBases, stolenBases + caughtStealing),
     stolenBaseAttemptsPerTeamGame: safeRatio(stolenBases + caughtStealing, games * 2),
     stolenBaseLeader,
+    stolenBase20PlusCount: batting.filter((line) => line.sb >= 20).length,
+    sacrificeBuntsPerTeam: sumStats(batting, 'bnt') / 12,
+    sacrificeFliesPerTeam: sumStats(batting, 'sf') / 12,
+    groundIntoDoublePlaysPerTeam: sumStats(batting, 'gdp') / 12,
+    runsPerTeam: runsAllowed / 12,
     walkRate: safeRatio(walks, plateAppearances),
     battingAverage300PlusCount: qualifiedBatters.filter((line) => line.h / line.ab >= 0.3).length,
     era200MinusCount: qualifiedPitchers.filter((line) => (line.er * 27) / line.ip3 < 2).length,
     qualifiedPitcherCount: qualifiedPitchers.length,
     qualifiedEraGap: qualifiedPitchers.length ? era - qualifiedEra : 0,
     savesLeader,
+    // Bullpen workload tails: the busiest reliever and how many arms pass 60 relief outings.
+    reliefAppearanceLeader: Math.max(0, ...reliefAppearances),
+    relief60PlusCount: reliefAppearances.filter((count) => count >= 60).length,
     errorsPerTeam: errors / 12,
     unearnedRunShare: safeRatio(runsAllowed - earnedRuns, runsAllowed),
   };
@@ -327,6 +338,23 @@ async function main(): Promise<void> {
         summarize(seasonStats.map((stats) => stats.stolenBaseLeader)),
         3,
       ),
+      stolenBase20PlusCount: roundSummary(
+        summarize(seasonStats.map((stats) => stats.stolenBase20PlusCount)),
+        3,
+      ),
+      sacrificeBuntsPerTeam: roundSummary(
+        summarize(seasonStats.map((stats) => stats.sacrificeBuntsPerTeam)),
+        3,
+      ),
+      sacrificeFliesPerTeam: roundSummary(
+        summarize(seasonStats.map((stats) => stats.sacrificeFliesPerTeam)),
+        3,
+      ),
+      groundIntoDoublePlaysPerTeam: roundSummary(
+        summarize(seasonStats.map((stats) => stats.groundIntoDoublePlaysPerTeam)),
+        3,
+      ),
+      runsPerTeam: roundSummary(summarize(seasonStats.map((stats) => stats.runsPerTeam)), 3),
       walkRate: roundSummary(summarize(seasonStats.map((stats) => stats.walkRate)), 6),
       babip: roundSummary(summarize(seasonStats.map((stats) => stats.babip)), 6),
       doublesPerTeam: roundSummary(summarize(seasonStats.map((stats) => stats.doublesPerTeam)), 3),
@@ -357,6 +385,14 @@ async function main(): Promise<void> {
         6,
       ),
       savesLeader: roundSummary(summarize(seasonStats.map((stats) => stats.savesLeader)), 3),
+      reliefAppearanceLeader: roundSummary(
+        summarize(seasonStats.map((stats) => stats.reliefAppearanceLeader)),
+        3,
+      ),
+      relief60PlusCount: roundSummary(
+        summarize(seasonStats.map((stats) => stats.relief60PlusCount)),
+        3,
+      ),
       batterOvrStandardDeviation: roundSummary(
         summarize(seasonStats.map((stats) => stats.batterOvrStandardDeviation)),
         6,
@@ -431,6 +467,7 @@ async function main(): Promise<void> {
           ['qualifiedBabipLeader', 4],
           ['stolenBaseLeader', 0],
           ['savesLeader', 0],
+          ['reliefAppearanceLeader', 0],
         ] as const
       ).map(([metric, digits]) => {
         const values = seasonStats.map((stats) => stats[metric]);
@@ -445,7 +482,7 @@ async function main(): Promise<void> {
       }),
     ),
     output = {
-      schemaVersion: 7,
+      schemaVersion: 8,
       source: 'src/engine',
       seasons: options.seasons,
       seed: options.seed,

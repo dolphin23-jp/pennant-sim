@@ -45,11 +45,36 @@ export function resolveStarterRotation(team: Team, rotationOrder: string[] = [])
   return resolved.slice(0, team.rotSize || 6);
 }
 
-export function resolveCloserOrder(team: Team, closerPriority: string[] = []): Player[] {
-  const closers = team.pitchers.filter((pitcher) => pitcher.role === 'クローザー');
-  if (!closerPriority.length) return closers;
+/** How many arms the manager lines up to close games (抑え第1・第2). */
+export const CLOSER_SLOT_COUNT = 2;
 
-  const byId = new Map(closers.map((pitcher) => [pitcher.id, pitcher]));
+/** A pitcher's value as a closer: his overall graded with the closer's weights, whatever
+ * his listed role, so the bullpen's best arm can close rather than whoever is labelled. */
+export function closerRating(pitcher: Player): number {
+  return calcOVR(pitcher.role === 'クローザー' ? pitcher : { ...pitcher, role: 'クローザー' });
+}
+
+const isBullpenArm = (pitcher: Player): boolean => pitcher.role !== '先発';
+const isAvailableArm = (pitcher: Player): boolean =>
+  pitcher.activeRoster !== false && (pitcher.injuryDays ?? 0) <= 0;
+
+/**
+ * The whole bullpen in closing order: the manager's priority first (any reliever, not only
+ * those listed as クローザー, so an old save's closer order keeps working), then healthy
+ * 一軍 arms by closerRating (labelled closers first among equals), then the rest. The first
+ * CLOSER_SLOT_COUNT healthy 一軍 arms are the closers (see resolveClosers).
+ */
+export function resolveCloserOrder(team: Team, closerPriority: string[] = []): Player[] {
+  const bullpen = team.pitchers.filter(isBullpenArm);
+  const rating = new Map(bullpen.map((pitcher) => [pitcher.id, closerRating(pitcher)]));
+  const byQuality = [...bullpen].sort(
+    (first, second) =>
+      Number(isAvailableArm(second)) - Number(isAvailableArm(first)) ||
+      (rating.get(second.id) ?? 0) - (rating.get(first.id) ?? 0) ||
+      Number(second.role === 'クローザー') - Number(first.role === 'クローザー'),
+  );
+  if (!closerPriority.length) return byQuality;
+  const byId = new Map(bullpen.map((pitcher) => [pitcher.id, pitcher]));
   const ordered: Player[] = [];
   const used = new Set<string>();
   for (const pitcherId of closerPriority) {
@@ -58,10 +83,17 @@ export function resolveCloserOrder(team: Team, closerPriority: string[] = []): P
     used.add(pitcher.id);
     ordered.push(pitcher);
   }
-  for (const pitcher of closers) {
+  for (const pitcher of byQuality) {
     if (!used.has(pitcher.id)) ordered.push(pitcher);
   }
   return ordered;
+}
+
+/** The arms in the closer slots: the first healthy 一軍 arms of the closing order. */
+export function resolveClosers(team: Team, closerPriority: string[] = []): Player[] {
+  return resolveCloserOrder(team, closerPriority)
+    .filter(isAvailableArm)
+    .slice(0, CLOSER_SLOT_COUNT);
 }
 
 export function selectCloserByPriority(

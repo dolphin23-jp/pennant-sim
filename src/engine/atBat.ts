@@ -336,6 +336,25 @@ export function softRatingDelta(
   return raw / (1 + Math.abs(raw) / softness);
 }
 
+const asPlayer = (runner: BaseState[number]): Player | null =>
+  typeof runner === 'object' ? runner : null;
+
+/**
+ * On a ground-ball out with the runner on first forced, the chance the fielder takes the
+ * lead runner at second and the batter is safe at first (a fielder's choice). A strong arm
+ * gets the lead runner more often, a fast runner beats the throw more often.
+ */
+export function forceAtSecondShare(fielder: Player | null, runner: Player | null): number {
+  const config = AT_BAT_BALANCE.groundBall.forceAtSecond;
+  return clamp(
+    config.base +
+      (fielderArmScore(fielder) - 50) / config.fielderArmScale -
+      ((runner?.p.sp ?? 50) - 50) / config.runnerSpeedScale,
+    config.minimumShare,
+    config.maximumShare,
+  );
+}
+
 export function simAB(
   pitcher: Player,
   batter: Player,
@@ -499,7 +518,10 @@ export function simAB(
 
   // ---- Stage 4b: misplayed into an error ----
   if (random() < errorChance(battedBall, defenseScore, slot)) {
-    return finishContact('E', battedBall, slot, direction, fielder?.id ?? null);
+    // The pitcher fielding his own position is not in the fielding lineup, so he is charged
+    // by his own id.
+    const chargedFielderId = slot === '投手' ? pitcher.id : (fielder?.id ?? null);
+    return finishContact('E', battedBall, slot, direction, chargedFielderId);
   }
 
   // ---- Stage 4c: hit or out ----
@@ -519,14 +541,13 @@ export function simAB(
     ),
   });
   if (random() >= hitChance) {
-    // An out. A ground ball with a force at first and room for two outs can be doubled up.
-    if (
-      battedBall === 'ground' &&
-      Boolean(situation.bases[0]) &&
-      situation.outs < 2 &&
-      random() < AT_BAT_BALANCE.groundBall.doublePlayShare
-    ) {
-      return finishContact('DP', battedBall, slot, direction, null);
+    // An out. A ground ball with a force at first and room for two outs can be doubled up,
+    // or the fielder can settle for the lead runner at second.
+    if (battedBall === 'ground' && Boolean(situation.bases[0]) && situation.outs < 2) {
+      if (random() < AT_BAT_BALANCE.groundBall.doublePlayShare)
+        return finishContact('DP', battedBall, slot, direction, null);
+      if (random() < forceAtSecondShare(fielder, asPlayer(situation.bases[0])))
+        return { ...finishContact('GO', battedBall, slot, direction, null), forceOutAt: 'second' };
     }
     return finishContact(battedBall === 'ground' ? 'GO' : 'FO', battedBall, slot, direction, null);
   }
@@ -535,9 +556,6 @@ export function simAB(
   const hitType = resolveHitType(battedBall, direction, adjustedSpeed, fielder);
   return finishContact(hitType, battedBall, slot, direction, null);
 }
-
-const asPlayer = (runner: BaseState[number]): Player | null =>
-  typeof runner === 'object' ? runner : null;
 
 // Whether a runner takes the extra base is a property of that runner, not of whoever
 // happens to be batting. 走塁センス stands in for instincts the raw speed rating misses.
@@ -556,6 +574,9 @@ export function advBases(
   batter: Player,
   outs: number,
   battedBall?: BattedBallType,
+  /** On a ground out with fewer than two out: the lead runner was forced out at this base
+   * instead of the batter at first. */
+  forceOutAt?: 'second' | 'third',
 ): { bases: BaseState; runs: number; scorers: Player[] } {
   const [runnerOnFirst, runnerOnSecond, runnerOnThird] = bases;
   switch (result) {
@@ -637,14 +658,26 @@ export function advBases(
         (Boolean(runnerOnFirst) ||
           random() < AT_BAT_BALANCE.baseRunning.advanceFromSecondOnGroundOut);
       const scorer = thirdScores ? asPlayer(runnerOnThird) : null;
+      const scored = { runs: scorer ? 1 : 0, scorers: scorer ? [scorer] : [] };
+      // A fielder's choice: the batter is safe at first and the lead runner is out.
+      if (forceOutAt === 'third' && runnerOnFirst && runnerOnSecond)
+        return { bases: [batter, runnerOnFirst, thirdAfter], ...scored };
+      if (forceOutAt === 'second' && runnerOnFirst)
+        return {
+          bases: [
+            batter,
+            secondAdvances ? false : runnerOnSecond,
+            secondAdvances ? runnerOnSecond : thirdAfter,
+          ],
+          ...scored,
+        };
       return {
         bases: [
           false,
           runnerOnFirst || (secondAdvances ? false : runnerOnSecond),
           secondAdvances ? runnerOnSecond : thirdAfter,
         ],
-        runs: scorer ? 1 : 0,
-        scorers: scorer ? [scorer] : [],
+        ...scored,
       };
     }
     case 'FO': {
@@ -698,12 +731,30 @@ export function advBases(
   }
 }
 
+/** What the result code alone cannot say about a play, for its description. */
+export interface PlayDescriptionDetail {
+  /** Who handled the ball (投手, 遊撃手 …); names the fielder charged with an error. */
+  fieldingSlot?: string;
+  /** The lead runner was forced out here while the batter reached first. */
+  forceOutAt?: 'second' | 'third';
+  /** A sacrifice bunt attempt that failed. */
+  failedBunt?: boolean;
+}
+
+const FORCE_OUT_LABEL = { second: '二塁封殺', third: '三塁封殺' } as const;
+
 export function buildDesc(
   batterName: string,
   result: PlateAppearanceResult,
   direction: string | null,
   rbi: number,
+  detail: PlayDescriptionDetail = {},
 ): string {
+  const runsText = rbi > 0 ? `で${rbi}点` : '';
+  if (detail.failedBunt)
+    return `${batterName}、送りバント失敗（${detail.forceOutAt ? FORCE_OUT_LABEL[detail.forceOutAt] : (direction ?? '小飛')}）`;
+  if (detail.forceOutAt && (result === 'GO' || result === 'FO'))
+    return `${batterName}、${direction}${runsText}（${FORCE_OUT_LABEL[detail.forceOutAt]}）`;
   if (result === 'K') return `${batterName}、三振`;
   if (result === 'BB') return `${batterName}、四球`;
   if (result === 'HBP') return `${batterName}、死球`;
@@ -716,5 +767,10 @@ export function buildDesc(
   if (result === 'GO' || result === 'FO')
     return `${batterName}、${direction}${rbi > 0 ? `で${rbi}点` : ''}`;
   if (result === 'DP') return `${batterName}、${direction}併殺打`;
+  if (result === 'E') {
+    const fielder =
+      detail.fieldingSlot && SLOT_LABEL[detail.fieldingSlot] ? detail.fieldingSlot : '';
+    return fielder ? `${batterName}、${fielder}の失策で出塁` : `${batterName}、失策で出塁`;
+  }
   return batterName;
 }

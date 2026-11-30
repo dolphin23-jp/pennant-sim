@@ -245,11 +245,10 @@ test('CPU-only and skipped games retain injuries, awakenings and eligibility rec
     const skipped = skipGames(schedule, teams, createEmptyRotations(), 'giants', 'season');
     assert.ok(skipped.narrativeEvents.some((e) => 'teamKey' in e && e.teamKey !== 'giants'));
     assert.ok(skipped.narrativeEvents.some((e) => e.type === 'injury'));
-    const cpuSchedule = schedule
-      .filter((g) => g.homeKey !== 'giants' && g.awayKey !== 'giants')
-      // Enough games that at least one injury/awakening/recovery occurs (expected ~4.5 at
-      // 120), rather than depending on the exact random stream of a 20-game sample.
-      .slice(0, 120);
+    // Every CPU-only game of the season (about 24 expected injuries/awakenings/recoveries).
+    // 120 games averaged only ~4 events and came up empty for roughly one random stream in
+    // eight (measured over 30 seeds), so "at least one" depended on the exact stream.
+    const cpuSchedule = schedule.filter((g) => g.homeKey !== 'giants' && g.awayKey !== 'giants');
     const cpu = simCpuUntilNext(cpuSchedule, teams, createEmptyRotations(), 'giants');
     assert.ok(cpu.narrativeEvents.length);
     appendNarrativeEvents({}, [...first, ...skipped.narrativeEvents]);

@@ -355,6 +355,9 @@ export const PITCHER_USAGE_BALANCE = {
     closerBase: 9,
     closerStaminaShare: 0.08,
     closerVariation: 4,
+    /** A starter knocked around early comes out sooner: from his `minimumRuns`th run
+     * charged before the sixth inning, each run takes `pitchesPerRun` off his leash. */
+    earlyHook: { beforeInning: 6, minimumRuns: 4, pitchesPerRun: 6 },
     /** Extra pitches the current pitcher throws when no rested reliever is left. */
     exhaustedBullpenStretch: 30,
     exhaustedBullpenReliefStretch: 18,
@@ -367,8 +370,9 @@ export const PITCHER_USAGE_BALANCE = {
 } as const;
 
 // Defence: who fields a batted ball, how well, and how often they misplay it.
-// Error rates are set so a team commits roughly 80-100 errors over a 143-game season,
-// which is the NPB norm (a fielding percentage a shade under .985).
+// Error rates are set so a club commits about 69 errors over a 143-game season, pitchers'
+// own misplays and catchers' throwing errors on steals included: NPB 2025 averaged 69.3
+// per club (57-78 by club).
 export const FIELDING_BALANCE = {
   defaultDefenseScore: 50,
   /** Share of up-the-middle ground balls the pitcher fields himself. */
@@ -376,11 +380,13 @@ export const FIELDING_BALANCE = {
   /** Playing out of position costs range; scales the aptitude shortfall into rating points. */
   outOfPositionPenaltyScale: 34,
   strongArmPerLevel: 4,
+  // Reach-on-error rates by batted-ball type. Trimmed by a tenth when pitchers' own errors
+  // and catchers' throwing errors began to be charged, so the club total stayed near NPB's.
   errorBaseRate: {
-    ground: 0.035,
-    line: 0.016,
-    fly: 0.005,
-    popup: 0.008,
+    ground: 0.0318,
+    line: 0.0146,
+    fly: 0.0046,
+    popup: 0.0073,
   },
   pitcherErrorFactor: 0.7,
   errorDefenseScale: 130,
@@ -511,6 +517,16 @@ export const AT_BAT_BALANCE = {
     // Share of ground balls that become a double play *when one is possible* (runner
     // forced at first, fewer than two outs).
     doublePlayShare: 0.32,
+    // Of the other ground-ball outs with a runner forced at first, the share where the
+    // fielder takes the lead runner at second and the batter is safe at first (a fielder's
+    // choice): likelier with a strong-armed fielder, less likely with a fast runner.
+    forceAtSecond: {
+      base: 0.37,
+      fielderArmScale: 400,
+      runnerSpeedScale: 350,
+      minimumShare: 0.15,
+      maximumShare: 0.6,
+    },
   },
   baseRunning: {
     scoreFromFirstOnDouble: { standard: 0.43, fast: 0.58 },
@@ -524,21 +540,75 @@ export const AT_BAT_BALANCE = {
     // 走塁センス lifts a runner over the fast threshold without needing raw speed.
     baseRunningInstinctSpeedBonus: 6,
   },
-  // Sacrifice bunts: only attempted in a textbook situation (no outs, a runner to move
-  // over, nobody already on third). Rates are deliberately low so bunting stays a
-  // situational tool rather than a league-wide offence driver.
+  // Sacrifice bunts, in the textbook situation (no outs, a runner to move over, nobody on
+  // third). A manager gives up the out when the batter is worth less than the base: a weak
+  // hitter for his lineup who can bunt, above all late in a close game. NPB 2025 clubs
+  // bunted 92.8 times (Pacific, with the DH: 77).
   sacrificeBunt: {
-    minimumBuntRating: 45,
-    attemptRatingScale: 500,
-    attemptPerSpecialLevel: 0.025,
-    weakHitterAttemptBonus: 0.015,
-    weakHitterPowerThreshold: 45,
-    maximumAttemptRate: 0.12,
-    baseSuccessRate: 0.58,
+    /** The batter's value at the plate: contact and power, measured against his lineup's mean. */
+    hitterContactWeight: 0.5,
+    hitterPowerWeight: 0.5,
+    /** Lineup mean of that value when no lineup is given (a settled league's). */
+    defaultLineupHitterValue: 76,
+    /** A batter this far above the lineup mean is the point where bunting stops paying. */
+    weaknessOffset: 14,
+    weaknessScale: 30,
+    maximumWeakness: 1.6,
+    /** Bunting skill from the 送りバント rating: a poor bunter barely helps by trying. */
+    skillFloorRating: 20,
+    skillScale: 45,
+    minimumSkill: 0.2,
+    maximumSkill: 1.6,
+    attemptScale: 0.74,
+    attemptPerSpecialLevel: 0.05,
+    /** Real power is never bunted away: the rate fades from this power to zero over the scale. */
+    powerVetoStart: 80,
+    powerVetoScale: 20,
+    trailingFactor: 0.4,
+    leadingFactor: 0.55,
+    lateCloseFactor: 1.3,
+    /** Soft ceiling on the situational rate (rate / (1 + rate / saturation)). */
+    saturation: 1.2,
+    maximumAttemptRate: 0.95,
+    /** A failed attempt: the batter swings away after fouling the bunt off, the lead runner
+     * is forced out with the batter safe at first, or the bunt is popped up (the rest). */
+    failure: { swingAwayShare: 0.4, leadRunnerForcedShare: 0.45 },
+    baseSuccessRate: 0.78,
     successRatingScale: 125,
     successPerSpecialLevel: 0.045,
     minimumSuccessRate: 0.35,
     maximumSuccessRate: 0.94,
+  },
+  // Steals. NPB 2025: 0.759 attempts per club game at a 70.7% success rate, the leader at
+  // 35 and 11 players at 20 or more.
+  stealing: {
+    /** A runner's attempt rate on a steal chance of second grows with speed, convex at first
+     * and saturating at the top (raw / (1 + raw / saturation)), so 90- and 110-speed runners
+     * are told apart instead of sharing a cap. */
+    attemptBase: 0.05,
+    attemptPivotSpeed: 70,
+    attemptSpeedScale: 22,
+    attemptSaturation: 0.25,
+    /** With two out the runner goes less often, to get into scoring position. */
+    twoOutFactor: 0.7,
+    stealerSpecialMultiplier: 1.4,
+    stealerGoldMultiplier: 1.6,
+    /** Situational restraint and battery deterrence both lower the rate; this restores the
+     * league-wide level while keeping attempts concentrated on speed clubs and close games. */
+    leagueRateCalibration: 1.65,
+    minimumAttemptRate: 0.004,
+    maximumAttemptRate: 0.29,
+    baseSuccessRate: 0.6,
+    successSpeedScale: 280,
+    catcherArmScale: 420,
+    pitcherControlScale: 900,
+    goldSuccessMultiplier: 1.12,
+    minimumSuccessRate: 0.4,
+    maximumSuccessRate: 0.92,
+    /** A catcher's throw into center field on a successful steal of second (the runner takes
+     * third), rarer the stronger his arm. */
+    throwingErrorRate: 0.04,
+    throwingErrorArmScale: 150,
   },
   ballsInPlay: {
     baseAverage: 0.298,

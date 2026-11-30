@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   calcOVR,
+  CLOSER_SLOT_COUNT,
   resolveCloserOrder,
   strategicPitcherPlan,
   teamStrategyFor,
@@ -51,7 +52,8 @@ function createEditorState(team: Team, plan: PitcherPlan): EditorState {
   const startersById = new Map(starters.map((pitcher) => [pitcher.id, pitcher]));
   // Closers/candidates only ever surface 一軍 pitchers as new picks; a 二軍
   // pitcher already holding a rotation slot stays put (badged), matching the
-  // lineup editor's bench behavior.
+  // lineup editor's bench behavior. The closer order covers the whole bullpen: the first
+  // CLOSER_SLOT_COUNT arms close, whatever role each is listed in.
   const closers = resolveCloserOrder(team, plan.closerPriority).filter(
     (pitcher) => pitcher.activeRoster !== false,
   );
@@ -136,12 +138,13 @@ function RotationEditor({
     () => playersFromIds(editor.closerIds, team.pitchers),
     [editor.closerIds, team.pitchers],
   );
+  const closerSlots = useMemo(() => closerPitchers.slice(0, CLOSER_SLOT_COUNT), [closerPitchers]);
   const relievers = useMemo(
     () =>
-      team.pitchers
-        .filter((pitcher) => pitcher.role === 'リリーフ' && pitcher.activeRoster !== false)
+      closerPitchers
+        .slice(CLOSER_SLOT_COUNT)
         .sort((first, second) => calcOVR(second) - calcOVR(first)),
-    [team.pitchers],
+    [closerPitchers],
   );
 
   useEffect(() => {
@@ -345,7 +348,7 @@ function RotationEditor({
           />
         </div>
         <BullpenBoard
-          closers={closerPitchers}
+          closers={closerSlots}
           relievers={relievers}
           onSelectCloserSlot={setSelectedCloserIndex}
           onSelectPlayer={onSelectPlayer}

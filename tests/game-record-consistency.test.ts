@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import {
   accumulateStatsAll,
+  buildGameBoxScore,
   configureRandom,
   generateSchedule,
   initTeams,
@@ -556,6 +557,7 @@ test('サヨナラは決勝点で試合が終わり、本塁打以外なら1点�
 test('ゴロアウトで押し出された走者は一塁に残らず、内野フライは犠飛にならない、延長は12回まで', () => {
   const games = simulateGames(300, 55667);
   let forcedGroundOuts = 0;
+  let fieldersChoices = 0;
   for (const game of games) {
     assert.ok(game.innings.length <= 12, '延長は12回まで');
     const plateAppearances = game.atBatLog.filter((entry) => entry.basesBefore);
@@ -568,9 +570,85 @@ test('ゴロアウトで押し出された走者は一塁に残らず、内野�
       const next = plateAppearances[index + 1];
       if (!next || next.inning !== entry.inning || next.isBot !== entry.isBot) return;
       forcedGroundOuts += 1;
+      // A fielder's choice puts the batter on first in place of the runner forced at second
+      // (he may steal before the next plate appearance, so read the play's own record).
+      if (entry.forceOutAt) {
+        fieldersChoices += 1;
+        assert.equal(entry.basesAfter?.[0], true, '野選では打者が一塁に残る');
+        const following = game.atBatLog[game.atBatLog.indexOf(entry) + 1];
+        if (following && following.inning === entry.inning && following.isBot === entry.isBot)
+          assert.equal(following.outsBefore, (entry.outsBefore ?? 0) + 1, '野選のアウトは1つ');
+        return;
+      }
       assert.equal(next.basesBefore?.[0], false, 'ゴロアウトで一塁走者は二塁へ進む');
     });
   }
   assert.ok(forcedGroundOuts > 50, '一塁走者ありのゴロアウトが十分に発生していること');
+  assert.ok(fieldersChoices > 10, '二塁封殺の野選が発生していること');
+  resetRandom();
+});
+
+test('失策はすべて守備側の選手（投手を含む）に記録され、ボックススコアと個人成績が一致する', () => {
+  const games = simulateGames(300, 4711);
+  let errorPlays = 0;
+  let pitcherErrors = 0;
+  for (const game of games) {
+    const errorEntries = game.atBatLog.filter((entry) => entry.errorFielderId);
+    for (const entry of game.atBatLog)
+      if (entry.result === 'E') assert.ok(entry.errorFielderId, '出塁失策には失策者が付く');
+    errorPlays += errorEntries.length;
+    const box = buildGameBoxScore(game, 'g', '2026-04-01', 2026, {});
+    assert.equal(box.homeErrors + box.awayErrors, errorEntries.length, 'ボックススコアの失策数');
+
+    const stats = accumulateStatsAll(game, {});
+    const charged = new Map<string, number>();
+    for (const entry of errorEntries)
+      charged.set(entry.errorFielderId!, (charged.get(entry.errorFielderId!) ?? 0) + 1);
+    for (const [fielderId, count] of charged) {
+      const line = stats[fielderId];
+      assert.ok(line, '失策者の成績行がある');
+      assert.equal(line.e, count, '個人の失策数が試合の失策数と一致する');
+      if (line.type === 'pit') pitcherErrors += count;
+    }
+    for (const line of Object.values(stats))
+      for (const [key, value] of Object.entries(line))
+        if (typeof value === 'number') assert.ok(Number.isFinite(value), `${key} が有限値である`);
+  }
+  assert.ok(errorPlays > 50, '検証に足りる失策が発生していること');
+  assert.ok(pitcherErrors > 0, '投手の失策も記録されていること');
+  resetRandom();
+});
+
+test('塁上の走者・アウト・得点の数が、すべてのプレーで辻褄が合う', () => {
+  const games = simulateGames(200, 8642);
+  let checked = 0;
+  for (const game of games) {
+    const last = game.atBatLog.at(-1);
+    game.atBatLog.forEach((entry, index) => {
+      if (!entry.basesAfter || entry.outsBefore === undefined) return;
+      // A walk-off ends the game with the winning run, whatever the other runners did.
+      if (entry === last) return;
+      const next = game.atBatLog[index + 1];
+      const sameHalf = next && next.inning === entry.inning && next.isBot === entry.isBot;
+      if (!sameHalf) return;
+      const before =
+        entry.result === 'SB' || entry.result === 'CS'
+          ? // A steal play has no batter; the runner list before is the previous play's.
+            (game.atBatLog[index - 1]?.basesAfter ?? entry.basesBefore)
+          : entry.basesBefore;
+      if (!before) return;
+      const batter = entry.result === 'SB' || entry.result === 'CS' ? 0 : 1;
+      const occupied = (bases: readonly boolean[]) => bases.filter(Boolean).length;
+      const outsOnPlay = (next.outsBefore ?? 0) - entry.outsBefore;
+      const runsOnPlay = (entry.runsScored ?? []).length;
+      assert.equal(
+        occupied(before) + batter,
+        occupied(entry.basesAfter) + outsOnPlay + runsOnPlay,
+        `${entry.result}（${entry.desc}）の前後で走者・アウト・得点が合わない`,
+      );
+      checked += 1;
+    });
+  }
+  assert.ok(checked > 10_000, '検証に足りるプレーがあること');
   resetRandom();
 });

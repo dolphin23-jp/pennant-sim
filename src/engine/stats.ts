@@ -51,6 +51,7 @@ export const createPitcherStats = (name: string): PitcherStats => ({
   hbp: 0,
   hr: 0,
   bf: 0,
+  e: 0,
 });
 // Walks, hit-by-pitches and sacrifices are plate appearances but not at-bats.
 const NON_AT_BAT_RESULTS = new Set(['BB', 'HBP', 'SH', 'SF']);
@@ -113,6 +114,15 @@ function applyScoredRuns(
     if (run.earned) pitcher.er += 1;
   }
 }
+/**
+ * Charge an error to the fielder's existing line, batting or pitching: a pitcher's own
+ * misplay goes on his pitching line, which saves from before pitcher errors were counted
+ * lack the field for. Only a fielder with no line yet gets a new batting line.
+ */
+export function chargeError(stats: AccumulatedStats, fielderId: string): void {
+  const line = (stats[fielderId] ??= createBatterStats(''));
+  line.e = (line.e ?? 0) + 1;
+}
 export function accumulateStatsAll(
   gameResult: GameState,
   previous: AccumulatedStats,
@@ -131,7 +141,7 @@ export function accumulateStatsAll(
     applyPitchingEvent(ensurePitcher(entry.pitcherId, entry.pitcher), entry);
     applyScoredRuns(entry, ensurePitcher);
     for (const run of entry.runsScored ?? []) ensureBatter(run.runnerId, '').r += 1;
-    if (entry.errorFielderId) ensureBatter(entry.errorFielderId, '').e += 1;
+    if (entry.errorFielderId) chargeError(next, entry.errorFielderId);
   }
   const pitchersSeen = new Set<string>();
   for (const entry of gameResult.atBatLog) {
@@ -189,8 +199,7 @@ export function accumulateStats(
     if (entry.bSide === playerTeam)
       for (const run of entry.runsScored ?? []) ensureBatter(run.runnerId, '').r += 1;
     // The fielder charged with an error is on the defensive side of the play.
-    if (entry.pSide === playerTeam && entry.errorFielderId)
-      ensureBatter(entry.errorFielderId, '').e += 1;
+    if (entry.pSide === playerTeam && entry.errorFielderId) chargeError(next, entry.errorFielderId);
   }
   const pitchersSeen = new Set<string>(),
     battersSeen = new Set<string>();

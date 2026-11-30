@@ -58,7 +58,7 @@ export function BullpenPickerSheet({
               抑え 第{targetIndex + 1}優先を選択
             </h1>
             <div className="player-modal__meta">
-              クローザーロールの投手から選びます。選択した投手と現在の投手を入れ替えます。
+              救援投手から抑えを選びます。選択した投手と現在の投手を入れ替えます。
             </div>
           </div>
           <Button onClick={onClose} color="var(--color-surface-muted)" ariaLabel="抑え選択を閉じる">
@@ -67,7 +67,7 @@ export function BullpenPickerSheet({
         </header>
         <div className="player-modal__body">
           {!closers.length ? (
-            <EmptyState>クローザーロールの投手がいません。</EmptyState>
+            <EmptyState>救援投手がいません。</EmptyState>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               {closers.map((pitcher, index) => {

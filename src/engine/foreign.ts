@@ -1,4 +1,4 @@
-import { FOREIGN_PLAYER_BALANCE } from '../data';
+import { FOREIGN_GN, FOREIGN_NAME_POOLS, FOREIGN_PLAYER_BALANCE, FOREIGN_SN } from '../data';
 import { clamp, gaussian, random } from './random';
 import type { ForeignOrigin, ForeignPlayerProfile, Player, Team } from './types';
 
@@ -54,6 +54,30 @@ export function createForeignPlayerProfile(arrivalYear: number): ForeignPlayerPr
     npbSeasons: 0,
     adaptationFactor: initialAdaptationFactor(),
   };
+}
+
+/**
+ * A foreign player's name moved into the name pool of his origin, so a Korean import gets a
+ * Korean name and a Cuban one a Latin American name. The name is drawn from the combined
+ * pools when the player is generated, before his origin is known; each half keeps its
+ * relative position when it moves to the origin's pool, so no extra randomness is drawn and
+ * every seeded league stays exactly as it was. A name from outside the pools (an old save,
+ * an edited player) is returned unchanged.
+ */
+export function foreignNameForOrigin(drawnName: string, origin: ForeignOrigin): string {
+  const [surname = '', givenName = '', ...rest] = drawnName.split(' ');
+  const surnames: readonly string[] = FOREIGN_SN,
+    givenNames: readonly string[] = FOREIGN_GN,
+    surnameIndex = surnames.indexOf(surname),
+    givenNameIndex = givenNames.indexOf(givenName);
+  if (rest.length || surnameIndex < 0 || givenNameIndex < 0) return drawnName;
+  const pool =
+    Object.values(FOREIGN_NAME_POOLS).find((entry) =>
+      (entry.origins as readonly string[]).includes(origin),
+    ) ?? FOREIGN_NAME_POOLS.northAmerica;
+  const moved = (index: number, from: readonly string[], to: readonly string[]): string =>
+    to[Math.floor((index * to.length) / from.length)] as string;
+  return `${moved(surnameIndex, surnames, pool.surnames)} ${moved(givenNameIndex, givenNames, pool.givenNames)}`;
 }
 
 export function isForeignPlayer(player: Player): boolean {

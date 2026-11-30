@@ -307,7 +307,8 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
   const plateAppearances = sumStats(batting, 'pa');
   const stolenBases = sumStats(batting, 'sb');
   const caughtStealing = sumStats(batting, 'cs');
-  const errors = sumStats(batting, 'e');
+  // A pitcher's own misplays are on his pitching line, everyone else's on a batting line.
+  const errors = sumStats(lines, 'e');
   const earnedRuns = sumStats(pitching, 'er');
   const runsAllowed = sumStats(pitching, 'r');
   const pitchingOuts = sumStats(pitching, 'ip3');
@@ -338,6 +339,8 @@ function seasonSnapshot(stats: AccumulatedStats, games: number, totalRuns: numbe
     homeRuns30Plus: batting.filter((line) => line.hr >= 30).length,
     homeRuns40Plus: batting.filter((line) => line.hr >= 40).length,
     stolenBaseLeader: Math.max(0, ...batting.map((line) => line.sb ?? 0)),
+    stolenBase20PlusCount: batting.filter((line) => (line.sb ?? 0) >= 20).length,
+    sacrificeBuntsPerTeam: round(sumStats(batting, 'bnt') / 12, 3),
     runsBattedIn100Plus: batting.filter((line) => line.rbi >= 100).length,
     era200MinusCount: qualifiedPitchers.filter((line) => pitcherEra(line) <= 2).length,
     errorsPerTeam: round(errors / 12, 3),

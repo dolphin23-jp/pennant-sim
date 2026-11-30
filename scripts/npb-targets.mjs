@@ -9,10 +9,18 @@ export const NPB_SCORING_TARGETS = Object.freeze({
   doublesPerTeam: Object.freeze({ minimum: 165, target: 193, maximum: 225 }),
   triplesPerTeam: Object.freeze({ minimum: 15, target: 22, maximum: 32 }),
   walkRate: Object.freeze({ minimum: 0.064, target: 0.071, maximum: 0.078 }),
-  stolenBaseAttemptsPerTeamGame: Object.freeze({ minimum: 0.3, target: 0.45, maximum: 0.6 }),
+  // NPB 2025: 921 steals and 381 caught stealing, 0.759 attempts per club game (2024: 0.695)
+  // at a 70.7% success rate; the leader stole 35 and 11 players stole 20 or more
+  // (npb.jp/bis/2025/stats/tmb_c.html, tmb_p.html, lb_sb_c.html, lb_sb_p.html).
+  stolenBaseAttemptsPerTeamGame: Object.freeze({ minimum: 0.5, target: 0.73, maximum: 0.95 }),
+  stolenBaseSuccessRate: Object.freeze({ minimum: 0.62, target: 0.71, maximum: 0.8 }),
   // Team-average attempt pace alone can hide a thin individual leaderboard (few real
   // stolen-base threats even though the league average looks right).
-  stolenBaseLeader: Object.freeze({ minimum: 15, target: 32, maximum: 60 }),
+  stolenBaseLeader: Object.freeze({ minimum: 15, target: 35, maximum: 60 }),
+  stolenBase20PlusCount: Object.freeze({ minimum: 4, target: 11, maximum: 20 }),
+  // NPB 2025 sacrifice bunts: 92.8 per club (Pacific, with the DH: 77). Every game here uses
+  // the DH, so the target leans to the Pacific figure.
+  sacrificeBuntsPerTeam: Object.freeze({ minimum: 50, target: 80, maximum: 115 }),
   // League averages alone cannot tell whether individual seasons are distributed
   // realistically: a league can hit .244 with nobody reaching .300. These gate the tails.
   battingAverage300PlusCount: Object.freeze({ minimum: 3, target: 9, maximum: 18 }),
@@ -26,8 +34,10 @@ export const NPB_SCORING_TARGETS = Object.freeze({
   runsBattedIn100Plus: Object.freeze({ minimum: 0.8, target: 3, maximum: 7 }),
   // NPB 2025: 6 of 23 qualified pitchers finished under 2.00.
   era200MinusCount: Object.freeze({ minimum: 1, target: 5, maximum: 10 }),
-  errorsPerTeam: Object.freeze({ minimum: 65, target: 86, maximum: 110 }),
-  unearnedRunShare: Object.freeze({ minimum: 0.04, target: 0.08, maximum: 0.13 }),
+  // NPB 2025: 831 errors, 69.3 per club (57-78 by club; npb.jp/bis/2025/stats/tmf_c.html,
+  // tmf_p.html), with 9.1% of runs unearned.
+  errorsPerTeam: Object.freeze({ minimum: 55, target: 69, maximum: 90 }),
+  unearnedRunShare: Object.freeze({ minimum: 0.04, target: 0.09, maximum: 0.13 }),
 });
 
 const metricValue = (value) =>
