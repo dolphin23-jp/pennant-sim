@@ -3,6 +3,7 @@ import {
   aggregateTeamStats,
   bestLineup,
   calcOVR,
+  CLOSER_SLOT_COUNT,
   CLUB_PLAN_LABEL,
   clubPlanFor,
   deriveTeamForm,
@@ -193,12 +194,14 @@ export function TeamReportTab() {
     viewedTeam,
     isOwnTeam ? game.pitcherPlan.rotationOrder : [],
   );
-  const bullpenClosers = resolveCloserOrder(
+  // The closer order covers the whole 一軍 bullpen; its first arms are the closers.
+  const bullpenOrder = resolveCloserOrder(
     viewedTeam,
     isOwnTeam ? game.pitcherPlan.closerPriority : [],
-  );
-  const bullpenRelievers = viewedTeam.pitchers
-    .filter((pitcher) => pitcher.role === 'リリーフ' && pitcher.activeRoster !== false)
+  ).filter((pitcher) => pitcher.activeRoster !== false);
+  const bullpenClosers = bullpenOrder.slice(0, CLOSER_SLOT_COUNT);
+  const bullpenRelievers = bullpenOrder
+    .slice(CLOSER_SLOT_COUNT)
     .sort((first, second) => calcOVR(second) - calcOVR(first));
 
   return (

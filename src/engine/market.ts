@@ -25,6 +25,7 @@ import {
   countForeignPlayers,
   tradeRespectsForeignLimit,
   createForeignPlayerProfile,
+  foreignNameForOrigin,
   isForeignPlayer,
 } from './foreign';
 import { generateBatter, generatePitcher } from './players';
@@ -185,6 +186,7 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
         role = index === 0 ? '先発' : 'リリーフ',
         player = generatePitcher('foreign', age, quality, role);
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
+      player.name = foreignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';
       player.ask = marketPlayerCost(player, 1.25);
       player.askYears = player.foreignProfile.contractYearsRemaining;
@@ -196,6 +198,7 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
         position = randomChoice(batterPositions),
         player = generateBatter('foreign', age, position, quality);
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
+      player.name = foreignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';
       player.ask = marketPlayerCost(player, 1.2);
       player.askYears = player.foreignProfile.contractYearsRemaining;

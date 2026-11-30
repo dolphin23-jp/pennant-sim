@@ -246,6 +246,8 @@ export interface AtBatOutcome {
   /** Where the ball went relative to the batter: pulled, up the middle or the other way. */
   spray?: 'pull' | 'center' | 'oppo';
   errorFielderId?: string | null;
+  /** A ground out on which the lead runner was forced out and the batter reached first. */
+  forceOutAt?: 'second' | 'third';
 }
 export interface Score {
   home: number;
@@ -295,6 +297,9 @@ export interface AtBatLogEntry {
   spray?: 'pull' | 'center' | 'oppo';
   /** Occupied bases after the play. */
   basesAfter?: [boolean, boolean, boolean];
+  /** A ground out on which the lead runner was forced out here and the batter reached
+   * first (a fielder's choice, or a failed sacrifice). */
+  forceOutAt?: 'second' | 'third';
 }
 export type ManagementDecisionType = 'bunt' | 'steal' | 'pitchingChange';
 /**
@@ -491,6 +496,9 @@ export interface PitcherStats {
   hr: number;
   /** 対戦打者数。 */
   bf: number;
+  /** 失策 (his own misplays on the mound). Missing on saves from before it was counted, so
+   * read it as `e ?? 0`. */
+  e?: number;
 }
 export type PlayerStats = BatterStats | PitcherStats;
 export type AccumulatedStats = Record<string, PlayerStats>;

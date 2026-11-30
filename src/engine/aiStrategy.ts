@@ -1,5 +1,6 @@
 import { AT_BAT_BALANCE, FIELDING_BALANCE, FOREIGN_PLAYER_BALANCE } from '../data';
 import { isForeignPlayer } from './foreign';
+import { closerRating } from './pitcherPlan';
 import { clamp } from './random';
 import { designatedHitterScore, selectRosterPool } from './ratings';
 import { hasGold, hasSpecial, specialLevel } from './specials';
@@ -132,13 +133,15 @@ export function teamStrategyFor(teamKey: TeamKey): TeamStrategy {
     formReaction: 0.25 + ((hash >>> 3) % 40) / 100,
     fatigueReaction: 0.55 + ((hash >>> 8) % 35) / 100,
     fixedStarterBias: 0.2 + ((hash >>> 12) % 55) / 100,
+    // Now that every club bunts at an NPB rate, the philosophies differ by about 1.7x
+    // between the extremes, as NPB clubs' sacrifice totals do, rather than by 2x.
     buntAggression:
       philosophyFactor(philosophy, {
-        power: 0.65,
-        speed: 1.3,
-        defense: 1.12,
-        youth: 0.92,
-        veteran: 1.18,
+        power: 0.7,
+        speed: 1.2,
+        defense: 1.1,
+        youth: 0.94,
+        veteran: 1.12,
       }) +
       normalized(hash, 2) * 0.08,
     stealAggression:
@@ -222,25 +225,29 @@ export function auditPitcherCandidate(
   baseScore: number,
   seasonAppearances = 0,
 ): CandidateAudit {
-  const velocity = player.p.vel ?? 50;
   const control = player.p.ctrl ?? 50;
   const stamina = player.p.stam ?? 50;
   const movement = player.p.nobi ?? 50;
+  // A closer is ranked on his closer grade (the caller's baseScore) alone, with labelled
+  // closers first among equals; the job is the bullpen's best arm, whatever his role.
   const roleFit =
     usage === 'starter'
       ? stamina * 0.22
       : usage === 'closer'
-        ? velocity * 0.14 + movement * 0.1
+        ? player.role === 'クローザー'
+          ? 2
+          : 0
         : control * 0.11 + movement * 0.09;
-  // Starter order must remain stable across the season: dynamically re-sorting the whole
-  // rotation around its current index can accidentally give one ace 40-50 starts.
-  // Fatigued starters are skipped by resolveStarterRotation; relief ranking remains dynamic.
-  const fatigue =
-    usage === 'starter' ? 0 : -Number(player.fatigue ?? 0) * strategy.fatigueReaction * 0.13;
-  const consecutive =
-    usage === 'starter'
-      ? 0
-      : -Number(player.consecutivePitchingGames ?? 0) * 3.5 * strategy.fatigueReaction;
+  // Starter and closer orders must remain stable across the season: dynamically re-sorting
+  // the whole rotation around its current index can accidentally give one ace 40-50 starts,
+  // and a closer who changes with every day's fatigue never collects saves. Tired starters
+  // are skipped by resolveStarterRotation and a closer who needs rest by the game's
+  // availability check; middle-relief ranking remains dynamic.
+  const stableOrder = usage !== 'bullpen';
+  const fatigue = stableOrder ? 0 : -Number(player.fatigue ?? 0) * strategy.fatigueReaction * 0.13;
+  const consecutive = stableOrder
+    ? 0
+    : -Number(player.consecutivePitchingGames ?? 0) * 3.5 * strategy.fatigueReaction;
   const fixed = usage === 'starter' && player.role === '先発' ? strategy.fixedStarterBias * 8 : 0;
   const injury = (player.injuryDays ?? 0) > 0 ? -1000 : 0;
   const youth = player.age <= 25 ? (26 - player.age) * strategy.youthPreference : 0;
@@ -248,10 +255,11 @@ export function auditPitcherCandidate(
   // Keep trusted arms in important games, but make the penalty accelerate after roughly
   // one appearance every three team games so the same reliever is not pushed toward
   // 80-90 outings while rested alternatives sit unused.
-  const seasonUsage =
-    usage === 'starter' ? 0 : -seasonAppearances * 0.2 - Math.max(0, seasonAppearances - 45) * 1.25;
+  const seasonUsage = stableOrder
+    ? 0
+    : -seasonAppearances * 0.2 - Math.max(0, seasonAppearances - 45) * 1.25;
   const components = [
-    component('base', '基礎評価', baseScore * 0.75),
+    component('base', '基礎評価', baseScore * (usage === 'closer' ? 1 : 0.75)),
     component('role', '役割適性', roleFit),
     component('fixed', '固定起用', fixed),
     component('youth', '若手起用', youth),
@@ -283,40 +291,101 @@ export function strategyLabel(strategy: TeamStrategy): string {
   return labels[strategy.philosophy];
 }
 
+/** A batter's value at the plate for the bunt decision: contact and power. */
+export function buntHitterValue(batter: Player): number {
+  const sacrifice = AT_BAT_BALANCE.sacrificeBunt;
+  return (
+    (((batter.p.cf ?? 50) + (batter.p.cb ?? 50)) / 2) * sacrifice.hitterContactWeight +
+    (batter.p.pw ?? 50) * sacrifice.hitterPowerWeight
+  );
+}
+
+/** The mean bunt-decision value of a batting order, the yardstick for "a weak hitter". */
+export function lineupHitterValue(lineup: readonly Player[]): number {
+  return lineup.length
+    ? lineup.reduce((total, player) => total + buntHitterValue(player), 0) / lineup.length
+    : AT_BAT_BALANCE.sacrificeBunt.defaultLineupHitterValue;
+}
+
+export interface SacrificeBuntContext {
+  inning: number;
+  outs: number;
+  bases: [boolean, boolean, boolean];
+  scoreDifference: number;
+  /** Mean lineupHitterValue of the batting order; a settled league's when omitted. */
+  lineupHitterValue?: number;
+}
+
+/**
+ * Whether to give up an out to move the runner over, as a comparison of what the batter is
+ * worth swinging away against what the base is worth: a batter weak for his lineup who
+ * bunts well, above all in a one-run game late, sacrifices; a power hitter never does.
+ * Returns the attempt rate and the manager's reason.
+ */
+export function sacrificeBuntDecision(
+  batter: Player,
+  strategy: TeamStrategy,
+  context: SacrificeBuntContext,
+): { rate: number; reason: string } {
+  if (context.outs !== 0 || context.bases[2] || (!context.bases[0] && !context.bases[1]))
+    return { rate: 0, reason: '犠打の場面ではない' };
+  const sacrifice = AT_BAT_BALANCE.sacrificeBunt;
+  const reference = context.lineupHitterValue ?? sacrifice.defaultLineupHitterValue;
+  const weakness = clamp(
+    (reference + sacrifice.weaknessOffset - buntHitterValue(batter)) / sacrifice.weaknessScale,
+    0,
+    sacrifice.maximumWeakness,
+  );
+  const skill = clamp(
+    ((batter.p.bnt ?? 50) - sacrifice.skillFloorRating) / sacrifice.skillScale,
+    sacrifice.minimumSkill,
+    sacrifice.maximumSkill,
+  );
+  const powerVeto = clamp(
+    1 - ((batter.p.pw ?? 50) - sacrifice.powerVetoStart) / sacrifice.powerVetoScale,
+    0,
+    1,
+  );
+  const lateClose = context.inning >= 7 && Math.abs(context.scoreDifference) <= 1;
+  const situation =
+    context.scoreDifference <= -2
+      ? sacrifice.trailingFactor
+      : context.scoreDifference >= 3
+        ? sacrifice.leadingFactor
+        : lateClose
+          ? sacrifice.lateCloseFactor
+          : 1;
+  const raw =
+    (sacrifice.attemptScale * weakness * skill +
+      specialLevel(batter, 'bnt') * sacrifice.attemptPerSpecialLevel) *
+    powerVeto *
+    situation;
+  const rate = clamp(
+    (raw / (1 + raw / sacrifice.saturation)) * strategy.buntAggression,
+    0,
+    sacrifice.maximumAttemptRate,
+  );
+  const reason =
+    context.scoreDifference <= -2
+      ? '複数点を追うため強攻を優先'
+      : context.scoreDifference >= 3
+        ? '大量リードのため強攻を優先'
+        : powerVeto === 0 || weakness === 0
+          ? '打力を生かして強攻'
+          : lateClose
+            ? '終盤の同点・1点差で確実に送る'
+            : weakness >= 0.6
+              ? '下位打線の好機で送りバント'
+              : '打者の犠打能力・打力・球団方針から判断';
+  return { rate, reason };
+}
+
 export function sacrificeBuntAttemptRate(
   batter: Player,
   strategy: TeamStrategy,
-  context: {
-    inning: number;
-    outs: number;
-    bases: [boolean, boolean, boolean];
-    scoreDifference: number;
-  },
+  context: SacrificeBuntContext,
 ): number {
-  if (context.outs !== 0 || context.bases[2] || (!context.bases[0] && !context.bases[1])) return 0;
-  const sacrifice = AT_BAT_BALANCE.sacrificeBunt;
-  const buntRating = batter.p.bnt ?? 50;
-  const power = batter.p.pw ?? 50;
-  const level = specialLevel(batter, 'bnt');
-  const abilityRate =
-    Math.max(0, buntRating - sacrifice.minimumBuntRating) / sacrifice.attemptRatingScale +
-    level * sacrifice.attemptPerSpecialLevel +
-    (power < sacrifice.weakHitterPowerThreshold ? sacrifice.weakHitterAttemptBonus : 0);
-  const scoreFactor =
-    context.scoreDifference <= -2
-      ? 0.24
-      : context.scoreDifference >= 2
-        ? 0.48
-        : context.inning >= 7
-          ? 1.38
-          : context.inning <= 3
-            ? 0.72
-            : 1;
-  return clamp(
-    abilityRate * strategy.buntAggression * scoreFactor,
-    0,
-    sacrifice.maximumAttemptRate * 1.5,
-  );
+  return sacrificeBuntDecision(batter, strategy, context).rate;
 }
 
 export function sacrificeBuntSuccessRate(batter: Player): number {
@@ -331,6 +400,18 @@ export function sacrificeBuntSuccessRate(batter: Player): number {
   );
 }
 
+/** Effective catcher arm against the running game, 強肩 included. */
+function catcherArmAgainstSteals(catcher: Player | undefined): number {
+  return (
+    (catcher?.p.arm ?? 50) +
+    (catcher ? specialLevel(catcher, 'strong_arm') * FIELDING_BALANCE.strongArmPerLevel : 0)
+  );
+}
+
+/**
+ * How often a runner on first (second open) breaks for second. Speed drives it on a
+ * convex, saturating curve; two out, the battery and the score hold him back.
+ */
 export function stealAttemptRate(
   runner: Player,
   catcher: Player | undefined,
@@ -338,16 +419,21 @@ export function stealAttemptRate(
   strategy: TeamStrategy,
   context: { inning: number; outs: number; scoreDifference: number },
 ): number {
-  if (context.outs >= 2) return 0;
-  // Tuned on the settled league, whose runners are faster than freshly generated rosters.
-  let abilityRate = clamp((((runner.p.sp ?? 50) - 30) / 260) * 0.47, 0.01, 0.13);
-  if (hasSpecial(runner, 'sb')) abilityRate *= 1.4;
-  if (hasGold(runner, 'sb_gold')) abilityRate *= 1.6;
-  const catcherArm =
-    (catcher?.p.arm ?? 50) +
-    (catcher ? specialLevel(catcher, 'strong_arm') * FIELDING_BALANCE.strongArmPerLevel : 0);
+  if (context.outs >= 3) return 0;
+  const stealing = AT_BAT_BALANCE.stealing;
+  // 盗塁 and its gold version lift the runner's base rate, inside the saturation, so a
+  // fast specialist is told apart from a fast runner without running away from the field.
+  const raw =
+    stealing.attemptBase *
+    Math.exp(((runner.p.sp ?? 50) - stealing.attemptPivotSpeed) / stealing.attemptSpeedScale) *
+    (hasSpecial(runner, 'sb') ? stealing.stealerSpecialMultiplier : 1) *
+    (hasGold(runner, 'sb_gold') ? stealing.stealerGoldMultiplier : 1);
+  let abilityRate = raw / (1 + raw / stealing.attemptSaturation);
+  if (context.outs >= 2) abilityRate *= stealing.twoOutFactor;
   const deterrence = clamp(
-    1 - Math.max(0, catcherArm - 50) / 170 - Math.max(0, (pitcher.p.ctrl ?? 50) - 50) / 330,
+    1 -
+      Math.max(0, catcherArmAgainstSteals(catcher) - 50) / 170 -
+      Math.max(0, (pitcher.p.ctrl ?? 50) - 50) / 330,
     0.52,
     1.08,
   );
@@ -361,14 +447,14 @@ export function stealAttemptRate(
           : context.inning <= 2
             ? 0.82
             : 1;
-  // Situational restraint and battery deterrence both reduce attempts. This calibration
-  // preserves the existing league-wide opportunity rate while redistributing attempts
-  // toward speed clubs, close games, and favorable batteries.
-  const leagueRateCalibration = 1.4;
   return clamp(
-    abilityRate * strategy.stealAggression * deterrence * scoreFactor * leagueRateCalibration,
-    0.004,
-    0.22,
+    abilityRate *
+      strategy.stealAggression *
+      deterrence *
+      scoreFactor *
+      stealing.leagueRateCalibration,
+    stealing.minimumAttemptRate,
+    stealing.maximumAttemptRate,
   );
 }
 
@@ -377,15 +463,28 @@ export function stealSuccessRate(
   catcher: Player | undefined,
   pitcher: Player,
 ): number {
-  const catcherArm =
-    (catcher?.p.arm ?? 50) +
-    (catcher ? specialLevel(catcher, 'strong_arm') * FIELDING_BALANCE.strongArmPerLevel : 0);
-  const defensePenalty = (catcherArm - 50) / 420 + ((pitcher.p.ctrl ?? 50) - 50) / 900;
+  const stealing = AT_BAT_BALANCE.stealing;
+  const defensePenalty =
+    (catcherArmAgainstSteals(catcher) - 50) / stealing.catcherArmScale +
+    ((pitcher.p.ctrl ?? 50) - 50) / stealing.pitcherControlScale;
   return clamp(
-    (0.62 + ((runner.p.sp ?? 50) - 50) / 280 - defensePenalty) *
-      (hasGold(runner, 'sb_gold') ? 1.12 : 1),
-    0.4,
-    0.92,
+    (stealing.baseSuccessRate +
+      ((runner.p.sp ?? 50) - 50) / stealing.successSpeedScale -
+      defensePenalty) *
+      (hasGold(runner, 'sb_gold') ? stealing.goldSuccessMultiplier : 1),
+    stealing.minimumSuccessRate,
+    stealing.maximumSuccessRate,
+  );
+}
+
+/** A catcher's chance of throwing the ball away on a successful steal of second. */
+export function stealThrowingErrorChance(catcher: Player | undefined): number {
+  const stealing = AT_BAT_BALANCE.stealing;
+  return clamp(
+    stealing.throwingErrorRate *
+      (1 - ((catcher?.p.arm ?? 50) - 50) / stealing.throwingErrorArmScale),
+    0,
+    stealing.throwingErrorRate * 2,
   );
 }
 
@@ -404,9 +503,7 @@ export function stealThirdAttemptRate(
   let abilityRate = clamp((((runner.p.sp ?? 50) - 30) / 260) * 0.32, 0.005, 0.075);
   if (hasSpecial(runner, 'sb')) abilityRate *= 1.35;
   if (hasGold(runner, 'sb_gold')) abilityRate *= 1.5;
-  const catcherArm =
-    (catcher?.p.arm ?? 50) +
-    (catcher ? specialLevel(catcher, 'strong_arm') * FIELDING_BALANCE.strongArmPerLevel : 0);
+  const catcherArm = catcherArmAgainstSteals(catcher);
   const deterrence = clamp(
     1 - Math.max(0, catcherArm - 50) / 190 - Math.max(0, (pitcher.p.ctrl ?? 50) - 50) / 360,
     0.55,
@@ -430,10 +527,8 @@ export function stealThirdSuccessRate(
   catcher: Player | undefined,
   pitcher: Player,
 ): number {
-  const catcherArm =
-    (catcher?.p.arm ?? 50) +
-    (catcher ? specialLevel(catcher, 'strong_arm') * FIELDING_BALANCE.strongArmPerLevel : 0);
-  const defensePenalty = (catcherArm - 50) / 520 + ((pitcher.p.ctrl ?? 50) - 50) / 1000;
+  const defensePenalty =
+    (catcherArmAgainstSteals(catcher) - 50) / 520 + ((pitcher.p.ctrl ?? 50) - 50) / 1000;
   return clamp(
     (0.74 + ((runner.p.sp ?? 50) - 50) / 320 - defensePenalty) *
       (hasGold(runner, 'sb_gold') ? 1.08 : 1),
@@ -668,19 +763,24 @@ export function strategicPitcherOrder(
   strategy: TeamStrategy = teamStrategyFor(team.key),
   accumulatedStats: AccumulatedStats = {},
 ): CandidateAudit[] {
-  const role = usage === 'starter' ? '先発' : usage === 'closer' ? 'クローザー' : 'リリーフ';
+  // Starters come from the 先発 staff; closing and middle relief from the whole bullpen,
+  // so the best reliever can close whatever role he is listed in.
   const eligible = team.pitchers.filter(
-    (player) => player.role === role && (player.injuryDays ?? 0) <= 0,
+    (player) =>
+      (usage === 'starter' ? player.role === '先発' : player.role !== '先発') &&
+      (player.injuryDays ?? 0) <= 0,
   );
   const active = eligible.filter((player) => player.activeRoster !== false);
   const pool = active.length ? active : eligible;
   return pool
     .map((player) => {
       const base =
-        (player.p.vel ?? 50) * 0.28 +
-        (player.p.ctrl ?? 50) * 0.3 +
-        (player.p.stam ?? 50) * 0.22 +
-        (player.p.nobi ?? 50) * 0.2;
+        usage === 'closer'
+          ? closerRating(player)
+          : (player.p.vel ?? 50) * 0.28 +
+            (player.p.ctrl ?? 50) * 0.3 +
+            (player.p.stam ?? 50) * 0.22 +
+            (player.p.nobi ?? 50) * 0.2;
       const stats = accumulatedStats[player.id];
       const seasonAppearances = stats?.type === 'pit' ? stats.g : 0;
       return auditPitcherCandidate(player, strategy, usage, base, seasonAppearances);

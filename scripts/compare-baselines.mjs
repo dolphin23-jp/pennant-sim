@@ -70,15 +70,29 @@ for (const metric of Object.keys(baseline.summary)) {
     if (!passed) problems.push(`${metric} ${statistic} differs by more than 2%`);
   }
 }
+// A metric the balance run gained after the baseline was recorded is not a failure: it is
+// reported, and starts being gated once the baseline is re-recorded with `npm run baseline`.
+const ungatedMetrics = Object.keys(current.summary).filter((metric) => !baseline.summary[metric]);
 const targetEvaluation = evaluateNpbScoringTargets(current.summary);
 if (!targetEvaluation.passed) problems.push('an NPB scoring target is out of range');
 console.log(
   JSON.stringify(
-    { tolerance, npbTargets: NPB_SCORING_TARGETS, targetEvaluation, comparison, problems },
+    {
+      tolerance,
+      npbTargets: NPB_SCORING_TARGETS,
+      targetEvaluation,
+      comparison,
+      ungatedMetrics,
+      problems,
+    },
     null,
     2,
   ),
 );
+if (ungatedMetrics.length)
+  console.warn(
+    `Not in the recorded baseline yet (reported, not gated): ${ungatedMetrics.join(', ')}`,
+  );
 if (problems.length) {
   console.error(
     `Balance comparison failed:\n${problems.map((problem) => `- ${problem}`).join('\n')}`,
