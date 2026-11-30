@@ -3,19 +3,29 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { sound } from '../../audio/sound';
 import { TINFO } from '../../data';
 import type { GamePlayLog, Player, TeamKey } from '../../engine';
+import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { useFocusTrap } from '../widgets/useFocusTrap';
+import { LiveEndPanel } from './LiveEndPanel';
+import { matchupText } from './liveEndSummary';
+import { readSkipLineups, storeSkipLineups } from './liveLineups';
+import { LiveLineupCard } from './LiveLineupCard';
+import { boardAt, noHitCaption, noHitWatch, pitchCountAt, type LiveBoard } from './liveScoreboard';
+import { LiveScoreboard } from './LiveScoreboard';
 import {
   BASE_POINTS,
   FIELDER_POINTS,
   HOME_PLATE,
   buildLiveGame,
   finalLine,
+  isRunningPlay,
   type LiveFrame,
   type LiveMoment,
 } from './liveTimeline';
+import { useLiveNextGame } from './liveViewerContext';
 import { replayAtBat, type ReplayPitch } from './pitchReplay';
 import { StrikeZoneView } from './StrikeZoneView';
+import { useLiveGameRecord } from './useLiveGameRecord';
 
 type Speed = 1 | 2 | 4;
 
@@ -108,10 +118,20 @@ export function LiveGameViewer({
   onClose(): void;
 }) {
   const game = useMemo(() => buildLiveGame(log), [log]);
-  const { reduceEffects } = useSettings();
+  const record = useLiveGameRecord(log, game, ownTeam);
+  const { selectGame } = useGameState();
+  const { reduceEffects, autoLiveWatch } = useSettings();
+  const playNextGame = useLiveNextGame();
   const [stage, setStage] = useState<Stage>({ frame: -1, pitch: 0, resolved: false });
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<Speed>(1);
+  const hasLineups = record.lineups.away.batters.length + record.lineups.home.batters.length > 0;
+  const [skipLineups, setSkipLineups] = useState(readSkipLineups);
+  // The lineups come up before the first pitch unless the user skips them; the replay
+  // waits while they are open.
+  const [lineupsOpen, setLineupsOpen] = useState(() => hasLineups && !skipLineups);
+  const [endOpen, setEndOpen] = useState(false);
+  const jumpedToEnd = useRef(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const chanceHalf = useRef<string | null>(null);
   const frame = stage.frame >= 0 ? game.frames[stage.frame] : undefined;
@@ -150,17 +170,25 @@ export function LiveGameViewer({
     };
   }, []);
 
+  const startFromLineups = useCallback(() => {
+    sound.unlock();
+    setLineupsOpen(false);
+    setPlaying(true);
+    dialogRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
       if (event.key === ' ' && event.target === dialogRef.current) {
         event.preventDefault();
-        setPlaying((value) => !value);
+        if (lineupsOpen) startFromLineups();
+        else setPlaying((value) => !value);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, lineupsOpen, startFromLineups]);
 
   // Sounds for each step of the replay.
   useEffect(() => {
@@ -199,8 +227,9 @@ export function LiveGameViewer({
   }, [frame, stage.frame, stage.pitch, stage.resolved, ownTeam, game, pitches]);
 
   // Cut to the field a moment after contact, and back to the plate for the next batter.
+  // A steal has no pitches to show: it is on the field from the start.
   useEffect(() => {
-    if (!frame || !stage.resolved || !onField(frame)) {
+    if (!frame || !onField(frame) || (!stage.resolved && !isRunningPlay(frame.result))) {
       setFieldView(false);
       return;
     }
@@ -214,7 +243,7 @@ export function LiveGameViewer({
 
   // The replay clock.
   useEffect(() => {
-    if (!playing || finished) return;
+    if (!playing || finished || lineupsOpen) return;
     let delay: number;
     let next: Stage;
     if (stage.frame < 0) {
@@ -235,15 +264,35 @@ export function LiveGameViewer({
     }
     const timer = window.setTimeout(() => setStage(next), delay / speed);
     return () => window.clearTimeout(timer);
-  }, [stage, playing, speed, finished, frame, pitches.length]);
+  }, [stage, playing, speed, finished, lineupsOpen, frame, pitches.length]);
+
+  // After the last out the end panel comes up, once the final play has had its moment; at
+  // once when the user jumped to the result.
+  useEffect(() => {
+    if (!finished || endOpen || !frame) return;
+    const timer = window.setTimeout(
+      () => setEndOpen(true),
+      jumpedToEnd.current ? 0 : holdMs(frame) / speed,
+    );
+    return () => window.clearTimeout(timer);
+  }, [finished, endOpen, frame, speed]);
 
   const jumpTo = useCallback((index: number) => {
     setStage({ frame: index, pitch: 0, resolved: false });
   }, []);
 
+  const replay = () => {
+    sound.unlock();
+    jumpedToEnd.current = false;
+    setEndOpen(false);
+    jumpTo(0);
+    setPlaying(true);
+  };
+
   const nextHalf = () => {
     const current = frame ?? game.frames[0];
     if (!current) return;
+    setLineupsOpen(false);
     const index = game.frames.findIndex(
       (candidate) =>
         candidate.index > (frame?.index ?? -1) &&
@@ -254,50 +303,28 @@ export function LiveGameViewer({
   };
 
   const toEnd = () => {
+    jumpedToEnd.current = true;
+    setLineupsOpen(false);
     setStage({ frame: game.frames.length - 1, pitch: 99, resolved: true });
     setPlaying(false);
   };
 
   const shownFrame = frame;
-  const line = shownFrame
-    ? stage.resolved
-      ? shownFrame.line
-      : game.frames[stage.frame - 1]?.isBot === shownFrame.isBot &&
-          game.frames[stage.frame - 1]?.inning === shownFrame.inning
-        ? game.frames[stage.frame - 1]!.line
-        : (() => {
-            // The first batter of a half-inning: light the lamp for the new half at 0.
-            const previous = game.frames[stage.frame - 1]?.line ?? {
-              away: Array.from({ length: game.innings }, () => null),
-              home: Array.from({ length: game.innings }, () => null),
-            };
-            const side = shownFrame.isBot ? 'home' : 'away';
-            const lamps = [...previous[side]];
-            lamps[shownFrame.inning - 1] = 0;
-            return { ...previous, [side]: lamps };
-          })()
-    : {
-        away: Array.from({ length: game.innings }, () => null),
-        home: Array.from({ length: game.innings }, () => null),
-      };
-  const previousFrame = stage.frame > 0 ? game.frames[stage.frame - 1] : undefined;
-  const score = shownFrame
-    ? stage.resolved
-      ? { away: shownFrame.away, home: shownFrame.home }
-      : { away: previousFrame?.away ?? 0, home: previousFrame?.home ?? 0 }
-    : { away: 0, home: 0 };
+  const board = boardAt(game, stage.frame, stage.resolved);
+  // The last out shows the box score's hits and errors, as 試合詳細 does.
+  const finalBoard = finished && record.finalTotals ? { ...board, ...record.finalTotals } : board;
+  // Once the end panel is up the game is over: no runners, count or outs on the board.
+  const shownBoard: LiveBoard = endOpen
+    ? { ...finalBoard, outs: 0, bases: [false, false, false] }
+    : finalBoard;
   const shownCount = stage.resolved ? pitches.length : Math.min(stage.pitch, pitches.length);
   const lastShown = pitches[shownCount - 1];
-  const count = {
-    balls: Math.min(3, lastShown?.balls ?? 0),
-    strikes: Math.min(2, lastShown?.strikes ?? 0),
-  };
-  const outs = shownFrame ? (stage.resolved ? shownFrame.outs : shownFrame.outsBefore) : 0;
-  const bases = shownFrame
-    ? stage.resolved
-      ? shownFrame.bases
-      : shownFrame.basesBefore
-    : ([false, false, false] as const);
+  const count = endOpen
+    ? { balls: 0, strikes: 0 }
+    : {
+        balls: Math.min(3, lastShown?.balls ?? 0),
+        strikes: Math.min(2, lastShown?.strikes ?? 0),
+      };
   const zoneActive = Boolean(shownFrame && atBat && !fieldView);
   const banner =
     shownFrame && stage.resolved && (fieldView || !onField(shownFrame))
@@ -320,12 +347,19 @@ export function LiveGameViewer({
   const battingKey = shownFrame?.battingTeam ?? game.awayKey;
   const fieldingKey = battingKey === game.homeKey ? game.awayKey : game.homeKey;
   const ending = finalLine(game);
+  const noHit = noHitWatch(game, stage.frame, stage.resolved);
+  const next =
+    playNextGame && record.nextGame && ownTeam
+      ? { matchup: matchupText(record.nextGame, ownTeam), watch: autoLiveWatch }
+      : null;
 
   return (
     <div className="live-backdrop" role="presentation">
       <div
         ref={dialogRef}
-        className={reduceEffects ? 'live live--calm' : 'live'}
+        className={['live', reduceEffects && 'live--calm', endOpen && 'live--ended']
+          .filter(Boolean)
+          .join(' ')}
         role="dialog"
         aria-modal="true"
         aria-label={`${TINFO[game.awayKey].ab}対${TINFO[game.homeKey].ab} ライブ観戦`}
@@ -337,75 +371,46 @@ export function LiveGameViewer({
           } as CSSProperties
         }
       >
-        <header className="live__board" aria-label="スコアボード">
-          <table className="live__line">
-            <thead>
-              <tr>
-                <th scope="col">
-                  <span className="visually-hidden">球団</span>
-                </th>
-                {Array.from({ length: game.innings }, (_, index) => (
-                  <th scope="col" key={index}>
-                    {index + 1}
-                  </th>
-                ))}
-                <th scope="col" className="live__total">
-                  R
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(['away', 'home'] as const).map((side) => {
-                const key = side === 'away' ? game.awayKey : game.homeKey;
-                return (
-                  <tr key={side} className={battingKey === key ? 'live__batting' : ''}>
-                    <th scope="row" style={{ '--team': TINFO[key].c } as CSSProperties}>
-                      {TINFO[key].ab}
-                    </th>
-                    {line[side].map((runs, index) => {
-                      const current =
-                        shownFrame &&
-                        shownFrame.inning === index + 1 &&
-                        (side === 'home') === shownFrame.isBot;
-                      const x =
-                        finished && side === 'home' && ending.homeX && index === game.innings - 1;
-                      return (
-                        <td key={index} className={current ? 'live__lamp--now' : ''}>
-                          {x ? 'X' : (runs ?? '')}
-                        </td>
-                      );
-                    })}
-                    <td className="live__total">{score[side]}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div
-            className="live__bso"
-            aria-label={`${count.balls}ボール${count.strikes}ストライク${outs}アウト`}
-          >
-            {(
-              [
-                ['B', count.balls, 3, 'ball'],
-                ['S', count.strikes, 2, 'strike'],
-                ['O', outs, 2, 'out'],
-              ] as const
-            ).map(([label, value, lamps, tone]) => (
-              <div key={label} className="live__bso-row">
-                <span>{label}</span>
-                {Array.from({ length: lamps }, (_, index) => (
-                  <i
-                    key={index}
-                    className={
-                      index < value ? `live__bso-lamp live__bso-lamp--${tone}` : 'live__bso-lamp'
-                    }
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-        </header>
+        <LiveScoreboard
+          game={game}
+          board={shownBoard}
+          current={shownFrame && !finished ? shownFrame : null}
+          battingKey={finished ? null : (shownFrame?.battingTeam ?? null)}
+          homeX={finished && ending.homeX}
+          count={count}
+          status={!shownFrame ? '試合前' : finished ? '試合終了' : halfLabel(shownFrame)}
+          pitchCount={
+            shownFrame && !finished
+              ? pitchCountAt(shownFrame, shownCount, stage.resolved)
+              : undefined
+          }
+        />
+
+        {endOpen && (
+          <LiveEndPanel
+            game={game}
+            end={record.end}
+            ownTeam={ownTeam}
+            next={next}
+            onNext={() => {
+              sound.unlock();
+              // Close first: the screens behind catch up with this game, then the bar plays
+              // the next one the way it would have (and reopens the viewer for 観戦する).
+              onClose();
+              playNextGame?.(autoLiveWatch ? 'watch' : 'result');
+            }}
+            onDetail={
+              record.hasDetail
+                ? () => {
+                    onClose();
+                    selectGame(log.gameId);
+                  }
+                : null
+            }
+            onReplay={replay}
+            onClose={onClose}
+          />
+        )}
 
         <div
           key={bigMoment ? `shake-${stage.frame}` : 'stage'}
@@ -453,7 +458,7 @@ export function LiveGameViewer({
                   width="3.6"
                   height="3.6"
                   transform={`rotate(45 ${point.x} ${point.y})`}
-                  className={bases[index] ? 'live__base live__base--on' : 'live__base'}
+                  className={board.bases[index] ? 'live__base live__base--on' : 'live__base'}
                 />
               ))}
               <circle cx={HOME_PLATE.x} cy={HOME_PLATE.y} r="1.9" className="live__batter" />
@@ -492,7 +497,7 @@ export function LiveGameViewer({
               />
             </div>
           )}
-          {banner && (
+          {banner && !lineupsOpen && (
             <div key={`banner-${stage.frame}`} className="live__banner" role="status">
               {banner}
             </div>
@@ -513,6 +518,18 @@ export function LiveGameViewer({
               ))}
             </div>
           )}
+          {lineupsOpen && (
+            <LiveLineupCard
+              lineups={record.lineups}
+              pregame={stage.frame < 0}
+              skip={skipLineups}
+              onSkipChange={(skip) => {
+                setSkipLineups(skip);
+                storeSkipLineups(skip);
+              }}
+              onStart={startFromLineups}
+            />
+          )}
         </div>
 
         <div className="live__telop" aria-live="polite">
@@ -520,10 +537,16 @@ export function LiveGameViewer({
             <span className="live__half">{halfLabel(shownFrame)}</span>
             {shownFrame && (
               <span>
-                打者 <strong>{shownFrame.batter}</strong> ・ 投手 {shownFrame.pitcher}
+                {isRunningPlay(shownFrame.result) ? '走者' : '打者'}{' '}
+                <strong>{shownFrame.batter}</strong> ・ 投手 {shownFrame.pitcher}
               </span>
             )}
           </div>
+          {noHit && (
+            <div className={noHit.perfect ? 'live__watch live__watch--perfect' : 'live__watch'}>
+              {noHitCaption(noHit)}
+            </div>
+          )}
           {shownFrame?.notes.map((note) => (
             <div key={note} className="live__note">
               {note}
@@ -534,7 +557,9 @@ export function LiveGameViewer({
               ? `${TINFO[game.awayKey].n} 対 ${TINFO[game.homeKey].n}、まもなくプレイボール`
               : stage.resolved
                 ? shownFrame.desc
-                : `${shownFrame.batter}、打席に入る`}
+                : isRunningPlay(shownFrame.result)
+                  ? '走った！'
+                  : `${shownFrame.batter}、打席に入る`}
           </div>
           {finished && (
             <div className="live__final">
@@ -550,13 +575,20 @@ export function LiveGameViewer({
             className="live__button live__button--primary"
             onClick={() => {
               sound.unlock();
-              if (finished) {
-                jumpTo(0);
-                setPlaying(true);
-              } else setPlaying((value) => !value);
+              if (finished) replay();
+              else if (lineupsOpen) startFromLineups();
+              else setPlaying((value) => !value);
             }}
           >
-            {finished ? 'もう一度' : playing ? '一時停止' : '再生'}
+            {finished
+              ? 'もう一度'
+              : lineupsOpen
+                ? stage.frame < 0
+                  ? 'プレイボール'
+                  : '試合に戻る'
+                : playing
+                  ? '一時停止'
+                  : '再生'}
           </button>
           <div className="live__speed" role="group" aria-label="再生速度">
             {([1, 2, 4] as const).map((value) => (
@@ -577,6 +609,16 @@ export function LiveGameViewer({
           <button type="button" className="live__button" onClick={toEnd} disabled={finished}>
             結果まで
           </button>
+          {hasLineups && (
+            <button
+              type="button"
+              aria-pressed={lineupsOpen}
+              className={lineupsOpen ? 'live__button live__button--on' : 'live__button'}
+              onClick={() => setLineupsOpen((open) => !open)}
+            >
+              スタメン
+            </button>
+          )}
           <button type="button" className="live__button" onClick={onClose}>
             閉じる
           </button>
