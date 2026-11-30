@@ -52,6 +52,7 @@ import {
 } from './worldArchive';
 import type { ArchiveChunkRef, WorldArchiveIndex } from './worldArchive';
 import { migrateClubChoices } from './clubChoicesMigration';
+import { normalizeTeamTactics, type TeamTactics } from '../engine/tactics';
 
 export const LEGACY_SAVE_KEY = 'npb_sim_v3_restored';
 /** Set once the legacy single-slot save has been considered for slot 1, so clearing slot 1
@@ -135,6 +136,8 @@ export interface GameSaveData {
   rotN: Record<TeamKey, number>;
   lineup: Player[];
   pitcherPlan: PitcherPlan;
+  /** 作戦方針 for the user's club. Missing on saves before it: the standard setting. */
+  tactics?: TeamTactics;
   standings: Record<TeamKey, StandingRecord>;
   accumulated: AccumulatedStats;
   leagueAccumulated: AccumulatedStats;
@@ -1060,6 +1063,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     rotN: migrateRotations(legacy.rotN),
     lineup: migratePlayerArray(legacy.lineup),
     pitcherPlan: migratePitcherPlan(legacy.pitcherPlan ?? createEmptyPitcherPlan()),
+    tactics: normalizeTeamTactics(legacy.tactics),
     standings: migrateStandings(legacy.standings, () => calcStandings(season.schedule)),
     accumulated: migrateAccumulatedStats(legacy.accumulated),
     leagueAccumulated: migrateAccumulatedStats(legacy.leagueAccumulated),

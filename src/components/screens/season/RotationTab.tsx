@@ -18,6 +18,7 @@ import { nextGameDate } from '../../widgets/playerLines';
 import { RotationCandidatesList } from '../../widgets/RotationCandidatesList';
 import { RotationOrderList } from '../../widgets/RotationOrderList';
 import { RotationSwapSheet } from '../../widgets/RotationSwapSheet';
+import { TacticsCard } from '../../widgets/TacticsCard';
 
 interface EditorState {
   rotationIds: string[];
@@ -377,15 +378,18 @@ export function RotationTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): 
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
   return (
-    <RotationEditor
-      team={game.teams[game.playerTeam]}
-      plan={game.pitcherPlan}
-      onCommit={game.setPitcherPlan}
-      seasonStats={game.leagueAccumulated}
-      statsSource={game.accumulated}
-      restDate={nextGameDate(game.season.schedule, game.playerTeam)}
-      onSelectPlayer={game.selectPlayer}
-      onDirtyChange={onDirtyChange}
-    />
+    <div className="stack">
+      <RotationEditor
+        team={game.teams[game.playerTeam]}
+        plan={game.pitcherPlan}
+        onCommit={game.setPitcherPlan}
+        seasonStats={game.leagueAccumulated}
+        statsSource={game.accumulated}
+        restDate={nextGameDate(game.season.schedule, game.playerTeam)}
+        onSelectPlayer={game.selectPlayer}
+        onDirtyChange={onDirtyChange}
+      />
+      <TacticsCard scope="pitching" />
+    </div>
   );
 }

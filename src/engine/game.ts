@@ -33,6 +33,15 @@ import {
   type RunnerResponsibility,
 } from './scoring';
 import { specialLevel } from './specials';
+import {
+  decidedByTactic,
+  normalizeTeamTactics,
+  starterTacticRules,
+  TACTIC_REASON,
+  type CloserTactic,
+  type StarterTacticRules,
+  type TeamTactics,
+} from './tactics';
 import type {
   AccumulatedStats,
   AtBatLogEntry,
@@ -100,6 +109,9 @@ interface HalfInningManagement {
   fieldingStrategy: TeamStrategy;
   closerPriority: string[];
   bullpenPriority: string[];
+  /** The user's 作戦方針 for whichever side is the user's club; CPU sides leave it out. */
+  battingTactics?: TeamTactics | null;
+  fieldingTactics?: TeamTactics | null;
 }
 
 function orderByPriority(
@@ -182,6 +194,10 @@ export function simHalf(
       management?.fieldingStrategy ?? teamStrategyFor(teamKeyForSide(gameState, fieldingSide)),
     closerPriority = management?.closerPriority ?? [],
     bullpenPriority = management?.bullpenPriority ?? [],
+    // Without a 作戦方針 a side plays the standard rules, which is what every CPU club does.
+    stealTactic = management?.battingTactics?.steal ?? 'standard',
+    buntTactic = management?.battingTactics?.bunt ?? 'standard',
+    fieldingTactics = management?.fieldingTactics ?? null,
     decisionStart = (gameState.managementLog ??= []).length;
   const catcher = gameState.lineups[fieldingSide].find(
       (player) => !player._isDH && (player._assignedPos === '捕手' || player.pos === '捕手'),
@@ -233,30 +249,37 @@ export function simHalf(
               (random() * pitchBalance.relieverVariation - pitchBalance.relieverVariation / 2),
           );
     const reliefPitchBuffer = isStartingPitcher ? 0 : isCloser ? 3 : 4;
-    // A starter being hit hard early is lifted sooner rather than left to his pitch count.
-    const hook = pitchBalance.earlyHook,
-      runsOffStarter = isStartingPitcher
-        ? (openAppearanceFor(gameState, currentPitcher.id)?.runsCharged ?? 0)
-        : 0,
-      earlyHookPitches =
-        inning + 1 < hook.beforeInning && runsOffStarter >= hook.minimumRuns
-          ? runsOffStarter * hook.pitchesPerRun
-          : 0;
+    const runsOffStarter = isStartingPitcher
+      ? (openAppearanceFor(gameState, currentPitcher.id)?.runsCharged ?? 0)
+      : 0;
     // A starter throwing a no-hitter late is given extra pitches, so the bid is decided on
     // the field and he comes out only when he is clearly spent.
     const allowed = isStartingPitcher ? allowedBy(currentPitcher.id) : null;
     const noHitBid =
       isStartingPitcher && inning + 1 >= pitchBalance.noHitBid.fromInning && allowed?.hits === 0;
-    const maximumPitchCount = Math.max(
-      5,
-      Math.round(
-        baseMaximumPitchCount +
-          reliefPitchBuffer -
-          earlyHookPitches -
-          (fieldingStrategy.bullpenAggression - 1) * 16 +
-          (noHitBid ? pitchBalance.noHitBid.extraPitches : 0),
-      ),
-    );
+    // The pitch limit under a set of starter rules: the standard ones, or the user's 継投
+    // setting, which moves the starter's leash (never during a no-hit bid) and early hook.
+    const pitchLimit = (rules: StarterTacticRules): number => {
+      // A starter being hit hard early is lifted sooner rather than left to his pitch count.
+      const hook = rules.earlyHook,
+        earlyHookPitches =
+          inning + 1 < hook.beforeInning && runsOffStarter >= hook.minimumRuns
+            ? runsOffStarter * hook.pitchesPerRun
+            : 0;
+      return Math.max(
+        5,
+        Math.round(
+          baseMaximumPitchCount +
+            reliefPitchBuffer -
+            earlyHookPitches -
+            (fieldingStrategy.bullpenAggression - 1) * 16 +
+            (noHitBid ? pitchBalance.noHitBid.extraPitches : 0) +
+            (isStartingPitcher && !noHitBid ? rules.leashPitches : 0),
+        ),
+      );
+    };
+    const starterRules = starterTacticRules(fieldingTactics?.bullpen ?? 'standard'),
+      maximumPitchCount = pitchLimit(starterRules);
     const unusedBullpen = gameState.teams[fieldingSide].pitchers.filter(
       (p) =>
         p.role !== '先発' && !gameState.usedR[fieldingSide].has(p.id) && (p.injuryDays ?? 0) <= 0,
@@ -285,8 +308,6 @@ export function simHalf(
       },
       fieldingLead =
         fieldingSide === 'home' ? liveScore.home - liveScore.away : liveScore.away - liveScore.home,
-      // The closer protects a lead (or holds a tie) late, not a deficit.
-      close = fieldingLead >= 0 && fieldingLead <= 3,
       availableIds = new Set(available.map((pitcher) => pitcher.id)),
       // Today's closer is the first closer-slot arm still available. Only he is kept back for
       // the ninth; the other one works the high-leverage innings (a setup man), not the early
@@ -298,27 +319,41 @@ export function simHalf(
       const rank = pitcher ? closerOrder.findIndex((closer) => closer.id === pitcher.id) : -1;
       return rank < 0 ? closerOrder.length : rank;
     };
-    // `inning` counts from 0 here: 8 is the ninth. From then on a lead of three or fewer, or a
-    // tie, belongs to the closer: whoever comes in next is today's closer, including when
-    // the closer himself runs out of pitches (the second closer follows him directly).
-    const lateClose = inning >= 8 && close && todaysCloser !== undefined,
-      // A starter throwing a shutout or a dominant game is sent out for the inning only with a
-      // reasonable pitch count (an inning's work left); once he has taken the mound for it he
-      // stays while he has pitches left. A no-hitter keeps the ball until he is spent.
-      dominantStart =
-        runsOffStarter === 0 ||
-        (runsOffStarter <= pitchBalance.lateStarter.dominantMaximumRuns &&
-          (allowed?.baserunners ?? Number.POSITIVE_INFINITY) <=
-            pitchBalance.lateStarter.dominantMaximumBaserunners),
-      sentOutForInning =
-        atBats.some((entry) => entry.pitcherId === currentPitcher.id) ||
-        maximumPitchCount - pitchCount >= pitchBalance.lateStarter.pitchesForInning,
-      starterKeepsBall = isStartingPitcher && (noHitBid || (dominantStart && sentOutForInning)),
-      // The closer is brought in at once for anyone but a starter keeping the ball and a
-      // closer ranked ahead of today's (the first closer, still with pitches left).
-      forceLateCloser =
-        lateClose && !starterKeepsBall && closerRank(todaysCloser) < closerRank(currentPitcher);
-    if (pitchCount < maximumPitchCount && !forceLateCloser) return;
+    // Whether the pitcher comes out now, and whether the closer is the man to bring in, under a
+    // set of starter rules, a pitch limit and a closer rule.
+    const callUnder = (rules: StarterTacticRules, limit: number, closerRule: CloserTactic) => {
+      // The closer protects a lead (or holds a tie, unless the user saves him for leads)
+      // late, not a deficit.
+      const close = fieldingLead >= (closerRule === 'saveOnly' ? 1 : 0) && fieldingLead <= 3,
+        // `inning` counts from 0 here: 8 is the ninth. From then on a lead of three or fewer,
+        // or a tie, belongs to the closer: whoever comes in next is today's closer, including
+        // when the closer himself runs out of pitches (the second closer follows him).
+        lateClose = inning >= 8 && close && todaysCloser !== undefined,
+        // A starter throwing a shutout or a dominant game is sent out for the inning only with
+        // a reasonable pitch count (an inning's work left); once he has taken the mound for it
+        // he stays while he has pitches left. A no-hitter keeps the ball until he is spent.
+        dominantStart =
+          runsOffStarter === 0 ||
+          (runsOffStarter <= rules.dominantMaximumRuns &&
+            (allowed?.baserunners ?? Number.POSITIVE_INFINITY) <= rules.dominantMaximumBaserunners),
+        sentOutForInning =
+          atBats.some((entry) => entry.pitcherId === currentPitcher.id) ||
+          limit - pitchCount >= pitchBalance.lateStarter.pitchesForInning,
+        starterKeepsBall = isStartingPitcher && (noHitBid || (dominantStart && sentOutForInning)),
+        // The closer is brought in at once for anyone but a starter keeping the ball and a
+        // closer ranked ahead of today's (the first closer, still with pitches left).
+        forceLateCloser =
+          lateClose && !starterKeepsBall && closerRank(todaysCloser) < closerRank(currentPitcher);
+      return { lateClose, change: pitchCount >= limit || forceLateCloser };
+    };
+    const call = callUnder(starterRules, maximumPitchCount, fieldingTactics?.closer ?? 'tiedToo');
+    if (!call.change) return;
+    // What the standard rules would do, to tell when the user's setting made the call.
+    const standardRules = starterTacticRules('standard'),
+      standardCall = fieldingTactics
+        ? callUnder(standardRules, pitchLimit(standardRules), 'tiedToo')
+        : call;
+    const lateClose = call.lateClose;
     const strategicScores = new Map(
       strategicPitcherOrder(
         gameState.teams[fieldingSide],
@@ -350,6 +385,11 @@ export function simHalf(
       nextPitcher = orderByPriority(available, bullpenPriority, strategicScores)[0] as Player;
       reason = '登板可能な救援から戦略評価順に選択';
     }
+    // The user's setting made the call: the standard rules would have left the pitcher in,
+    // or would have brought the closer into a tie.
+    if (!standardCall.change && fieldingTactics?.bullpen === 'early')
+      reason = TACTIC_REASON.earlyHook;
+    else if (standardCall.lateClose && !lateClose) reason = TACTIC_REASON.closerHeld;
     gameState.changes.push({
       inning: inning + 1,
       isBot: battingSide === 'home',
@@ -396,6 +436,21 @@ export function simHalf(
   // Outs the defence should have recorded but did not, because of an error. Once the
   // inning would have been over without them, every later run is unearned.
   let phantomOuts = 0;
+  // The play-by-play's reason for a steal decision once the roll is made: the user's 盗塁
+  // setting when it decided the roll (the standard rate would have gone the other way),
+  // otherwise the game situation.
+  const stealReason = (
+    target: 'second' | 'third',
+    roll: number,
+    rate: number,
+    standardRate: number,
+    context: { inning: number; outs: number; scoreDifference: number },
+  ): string => {
+    const attempted = roll < rate;
+    if (decidedByTactic(roll, rate, standardRate))
+      return attempted ? TACTIC_REASON.stealAttempt : TACTIC_REASON.stealHold;
+    return stealDecisionReason(target, attempted, context);
+  };
   let outs = 0,
     bases: BaseState = [false, false, false],
     runs = 0;
@@ -414,12 +469,21 @@ export function simHalf(
             battingSide === 'home'
               ? liveScore.home - liveScore.away
               : liveScore.away - liveScore.home,
-          attemptRate = stealAttemptRate(runnerPlayer, catcher, pitcher, battingStrategy, {
-            inning: inning + 1,
-            outs,
-            scoreDifference,
-          }),
-          attempted = random() < attemptRate,
+          stealContext = { inning: inning + 1, outs, scoreDifference },
+          attemptRate = stealAttemptRate(
+            runnerPlayer,
+            catcher,
+            pitcher,
+            battingStrategy,
+            stealContext,
+            stealTactic,
+          ),
+          standardRate =
+            stealTactic === 'standard'
+              ? attemptRate
+              : stealAttemptRate(runnerPlayer, catcher, pitcher, battingStrategy, stealContext),
+          roll = random(),
+          attempted = roll < attemptRate,
           decision: ManagementDecision = {
             teamKey: teamKeyForSide(gameState, battingSide),
             inning: inning + 1,
@@ -435,11 +499,7 @@ export function simHalf(
               boolean,
               boolean,
             ],
-            reason: stealDecisionReason('second', attempted, {
-              inning: inning + 1,
-              outs,
-              scoreDifference,
-            }),
+            reason: stealReason('second', roll, attemptRate, standardRate, stealContext),
             runsAtDecision: runs,
           };
         decision.playIndex = atBats.length;
@@ -521,12 +581,27 @@ export function simHalf(
             battingSide === 'home'
               ? liveScore.home - liveScore.away
               : liveScore.away - liveScore.home,
-          attemptRate = stealThirdAttemptRate(runnerPlayer, catcher, pitcher, battingStrategy, {
-            inning: inning + 1,
-            outs,
-            scoreDifference,
-          }),
-          attempted = random() < attemptRate,
+          stealContext = { inning: inning + 1, outs, scoreDifference },
+          attemptRate = stealThirdAttemptRate(
+            runnerPlayer,
+            catcher,
+            pitcher,
+            battingStrategy,
+            stealContext,
+            stealTactic,
+          ),
+          standardRate =
+            stealTactic === 'standard'
+              ? attemptRate
+              : stealThirdAttemptRate(
+                  runnerPlayer,
+                  catcher,
+                  pitcher,
+                  battingStrategy,
+                  stealContext,
+                ),
+          roll = random(),
+          attempted = roll < attemptRate,
           decision: ManagementDecision = {
             teamKey: teamKeyForSide(gameState, battingSide),
             inning: inning + 1,
@@ -542,11 +617,7 @@ export function simHalf(
               boolean,
               boolean,
             ],
-            reason: stealDecisionReason('third', attempted, {
-              inning: inning + 1,
-              outs,
-              scoreDifference,
-            }),
+            reason: stealReason('third', roll, attemptRate, standardRate, stealContext),
             runsAtDecision: runs,
           };
         decision.playIndex = atBats.length;
@@ -653,16 +724,23 @@ export function simHalf(
         battingSide === 'home' ? liveScore.home - liveScore.away : liveScore.away - liveScore.home,
       buntSituation = outs === 0 && !bases[2] && Boolean(bases[0] || bases[1]),
       buntDecision = buntSituation
-        ? sacrificeBuntDecision(batter, battingStrategy, {
-            inning: inning + 1,
-            outs,
-            bases: basesBefore,
-            scoreDifference,
-            lineupHitterValue: lineupHitterValue(gameState.lineups[battingSide]),
-          })
+        ? sacrificeBuntDecision(
+            batter,
+            battingStrategy,
+            {
+              inning: inning + 1,
+              outs,
+              bases: basesBefore,
+              scoreDifference,
+              lineupHitterValue: lineupHitterValue(gameState.lineups[battingSide]),
+            },
+            buntTactic,
+          )
         : null,
       buntRate = buntDecision?.rate ?? 0,
-      buntAttempted = buntSituation && random() < buntRate,
+      // The roll is drawn only in a bunt situation, as it always has been.
+      buntRoll = buntSituation ? random() : 1,
+      buntAttempted = buntSituation && buntRoll < buntRate,
       buntSucceeded = buntAttempted && random() < sacrificeBuntSuccessRate(batter);
     // A failed sacrifice: the batter swings away after fouling it off, or the bunt goes
     // straight to a fielder who cuts down the lead runner (the batter safe at first), or it
@@ -691,12 +769,17 @@ export function simHalf(
         scoreDifference,
         outs,
         bases: basesBefore,
-        // The reason follows what the manager actually did on this pitch.
-        reason: buntDecision
-          ? buntAttempted
-            ? buntDecision.attemptReason
-            : buntDecision.holdReason
-          : '犠打の場面ではない',
+        // The reason follows what the manager actually did on this pitch, and names the
+        // user's 送りバント setting when it decided the roll.
+        reason: !buntDecision
+          ? '犠打の場面ではない'
+          : decidedByTactic(buntRoll, buntRate, buntDecision.standardRate)
+            ? buntAttempted
+              ? TACTIC_REASON.buntAttempt
+              : TACTIC_REASON.buntHold
+            : buntAttempted
+              ? buntDecision.attemptReason
+              : buntDecision.holdReason,
         runsAtDecision: runs,
       });
     }
@@ -1098,6 +1181,13 @@ export function probableStarter(
 
 const MAXIMUM_INNINGS = 12;
 
+export interface SimulateGameOptions {
+  /** The 作戦方針 of a side the user manages. A CPU club leaves it out and plays the standard
+   * rules, as does the user's club under おまかせ. */
+  homeTactics?: TeamTactics | null;
+  awayTactics?: TeamTactics | null;
+}
+
 export function simulateGame(
   homeKey: TeamKey,
   awayKey: TeamKey,
@@ -1111,7 +1201,10 @@ export function simulateGame(
   awayPitcherPlan?: PitcherPlanInput | null,
   gameDate?: string,
   stage: 'regular' | 'postseason' = 'regular',
+  options: SimulateGameOptions = {},
 ): GameState {
+  const homeTactics = options.homeTactics ? normalizeTeamTactics(options.homeTactics) : null,
+    awayTactics = options.awayTactics ? normalizeTeamTactics(options.awayTactics) : null;
   const homeTeam = prepareTeamPitchersForGame(teams[homeKey], gameDate),
     awayTeam = prepareTeamPitchersForGame(teams[awayKey], gameDate),
     homeStrategy = teamStrategyFor(homeKey),
@@ -1158,6 +1251,8 @@ export function simulateGame(
         fieldingStrategy: homeStrategy,
         closerPriority: resolvedHomePitcherPlan.closerPriority,
         bullpenPriority: resolvedHomePitcherPlan.bullpenPriority ?? [],
+        battingTactics: awayTactics,
+        fieldingTactics: homeTactics,
       });
     inningScore.away = awayHalf.runs;
     gameState.score.away += awayHalf.runs;
@@ -1171,6 +1266,8 @@ export function simulateGame(
       fieldingStrategy: awayStrategy,
       closerPriority: resolvedAwayPitcherPlan.closerPriority,
       bullpenPriority: resolvedAwayPitcherPlan.bullpenPriority ?? [],
+      battingTactics: homeTactics,
+      fieldingTactics: awayTactics,
     });
     inningScore.home = homeHalf.runs;
     gameState.score.home += homeHalf.runs;
