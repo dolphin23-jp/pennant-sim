@@ -124,7 +124,7 @@ test('the record book holds the best completed season, rates among qualified sea
   assert.equal(book.avg?.holderName, '張本 勲', 'a .500 in 90 plate appearances is no record');
 });
 
-test('pace: from 30 club games, counting stats at 90% of the record over 143 games', () => {
+test('pace: from 50 club games, counting stats at 90% of the record over 143 games', () => {
   const teams = initTeams();
   const [onPace, offPace, rate] = teams.giants.fielders;
   const leagueAccumulated: AccumulatedStats = {
@@ -148,7 +148,9 @@ test('pace: from 30 club games, counting stats at 90% of the record over 143 gam
   assert.equal(average?.playerId, rate!.id);
   assert.equal(average?.paceText, null);
 
-  assert.deepEqual(buildSeasonPaceWatch({ ...source, standings: standingsAt(29) }), []);
+  // Before 50 club games a pace is mostly April and May luck.
+  assert.deepEqual(buildSeasonPaceWatch({ ...source, standings: standingsAt(49) }), []);
+  assert.ok(buildSeasonPaceWatch({ ...source, standings: standingsAt(50) }).length > 0);
   // Unqualified: the same average in fewer plate appearances is not shown.
   const unqualified = buildSeasonPaceWatch({
     ...source,
@@ -206,7 +208,10 @@ test('a pace notice cleared from the list is not announced again by a later skip
   try {
     const teams = assignAllActiveRosters(initTeams());
     const schedule = generateSchedule(2026, { rainoutRate: 0, maxRainouts: 0 });
-    const cutoff = [...new Set(schedule.map((game) => game.date))].sort()[45]!;
+    // Far enough into the season that the club is past PACE_MIN_TEAM_GAMES after the skip.
+    const cutoff = [...new Set(schedule.map((game) => game.date))].sort()[
+      PACE_MIN_TEAM_GAMES + 15
+    ]!;
     const played = schedule.map((game) =>
       game.date < cutoff ? { ...game, played: true, hs: 3, as: 2 } : game,
     );

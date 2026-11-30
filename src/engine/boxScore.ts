@@ -402,8 +402,14 @@ function detectNotableEvents(
     });
   }
 
+  const pitchersUsed = new Map<string, number>();
+  for (const line of pitcherLines)
+    pitchersUsed.set(line.teamKey, (pitchersUsed.get(line.teamKey) ?? 0) + 1);
   for (const line of pitcherLines) {
-    if (line.role === 'start' && line.ip3 >= 27) {
+    // A complete game is the starter pitching his club's whole game, however many outs that
+    // took: a road starter who goes the distance in an eight-inning loss has one, and a
+    // starter relieved in extra innings after nine does not.
+    if (line.role === 'start' && pitchersUsed.get(line.teamKey) === 1) {
       const isShutout =
         (line.teamKey === gameState.teams.home.key && gameState.score.away === 0) ||
         (line.teamKey === gameState.teams.away.key && gameState.score.home === 0);
@@ -412,7 +418,11 @@ function detectNotableEvents(
         playerId: line.playerId,
         playerName: line.name,
         teamKey: line.teamKey,
-        description: isShutout ? `${line.name}、完封勝利` : `${line.name}、完投`,
+        description: isShutout
+          ? tie
+            ? `${line.name}、完封`
+            : `${line.name}、完封勝利`
+          : `${line.name}、完投`,
       });
     }
     if (line.k >= TEN_K) {

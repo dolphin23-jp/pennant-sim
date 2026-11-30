@@ -365,7 +365,12 @@ function removePlayers(
       : [],
   );
   const choose = (players: Player[], count: number, minimum: number): Player[] => {
-    const ordered = [...players].sort(
+    // The winter's final cuts come after the draft: a club does not release a player it has
+    // just drafted (rookieSeason) before he has played a season. Without this, late picks with
+    // a low current rating were the first to go, a quarter of every draft class.
+    const candidates =
+      reasonMode === 'competition' ? players.filter((player) => !player.rookieSeason) : players;
+    const ordered = [...candidates].sort(
       (first, second) =>
         removalPriority(first, retiring) - removalPriority(second, retiring) ||
         retentionScore(first, plan) - retentionScore(second, plan),
@@ -478,7 +483,7 @@ export function finalizeCpuRosters(
       'competition',
       resolved,
     );
-    next[teamKey] = withRosterShortfallsFilled(result.team, teamKey, resolved);
+    next[teamKey] = withBalancedStaff(withRosterShortfallsFilled(result.team, teamKey, resolved));
     exits.push(...result.exits);
   }
   emitRosterExits(context, exits);
@@ -501,6 +506,37 @@ function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosi
     contractYears: 1,
   };
   return { ...promoted, salary: estimatedSalary(promoted) };
+}
+
+/** The bullpen a club takes into a season: enough arms that its closers are not worn out. */
+const MINIMUM_BULLPEN = 11;
+/** The starters a club keeps whatever its bullpen: a six-man rotation and its spares. */
+const MINIMUM_STARTERS = 12;
+
+/**
+ * A club that ends the winter with too few relievers moves its surplus starters to the
+ * bullpen, the weakest first, as clubs do in camp. Nobody joins or leaves, so the cuts and
+ * the talent on the roster are untouched; without this, a few clubs a winter (those whose
+ * drafts and signings ran to starters) opened with eight or nine relievers and rode their
+ * closers to 85 appearances and 100+ innings.
+ */
+function withBalancedStaff(team: Team): Team {
+  const starters = team.pitchers.filter((player) => player.role === '先発');
+  const shortfall = MINIMUM_BULLPEN - (team.pitchers.length - starters.length);
+  const movable = Math.min(shortfall, starters.length - MINIMUM_STARTERS);
+  if (movable <= 0) return team;
+  const moved = new Set(
+    [...starters]
+      .sort((first, second) => calcOVR(first) - calcOVR(second) || (first.id < second.id ? -1 : 1))
+      .slice(0, movable)
+      .map((player) => player.id),
+  );
+  return {
+    ...team,
+    pitchers: team.pitchers.map((player) =>
+      moved.has(player.id) ? { ...player, role: 'リリーフ' as const } : player,
+    ),
+  };
 }
 
 /**

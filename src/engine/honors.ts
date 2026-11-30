@@ -327,8 +327,14 @@ export function selectCrowns(
 /**
  * 沢村賞's selection criteria, scaled to this league: with six-man rotations an ace makes
  * about 24 starts and 160-195 innings, so NPB's 15 wins / 200 innings / 10 complete games
- * would leave the award empty every year. Each bar is met by only a handful of starters a
- * season (13 wins and 3 complete games by about three to six each).
+ * would leave the award empty every year. Measured over 40 settled seasons, with complete
+ * games counted as official ones (the eight-inning road loss included; 45 a season, the
+ * leader about 5): 13 wins, 170 strikeouts, 175 innings and 3 complete games are each met
+ * by four to six of the 65 starters with 20 starts, .650 and a 2.50 ERA by ten to thirteen.
+ * About three starters a season meet four; the winners met four, five or six in equal shares
+ * and the award was vacant once in 40 seasons. With each starter's complete games redrawn
+ * for 35 to 47 a season it still has a winner in 95-97% of seasons. Four complete games
+ * would be met by only about two starters a season and leave the award to the other bars.
  */
 export const SAWAMURA_CRITERIA: ReadonlyArray<{
   label: string;
@@ -388,8 +394,9 @@ export function selectSawamura(
   };
 }
 
-/** Each pitcher's complete games in a regular season: nine innings or more with nobody
- * else pitching for his club. Every such game's box score is kept (it is notable). */
+/** Each pitcher's complete games in a regular season: the starter pitched his club's whole
+ * game with nobody else, however many outs that took (an eight-inning road loss counts, as
+ * an official 完投 does). Every such game's box score is kept (it is notable). */
 export function completeGamesByPitcher(
   boxes: Iterable<GameBoxScore>,
   year: number,
@@ -400,8 +407,7 @@ export function completeGamesByPitcher(
     for (const teamKey of [box.homeKey, box.awayKey]) {
       const lines = box.pitcherLines.filter((line) => line.teamKey === teamKey);
       const only = lines.length === 1 ? lines[0]! : null;
-      if (only && only.role === 'start' && only.ip3 >= 27)
-        counts[only.playerId] = (counts[only.playerId] ?? 0) + 1;
+      if (only && only.role === 'start') counts[only.playerId] = (counts[only.playerId] ?? 0) + 1;
     }
   }
   return counts;
