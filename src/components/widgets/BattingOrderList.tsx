@@ -116,7 +116,7 @@ export function BattingOrderList({
                     background: 'var(--color-surface-muted)',
                     cursor: dragging ? 'grabbing' : 'grab',
                     touchAction: 'none',
-                    fontSize: 18,
+                    fontSize: 'var(--text-xl)',
                   }}
                 >
                   ⠿
@@ -131,7 +131,13 @@ export function BattingOrderList({
                   >
                     {player.name}
                   </button>
-                  <div style={{ marginTop: 3, color: 'var(--color-text-muted)', fontSize: 11 }}>
+                  <div
+                    style={{
+                      marginTop: 3,
+                      color: 'var(--color-text-muted)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                  >
                     <span
                       style={{
                         color:
@@ -152,7 +158,13 @@ export function BattingOrderList({
                       }
                     </strong>
                   </div>
-                  <div style={{ marginTop: 2, color: 'var(--color-text-muted)', fontSize: 11 }}>
+                  <div
+                    style={{
+                      marginTop: 2,
+                      color: 'var(--color-text-muted)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                  >
                     <BatterStatLine player={player} accumulated={accumulated} />
                   </div>
                   <div style={{ marginTop: 3 }}>
@@ -200,7 +212,7 @@ export function BattingOrderList({
           })}
         </ol>
       )}
-      <div style={{ marginTop: 9, color: 'var(--color-text-faint)', fontSize: 11 }}>
+      <div style={{ marginTop: 9, color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
         グリップを別の選手へドラッグするか、矢印ボタンで打順を変更できます。
       </div>
     </Card>

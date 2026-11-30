@@ -35,7 +35,9 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
   return (
     <Card ariaLabel="おまかせ進行">
       <SectionTitle>おまかせ進行</SectionTitle>
-      <div style={{ color: 'var(--color-text-muted)', fontSize: 12, marginBottom: 10 }}>
+      <div
+        style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 10 }}
+      >
         レギュラーシーズン・ポストシーズン・オフシーズンをまとめて進めます。1年ごとに自動保存します。
       </div>
       {progress ? (

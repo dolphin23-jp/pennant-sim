@@ -12,7 +12,7 @@ import {
   whip,
 } from '../../engine';
 import type { AccumulatedStats, Player, Team } from '../../engine';
-import { Button, Card, EmptyState, SectionTitle, TermTooltip } from '../ui';
+import { Button, Card, EmptyState, GoldStar, SectionTitle, TermTooltip } from '../ui';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { PlayerCompareModal } from './PlayerCompareModal';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
@@ -519,15 +519,18 @@ export function RosterTable({
                             onChange={() => toggleCompare(player.id)}
                           />
                         </td>
-                        <td className={hasGoldSpecial(player) ? 'gold-player-cell' : undefined}>
-                          <button
-                            className="roster-player-button"
-                            type="button"
-                            onClick={() => onSelect(player)}
-                            aria-label={`${player.name}の詳細を表示`}
-                          >
-                            {player.name}
-                          </button>
+                        <td>
+                          <span className="stats-name-cell">
+                            <button
+                              className="roster-player-button"
+                              type="button"
+                              onClick={() => onSelect(player)}
+                              aria-label={`${player.name}の詳細を表示`}
+                            >
+                              {player.name}
+                            </button>
+                            {hasGoldSpecial(player) && <GoldStar />}
+                          </span>
                         </td>
                         <td className="roster-cell--center">{player.age}</td>
                         <td className="roster-cell--center roster-cell--muted">

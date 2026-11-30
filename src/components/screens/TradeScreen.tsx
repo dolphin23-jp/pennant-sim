@@ -2,7 +2,7 @@ import { TINFO } from '../../data';
 import { calcOVR, effectiveOVR } from '../../engine';
 import type { Player, TeamKey } from '../../engine';
 import type { TradeOffer } from '../../state/offseason';
-import { Button, Card, EmptyState, SectionTitle, teamTextColor } from '../ui';
+import { Button, Card, EmptyState, PageIntro, teamTextColor } from '../ui';
 
 function playerOverall(player: Player): number {
   return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
@@ -18,33 +18,13 @@ function TradeSidePanel({
   tone: 'give' | 'receive';
 }) {
   return (
-    <div
-      style={{
-        padding: 10,
-        border: `1px solid ${tone === 'receive' ? 'var(--color-success)' : 'var(--color-danger)'}`,
-        borderRadius: 8,
-        background:
-          tone === 'receive'
-            ? 'color-mix(in srgb, var(--color-success) 10%, var(--color-surface-raised))'
-            : 'color-mix(in srgb, var(--color-danger) 10%, var(--color-surface-raised))',
-      }}
-    >
-      <div
-        style={{
-          color: tone === 'receive' ? 'var(--color-success)' : 'var(--color-danger)',
-          fontSize: 10,
-          fontWeight: 900,
-          letterSpacing: '0.04em',
-          textTransform: 'uppercase',
-        }}
-      >
-        {label}
-      </div>
-      <div style={{ display: 'grid', gap: 6, marginTop: 5 }}>
+    <div className={`trade-side trade-side--${tone}`}>
+      <div className="trade-side__label">{label}</div>
+      <div className="trade-side__players">
         {players.map((player) => (
           <div key={player.id}>
-            <div style={{ fontWeight: 900 }}>{player.name}</div>
-            <div style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
+            <div className="trade-side__name">{player.name}</div>
+            <div className="trade-side__meta">
               {player.isP ? player.role : player.pos} / OVR {playerOverall(player)}
             </div>
           </div>
@@ -68,43 +48,25 @@ function TradeOfferCard({
   const diff = receiveOverall - giveOverall;
   return (
     <Card ariaLabel={offer.summary}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          marginBottom: 10,
-        }}
-      >
+      <div className="trade-offer__head">
         <span
-          style={{ color: teamTextColor(TINFO[offer.fromTeam].c), fontWeight: 900, fontSize: 12 }}
+          className="trade-offer__from"
+          style={{ color: teamTextColor(TINFO[offer.fromTeam].c) }}
         >
           {TINFO[offer.fromTeam].ab}からのオファー
         </span>
         <span
-          className={diff >= 0 ? 'metric-highlight' : undefined}
-          style={{
-            fontFamily: 'var(--font-display)',
-            fontWeight: 700,
-            color: diff >= 0 ? undefined : 'var(--color-danger)',
-          }}
+          className={`trade-offer__diff${diff >= 0 ? ' metric-highlight' : ' trade-offer__diff--loss'}`}
         >
           OVR {diff >= 0 ? '+' : ''}
           {diff}
         </span>
       </div>
-      <div
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 8, marginBottom: 10 }}
-      >
+      <div className="trade-offer__sides">
         <TradeSidePanel label="あなたが放出" players={offer.receive} tone="give" />
         <TradeSidePanel label="あなたが獲得" players={offer.give} tone="receive" />
       </div>
-      {offer.cash > 0 && (
-        <div style={{ color: 'var(--color-text-muted)', fontSize: 12, marginBottom: 10 }}>
-          金銭 {offer.cash}万円を追加で獲得
-        </div>
-      )}
+      {offer.cash > 0 && <div className="trade-offer__cash">金銭 {offer.cash}万円を追加で獲得</div>}
       <Button
         onClick={() => onAccept(offer)}
         color={TINFO[playerTeam].c}
@@ -128,31 +90,20 @@ export function TradeScreen({
   onSkip(): void;
 }) {
   return (
-    <div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          marginBottom: 14,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <SectionTitle>トレードの申し出</SectionTitle>
-          <div style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
-            届いているオファーをまとめて比較できます。承諾するとその場でトレードが成立します。
-          </div>
-        </div>
-        <Button
-          onClick={onSkip}
-          color="var(--color-surface-muted)"
-          ariaLabel="トレードを見送ってドラフトへ進む"
-        >
-          見送ってドラフトへ
-        </Button>
-      </div>
+    <div className="stack">
+      <PageIntro
+        title="トレードの申し出"
+        lead="届いているオファーをまとめて比較できます。承諾するとその場でトレードが成立します。"
+        actions={
+          <Button
+            onClick={onSkip}
+            color="var(--color-surface-muted)"
+            ariaLabel="トレードを見送ってドラフトへ進む"
+          >
+            見送ってドラフトへ
+          </Button>
+        }
+      />
 
       {!offers.length ? (
         <Card>

@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../../data';
 import { ops, popularityLabel, popularityOf, qualifiesForRate } from '../../../engine';
 import type { Player, PlayerStats, TeamKey, Teams } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
-import { Card, EmptyState, SectionTitle, SegmentedControl, teamTextColor } from '../../ui';
+import {
+  Card,
+  EmptyState,
+  PageIntro,
+  SectionTitle,
+  SegmentedControl,
+  teamTextColor,
+} from '../../ui';
+import { ownTeamRowProps } from '../../tableRows';
 import { HistoricalRankings } from './HistoricalRankings';
 
 type League = 'central' | 'pacific';
@@ -183,100 +191,115 @@ function RankingCard({
     .slice(0, 3);
 
   return (
-    <Card ariaLabel={`${definition.label}ランキング`}>
+    <Card ariaLabel={`${definition.label}ランキング`} className="ranking-card">
       <SectionTitle>{definition.label}</SectionTitle>
       {!top10.length ? (
-        <EmptyState>対象となる成績がありません。</EmptyState>
+        <EmptyState>
+          {definition.rate ? '規定に達した選手がまだいません。' : '記録した選手がまだいません。'}
+        </EmptyState>
       ) : (
-        <div className="table-scroll">
-          <table className="data-table" aria-label={`${definition.label}上位10選手`}>
-            <thead>
-              <tr>
-                <th scope="col">順</th>
-                <th scope="col" style={{ textAlign: 'left' }}>
-                  選手
-                </th>
-                <th scope="col">球団</th>
-                <th scope="col">記録</th>
-              </tr>
-            </thead>
-            <tbody>
-              {top10.map((entry, index) => (
-                <tr
-                  key={entry.player.id}
-                  style={{
-                    background:
-                      entry.teamKey === playerTeam ? 'var(--color-accent-soft)' : 'transparent',
-                  }}
-                >
-                  <td style={{ textAlign: 'center', fontWeight: 900 }}>{index + 1}</td>
-                  <th scope="row" style={{ textAlign: 'left' }}>
-                    <button
-                      className="roster-player-button"
-                      type="button"
-                      aria-label={`${entry.player.name}の詳細を表示`}
-                      onClick={() => onSelect(entry.player)}
-                    >
-                      {entry.player.name}
-                    </button>
-                  </th>
-                  <td style={{ textAlign: 'center', color: teamTextColor(TINFO[entry.teamKey].c) }}>
-                    {TINFO[entry.teamKey].ab}
-                  </td>
-                  <td
-                    className={index === 0 ? 'rank-leader-value' : undefined}
-                    style={{ textAlign: 'center', fontWeight: 900 }}
-                  >
-                    {definition.format(entry.value)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div
-        style={{
-          marginTop: 12,
-          paddingTop: 10,
-          borderTop: '1px solid var(--color-border)',
-        }}
-      >
-        <div style={{ color: 'var(--color-text-faint)', fontSize: 11, marginBottom: 6 }}>
-          自球団内順位
-        </div>
-        {!ownTeamEntries.length ? (
-          <div style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>対象選手なし</div>
-        ) : (
-          <div style={{ display: 'grid', gap: 5 }}>
-            {ownTeamEntries.map(({ entry, leagueRank }, teamIndex) => (
-              <div
+        <table
+          className="data-table ranking-card__table"
+          aria-label={`${definition.label}上位10選手`}
+        >
+          <thead>
+            <tr>
+              <th scope="col">順</th>
+              <th scope="col" className="ranking-card__name-head">
+                選手
+              </th>
+              <th scope="col">記録</th>
+            </tr>
+          </thead>
+          <tbody>
+            {top10.map((entry, index) => (
+              <tr
                 key={entry.player.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  color: 'var(--color-text-muted)',
-                  fontSize: 12,
-                }}
+                {...ownTeamRowProps(entry.teamKey === playerTeam, TINFO[playerTeam].c)}
               >
-                <button
-                  type="button"
-                  className="roster-player-button"
-                  aria-label={`${entry.player.name}の詳細を表示`}
-                  onClick={() => onSelect(entry.player)}
-                >
-                  {teamIndex + 1}位 {entry.player.name}
-                </button>
-                <span>
-                  リーグ{leagueRank}位 / {definition.format(entry.value)}
-                </span>
-              </div>
+                <td className="ranking-card__rank">{index + 1}</td>
+                <th scope="row" className="ranking-card__player">
+                  <button
+                    className="roster-player-button"
+                    type="button"
+                    aria-label={`${entry.player.name}の詳細を表示`}
+                    onClick={() => onSelect(entry.player)}
+                  >
+                    {entry.player.name}
+                  </button>
+                  <span
+                    className="ranking-card__team"
+                    style={{ color: teamTextColor(TINFO[entry.teamKey].c) }}
+                  >
+                    {TINFO[entry.teamKey].ab}
+                  </span>
+                </th>
+                <td className={`ranking-card__value${index === 0 ? ' rank-leader-value' : ''}`}>
+                  {definition.format(entry.value)}
+                </td>
+              </tr>
             ))}
-          </div>
+          </tbody>
+        </table>
+      )}
+      <div className="ranking-card__own">
+        <div className="ranking-card__own-title">自球団内順位</div>
+        {!ownTeamEntries.length ? (
+          <div className="ranking-card__own-row">対象選手なし</div>
+        ) : (
+          ownTeamEntries.map(({ entry, leagueRank }, teamIndex) => (
+            <div key={entry.player.id} className="ranking-card__own-row">
+              <button
+                type="button"
+                className="roster-player-button"
+                aria-label={`${entry.player.name}の詳細を表示`}
+                onClick={() => onSelect(entry.player)}
+              >
+                {teamIndex + 1}位 {entry.player.name}
+              </button>
+              <span>
+                リーグ{leagueRank}位 / {definition.format(entry.value)}
+              </span>
+            </div>
+          ))
         )}
       </div>
     </Card>
+  );
+}
+
+function RankingSection({
+  title,
+  lead,
+  leagueLabel,
+  definitions,
+  actions,
+  ...cardProps
+}: {
+  title: string;
+  lead: string;
+  leagueLabel: string;
+  definitions: RankingDefinition[];
+  actions?: ReactNode;
+} & Omit<Parameters<typeof RankingCard>[0], 'definition'>) {
+  return (
+    <section aria-label={`${leagueLabel} ${title}`} className="ranking-section">
+      <PageIntro
+        title={
+          <>
+            {title}
+            <span className="ranking-section__league">{leagueLabel}</span>
+          </>
+        }
+        lead={lead}
+        actions={actions}
+      />
+      <div className="ranking-grid">
+        {definitions.map((definition) => (
+          <RankingCard key={definition.id} definition={definition} {...cardProps} />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -298,79 +321,56 @@ export function RankingTab() {
       game.standings[teamKey].g,
     ]),
   ) as Record<TeamKey, number>;
+  const seasonStarted = Object.values(gamesByTeam).some((games) => games > 0);
+  const leagueControl = (
+    <SegmentedControl<League>
+      ariaLabel="ランキングを表示するリーグ"
+      value={activeLeague}
+      onChange={setLeague}
+      options={[
+        { id: 'central', label: 'セ・リーグ', ariaLabel: 'セ・リーグのランキングを表示' },
+        { id: 'pacific', label: 'パ・リーグ', ariaLabel: 'パ・リーグのランキングを表示' },
+      ]}
+    />
+  );
+  const cardProps = {
+    players,
+    playerTeam,
+    gamesByTeam,
+    statsByPlayer: game.leagueAccumulated,
+    onSelect: game.selectPlayer,
+  };
 
   return (
-    <div style={{ display: 'grid', gap: 18 }}>
-      <Card ariaLabel="ランキングの対象リーグ">
-        <SectionTitle>リーグ</SectionTitle>
-        <SegmentedControl<League>
-          ariaLabel="ランキングを表示するリーグ"
-          value={activeLeague}
-          onChange={setLeague}
-          options={[
-            { id: 'central', label: 'セ・リーグ', ariaLabel: 'セ・リーグのランキングを表示' },
-            { id: 'pacific', label: 'パ・リーグ', ariaLabel: 'パ・リーグのランキングを表示' },
-          ]}
-        />
-      </Card>
-
-      <section aria-label={`${LEAGUE_LABEL[activeLeague]} 打者タイトルランキング`}>
-        <SectionTitle>
-          Batter Rankings
-          <span
-            style={{
-              marginLeft: 8,
-              color: 'var(--color-text-faint)',
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            {LEAGUE_LABEL[activeLeague]}
-          </span>
-        </SectionTitle>
-        <div className="fill-grid">
-          {BATTER_RANKINGS.map((definition) => (
-            <RankingCard
-              key={definition.id}
-              definition={definition}
-              players={players}
-              playerTeam={playerTeam}
-              gamesByTeam={gamesByTeam}
-              statsByPlayer={game.leagueAccumulated}
-              onSelect={game.selectPlayer}
-            />
-          ))}
-        </div>
-      </section>
-
-      <section aria-label={`${LEAGUE_LABEL[activeLeague]} 投手タイトルランキング`}>
-        <SectionTitle>
-          Pitcher Rankings
-          <span
-            style={{
-              marginLeft: 8,
-              color: 'var(--color-text-faint)',
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            {LEAGUE_LABEL[activeLeague]}
-          </span>
-        </SectionTitle>
-        <div className="fill-grid">
-          {PITCHER_RANKINGS.map((definition) => (
-            <RankingCard
-              key={definition.id}
-              definition={definition}
-              players={players}
-              playerTeam={playerTeam}
-              gamesByTeam={gamesByTeam}
-              statsByPlayer={game.leagueAccumulated}
-              onSelect={game.selectPlayer}
-            />
-          ))}
-        </div>
-      </section>
+    <div className="ranking-tab">
+      {seasonStarted ? (
+        <>
+          <RankingSection
+            title="打者タイトル争い"
+            lead="打率とOPSは規定打席に達した選手が対象です。"
+            leagueLabel={LEAGUE_LABEL[activeLeague]}
+            definitions={BATTER_RANKINGS}
+            actions={leagueControl}
+            {...cardProps}
+          />
+          <RankingSection
+            title="投手タイトル争い"
+            lead="防御率は規定投球回に達した投手が対象です。"
+            leagueLabel={LEAGUE_LABEL[activeLeague]}
+            definitions={PITCHER_RANKINGS}
+            {...cardProps}
+          />
+        </>
+      ) : (
+        <>
+          <PageIntro title="タイトル争い" actions={leagueControl} />
+          <Card>
+            <EmptyState>
+              開幕前です。試合が始まると、タイトル争いのランキングがここに表示されます。
+            </EmptyState>
+          </Card>
+        </>
+      )}
 
       <PopularityRanking
         players={players}

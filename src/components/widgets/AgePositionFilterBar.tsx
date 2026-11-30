@@ -1,23 +1,5 @@
-import type { CSSProperties } from 'react';
-
 import { FIELD_POSITIONS } from '../../data';
 import type { AgeFilter, PositionFilter } from './playerFilters';
-
-const selectStyle: CSSProperties = {
-  minHeight: 38,
-  padding: '7px 10px',
-  border: '1px solid var(--color-border)',
-  borderRadius: 8,
-  color: 'var(--color-text)',
-  background: 'var(--color-bg-soft)',
-};
-
-const labelStyle: CSSProperties = {
-  display: 'grid',
-  gap: 4,
-  color: 'var(--color-text-muted)',
-  fontSize: 11,
-};
 
 /** Age-band (and, for batters, eligible-position) filter controls shared by every
  * player-picking list in the lineup/rotation editors - same convention as the Roster
@@ -41,17 +23,15 @@ export function AgePositionFilterBar({
 }) {
   const showPosition = positionFilter !== undefined && Boolean(onPositionFilterChange);
   return (
-    <div
-      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 10, marginBottom: 10 }}
-    >
+    <div className="filter-bar">
       {showPosition && (
-        <label style={labelStyle}>
+        <label className="ui-field">
           可能ポジション
           <select
             aria-label={`${ariaLabelPrefix}を可能ポジションで絞り込む`}
             value={positionFilter}
             onChange={(event) => onPositionFilterChange?.(event.target.value as PositionFilter)}
-            style={selectStyle}
+            className="ui-select"
           >
             <option value="all">すべて</option>
             {FIELD_POSITIONS.map((position) => (
@@ -62,13 +42,13 @@ export function AgePositionFilterBar({
           </select>
         </label>
       )}
-      <label style={labelStyle}>
+      <label className="ui-field">
         年齢帯
         <select
           aria-label={`${ariaLabelPrefix}を年齢帯で絞り込む`}
           value={ageFilter}
           onChange={(event) => onAgeFilterChange(event.target.value as AgeFilter)}
-          style={selectStyle}
+          className="ui-select"
         >
           <option value="all">すべて</option>
           <option value="under24">24歳以下</option>
@@ -76,7 +56,7 @@ export function AgePositionFilterBar({
           <option value="over30">30歳以上</option>
         </select>
       </label>
-      <span style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>
+      <span className="filter-bar__count">
         {matchCount} / {totalCount}名
       </span>
     </div>

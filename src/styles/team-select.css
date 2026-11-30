@@ -33,6 +33,18 @@
   margin-bottom: var(--space-5);
 }
 
+/* Dark theme: the header text sits on the stadium photo, right under the floodlights.
+   A darker top on the backdrop and a soft shadow keep it readable over the bright spots. */
+:root:not([data-theme='light']) .page-shell:has(.team-select__header) {
+  background-image:
+    linear-gradient(180deg, rgb(7 12 9 / 70%) 0%, rgb(7 12 9 / 55%) 180px, var(--color-bg) 100%),
+    url('../assets/stadium-night.webp');
+}
+
+:root:not([data-theme='light']) .team-select__header :is(h1, p) {
+  text-shadow: 0 1px 8px rgb(0 0 0 / 85%);
+}
+
 .team-select__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

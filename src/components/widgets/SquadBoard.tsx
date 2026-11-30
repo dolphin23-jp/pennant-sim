@@ -25,33 +25,21 @@ function SquadRow({
   const active = player.activeRoster !== false;
   const blocked = !active && promotionBlocked;
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0,1fr) auto',
-        alignItems: 'center',
-        gap: 8,
-        padding: '7px 9px',
-        border: '1px solid var(--color-border)',
-        borderRadius: 8,
-        background: 'var(--color-surface-raised)',
-      }}
-    >
-      <div style={{ minWidth: 0 }}>
+    <div className="squad-row">
+      <div className="squad-row__main">
         <button
           type="button"
-          className="roster-player-button"
+          className="roster-player-button squad-row__name"
           aria-label={`${player.name}の詳細を表示`}
           onClick={() => onSelectPlayer(player)}
-          style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
         >
           {player.name}
         </button>
-        <div style={{ marginTop: 2, color: 'var(--color-text-muted)', fontSize: 10 }}>
+        <div className="squad-row__sub">
           {player.isP ? player.role : (player._assignedPos ?? player.pos)} / OVR{' '}
           {playerOverall(player)}
         </div>
-        <div style={{ marginTop: 2 }}>
+        <div className="squad-row__badges">
           <PlayerStatusBadges player={player} compact />
         </div>
       </div>
@@ -66,19 +54,7 @@ function SquadRow({
         }
         disabled={blocked}
         onClick={() => onToggleActive(player)}
-        style={{
-          minHeight: 30,
-          padding: '5px 8px',
-          border: '1px solid var(--color-border-strong)',
-          borderRadius: 7,
-          color: active ? 'var(--color-warning)' : 'var(--color-accent)',
-          background: 'var(--color-surface)',
-          fontSize: 10,
-          fontWeight: 900,
-          cursor: blocked ? 'not-allowed' : 'pointer',
-          opacity: blocked ? 0.5 : 1,
-          whiteSpace: 'nowrap',
-        }}
+        className={`squad-row__toggle${active ? ' squad-row__toggle--demote' : ''}`}
       >
         {active ? '二軍へ' : '一軍へ'}
       </button>
@@ -103,38 +79,14 @@ function SquadColumn({
 }) {
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          marginBottom: 6,
-        }}
-      >
-        <span
-          style={{
-            color: 'var(--color-text-faint)',
-            fontFamily: 'var(--font-display)',
-            fontSize: 11,
-            fontWeight: 700,
-            letterSpacing: '0.06em',
-            textTransform: 'uppercase',
-          }}
-        >
-          {title}
-        </span>
-        <span style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>{players.length}名</span>
+      <div className="squad-column__head">
+        <span className="squad-column__title">{title}</span>
+        <span className="squad-column__count">{players.length}名</span>
       </div>
       {!players.length ? (
         <EmptyState>{emptyText}</EmptyState>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,220px),1fr))',
-            gap: 6,
-          }}
-        >
+        <div className="squad-column__grid">
           {players.map((player) => (
             <SquadRow
               key={player.id}
@@ -180,9 +132,9 @@ export function SquadBoard({
   const activeTotal = grouped.pitchers.active.length + grouped.fielders.active.length;
   const full = activeTotal >= ACTIVE_ROSTER_BALANCE.limit;
   return (
-    <Card ariaLabel="一軍・二軍の登録状況" style={{ marginBottom: 12 }}>
+    <Card ariaLabel="一軍・二軍の登録状況" className="squad-board">
       <SectionTitle>一軍・二軍の登録</SectionTitle>
-      <div style={{ color: 'var(--color-text-muted)', fontSize: 12, marginBottom: 12 }}>
+      <div className="squad-board__lead">
         選手のボタンで一軍・二軍を切り替えます。一軍登録は{ACTIVE_ROSTER_BALANCE.limit}
         人までです。開幕時とおまかせ進行中は、投手{ACTIVE_ROSTER_BALANCE.pitchers}
         人・野手{ACTIVE_ROSTER_BALANCE.limit - ACTIVE_ROSTER_BALANCE.pitchers}
@@ -190,47 +142,27 @@ export function SquadBoard({
       </div>
       <div
         aria-live="polite"
-        style={{
-          fontSize: 13,
-          fontWeight: 800,
-          marginBottom: 10,
-          color: full ? 'var(--color-warning)' : undefined,
-        }}
+        className={`squad-board__count${full ? ' squad-board__count--full' : ''}`}
       >
         一軍登録 {activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}人（投手
         {grouped.pitchers.active.length}・野手{grouped.fielders.active.length}）
       </div>
       {onAutoAssign && (
-        <div style={{ marginBottom: 12 }}>
+        <div className="squad-board__auto">
           <Button onClick={onAutoAssign} ariaLabel="AIの判断で一軍登録を組み直す">
             AIで一軍を登録
           </Button>
-          <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--color-text-faint)' }}>
+          <span className="squad-board__auto-note">
             故障者を外し、先発6・抑え2を含む投手
             {ACTIVE_ROSTER_BALANCE.pitchers}人と野手
             {ACTIVE_ROSTER_BALANCE.limit - ACTIVE_ROSTER_BALANCE.pitchers}人を選びます。
           </span>
         </div>
       )}
-      <div style={{ display: 'grid', gap: 16 }}>
+      <div className="squad-board__groups">
         <div>
-          <div
-            style={{
-              color: 'var(--color-text-faint)',
-              fontSize: 11,
-              marginBottom: 8,
-              fontWeight: 700,
-            }}
-          >
-            野手
-          </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))',
-              gap: 14,
-            }}
-          >
+          <div className="squad-board__group-title">野手</div>
+          <div className="squad-board__columns">
             <SquadColumn
               title="一軍"
               players={grouped.fielders.active}
@@ -249,23 +181,8 @@ export function SquadBoard({
           </div>
         </div>
         <div>
-          <div
-            style={{
-              color: 'var(--color-text-faint)',
-              fontSize: 11,
-              marginBottom: 8,
-              fontWeight: 700,
-            }}
-          >
-            投手
-          </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))',
-              gap: 14,
-            }}
-          >
+          <div className="squad-board__group-title">投手</div>
+          <div className="squad-board__columns">
             <SquadColumn
               title="一軍"
               players={grouped.pitchers.active}

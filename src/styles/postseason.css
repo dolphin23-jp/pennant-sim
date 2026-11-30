@@ -42,6 +42,11 @@
   gap: var(--space-3);
 }
 
+/* One card for the titles, one inner panel per league. */
+.postseason-titles .card {
+  background-color: var(--color-surface-raised);
+}
+
 .postseason-titles__list {
   display: grid;
   gap: 6px;

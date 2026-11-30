@@ -22,6 +22,7 @@ import { useGameState } from '../../state/gameState';
 import { useBusyAction } from '../useBusyAction';
 import { AutoAdvancePanel } from '../widgets/AutoAdvancePanel';
 import { GameDetailModal } from '../widgets/GameDetailModal';
+import { HeaderMenu } from '../widgets/HeaderMenu';
 import { TitleIcon } from '../icons';
 import {
   BackToTitleButton,
@@ -53,7 +54,7 @@ function SeasonTitlesPanel({
   onSelect(player: Player): void;
 }) {
   return (
-    <section aria-label="レギュラーシーズン個人タイトル">
+    <section aria-label="レギュラーシーズン個人タイトル" className="card postseason-titles">
       <SectionTitle>今季のタイトル</SectionTitle>
       <div className="postseason-titles__grid">
         {(['central', 'pacific'] as const).map((league) => (
@@ -355,8 +356,10 @@ export function PostseasonScreen() {
                 オフシーズンへ
               </Button>
             )}
-            <NewGameButton onStartNewGame={game.startNewGame} />
-            <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+            <HeaderMenu>
+              <NewGameButton onStartNewGame={game.startNewGame} />
+              <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+            </HeaderMenu>
           </div>
         </header>
 

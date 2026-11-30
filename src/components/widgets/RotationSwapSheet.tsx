@@ -105,21 +105,23 @@ export function RotationSwapSheet({
                       color: 'var(--color-accent)',
                       background: 'var(--color-surface-muted)',
                       fontFamily: 'var(--font-display)',
-                      fontSize: 16,
+                      fontSize: 'var(--text-lg)',
                     }}
                   >
                     {index + 1}
                   </strong>
                   <span style={{ minWidth: 0 }}>
                     <strong style={{ display: 'block' }}>{pitcher.name}</strong>
-                    <span style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
+                    <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-xs)' }}>
                       OVR {calcOVR(pitcher)} / スタミナ {Math.round(pitcher.p.stam)}
                     </span>
                     <span style={{ display: 'block', marginTop: 3 }}>
                       <PlayerStatusBadges player={pitcher} compact />
                     </span>
                   </span>
-                  <span style={{ color: 'var(--color-text-faint)', fontSize: 11 }}>入替</span>
+                  <span style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
+                    入替
+                  </span>
                 </button>
               ))}
             </div>

@@ -28,10 +28,11 @@ function noticePlayer(notice: Notice, teams: Teams): Player | null {
   return null;
 }
 
-function toneColor(notice: Notice): string {
-  if (notice.tone === 'good') return 'var(--color-success)';
-  if (notice.tone === 'warn') return 'var(--color-warning)';
-  return 'var(--color-accent)';
+/** Picks the card's accent (dashboard.css .notice-card--good|warn|info). */
+function toneOf(notice: Notice): 'good' | 'warn' | 'info' {
+  if (notice.tone === 'good') return 'good';
+  if (notice.tone === 'warn') return 'warn';
+  return 'info';
 }
 
 function kindLabel(notice: Notice): string {
@@ -65,19 +66,10 @@ export function NoticeCenter({
 
   return (
     <Card ariaLabel="チーム通知センター">
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          marginBottom: 10,
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className="notice-center__header">
         <div>
           <SectionTitle>チームのお知らせ</SectionTitle>
-          <div style={{ color: 'var(--color-text-muted)', fontSize: 11 }}>
+          <div className="notice-center__lead">
             覚醒やオフシーズンの大きな能力変動を記録します。
           </div>
         </div>
@@ -103,49 +95,17 @@ export function NoticeCenter({
           role="log"
           aria-live="polite"
           aria-label="新着チーム情報"
-          style={{ display: 'grid', gap: 8 }}
+          className="notice-center__list"
         >
           {visibleNotices.slice(0, 20).map((notice) => {
             const player = noticePlayer(notice, teams);
-            const color = toneColor(notice);
             const KindIcon = KIND_ICONS[notice.kind ?? 'system'];
             return (
-              <article
-                key={notice.id}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(0,1fr) auto',
-                  gap: 10,
-                  padding: '10px 11px',
-                  border: '1px solid var(--color-border)',
-                  borderLeft: `4px solid ${color}`,
-                  borderRadius: 10,
-                  background: `color-mix(in srgb, ${color} 7%, var(--color-surface-raised))`,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 7,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 3,
-                        padding: '2px 6px',
-                        borderRadius: 999,
-                        color,
-                        background: `color-mix(in srgb, ${color} 14%, transparent)`,
-                        fontSize: 9,
-                        fontWeight: 900,
-                      }}
-                    >
-                      <KindIcon size={10} />
+              <article key={notice.id} className={`notice-card notice-card--${toneOf(notice)}`}>
+                <div className="notice-card__main">
+                  <div className="notice-card__head">
+                    <span className="notice-card__kind">
+                      <KindIcon size={11} />
                       {kindLabel(notice)}
                     </span>
                     {player ? (
@@ -160,56 +120,26 @@ export function NoticeCenter({
                     ) : (
                       <strong>{notice.title}</strong>
                     )}
-                    {notice.date && (
-                      <span style={{ color: 'var(--color-text-faint)', fontSize: 10 }}>
-                        {notice.date}
-                      </span>
-                    )}
+                    {notice.date && <span className="notice-card__date">{notice.date}</span>}
                   </div>
-                  <div
-                    style={{
-                      marginTop: 5,
-                      color: 'var(--color-text-muted)',
-                      fontSize: 11,
-                      lineHeight: 1.6,
-                    }}
-                  >
-                    {notice.body}
-                  </div>
+                  <div className="notice-card__body">{notice.body}</div>
                 </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
-                    gap: 6,
-                  }}
-                >
+                <div className="notice-card__actions">
                   {notice.gameId && onSelectGame && (
                     <button
                       type="button"
-                      className="roster-player-button"
+                      className="roster-player-button notice-card__game"
                       aria-label={`${notice.title}の試合詳細を表示`}
                       onClick={() => onSelectGame(notice.gameId!)}
-                      style={{ fontSize: 11, whiteSpace: 'nowrap' }}
                     >
                       試合を見る
                     </button>
                   )}
                   <button
                     type="button"
+                    className="notice-card__dismiss"
                     aria-label={`${notice.title}の通知を削除`}
                     onClick={() => onDismiss(notice.id)}
-                    style={{
-                      alignSelf: 'flex-end',
-                      minWidth: 32,
-                      minHeight: 32,
-                      border: '1px solid var(--color-border)',
-                      borderRadius: 8,
-                      color: 'var(--color-text-faint)',
-                      background: 'var(--color-surface)',
-                      cursor: 'pointer',
-                    }}
                   >
                     ×
                   </button>

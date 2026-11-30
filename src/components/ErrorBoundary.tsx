@@ -37,14 +37,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       <PageShell ariaLabel="エラーが発生しました">
         <div style={{ minHeight: 'calc(100vh - 40px)', display: 'grid', placeItems: 'center' }}>
           <Card ariaLabel="エラー詳細" style={{ width: 'min(560px,100%)', padding: 34 }}>
-            <h1 style={{ fontSize: 22, margin: '0 0 12px' }}>予期しないエラーが発生しました</h1>
+            <h1 style={{ fontSize: 'var(--text-2xl)', margin: '0 0 12px' }}>
+              予期しないエラーが発生しました
+            </h1>
             <p style={{ color: 'var(--color-text-muted)', lineHeight: 1.8, margin: '0 0 20px' }}>
               画面の表示中に問題が発生しました。セーブデータ自体は保存済みの内容のまま残っています。再読み込みすると復帰できる場合があります。
             </p>
             <p
               style={{
                 fontFamily: 'monospace',
-                fontSize: 12,
+                fontSize: 'var(--text-sm)',
                 color: 'var(--color-text-muted)',
                 wordBreak: 'break-word',
                 margin: '0 0 20px',

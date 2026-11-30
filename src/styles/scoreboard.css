@@ -190,9 +190,10 @@
     height: 32px;
   }
 
+  /* Compact padding, but the touch height stays 40px. */
   .season-board__actions .ui-button,
   .season-menu summary {
-    min-height: 36px;
+    min-height: 40px;
     padding: 6px 10px;
   }
 }

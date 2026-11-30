@@ -25,7 +25,9 @@ export function RotationCandidatesList({
   return (
     <Card ariaLabel="ローテーション候補の先発投手">
       <SectionTitle>先発候補</SectionTitle>
-      <div style={{ color: 'var(--color-text-muted)', fontSize: 12, marginBottom: 10 }}>
+      <div
+        style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 10 }}
+      >
         ローテーション外の先発投手です。「昇格」でローテーションの枠と入れ替えます。
       </div>
       {pitchers.length > 0 && (
@@ -76,7 +78,13 @@ export function RotationCandidatesList({
                   >
                     {pitcher.name}
                   </button>
-                  <div style={{ marginTop: 3, color: 'var(--color-text-muted)', fontSize: 10 }}>
+                  <div
+                    style={{
+                      marginTop: 3,
+                      color: 'var(--color-text-muted)',
+                      fontSize: 'var(--text-2xs)',
+                    }}
+                  >
                     OVR {calcOVR(pitcher)} / スタミナ {Math.round(pitcher.p.stam)}
                   </div>
                   <div style={{ marginTop: 3 }}>
@@ -95,7 +103,7 @@ export function RotationCandidatesList({
                     borderRadius: 8,
                     color: injured ? 'var(--color-text-faint)' : 'var(--color-accent)',
                     background: 'var(--color-surface)',
-                    fontSize: 11,
+                    fontSize: 'var(--text-xs)',
                     fontWeight: 900,
                     cursor: injured ? 'not-allowed' : 'pointer',
                   }}

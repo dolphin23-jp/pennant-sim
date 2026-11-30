@@ -239,7 +239,7 @@ export function FieldDiagram({
             borderRadius: 8,
             color: 'var(--color-accent)',
             background: 'var(--color-accent-soft)',
-            fontSize: 12,
+            fontSize: 'var(--text-sm)',
             fontWeight: 700,
           }}
         >

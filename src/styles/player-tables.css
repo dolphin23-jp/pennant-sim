@@ -44,7 +44,7 @@
 .ability-radar figcaption {
   margin-top: -8px;
   color: var(--color-text-faint);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
 }
 
 .ability-radar__legend {
@@ -118,7 +118,7 @@
 .aptitude-field-map figcaption {
   margin-top: -8px;
   color: var(--color-text-faint);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
 }
 
 .mobile-table-sort,
@@ -126,10 +126,24 @@
   display: none;
 }
 
-.gold-player-cell,
 .player-summary-card--gold {
   border-left: 3px solid var(--color-gold) !important;
   background: color-mix(in srgb, var(--color-gold) 7%, transparent);
+}
+
+/* Tables mark a gold-special player with a star after the name, not a tinted cell. */
+.gold-star {
+  margin-left: 3px;
+  color: var(--color-gold);
+  font-size: var(--text-xs);
+}
+
+/* Name cell of a dense stats table: name, star and status icons on one line. */
+.stats-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .player-summary-card {
@@ -153,7 +167,7 @@
 .player-summary-card__meta {
   margin-top: 4px;
   color: var(--color-text-muted);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .player-summary-card__metrics {
@@ -176,7 +190,7 @@
 .player-summary-card__detail dt {
   display: block;
   color: var(--color-text-faint);
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
 }
 
 .player-summary-card__metric strong {
@@ -221,10 +235,10 @@
   flex: 1 1 auto;
   gap: 4px;
   color: var(--color-text-muted);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
 }
 
-.mobile-table-sort select,
+/* The sort select uses the shared .ui-select look (styles.css). */
 .mobile-table-sort button {
   min-height: 40px;
   padding: 7px 10px;
@@ -309,4 +323,174 @@
     white-space: normal;
     word-break: keep-all;
   }
+}
+
+/* RankingTab: title races, five cards in a row on wide screens. */
+.ranking-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.ranking-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.ranking-section__league {
+  margin-left: 4px;
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+  letter-spacing: 0.04em;
+}
+
+.ranking-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-3);
+}
+
+@media (min-width: 1200px) {
+  .ranking-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ranking-card {
+    padding: 12px;
+  }
+}
+
+.ranking-card__table th,
+.ranking-card__table td {
+  padding: 6px 5px;
+}
+
+.ranking-card__name-head,
+.ranking-card__player {
+  text-align: left;
+}
+
+.ranking-card__rank {
+  width: 2em;
+  font-weight: 900;
+  text-align: center;
+}
+
+.ranking-card__player .roster-player-button {
+  text-align: left;
+}
+
+/* The club sits under the name instead of in its own column, so five cards fit a row. */
+.ranking-card__team {
+  display: block;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.ranking-card__value {
+  font-weight: 900;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ranking-card__own {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.ranking-card__own-title {
+  margin-bottom: 4px;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.ranking-card__own-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 2px 0;
+}
+
+/* SortableStatsTable */
+.stats-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.stats-controls__check {
+  color: var(--color-text-muted);
+}
+
+.stats-controls__note {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.sortable-stats th,
+.sortable-stats td {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sortable-stats .sortable-stats__left {
+  text-align: left;
+}
+
+.sort-button {
+  padding: 0;
+  border: 0;
+  color: var(--color-text-faint);
+  background: transparent;
+  font-weight: 900;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort-button--active {
+  color: var(--color-accent);
+}
+
+/* HistoricalRankings (ランキング → 歴代記録) */
+.historical-rankings__note {
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+}
+
+.historical-rankings td {
+  text-align: center;
+}
+
+.historical-rankings .historical-rankings__left {
+  text-align: left;
+}
+
+.historical-rankings__rank,
+.historical-rankings__value {
+  font-weight: 900;
+}
+
+.historical-rankings__seasons {
+  margin-left: 6px;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.ranking-card__table thead th {
+  white-space: nowrap;
+}
+
+/* Long names break at the space between family and given name, not mid-word. */
+.ranking-card__player {
+  word-break: keep-all;
 }

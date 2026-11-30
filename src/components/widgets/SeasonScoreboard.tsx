@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import { deriveTeamForm, leagueRace, magicLit } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
+import { HeaderMenu } from './HeaderMenu';
 
 /**
  * The season screen's header as a ballpark scoreboard: the club and season on the left,
@@ -15,29 +16,6 @@ export function SeasonScoreboard() {
   const game = useGameState();
   const [saveStatus, setSaveStatus] = useState('');
   const openSettings = useOpenSettings();
-  const menuRef = useRef<HTMLDetailsElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  // The native <details> menu stays open until toggled again; close it on a pick, on a
-  // press outside it and on Escape, like any other dropdown.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = () => menuRef.current?.removeAttribute('open');
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) close();
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      close();
-      menuRef.current?.querySelector('summary')?.focus();
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [menuOpen]);
 
   if (!game.teams || !game.playerTeam) return null;
   const team = TINFO[game.playerTeam];
@@ -113,28 +91,13 @@ export function SeasonScoreboard() {
         >
           保存
         </Button>
-        <details
-          className="season-menu"
-          ref={menuRef}
-          onToggle={(event) => setMenuOpen(event.currentTarget.open)}
-        >
-          <summary aria-label="その他のメニュー">メニュー</summary>
-          {/* Any pick closes the menu first (capture phase), before its dialog opens. */}
-          <div
-            className="season-menu__panel"
-            onClickCapture={() => menuRef.current?.removeAttribute('open')}
-          >
-            <Button
-              onClick={openSettings}
-              color="var(--color-surface-muted)"
-              ariaLabel="設定を開く"
-            >
-              設定
-            </Button>
-            <NewGameButton onStartNewGame={game.startNewGame} />
-            <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
-          </div>
-        </details>
+        <HeaderMenu>
+          <Button onClick={openSettings} color="var(--color-surface-muted)" ariaLabel="設定を開く">
+            設定
+          </Button>
+          <NewGameButton onStartNewGame={game.startNewGame} />
+          <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+        </HeaderMenu>
       </div>
     </header>
   );
