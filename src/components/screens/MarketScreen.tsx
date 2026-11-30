@@ -93,11 +93,7 @@ export function MarketScreen({
           <div
             role="listbox"
             aria-label={`${title}の候補選手`}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))',
-              gap: 8,
-            }}
+            className="fill-grid fill-grid--compact"
           >
             {players.map((player) => {
               const overall = player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);

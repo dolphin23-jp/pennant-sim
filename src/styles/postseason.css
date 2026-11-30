@@ -32,12 +32,13 @@
 
 .postseason-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
 .postseason-titles__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: var(--space-3);
 }
 
@@ -177,6 +178,33 @@
   grid-template-columns: minmax(0, 1fr) 30px minmax(200px, 320px);
   gap: var(--space-2);
   align-items: center;
+}
+
+/* Phones: each bracket row stacks CS 1st above CS Final, with the arrow turned to point
+   down, so CS 1st → CS Final → 日本シリーズ reads from top to bottom. */
+@media (max-width: 640px) {
+  .postseason-bracket__row,
+  .postseason-bracket__final {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .postseason-bracket__arrow {
+    justify-self: center;
+    width: 24px;
+    height: 24px;
+    transform: rotate(90deg);
+    pointer-events: none;
+  }
+
+  .postseason-bracket__final > :first-child:empty {
+    display: none;
+  }
+
+  .postseason-series__game {
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
 }
 
 .postseason-champion-wrap {

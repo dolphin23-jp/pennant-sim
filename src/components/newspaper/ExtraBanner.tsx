@@ -55,7 +55,7 @@ export function ExtraBanner() {
   if (!article || seen.has(`${game.worldId}:${article.id}`)) return null;
   const key = `${game.worldId}:${article.id}`;
   return (
-    <div style={{ display: 'flex', gap: 4 }}>
+    <div className="extra-banner-row">
       <button
         type="button"
         className="extra-banner"

@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, type CSSProperties } from 'react';
 
 import {
   aptitudeFor,
@@ -91,127 +91,71 @@ function SlotButton({
       : selected
         ? 'var(--color-accent-soft)'
         : 'var(--color-surface-raised)';
+  const slotClass = [
+    'field-slot',
+    dragging && 'field-slot--dragging',
+    dropTarget && 'field-slot--drop',
+    armedTarget && 'field-slot--armed',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     <div
       data-drop-id={slot}
-      style={{
-        position: 'relative',
-        width: 'clamp(92px,24vw,126px)',
-        opacity: dragging ? 0.58 : 1,
-        transition: 'opacity 120ms ease, transform 120ms ease',
-        transform: dropTarget ? 'scale(1.035)' : undefined,
-      }}
+      className={slotClass}
+      style={{ '--slot-border': borderColor, '--slot-bg': background } as CSSProperties}
     >
       <button
         type="button"
+        className="field-slot__card"
         aria-label={`${label}${player ? `、${player.name}、基本総合値${breakdown?.base}から特殊込み${breakdown?.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${player.activeRoster === false ? '、二軍登録中' : ''}` : '、未選択'}を変更${armedHint ? `。${armedHint}をここに配置` : ''}`}
         aria-pressed={selected}
         onClick={() => onSelect(slot)}
-        style={{
-          width: '100%',
-          minHeight: 70,
-          padding: '7px 32px 7px 8px',
-          border: `1px solid ${borderColor}`,
-          borderStyle: armedTarget ? 'dashed' : 'solid',
-          borderRadius: 10,
-          color: 'var(--color-text)',
-          background,
-          boxShadow: dropTarget
-            ? '0 0 0 3px var(--color-accent), 0 8px 18px rgb(0 0 0 / 28%)'
-            : selected
-              ? '0 0 0 2px var(--color-accent), 0 5px 14px rgb(0 0 0 / 22%)'
-              : '0 5px 14px rgb(0 0 0 / 22%)',
-          cursor: 'pointer',
-        }}
       >
-        <span
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-            color: selected ? 'var(--color-accent)' : 'var(--color-text-faint)',
-            fontSize: 10,
-            fontWeight: 900,
-            letterSpacing: '0.04em',
-          }}
-        >
+        <span className="field-slot__label">
           {label}
           {player?.activeRoster === false && (
-            <span
-              title="二軍に登録されています"
-              style={{
-                padding: '1px 4px',
-                borderRadius: 4,
-                color: 'var(--color-warning)',
-                background: 'color-mix(in srgb, var(--color-warning) 20%, transparent)',
-                fontSize: 9,
-              }}
-            >
+            <span className="field-slot__farm" title="二軍に登録されています">
               二軍
             </span>
           )}
         </span>
-        <strong
-          style={{
-            display: 'block',
-            marginTop: 3,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {player?.name ?? '選手を選択'}
-        </strong>
-        <span
-          style={{ display: 'block', marginTop: 3, color: 'var(--color-text-muted)', fontSize: 10 }}
-        >
+        <strong className="field-slot__name">{player?.name ?? '選手を選択'}</strong>
+        <span className="field-slot__ovr">
           {breakdown === null ? (
             '総合値 -'
           ) : (
             <>
-              <span style={{ color: 'var(--color-text-faint)' }}>{breakdown.base}</span>
+              <span className="field-slot__base">{breakdown.base}</span>
               {' → '}
               <strong className={breakdown.total >= 80 ? 'metric-highlight' : undefined}>
                 {breakdown.total}
               </strong>
             </>
           )}
-          {aptitude === null ? (
-            ''
-          ) : (
-            <>
-              {' / 適性 '}
-              <strong style={{ color: aptitudeColor ?? undefined }}>
+          {aptitude !== null && (
+            <span className="field-slot__apt">
+              適性{' '}
+              <strong
+                style={
+                  aptitudeColor
+                    ? ({ '--slot-apt-color': aptitudeColor } as CSSProperties)
+                    : undefined
+                }
+              >
                 {rank} {aptitude}%
               </strong>
-            </>
+            </span>
           )}
         </span>
       </button>
       <button
         type="button"
+        className="field-slot__handle"
         {...dragHandleProps}
         onClick={() => onSelect(slot)}
         aria-label={`${label}${player ? `の${player.name}` : ''}を別の守備枠へドラッグ、またはEnterで選択して入れ替え`}
         title="ドラッグ、またはEnterで選択して入れ替え"
-        style={{
-          position: 'absolute',
-          top: 5,
-          right: 5,
-          display: 'grid',
-          width: 26,
-          height: 26,
-          placeItems: 'center',
-          padding: 0,
-          border: '1px solid var(--color-border)',
-          borderRadius: 7,
-          color: dragging ? 'var(--color-accent)' : 'var(--color-text-muted)',
-          background: 'var(--color-surface-muted)',
-          cursor: dragging ? 'grabbing' : 'grab',
-          touchAction: 'none',
-          fontSize: 16,
-          lineHeight: 1,
-        }}
       >
         ⠿
       </button>
@@ -303,84 +247,77 @@ export function FieldDiagram({
         </div>
       )}
 
-      <div
-        style={{
-          position: 'relative',
-          width: 'min(100%,620px)',
-          height: 'clamp(420px,72vw,540px)',
-          margin: '4px auto 12px',
-          overflow: 'hidden',
-          border: '1px solid var(--color-border)',
-          borderRadius: 18,
-          background:
-            'radial-gradient(ellipse 90% 55% at 50% 0%, var(--field-sky), transparent 60%), linear-gradient(175deg, var(--field-turf-1) 0%, var(--field-turf-2) 55%, var(--field-turf-3) 100%)',
-        }}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-        >
-          <defs>
-            <pattern
-              id="fd-mow"
-              width="9"
-              height="9"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(28)"
-            >
-              <rect width="9" height="9" fill="transparent" />
-              <rect width="4.5" height="9" fill="var(--field-mow-line)" />
-            </pattern>
-          </defs>
-          <rect width="100" height="100" fill="url(#fd-mow)" />
-          <polygon
-            points="50,88 74,65 50,49 26,65"
-            fill="var(--field-dirt)"
-            stroke="var(--field-dirt-line)"
-            strokeWidth="0.4"
-          />
-          <circle
-            cx="50"
-            cy="71"
-            r="4"
-            fill="var(--field-dirt)"
-            stroke="var(--field-dirt-line)"
-            strokeWidth="0.3"
-          />
-          <line x1="50" y1="88" x2="3" y2="4" stroke="var(--field-chalk)" strokeWidth="0.5" />
-          <line x1="50" y1="88" x2="97" y2="4" stroke="var(--field-chalk)" strokeWidth="0.5" />
-          <polygon
-            points="50,88 74,65 50,49 26,65"
-            fill="none"
-            stroke="var(--field-chalk-strong)"
-            strokeWidth="0.55"
-            strokeDasharray="1.6 1.6"
-          />
-        </svg>
-        {FIELD_SLOT_ORDER.map((position) => {
-          const coordinates = POSITION_LAYOUT[position];
-          return (
-            <div
-              key={position}
-              style={{
-                position: 'absolute',
-                left: coordinates.left,
-                top: coordinates.top,
-                transform: 'translate(-50%,-50%)',
-              }}
-            >
-              {renderSlot(position)}
-            </div>
-          );
-        })}
-      </div>
+      {/* The field is a size container: the slot cards and the field's height follow its
+          width, so the cards never overlap however narrow the column gets. */}
+      <div className="field-diagram">
+        <div className="field-diagram__field">
+          <svg
+            className="field-diagram__turf"
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <pattern
+                id="fd-mow"
+                width="9"
+                height="9"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(28)"
+              >
+                <rect width="9" height="9" fill="transparent" />
+                <rect width="4.5" height="9" fill="var(--field-mow-line)" />
+              </pattern>
+            </defs>
+            <rect width="100" height="100" fill="url(#fd-mow)" />
+            <polygon
+              points="50,88 74,65 50,49 26,65"
+              fill="var(--field-dirt)"
+              stroke="var(--field-dirt-line)"
+              strokeWidth="0.4"
+            />
+            <circle
+              cx="50"
+              cy="71"
+              r="4"
+              fill="var(--field-dirt)"
+              stroke="var(--field-dirt-line)"
+              strokeWidth="0.3"
+            />
+            <line x1="50" y1="88" x2="3" y2="4" stroke="var(--field-chalk)" strokeWidth="0.5" />
+            <line x1="50" y1="88" x2="97" y2="4" stroke="var(--field-chalk)" strokeWidth="0.5" />
+            <polygon
+              points="50,88 74,65 50,49 26,65"
+              fill="none"
+              stroke="var(--field-chalk-strong)"
+              strokeWidth="0.55"
+              strokeDasharray="1.6 1.6"
+            />
+          </svg>
+          {FIELD_SLOT_ORDER.map((position) => {
+            const coordinates = POSITION_LAYOUT[position];
+            return (
+              <div
+                key={position}
+                className="field-diagram__spot"
+                style={
+                  {
+                    '--spot-left': coordinates.left,
+                    '--spot-top': coordinates.top,
+                  } as CSSProperties
+                }
+              >
+                {renderSlot(position)}
+              </div>
+            );
+          })}
+        </div>
 
-      <div style={{ display: 'grid', placeItems: 'center' }}>
-        {renderSlot('extra')}
-        <div style={{ marginTop: 6, color: 'var(--color-text-faint)', fontSize: 11 }}>
-          9人目は守備につかない追加打者枠です。グリップを別の枠へドラッグすると選手を入れ替えます。
+        <div className="field-diagram__extra">
+          {renderSlot('extra')}
+          <div className="field-diagram__note">
+            9人目は守備につかない追加打者枠です。グリップを別の枠へドラッグすると選手を入れ替えます。
+          </div>
         </div>
       </div>
     </Card>

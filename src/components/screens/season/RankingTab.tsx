@@ -328,13 +328,7 @@ export function RankingTab() {
             {LEAGUE_LABEL[activeLeague]}
           </span>
         </SectionTitle>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))',
-            gap: 12,
-          }}
-        >
+        <div className="fill-grid">
           {BATTER_RANKINGS.map((definition) => (
             <RankingCard
               key={definition.id}
@@ -363,13 +357,7 @@ export function RankingTab() {
             {LEAGUE_LABEL[activeLeague]}
           </span>
         </SectionTitle>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))',
-            gap: 12,
-          }}
-        >
+        <div className="fill-grid">
           {PITCHER_RANKINGS.map((definition) => (
             <RankingCard
               key={definition.id}

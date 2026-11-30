@@ -259,3 +259,54 @@
     grid-template-columns: repeat(2, minmax(76px, 1fr));
   }
 }
+
+/* Player compare modal (widgets/PlayerCompareModal.tsx): the label column stays put while
+   the player columns scroll sideways; on phones the player columns narrow so three fit. */
+.compare-radar {
+  margin-bottom: var(--space-3);
+}
+
+.compare-table .compare-table__label {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-bg-soft);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.compare-table__player {
+  min-width: 150px;
+  text-align: center;
+}
+
+.compare-table__role {
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.compare-table__value {
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.compare-table .compare-table__section {
+  color: var(--color-accent);
+  text-align: left;
+}
+
+.compare-table__section .section-title {
+  position: sticky;
+  left: 8px;
+  display: inline-flex;
+}
+
+@media (max-width: 640px) {
+  .compare-table__player {
+    min-width: 88px;
+    white-space: normal;
+    word-break: keep-all;
+  }
+}

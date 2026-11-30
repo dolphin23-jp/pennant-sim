@@ -28,23 +28,25 @@ export function DecisionsRow({ decisions }: { decisions: GameSummary['decisions'
   );
 }
 
-const BATTER_COLUMNS: Array<{ key: keyof BatterLine; label: string }> = [
-  { key: 'ab', label: '打数' },
-  { key: 'r', label: '得点' },
-  { key: 'h', label: '安打' },
-  { key: 'd', label: '二塁打' },
-  { key: 't', label: '三塁打' },
-  { key: 'hr', label: '本塁打' },
-  { key: 'rbi', label: '打点' },
-  { key: 'bb', label: '四球' },
-  { key: 'hbp', label: '死球' },
-  { key: 'k', label: '三振' },
-  { key: 'sb', label: '盗塁' },
-  { key: 'cs', label: '盗塁死' },
-  { key: 'sh', label: '犠打' },
-  { key: 'sf', label: '犠飛' },
-  { key: 'gdp', label: '併殺打' },
-  { key: 'e', label: '失策' },
+/** Box-score columns: one-character headers as in a newspaper box score, with the full
+ * name kept for the tooltip and for screen readers. */
+const BATTER_COLUMNS: Array<{ key: keyof BatterLine; label: string; title: string }> = [
+  { key: 'ab', label: '打', title: '打数' },
+  { key: 'r', label: '得', title: '得点' },
+  { key: 'h', label: '安', title: '安打' },
+  { key: 'd', label: '二', title: '二塁打' },
+  { key: 't', label: '三', title: '三塁打' },
+  { key: 'hr', label: '本', title: '本塁打' },
+  { key: 'rbi', label: '点', title: '打点' },
+  { key: 'bb', label: '四', title: '四球' },
+  { key: 'hbp', label: '死', title: '死球' },
+  { key: 'k', label: '振', title: '三振' },
+  { key: 'sb', label: '盗', title: '盗塁' },
+  { key: 'cs', label: '盗死', title: '盗塁死' },
+  { key: 'sh', label: '犠', title: '犠打' },
+  { key: 'sf', label: '犠飛', title: '犠飛' },
+  { key: 'gdp', label: '併', title: '併殺打' },
+  { key: 'e', label: '失', title: '失策' },
 ];
 
 type SelectBoxScorePlayer = (playerId: string, teamKey: BatterLine['teamKey']) => void;
@@ -74,11 +76,13 @@ function BatterTable({
                 </th>
                 <th scope="col">守備</th>
                 {BATTER_COLUMNS.map((column) => (
-                  <th scope="col" key={column.key}>
+                  <th scope="col" key={column.key} title={column.title} aria-label={column.title}>
                     {column.label}
                   </th>
                 ))}
-                <th scope="col">試合後打率</th>
+                <th scope="col" title="試合後の今季打率（本塁打・打点）">
+                  今季打率
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -119,16 +123,16 @@ function BatterTable({
   );
 }
 
-const PITCHER_COLUMNS: Array<{ key: keyof PitcherLine; label: string }> = [
-  { key: 'pitches', label: '球数' },
-  { key: 'battersFaced', label: '打者数' },
-  { key: 'h', label: '被安打' },
-  { key: 'hr', label: '被本塁打' },
-  { key: 'bb', label: '与四球' },
-  { key: 'k', label: '奪三振' },
-  { key: 'r', label: '失点' },
-  { key: 'er', label: '自責点' },
-  { key: 'hbp', label: '与死球' },
+const PITCHER_COLUMNS: Array<{ key: keyof PitcherLine; label: string; title: string }> = [
+  { key: 'pitches', label: '球数', title: '球数' },
+  { key: 'battersFaced', label: '打者', title: '打者数' },
+  { key: 'h', label: '安', title: '被安打' },
+  { key: 'hr', label: '本', title: '被本塁打' },
+  { key: 'bb', label: '四', title: '与四球' },
+  { key: 'k', label: '振', title: '奪三振' },
+  { key: 'r', label: '失', title: '失点' },
+  { key: 'er', label: '責', title: '自責点' },
+  { key: 'hbp', label: '死', title: '与死球' },
 ];
 
 function ipText(ip3: number): string {
@@ -159,13 +163,17 @@ function PitcherTable({
                   選手
                 </th>
                 <th scope="col">結果</th>
-                <th scope="col">投球回</th>
+                <th scope="col" title="投球回" aria-label="投球回">
+                  回
+                </th>
                 {PITCHER_COLUMNS.map((column) => (
-                  <th scope="col" key={column.key}>
+                  <th scope="col" key={column.key} title={column.title} aria-label={column.title}>
                     {column.label}
                   </th>
                 ))}
-                <th scope="col">試合後防御率</th>
+                <th scope="col" title="試合後の今季勝敗と防御率">
+                  今季成績
+                </th>
               </tr>
             </thead>
             <tbody>

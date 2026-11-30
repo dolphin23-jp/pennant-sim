@@ -355,6 +355,42 @@ input:focus-visible,
   cursor: pointer;
 }
 
+/* Outside the season screen the settings button is fixed over the top-right corner.
+   Headers that start there leave room for it: --settings-fab-reserve is the width the
+   button covers past a header's right edge (0 once the centered page leaves a margin). */
+:root {
+  --settings-fab-reserve: 36px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --settings-fab-reserve: 40px;
+  }
+}
+
+@media (min-width: 1300px) {
+  :root {
+    --settings-fab-reserve: 0px;
+  }
+}
+
+:root:has(.settings-button) .team-select__header,
+:root:has(.settings-button) .offseason-header,
+:root:has(.settings-button) .extra-banner-row {
+  padding-right: var(--settings-fab-reserve);
+}
+
+/* OffseasonScreen: title, actions and the step tracker above each step. */
+.offseason-header {
+  margin-bottom: 16px;
+}
+
+/* These two scene panels have their own padding (graphics-upgrade.css). */
+:root:has(.settings-button) .postseason-header,
+:root:has(.settings-button) .draft-hero {
+  padding-right: max(clamp(18px, 3vw, 30px), var(--settings-fab-reserve));
+}
+
 .settings-sheet__section + .settings-sheet__section {
   margin-top: 16px;
 }
@@ -441,9 +477,15 @@ input:focus-visible,
   background: rgb(22 36 48 / 60%);
 }
 
+/* The shared dialog (player, game, compare, settings, pickers) is a flex column: the
+   header, tabs and footer keep their natural height and the body takes what is left, so
+   the footer stays inside the dialog however tall the header wraps. */
 .player-modal {
+  display: flex;
+  flex-direction: column;
   width: min(960px, 100%);
   max-height: 92vh;
+  max-height: 92dvh;
   overflow: hidden;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-lg);
@@ -453,11 +495,29 @@ input:focus-visible,
 
 .player-modal__header {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-5);
   border-bottom: 1px solid var(--color-border);
+}
+
+.player-modal__header > :first-child {
+  min-width: 0;
+}
+
+.player-modal__header .ui-button {
+  white-space: nowrap;
+}
+
+/* OVR lamp, favorite toggle, extra actions and 閉じる on the header's right. */
+.player-modal__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .player-modal__title {
@@ -484,6 +544,7 @@ input:focus-visible,
 
 .player-modal__tabs {
   display: flex;
+  flex: 0 0 auto;
   gap: 4px;
   padding: 10px var(--space-5) 0;
   overflow-x: auto;
@@ -507,14 +568,23 @@ input:focus-visible,
 }
 
 .player-modal__body {
-  max-height: calc(92vh - 190px);
+  flex: 1 1 auto;
+  min-height: 0;
   padding: var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+/* The player dialog keeps one height across its tabs, so the header and tab strip stay
+   put under the pointer while the body scrolls. */
+.player-modal--player {
+  height: 92vh;
+  height: min(860px, 92dvh);
+}
+
 .player-modal__footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -529,7 +599,7 @@ input:focus-visible,
 
 .detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: var(--space-3);
 }
 
@@ -539,6 +609,51 @@ input:focus-visible,
 
 .detail-card--wide {
   grid-column: 1 / -1;
+}
+
+/* 基本情報: one column on narrow dialogs; from 900px the profile becomes a compact list on
+   the left with the ability chart beside it, and the remaining cards run full width. */
+@media (min-width: 900px) {
+  .basic-layout {
+    grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .basic-layout > .detail-card--abilities {
+    grid-column: auto;
+  }
+
+  .basic-layout .identity-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .basic-layout .identity-list > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 7px 2px;
+    border: 0;
+    border-bottom: 1px solid var(--color-border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .basic-layout .identity-list > div:last-child {
+    border-bottom: 0;
+  }
+
+  .basic-layout .identity-list dt {
+    flex: 0 0 auto;
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .basic-layout .identity-list dd {
+    font-size: 0.95rem;
+    text-align: right;
+  }
 }
 
 .identity-list,
@@ -711,7 +826,7 @@ input:focus-visible,
 
 .special-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 8px;
 }
 
@@ -946,6 +1061,11 @@ input:focus-visible,
   color: var(--lamp-text);
   font-weight: 700;
   text-align: left;
+  white-space: nowrap;
+}
+
+.linescore__table .linescore__team-head {
+  text-align: left;
 }
 
 .linescore__table tbody td {
@@ -1046,9 +1166,9 @@ input:focus-visible,
   .settings-button {
     top: 8px;
     right: 8px;
-    width: 34px;
-    height: 34px;
-    font-size: 1rem;
+    width: 40px;
+    height: 40px;
+    font-size: 1.05rem;
   }
 
   .player-modal-backdrop {
@@ -1058,7 +1178,13 @@ input:focus-visible,
 
   .player-modal {
     max-height: 94vh;
+    max-height: 94dvh;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .player-modal--player {
+    height: 94vh;
+    height: 94dvh;
   }
 
   .player-modal__header,
@@ -1066,6 +1192,34 @@ input:focus-visible,
   .player-modal__footer {
     padding-right: 14px;
     padding-left: 14px;
+  }
+
+  .player-modal__header {
+    gap: var(--space-2);
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  /* Phones: a header with an actions group puts it on the first row and gives the title
+     and its badges the full width below, so a long name or many badges no longer squeeze
+     into a narrow column beside the buttons. */
+  .player-modal__header:has(> .player-modal__actions) {
+    flex-wrap: wrap;
+  }
+
+  .player-modal__header:has(> .player-modal__actions) > :first-child {
+    flex: 1 1 100%;
+    order: 2;
+  }
+
+  .player-modal__actions {
+    order: 1;
+    width: 100%;
+    align-items: center;
+  }
+
+  .player-modal__meta {
+    gap: 4px 6px;
   }
 
   .player-modal__footer {
@@ -1095,9 +1249,12 @@ input:focus-visible,
   border: 0;
 }
 
-/* Layout utilities for the two patterns most screens repeat. */
+/* Layout utilities for the two patterns most screens repeat. The single minmax(0, 1fr)
+   column keeps a wide child (a box-score table, a card grid) from stretching the stack
+   past its container; such children scroll inside their own .table-scroll instead. */
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -1105,6 +1262,24 @@ input:focus-visible,
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--space-3);
+}
+
+/* Cards or choices that fill the row. min(100%, X) lets the last column shrink below X
+   when the container itself is narrower (the 320px minimum page width). */
+.fill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-3);
+}
+
+.fill-grid--compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-2);
+}
+
+.fill-grid--narrow {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
 }
 
 .debug-field__hint {

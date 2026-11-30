@@ -83,13 +83,7 @@ export function HistoricalRankings() {
               { id: 'pit', label: '投手', ariaLabel: '投手の歴代記録を表示' },
             ]}
           />
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
-              gap: 10,
-            }}
-          >
+          <div className="fill-grid fill-grid--narrow">
             <label
               style={{ display: 'grid', gap: 5, color: 'var(--color-text-muted)', fontSize: 12 }}
             >

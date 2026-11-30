@@ -1,6 +1,42 @@
+/* GameDetailModal: the header reads like a score line, and a segmented control switches
+   between the box score and the play-by-play. --game-modal-team is the club's text
+   color, set inline. */
+.game-modal__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.4em;
+}
+
+.game-modal__team {
+  color: var(--game-modal-team, var(--color-text));
+}
+
+.game-modal__score {
+  font-family: var(--font-display);
+}
+
+.game-modal__views {
+  flex: 0 0 auto;
+  padding: 10px var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+
+@media (max-width: 640px) {
+  .game-modal__views {
+    padding: 8px 14px;
+  }
+
+  .game-modal__views .segmented-control {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* GameDetailView: box score header, batter/pitcher tables and notable events. */
 .game-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -47,10 +83,34 @@
   margin-top: 10px;
 }
 
+/* Away above home: a 20-column box score needs the full width, and scrolls sideways
+   inside its .table-scroll when even that is not enough. */
 .game-detail__table-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+
+.game-detail .table-scroll .data-table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.game-detail .data-table th,
+.game-detail .data-table td {
+  white-space: nowrap;
+}
+
+/* The name column stays in view while the stat columns scroll under it. */
+.game-detail .data-table th.game-detail-table__player {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
+}
+
+.game-detail .data-table tbody tr:hover th.game-detail-table__player {
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
 }
 
 .game-detail__events {

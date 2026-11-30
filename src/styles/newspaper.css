@@ -11,17 +11,56 @@
   background: rgb(8 6 3 / 80%);
 }
 
+/* The dialog never outgrows the viewport: its actions stay on screen and the paper
+   scrolls inside it when it is still too tall. From 641px the paper scales with its own
+   width (cqw, below), and that width is capped by the viewport height, so the whole
+   front page fits on a desktop screen. */
 .paper-dialog {
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 10px;
   width: min(100%, 820px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  container-type: inline-size;
   outline: none;
+}
+
+.paper-dialog > .paper {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .paper-dialog__actions {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+/* Always-visible close control in the corner of the screen. */
+.paper-close {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 999px;
+  background: rgb(20 16 10 / 82%);
+  color: #fff;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.paper-close:focus-visible {
+  outline: 2px solid var(--color-leader);
+  outline-offset: 2px;
 }
 
 .paper {
@@ -251,6 +290,76 @@
   }
 }
 
+/* Tablet and desktop: every size is a share of the paper's width (its 820px layout,
+   scaled), and the width is capped so the paper is about as tall as the viewport. */
+@media (min-width: 641px) {
+  .paper-dialog {
+    width: min(100%, 820px, calc((100dvh - 80px) * 0.7));
+  }
+
+  .paper {
+    gap: 1.7cqw;
+    padding: 2.7cqw 3.2cqw 2cqw;
+  }
+
+  .paper__masthead {
+    gap: 1.5cqw;
+    padding-bottom: 1cqw;
+  }
+
+  .paper__title,
+  .paper__edition {
+    font-size: min(5.85cqw, 3rem);
+  }
+
+  .paper__edition {
+    padding: 0.75cqw 2cqw;
+  }
+
+  .paper__date {
+    font-size: max(10px, 1.46cqw);
+  }
+
+  .paper__front {
+    gap: 2cqw;
+    min-height: 56cqw;
+  }
+
+  .paper__banner {
+    gap: 1.2cqw;
+  }
+
+  .paper__banner-text {
+    padding: 2.2cqw 1.2cqw 3.2cqw;
+    border-bottom-width: 1.2cqw;
+    font-size: min(14.6cqw, 7.5rem);
+  }
+
+  .paper__kicker {
+    font-size: min(5.1cqw, 2.6rem);
+  }
+
+  .paper__subhead {
+    max-height: 56cqw;
+    font-size: min(2.83cqw, 1.45rem);
+  }
+
+  .paper__plate {
+    min-height: 24.4cqw;
+    font-size: min(9.75cqw, 5rem);
+  }
+
+  .paper__body {
+    height: 36.6cqw;
+    padding-top: 1.5cqw;
+    font-size: 1.95cqw;
+  }
+
+  .paper__footer {
+    font-size: max(9px, 1.22cqw);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .paper {
     animation: none;
@@ -307,7 +416,15 @@
   font-weight: 900;
 }
 
+.extra-banner-row {
+  display: flex;
+  gap: 4px;
+}
+
 .extra-banner__close {
+  flex: 0 0 auto;
+  min-width: 40px;
+  min-height: 40px;
   padding: 4px 8px;
   border: 0;
   background: transparent;

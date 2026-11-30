@@ -93,10 +93,11 @@
   color: var(--color-text-faint);
 }
 
+/* Floats just above the game control bar (GameControlBar publishes --game-bar-h). */
 .roster-compare-bar {
   position: fixed;
   right: var(--space-3);
-  bottom: var(--space-3);
+  bottom: calc(var(--game-bar-h, 0px) + var(--space-2));
   left: var(--space-3);
   z-index: 80;
   display: flex;

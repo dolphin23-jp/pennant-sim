@@ -159,13 +159,7 @@ export function TradeScreen({
           <EmptyState>現時点で有力なオファーはありません。</EmptyState>
         </Card>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))',
-            gap: 12,
-          }}
-        >
+        <div className="fill-grid">
           {offers.map((offer) => (
             <TradeOfferCard
               key={offer.id}

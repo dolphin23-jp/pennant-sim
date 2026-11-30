@@ -288,7 +288,7 @@ function OffseasonContent({
       <div style={{ marginBottom: 12 }}>
         <ExtraBanner />
       </div>
-      <header style={{ marginBottom: 16 }}>
+      <header className="offseason-header">
         <div
           style={{
             display: 'flex',

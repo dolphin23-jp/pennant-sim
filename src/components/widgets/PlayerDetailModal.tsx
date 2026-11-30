@@ -335,7 +335,7 @@ function BasicTab({
       : [];
 
   return (
-    <div className="detail-grid">
+    <div className="detail-grid basic-layout">
       <Card className="detail-card" ariaLabel="選手基本情報">
         <SectionTitle>プロフィール</SectionTitle>
         <dl className="identity-list">
@@ -429,7 +429,7 @@ function BasicTab({
           </div>
         </dl>
       </Card>
-      <Card className="detail-card detail-card--wide" ariaLabel="能力値">
+      <Card className="detail-card detail-card--wide detail-card--abilities" ariaLabel="能力値">
         <SectionTitle>能力</SectionTitle>
         <div className="abilities-layout">
           <AbilityRadarChart items={radarAbilities} />
@@ -650,7 +650,7 @@ export function PlayerDetailModal({
       }}
     >
       <div
-        className="player-modal"
+        className="player-modal player-modal--player"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -698,7 +698,7 @@ export function PlayerDetailModal({
               <PlayerStatusBadges player={player} />
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flex: '0 0 auto' }}>
+          <div className="player-modal__actions">
             <LampFigure
               label="特殊込みOVR"
               value={headline.total}

@@ -17,3 +17,127 @@
   color: var(--color-text-faint);
   font-size: var(--text-sm);
 }
+
+.draft-message {
+  margin-bottom: 10px;
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+}
+
+/* Prospects on the left, the club's picks beside them; one column on phones.
+   --draft-team-color is the user's club color, set inline. */
+.draft-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.5fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.draft-prospects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 7px;
+  max-height: 540px;
+  overflow-y: auto;
+}
+
+.draft-prospect {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.draft-prospect[aria-pressed='true'] {
+  border-color: var(--draft-team-color, var(--color-accent));
+}
+
+.draft-prospect__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.draft-prospect__meta {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.draft-prospect__highlight {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+/* The pick button stays in view while the prospect list scrolls past it. */
+.draft-pick-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  margin: 12px calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: 10px var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--color-surface);
+}
+
+/* 指名済み: a collapsible card, open beside the list on wide screens and collapsed below
+   it on phones (DraftScreen picks the initial state). */
+.draft-picked__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 32px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.draft-picked__summary::-webkit-details-marker {
+  display: none;
+}
+
+.draft-picked__summary::after {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  content: '開く ▾';
+}
+
+.draft-picked[open] .draft-picked__summary::after {
+  content: '閉じる ▴';
+}
+
+.draft-picked__summary .section-title {
+  margin: 0;
+}
+
+.draft-picked__list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draft-picked__item {
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 760px) {
+  .draft-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .draft-prospects {
+    max-height: min(540px, 58vh);
+  }
+
+  .draft-pick-bar .ui-button {
+    flex: 1 1 auto;
+  }
+}

@@ -1,5 +1,5 @@
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import {
@@ -75,6 +75,11 @@ export function DraftScreen({
   const [picks, setPicks] = useState<DraftPick[]>([]);
   const [pendingFirstRoundTeams, setPendingFirstRoundTeams] = useState<TeamKey[]>(() => [...order]);
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
+  // The picks list sits beside the prospects on wide screens; on a phone it falls below a
+  // long list, so it starts collapsed there.
+  const [pickedOpen, setPickedOpen] = useState(
+    () => !window.matchMedia?.('(max-width: 760px)').matches,
+  );
   const selected = prospects.find((player) => player.id === selectedId) ?? null;
 
   const complete = (finalPicks: DraftPick[]) => {
@@ -217,7 +222,11 @@ export function DraftScreen({
 
   const userPicks = picks.filter((pick) => pick.teamKey === playerTeam);
   return (
-    <section aria-labelledby="draft-title">
+    <section
+      aria-labelledby="draft-title"
+      className="draft-screen"
+      style={{ '--draft-team-color': TINFO[playerTeam].c } as CSSProperties}
+    >
       <div className="draft-hero">
         <div>
           <h2 id="draft-title" className="draft-hero__title">
@@ -232,39 +241,23 @@ export function DraftScreen({
         </Button>
       </div>
       {firstRoundMessage && (
-        <div style={{ marginBottom: 10, color: 'var(--color-warning)', fontSize: 12 }}>
+        <div className="draft-message" role="status">
           {firstRoundMessage}
         </div>
       )}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0,1.5fr) minmax(260px,.5fr)',
-          gap: 14,
-        }}
-      >
+      <div className="draft-layout">
         <Card ariaLabel="ドラフト候補選手">
           <SectionTitle>候補選手</SectionTitle>
           {!prospects.length ? (
             <EmptyState>候補選手がいません。</EmptyState>
           ) : (
-            <div
-              role="listbox"
-              aria-label={`ドラフト第${round}巡候補`}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))',
-                gap: 7,
-                maxHeight: 540,
-                overflowY: 'auto',
-              }}
-            >
+            <div role="listbox" aria-label={`ドラフト第${round}巡候補`} className="draft-prospects">
               {prospects.slice(0, 50).map((player) => {
                 const overall = player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
                 const active = selectedId === player.id;
                 return (
                   <button
-                    className="selection-button"
+                    className="selection-button draft-prospect"
                     type="button"
                     role="option"
                     aria-selected={active}
@@ -272,25 +265,18 @@ export function DraftScreen({
                     aria-label={`${player.name}、${player.isP ? player.role : player.pos}、OVR ${overall}を指名候補に選択`}
                     key={player.id}
                     onClick={() => setSelectedId(active ? null : player.id)}
-                    style={{
-                      padding: 10,
-                      borderRadius: 7,
-                      border: `1px solid ${active ? TINFO[playerTeam].c : 'var(--color-border)'}`,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                    }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span className="draft-prospect__head">
                       <strong>{player.name}</strong>
                       <strong>{overall}</strong>
-                    </div>
-                    <div style={{ color: 'var(--color-text-faint)', fontSize: 10, marginTop: 4 }}>
+                    </span>
+                    <span className="draft-prospect__meta">
                       {player.isP ? player.role : player.pos} / {player.age}歳 / {player.note}
-                    </div>
+                    </span>
                     {player.preProHistory?.highlights[0] && (
-                      <div style={{ color: 'var(--color-text-muted)', fontSize: 10, marginTop: 3 }}>
+                      <span className="draft-prospect__highlight">
                         {player.preProHistory.highlights[0].text}
-                      </div>
+                      </span>
                     )}
                   </button>
                 );
@@ -304,36 +290,38 @@ export function DraftScreen({
               year={narrativeYear}
             />
           )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+          <div className="draft-pick-bar">
             <Button
               onClick={makePick}
               disabled={!selected}
               color={TINFO[playerTeam].c}
               ariaLabel={selected ? `${selected.name}を第${round}巡で指名` : '指名する選手を選択'}
             >
-              {selected ? `${selected.name}を指名` : '選手を選択'}
+              {selected ? `${selected.name}を第${round}巡で指名` : '候補を選んでください'}
             </Button>
           </div>
         </Card>
-        <Card ariaLabel="自球団の指名済み選手">
-          <SectionTitle>指名済み</SectionTitle>
+        <details
+          className="card draft-picked"
+          aria-label="自球団の指名済み選手"
+          open={pickedOpen}
+          onToggle={(event) => setPickedOpen(event.currentTarget.open)}
+        >
+          <summary className="draft-picked__summary">
+            <span className="section-title">指名済み（{userPicks.length}人）</span>
+          </summary>
           {userPicks.length ? (
-            userPicks.map((pick) => (
-              <div
-                key={`${pick.round}-${pick.id}`}
-                style={{
-                  padding: '8px 0',
-                  borderTop: '1px solid var(--color-border)',
-                  fontSize: 12,
-                }}
-              >
-                {pick.round}巡 {pick.name}
-              </div>
-            ))
+            <ol className="draft-picked__list">
+              {userPicks.map((pick) => (
+                <li key={`${pick.round}-${pick.id}`} className="draft-picked__item">
+                  {pick.round}巡 {pick.name}
+                </li>
+              ))}
+            </ol>
           ) : (
             <EmptyState>まだ指名していません。</EmptyState>
           )}
-        </Card>
+        </details>
       </div>
     </section>
   );
