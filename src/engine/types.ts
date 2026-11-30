@@ -110,6 +110,18 @@ export interface GrowthLogEntry {
   isBreakthrough?: boolean;
   events?: Array<{ param: keyof PlayerParams; boost: number }>;
   newSpecial?: string | null;
+  /** The 練習方針 the yearly growth ran under; missing under 'balanced'. */
+  policy?: TrainPolicyId;
+}
+/** A contract extension agreed during the season; it takes effect when the season's
+ * service time is counted, before FA declarations (contracts.ts accrueServiceTime). */
+export interface ContractExtension {
+  /** Seasons of the new contract, starting with the next one. */
+  years: number;
+  /** Yearly salary (万円) for those seasons. */
+  salary: number;
+  /** The season in which it was agreed. */
+  agreedYear: number;
 }
 export interface Player {
   id: string;
@@ -161,6 +173,10 @@ export interface Player {
   serviceYears?: number;
   /** serviceYears when FA rights were last exercised; they return after four more. */
   faExercisedAt?: number;
+  /** An extension agreed in his final contract year, pending until the winter. */
+  extension?: ContractExtension;
+  /** The season in which he turned an extension down; no further offers that season. */
+  extensionRefusedYear?: number;
   /** Market-only: the club a declared free agent left and his compensation rank. */
   faFrom?: TeamKey;
   faRank?: FreeAgentRank;

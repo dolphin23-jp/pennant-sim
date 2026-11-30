@@ -18,6 +18,7 @@ import type {
 } from '../engine';
 import type { NarrativeEvent, TransactionNarrativeEvent } from '../narrative/types';
 import type { Notice } from './storage';
+import { createTrainingPolicyNotices, trainingPolicyNote } from './trainingNotices';
 
 const PARAMETER_LABELS: Partial<Record<keyof PlayerParams, string>> = {
   vel: '球速',
@@ -172,7 +173,7 @@ export function createOffseasonDevelopmentNotices(
         id: noticeId(['growth', year, player.id]),
         kind: 'growth',
         title: delta > 0 ? `大きく成長：${player.name}` : `能力変動：${player.name}`,
-        body: `OVR ${before} → ${after}（${delta > 0 ? '+' : ''}${delta}）${changeText ? `。${changeText}` : ''}`,
+        body: `OVR ${before} → ${after}（${delta > 0 ? '+' : ''}${delta}）${changeText ? `。${changeText}` : ''}${trainingPolicyNote(player)}`,
         tone: delta > 0 ? 'good' : 'warn',
         date: `${year}年オフシーズン`,
         playerId: player.id,
@@ -204,7 +205,11 @@ export function createOffseasonDevelopmentNotices(
       teamKey: playerTeam,
     }));
 
-  return [...awakeningNotices, ...growthNotices];
+  return [
+    ...awakeningNotices,
+    ...growthNotices,
+    ...createTrainingPolicyNotices(grownTeam, playerTeam, year),
+  ];
 }
 
 function achievementTitle(event: AchievementEvent): string {

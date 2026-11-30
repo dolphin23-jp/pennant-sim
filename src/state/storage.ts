@@ -49,6 +49,7 @@ import {
   writeArchiveChunk,
 } from './worldArchive';
 import type { ArchiveChunkRef, WorldArchiveIndex } from './worldArchive';
+import { migrateClubChoices } from './clubChoicesMigration';
 
 export const LEGACY_SAVE_KEY = 'npb_sim_v3_restored';
 /** Set once the legacy single-slot save has been considered for slot 1, so clearing slot 1
@@ -451,11 +452,15 @@ export function migrateTeamsSpecialSchema(teams: Teams | null | undefined): Team
       ...team,
       park: team.park ?? TINFO[teamKey].park,
       pitchers: (team.pitchers ?? []).map((player) =>
-        syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+        migrateClubChoices(
+          syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+        ),
       ),
       fielders: (team.fielders ?? []).map((player) =>
-        ensureCatcherAttributes(
-          syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+        migrateClubChoices(
+          ensureCatcherAttributes(
+            syncSpecialsFromLevels({ ...player, specialLevels: ensureSpecialLevels(player) }),
+          ),
         ),
       ),
     };

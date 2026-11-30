@@ -13,6 +13,7 @@ import './styles/newspaper.css';
 import './styles/history.css';
 import './styles/live.css';
 import './styles/play-by-play.css';
+import './styles/player-development.css';
 import './styles/player-tables.css';
 import './styles/postseason.css';
 import './styles/race.css';

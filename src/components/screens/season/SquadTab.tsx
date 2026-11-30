@@ -3,6 +3,7 @@ import { assignActiveRoster } from '../../../engine';
 import type { Player, TeamKey, Teams } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import { SquadBoard } from '../../widgets/SquadBoard';
+import { TrainingPolicyBulkCard } from '../../widgets/TrainingPolicyBulkCard';
 
 function withToggledActiveRoster(teams: Teams, teamKey: TeamKey, player: Player): Teams {
   const team = teams[teamKey];
@@ -31,15 +32,21 @@ export function SquadTab() {
   const playerTeam = game.playerTeam;
 
   return (
-    <SquadBoard
-      team={teams[playerTeam]}
-      onSelectPlayer={game.selectPlayer}
-      onAutoAssign={() =>
-        game.replaceTeams({ ...teams, [playerTeam]: assignActiveRoster(teams[playerTeam]) })
-      }
-      onToggleActive={(player) =>
-        game.replaceTeams(withToggledActiveRoster(teams, playerTeam, player))
-      }
-    />
+    <>
+      <SquadBoard
+        team={teams[playerTeam]}
+        onSelectPlayer={game.selectPlayer}
+        onAutoAssign={() =>
+          game.replaceTeams({ ...teams, [playerTeam]: assignActiveRoster(teams[playerTeam]) })
+        }
+        onToggleActive={(player) =>
+          game.replaceTeams(withToggledActiveRoster(teams, playerTeam, player))
+        }
+      />
+      <TrainingPolicyBulkCard
+        team={teams[playerTeam]}
+        onApply={(team) => game.replaceTeams({ ...teams, [playerTeam]: team })}
+      />
+    </>
   );
 }

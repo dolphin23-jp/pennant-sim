@@ -240,9 +240,25 @@ function countsAsServiceSeason(stats: PlayerStats | undefined): boolean {
 }
 
 /**
+ * A contract extension agreed during the season replaces the contract that just ran out,
+ * and the season's refusal lock (if any) expires. Both fields are season-scoped and are
+ * cleared here, at the start of the winter, so they never reach a winter transfer; a
+ * player without them is returned as is.
+ */
+export function withAgreedExtension(player: Player): Player {
+  if (player.extension == null && player.extensionRefusedYear == null) return player;
+  const extension = player.extension;
+  const next: Player = { ...player };
+  delete next.extension;
+  delete next.extensionRefusedYear;
+  return extension ? { ...next, contractYears: extension.years, salary: extension.salary } : next;
+}
+
+/**
  * The season just played counts toward service time, and every contract is one season
  * shorter. With season statistics a season counts for players who were part of the top
  * team; without them (the silent burn-in) the best players by OVR stand in for them.
+ * An agreed extension starts here, so the FA declaration that follows passes him over.
  */
 export function accrueServiceTime(teams: Teams, seasonStats: AccumulatedStats = {}): Teams {
   const withStats = Object.keys(seasonStats).length > 0;
@@ -267,11 +283,11 @@ export function accrueServiceTime(teams: Teams, seasonStats: AccumulatedStats = 
       const served = withStats
         ? countsAsServiceSeason(seasonStats[player.id])
         : fallback.has(player.id);
-      return {
+      return withAgreedExtension({
         ...player,
         serviceYears: (player.serviceYears ?? 0) + (served ? 1 : 0),
         contractYears: Math.max(0, (player.contractYears ?? 0) - 1),
-      };
+      });
     };
     next[teamKey] = {
       ...team,
