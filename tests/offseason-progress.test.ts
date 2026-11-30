@@ -111,7 +111,8 @@ function winterInProgress(teams: Teams): OffseasonProgress {
     retired: retired.retiredPlayers,
     faMarket: opened.faMarket.filter((player) => player.id !== target?.id),
     signed: { fa: target ? [target] : [], foreign: [] },
-    trades: { open: offers.slice(1), accepted: offers.slice(0, 1), withdrawn: [] },
+    // One made, one called off by it, the rest still open: all three lists are saved.
+    trades: { open: offers.slice(2), accepted: offers.slice(0, 1), withdrawn: offers.slice(1, 2) },
     released: opened.foreignMarket.slice(0, 1),
     events,
   };
@@ -177,7 +178,14 @@ test('the winter in progress survives a save without redrawing anything already 
   assert.deepEqual(plain(resumed.opening), plain(progress.opening));
   assert.deepEqual(resumed.faMarket, plain(progress.faMarket));
   assert.deepEqual(resumed.foreignMarket, plain(progress.foreignMarket));
+  assert.ok(
+    progress.trades.open.length &&
+      progress.trades.accepted.length &&
+      progress.trades.withdrawn.length,
+    'the winter has an open, a made and a called-off offer to save',
+  );
   assert.deepEqual(resumed.trades, plain(progress.trades));
+  assert.ok(progress.released.length, 'a released foreign player to save');
   assert.deepEqual(resumed.released, plain(progress.released));
   assert.deepEqual(resumed.retired, plain(progress.retired));
   assert.deepEqual(resumed.signed, plain(progress.signed));

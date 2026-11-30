@@ -24,6 +24,7 @@ import {
   nextClubGame,
   openPostseason,
   postseasonBoxScore,
+  recordedBoxScore,
 } from '../src/state/postseasonFlow';
 import { ownPostseasonProgress } from '../src/state/postseasonView';
 import {
@@ -48,6 +49,9 @@ import {
   type StorageBackend,
 } from '../src/state/storage';
 import type { NarrativeEvent } from '../src/narrative/types';
+import { endSummary } from '../src/components/live/liveEndSummary';
+import { lineupsFor, seasonBeforeGame } from '../src/components/live/liveLineups';
+import { buildLiveGame } from '../src/components/live/liveTimeline';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -271,6 +275,48 @@ test('the live viewer hides the game it replays, and what that game decided', ()
     // Nothing else changes, and no game hides nothing.
     assert.deepEqual(hidePostseasonGame(ps, null), ps);
     assert.deepEqual(hidePostseasonGame(ps, 'regular:1'), ps);
+  });
+});
+
+test('a postseason game in play is replayed with the box score the bracket keeps', () => {
+  withSeed(20261207, () => {
+    const state = step(openPostseason(seasonOver()), 'nextGame');
+    const team = state.playerTeam!;
+    const played = clubPostseasonGames(state.postseason!, team).at(-1)!;
+    const log = state.recentPlayLogs[played.id]!;
+    // Not filed with the season's games until the championship...
+    assert.equal(state.gameBoxScores[played.id], undefined);
+    // ...but 試合詳細 and the live viewer find it in the bracket.
+    const box = recordedBoxScore(state, played.id);
+    assert.ok(box, 'the box score is found');
+    assert.equal(box, played.box);
+    // The viewer's lineups then carry each batter's position, as in the season.
+    const lineups = lineupsFor(log, box, seasonBeforeGame(state.leagueAccumulated, []));
+    for (const batter of [...lineups.away.batters, ...lineups.home.batters])
+      assert.ok(batter.position, `${batter.name} has a position`);
+    // The end panel names the pitchers of record from it.
+    const end = endSummary({
+      game: buildLiveGame(log),
+      box,
+      summary: box,
+      schedule: state.season.schedule,
+      ownTeam: team,
+    });
+    const recorded = [
+      box.decisions.winnerText && '勝',
+      box.decisions.loserText && '敗',
+      box.decisions.saveText && 'S',
+    ].filter(Boolean);
+    assert.deepEqual(
+      end.decisions.map((decision) => decision.label),
+      recorded,
+    );
+    assert.equal(end.record, null, 'no regular-season record line for an October game');
+    // Once October is over the box scores are filed with the season's, and still found.
+    const done = step(state, 'all');
+    assert.ok(done.gameBoxScores[played.id]);
+    assert.deepEqual(recordedBoxScore(done, played.id), done.gameBoxScores[played.id]);
+    assert.equal(recordedBoxScore(done, 'postseason:none'), null);
   });
 });
 

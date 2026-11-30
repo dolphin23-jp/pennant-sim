@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 
 import type { GameBoxScore, GamePlayLog, ScheduleGame, TeamKey } from '../../engine';
 import { useGameState } from '../../state/gameState';
+import { recordedBoxScore } from '../../state/postseasonFlow';
 import { endSummary, type EndSummary } from './liveEndSummary';
 import { lineupsFor, seasonBeforeGame, type Lineups, type SeasonBefore } from './liveLineups';
 import type { LiveGame, TeamTally } from './liveTimeline';
@@ -33,7 +34,8 @@ export function useLiveGameRecord(
   const state = useGameState();
   const { gameBoxScores, gameSummaries, leagueAccumulated } = state;
   const { schedule, year } = state.season;
-  const box: GameBoxScore | null = gameBoxScores[log.gameId] ?? null;
+  // A postseason game still in play keeps its box score in the bracket.
+  const box: GameBoxScore | null = recordedBoxScore(state, log.gameId);
   const summary = box ?? gameSummaries[log.gameId] ?? null;
 
   const lineups = useMemo(() => {

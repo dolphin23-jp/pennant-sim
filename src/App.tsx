@@ -23,7 +23,7 @@ import { SettingsSheet } from './components/widgets/SettingsSheet';
 import { AutoAdvanceReport } from './components/widgets/AutoAdvanceReport';
 import type { NarrativeArticle } from './narrative/types';
 import { GameProvider, useGameState } from './state/gameState';
-import { postseasonBoxScore } from './state/postseasonFlow';
+import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
 
 /** The picture behind the season screens: spring through May, night games after, and the
@@ -111,8 +111,7 @@ function GameRouter() {
   const ownTotals = isPlayerTeam && !workspace;
   // A postseason game being played is in the bracket until the championship files it.
   const selectedGameBox = game.selectedGameId
-    ? (game.gameBoxScores[game.selectedGameId] ??
-      postseasonBoxScore(game.postseason, game.selectedGameId) ??
+    ? (recordedBoxScore(game, game.selectedGameId) ??
       game.gameSummaries[game.selectedGameId] ??
       null)
     : null;
