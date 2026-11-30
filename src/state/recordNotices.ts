@@ -1,15 +1,30 @@
 import { TINFO } from '../data';
 import {
-  calcInterleagueStandings,
+  rankInterleague,
   SAWAMURA_CRITERIA,
   SAWAMURA_REQUIRED,
   SEASON_HONOR_LABEL,
 } from '../engine';
-import type { ScheduleGame, SeasonHonorId, SeasonHonorRecord, TeamKey } from '../engine';
+import type {
+  InterleagueTiebreak,
+  ScheduleGame,
+  SeasonHonorId,
+  SeasonHonorRecord,
+  TeamKey,
+} from '../engine';
 import { paceNoticeId, type SeasonPaceEntry } from './recordPace';
-import type { Notice } from './storage';
+import type { AnnouncedPace, Notice } from './storage';
 
-/** 交流戦 ends: announced on the skip that plays its last game. */
+/** How a club level on win percentage was ranked above another (rankInterleague). */
+const TIEBREAK_TEXT: Record<InterleagueTiebreak, string> = {
+  wins: '勝利数で',
+  headToHead: '直接対戦の成績で',
+  runDifferential: '得失点差で',
+  order: '規定の順位で',
+};
+
+/** 交流戦 ends: announced on the skip that plays its last game. A title shared on win
+ * percentage says what decided it. */
 export function createInterleagueNotice(
   before: readonly ScheduleGame[],
   after: ScheduleGame[],
@@ -21,19 +36,33 @@ export function createInterleagueNotice(
   if (!interleague.length || interleague.some((game) => !game.played)) return null;
   const finishedBefore = before.filter((game) => game.isInterleague).every((game) => game.played);
   if (finishedBefore) return null;
-  const standings = calcInterleagueStandings(after);
-  const champion = (Object.keys(standings) as TeamKey[]).find((key) => standings[key].rank === 1);
+  const { standings, tiebreak } = rankInterleague(after);
+  const byRank = (rank: number) =>
+    (Object.keys(standings) as TeamKey[]).find((key) => standings[key].rank === rank);
+  const champion = byRank(1);
   if (!champion) return null;
+  const runnerUp = byRank(2);
   const record = standings[champion];
   const own = standings[playerTeam];
   const won = champion === playerTeam;
+  const ownLine = `${own?.rank ?? '-'}位（${own?.w ?? 0}勝${own?.l ?? 0}敗${own?.d ?? 0}分）`;
+  const overRunnerUp = runnerUp ? tiebreak(champion, runnerUp) : null;
+  const overOwn = won ? null : tiebreak(champion, playerTeam);
+  const sharedTitle =
+    overRunnerUp && runnerUp
+      ? `勝率で並んだ${TINFO[runnerUp].ab}を${TIEBREAK_TEXT[overRunnerUp]}上回りました。`
+      : '';
   return {
     id: `interleague:${year}`,
     kind: 'race',
     title: won ? `${TINFO[champion].ab} 交流戦優勝！` : `交流戦優勝は${TINFO[champion].n}`,
     body: won
-      ? `${record.w}勝${record.l}敗${record.d}分で12球団の頂点に立ちました。`
-      : `${TINFO[champion].ab}が${record.w}勝${record.l}敗${record.d}分で制しました。${TINFO[playerTeam].ab}は${own?.rank ?? '-'}位（${own?.w ?? 0}勝${own?.l ?? 0}敗${own?.d ?? 0}分）。`,
+      ? `${record.w}勝${record.l}敗${record.d}分で12球団の頂点に立ちました。${sharedTitle}`
+      : `${TINFO[champion].ab}が${record.w}勝${record.l}敗${record.d}分で制しました。${
+          overOwn
+            ? `${TINFO[playerTeam].ab}は勝率で並びましたが、${TIEBREAK_TEXT[overOwn]}及ばず${ownLine}。`
+            : `${sharedTitle}${TINFO[playerTeam].ab}は${ownLine}。`
+        }`,
     tone: won ? 'good' : 'info',
     date,
     teamKey: won ? playerTeam : champion,
@@ -43,7 +72,8 @@ export function createInterleagueNotice(
 /**
  * A followed player (the user's club or a 推し選手) reaching a single-season record pace,
  * once per player, metric and year: not while he was already on pace before this skip,
- * and never while the same notice is still in the list.
+ * never while the same notice is still in the list, and never again once `announced`
+ * (the season's announced ids, kept in the save) holds it, however the notice left the list.
  */
 export function createPaceNotices(
   before: readonly SeasonPaceEntry[],
@@ -53,10 +83,12 @@ export function createPaceNotices(
   playerTeam: TeamKey,
   favorites: readonly string[],
   date: string,
+  announced: readonly string[] = [],
 ): Notice[] {
   const already = new Set([
     ...before.map((entry) => paceNoticeId(year, entry.playerId, entry.metric)),
     ...existing.map((notice) => notice.id),
+    ...announced,
   ]);
   return after
     .filter(
@@ -76,6 +108,21 @@ export function createPaceNotices(
       playerId: entry.playerId,
       teamKey: entry.teamKey,
     }));
+}
+
+/** The pace notices already announced in `year` (none when the save holds another year's). */
+export const announcedPaceIds = (announced: AnnouncedPace | undefined, year: number): string[] =>
+  announced?.year === year ? announced.ids : [];
+
+/** The season's announced pace notices with this skip's added. */
+export function withAnnouncedPace(
+  announced: AnnouncedPace | undefined,
+  year: number,
+  added: readonly Notice[],
+): AnnouncedPace | undefined {
+  if (!added.length) return announced;
+  const ids = announcedPaceIds(announced, year);
+  return { year, ids: [...new Set([...ids, ...added.map((notice) => notice.id)])] };
 }
 
 const announce = (honor: SeasonHonorRecord, playerTeam: TeamKey, date: string): Notice => ({

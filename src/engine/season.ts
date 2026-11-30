@@ -403,15 +403,89 @@ export function calcStandings(schedule: ScheduleGame[]): Record<TeamKey, Standin
   return records;
 }
 
-/** 交流戦 standings: a single combined ranking across all 12 clubs, restricted to
- * interleague games only (unlike the regular pennant race, Central and Pacific aren't
- * ranked separately here). */
+/** What put one club above another level with it on 交流戦 win percentage. */
+export type InterleagueTiebreak = 'wins' | 'headToHead' | 'runDifferential' | 'order';
+
+export interface InterleagueRanking {
+  standings: Record<TeamKey, StandingRecord>;
+  /** The criterion that ranks `ahead` above `behind` when both have the same win
+   * percentage; null when the win percentage decides (or `ahead` is not ahead). */
+  tiebreak(ahead: TeamKey, behind: TeamKey): InterleagueTiebreak | null;
+}
+
+const winPct = (record: StandingRecord): number =>
+  record.w + record.l > 0 ? record.w / (record.w + record.l) : 0;
+
+/**
+ * 交流戦 standings: a single combined ranking across all 12 clubs, restricted to interleague
+ * games only (unlike the regular pennant race, Central and Pacific aren't ranked separately
+ * here). Ties follow 交流戦's own order (日本生命セ・パ交流戦): 1. win percentage, 2. more
+ * wins, 3. the record in the games among the tied clubs, 4. run differential, standing in
+ * for TQB (innings are not kept), and 5. the clubs' fixed order (セ then パ) in place of the
+ * previous season's standing, which the save does not keep. The pennant race and the draft
+ * order are untouched: rankGroup still ranks the leagues, and the draft reads only wins and
+ * runs from this table.
+ */
+export function rankInterleague(schedule: ScheduleGame[]): InterleagueRanking {
+  const games = schedule.filter((game) => game.isInterleague && game.played);
+  const records = tallyRecords(games);
+  const clubs: TeamKey[] = [...CENTRAL, ...PACIFIC];
+  // The record among clubs level on win percentage and wins, tallied within each such group.
+  const groups = new Map<string, TeamKey[]>();
+  for (const teamKey of clubs) {
+    const level = `${winPct(records[teamKey])}:${records[teamKey].w}`;
+    groups.set(level, [...(groups.get(level) ?? []), teamKey]);
+  }
+  const headToHead = new Map<TeamKey, number>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const members = new Set(group);
+    const among = tallyRecords(
+      games.filter((game) => members.has(game.homeKey) && members.has(game.awayKey)),
+    );
+    for (const teamKey of group)
+      headToHead.set(
+        teamKey,
+        among[teamKey].w + among[teamKey].l > 0 ? winPct(among[teamKey]) : 0.5,
+      );
+  }
+  const criteria: Array<[InterleagueTiebreak, (teamKey: TeamKey) => number]> = [
+    ['wins', (teamKey) => records[teamKey].w],
+    ['headToHead', (teamKey) => headToHead.get(teamKey) ?? 0.5],
+    ['runDifferential', (teamKey) => records[teamKey].rs - records[teamKey].ra],
+    ['order', (teamKey) => -clubs.indexOf(teamKey)],
+  ];
+  const tiebreak = (ahead: TeamKey, behind: TeamKey): InterleagueTiebreak | null => {
+    if (winPct(records[ahead]) !== winPct(records[behind])) return null;
+    for (const [id, value] of criteria) {
+      if (value(ahead) > value(behind)) return id;
+      if (value(ahead) < value(behind)) return null;
+    }
+    return null;
+  };
+  const sorted = [...clubs].sort((first, second) => {
+    const pct = winPct(records[second]) - winPct(records[first]);
+    if (pct !== 0) return pct;
+    for (const [, value] of criteria) {
+      const difference = value(second) - value(first);
+      if (difference !== 0) return difference;
+    }
+    return 0;
+  });
+  const leader = records[sorted[0]!];
+  sorted.forEach((teamKey, index) => {
+    const record = records[teamKey];
+    record.pct = winPct(record);
+    record.gb = index === 0 ? '-' : ((leader.w - record.w + record.l - leader.l) / 2).toFixed(1);
+    record.rank = index + 1;
+  });
+  return { standings: records, tiebreak };
+}
+
 export function calcInterleagueStandings(
   schedule: ScheduleGame[],
 ): Record<TeamKey, StandingRecord> {
-  const records = tallyRecords(schedule.filter((game) => game.isInterleague));
-  rankGroup(records, [...CENTRAL, ...PACIFIC]);
-  return records;
+  return rankInterleague(schedule).standings;
 }
 
 export interface HeadToHeadRecord {

@@ -8,7 +8,11 @@ import type {
   TeamKey,
   YearlyPlayerRecords,
 } from '../engine';
-import { ACHIEVEMENT_KIND_LABEL, featOrdinalText } from '../engine/achievements';
+import {
+  ACHIEVEMENT_KIND_LABEL,
+  featOrdinalText,
+  isCombinedPerfectGame,
+} from '../engine/achievements';
 import type { ChampionRecord } from '../state/storage';
 import {
   NARRATIVE_GENERATOR_VERSION,
@@ -210,7 +214,7 @@ function articleFromFeat(event: AchievementEvent): NarrativeArticle {
   const segments = [
     factual(
       combined
-        ? `${info.n}は${(feat?.pitcherNames ?? [event.playerName]).join('、')}の継投で${opponent ?? '相手'}打線を無安打無得点に抑え、${event.metricLabel}を達成した。`
+        ? `${info.n}は${(feat?.pitcherNames ?? [event.playerName]).join('、')}の継投で${opponent ?? '相手'}打線を${isCombinedPerfectGame(event) ? '一人の走者も出さずに' : '無安打無得点に'}抑え、${event.metricLabel}を達成した。`
         : `${info.n}の${event.playerName}が${opponent ? `${opponent}戦で` : ''}${event.metricLabel}を達成した。`,
       [eventRef],
     ),
@@ -234,10 +238,13 @@ export function articleFromAchievement(event: AchievementEvent): NarrativeArticl
   if (event.kind === 'feat') return articleFromFeat(event);
   const info = TINFO[event.teamKey];
   const eventRef = ref('ACHIEVEMENT', event.id);
+  // A career record's label is the bare metric (安打), as the notice's 通算安打 adds.
+  const total = event.kind === 'careerRecord' ? '通算' : '';
   const segments = [
-    factual(`${info.n}の${event.playerName}が${event.metricLabel}${event.value}を記録した。`, [
-      eventRef,
-    ]),
+    factual(
+      `${info.n}の${event.playerName}が${total}${event.metricLabel}${event.value}を記録した。`,
+      [eventRef],
+    ),
   ];
   if (event.previousHolderName && event.previousValue != null) {
     segments.push(

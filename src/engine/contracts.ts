@@ -148,6 +148,21 @@ export function teamPayroll(team: Team): number {
   return rosterOf(team).reduce((total, player) => total + salaryOf(player), 0);
 }
 
+/** NPB's 減額制限: the most of a salary a renewal may take away (40% above 1億, 25% below). */
+export function reductionLimit(salary: number): number {
+  return salary > CONTRACT_BALANCE.reductionLimitThreshold
+    ? CONTRACT_BALANCE.reductionLimitHigh
+    : CONTRACT_BALANCE.reductionLimitLow;
+}
+
+/** The lowest salary a renewal can give him: his salary less the 減額制限. Null for a player
+ * without a salary yet, whose renewal is an estimate with no limit. */
+export function renewalFloorSalary(player: Player): number | null {
+  return player.salary == null
+    ? null
+    : roundSalary(player.salary * (1 - reductionLimit(player.salary)));
+}
+
 /** The winter's salary negotiation (契約更改) for a player whose contract has run out.
  * `clubFactor` below 1 is a club over its budget holding raises down. */
 export function renewalSalary(player: Player, stats?: PlayerStats, clubFactor = 1): number {
@@ -158,10 +173,7 @@ export function renewalSalary(player: Player, stats?: PlayerStats, clubFactor = 
     serviceShare(player) *
     clubFactor *
     (1 + balance.performanceShare * performanceSignal(player, stats));
-  const limit =
-    player.salary > balance.reductionLimitThreshold
-      ? balance.reductionLimitHigh
-      : balance.reductionLimitLow;
+  const limit = reductionLimit(player.salary);
   return roundSalary(
     clamp(target, player.salary * (1 - limit), player.salary * balance.maximumRaiseMultiplier),
   );

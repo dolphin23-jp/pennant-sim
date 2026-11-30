@@ -440,6 +440,11 @@ export function HistoryTab() {
             title="メモリアル・新記録"
             lead="通算記録の節目、シーズン最多・リーグ通算最多の更新、ノーヒットノーランなどの快挙です。"
           />
+          {achievements.some((event) => event.kind === 'feat') && (
+            <p className="history-note">
+              快挙の「史上初」「史上○人目」は、このセーブで行われた試合で数えています。
+            </p>
+          )}
           {achievements.length === 0 ? (
             <EmptyState>まだ達成された記録はありません。</EmptyState>
           ) : (

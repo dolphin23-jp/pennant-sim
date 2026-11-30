@@ -2,20 +2,39 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  assignAllActiveRosters,
+  calcInterleagueStandings,
   calcStandings,
+  configureRandom,
   generateSchedule,
+  rankInterleague,
   initTeams,
+  recommendedLineup,
+  resetRandom,
   type AccumulatedStats,
   type BatterStats,
   type PitcherStats,
   type PlayerSeasonRecord,
   type PlayerStats,
+  type ScheduleGame,
   type StandingRecord,
   type TeamKey,
   type YearlyPlayerRecords,
 } from '../src/engine/index.ts';
-import { createInterleagueNotice, createPaceNotices } from '../src/state/recordNotices.ts';
 import {
+  announcedPaceIds,
+  createInterleagueNotice,
+  createPaceNotices,
+  withAnnouncedPace,
+} from '../src/state/recordNotices.ts';
+import {
+  applyChampionship,
+  applySkip,
+  initialState,
+  type RuntimeState,
+} from '../src/state/runtime.ts';
+import {
+  PACE_MIN_TEAM_GAMES,
   buildCrownRace,
   buildSeasonPaceWatch,
   crownCategoriesText,
@@ -165,6 +184,74 @@ test('a pace notice is announced once per player, metric and year, for followed 
   assert.deepEqual(createPaceNotices(after, after, first, 2026, 'giants', [favorite.id], 'x'), []);
   // Fell off and came back while the notice is still listed: still nothing.
   assert.deepEqual(createPaceNotices([], after, first, 2026, 'giants', [favorite.id], 'x'), []);
+  // Dismissed, then off pace and back: the season's announced ids still hold it.
+  const announced = withAnnouncedPace(undefined, 2026, first);
+  assert.deepEqual(announced?.ids.sort(), first.map((notice) => notice.id).sort());
+  const ids = announcedPaceIds(announced, 2026);
+  assert.deepEqual(createPaceNotices([], after, [], 2026, 'giants', [favorite.id], 'x', ids), []);
+  assert.equal(createPaceNotices([], after, [], 2026, 'giants', [favorite.id], 'x').length, 2);
+  // Another season starts afresh; nothing new keeps the set as it was.
+  assert.deepEqual(announcedPaceIds(announced, 2027), []);
+  assert.equal(withAnnouncedPace(announced, 2026, []), announced);
+});
+
+test('a pace notice cleared from the list is not announced again by a later skip', () => {
+  configureRandom(
+    (() => {
+      let seed = 9;
+      return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    })(),
+    () => Date.UTC(2026, 0, 1),
+  );
+  try {
+    const teams = assignAllActiveRosters(initTeams());
+    const schedule = generateSchedule(2026, { rainoutRate: 0, maxRainouts: 0 });
+    const cutoff = [...new Set(schedule.map((game) => game.date))].sort()[45]!;
+    const played = schedule.map((game) =>
+      game.date < cutoff ? { ...game, played: true, hs: 3, as: 2 } : game,
+    );
+    const slugger = teams.giants.fielders[0]!;
+    // One club game short of a pace before the skip, so he reaches it on the skip.
+    const short = (standings: Record<TeamKey, StandingRecord>) => ({
+      ...standings,
+      giants: { ...standings.giants, g: PACE_MIN_TEAM_GAMES - 1 },
+    });
+    const state: RuntimeState = {
+      ...initialState,
+      loading: false,
+      screen: 'season',
+      teams,
+      playerTeam: 'giants',
+      viewTeam: 'giants',
+      lineup: recommendedLineup(teams.giants),
+      season: { year: 2026, schedule: played },
+      standings: short(calcStandings(played)),
+      leagueAccumulated: { [slugger.id]: bat({ hr: 40 }) },
+      yearlyStats: history,
+    };
+    const id = `pace:2026:${slugger.id}:hr`;
+    const first = applySkip(state, 'next');
+    assert.ok(first.notices.some((notice) => notice.id === id));
+    assert.deepEqual(first.announcedPace?.year, 2026);
+    assert.ok(first.announcedPace?.ids.includes(id));
+    // The user clears the list, and the slugger is off and back on pace by the next skip.
+    const next = (announcedPace: RuntimeState['announcedPace']) =>
+      applySkip(
+        { ...first, notices: [], standings: short(first.standings), announcedPace },
+        'next',
+      );
+    assert.equal(
+      next(first.announcedPace).notices.some((notice) => notice.id === id),
+      false,
+    );
+    assert.equal(
+      next(undefined).notices.some((notice) => notice.id === id),
+      true,
+      'without the saved ids the same skip announced it twice',
+    );
+  } finally {
+    resetRandom();
+  }
 });
 
 test('三冠王争い: leading two categories and top three in the third', () => {
@@ -235,4 +322,138 @@ test('交流戦 is announced on the skip that plays its last game, once', () => 
   assert.match(notice?.body ?? '', /^SBが18勝0敗0分で制しました。/);
   assert.equal(createInterleagueNotice(after, after, 2026, 'giants', '2026-06-20'), null);
   assert.equal(createInterleagueNotice(schedule, before, 2026, 'giants', '2026-06-10'), null);
+});
+
+let interleagueGameNumber = 0;
+/** `count` finished 交流戦 games at `home`, each ending `homeScore`-`awayScore`. */
+const interleagueGames = (
+  home: TeamKey,
+  away: TeamKey,
+  count: number,
+  homeScore = 3,
+  awayScore = 1,
+): ScheduleGame[] =>
+  Array.from({ length: count }, () => ({
+    id: `il-${(interleagueGameNumber += 1)}`,
+    date: '2026-06-01',
+    homeKey: home,
+    awayKey: away,
+    played: true,
+    hs: homeScore,
+    as: awayScore,
+    seriesType: 'interleague' as const,
+    isInterleague: true,
+  }));
+
+/** The same games with the last one still to play, for the skip that finishes 交流戦. */
+const lastGameUnplayed = (games: ScheduleGame[]) =>
+  games.map((game, index) => (index === games.length - 1 ? { ...game, played: false } : game));
+
+/** 巨人 10-5-3 and ソフトバンク 12-6-0: both .667, so the club list's order must not decide. */
+const tiedOnWinPct = (): ScheduleGame[] => [
+  ...interleagueGames('hawks', 'tigers', 12),
+  ...interleagueGames('dragons', 'hawks', 6),
+  ...interleagueGames('carp', 'dragons', 10),
+  ...interleagueGames('tigers', 'carp', 14),
+  ...interleagueGames('giants', 'fighters', 10),
+  ...interleagueGames('fighters', 'giants', 5),
+  ...interleagueGames('giants', 'fighters', 3, 2, 2),
+];
+
+test('交流戦 on equal win percentage: more wins, then the games between them, then runs', () => {
+  const byWins = tiedOnWinPct();
+  const standings = calcInterleagueStandings(byWins);
+  assert.equal(standings.hawks.rank, 1);
+  assert.equal(standings.giants.rank, 2);
+  assert.equal(standings.giants.gb, '0.5');
+  const notice = (playerTeam: TeamKey) =>
+    createInterleagueNotice(lastGameUnplayed(byWins), byWins, 2026, playerTeam, '2026-06-20');
+  assert.equal(notice('hawks')?.title, 'SB 交流戦優勝！');
+  assert.equal(
+    notice('hawks')?.body,
+    '12勝6敗0分で12球団の頂点に立ちました。勝率で並んだ巨人を勝利数で上回りました。',
+  );
+  assert.equal(notice('giants')?.title, '交流戦優勝は福岡ソフトバンクホークス');
+  assert.equal(
+    notice('giants')?.body,
+    'SBが12勝6敗0分で制しました。巨人は勝率で並びましたが、勝利数で及ばず2位（10勝5敗3分）。',
+  );
+  assert.equal(
+    notice('tigers')?.body,
+    'SBが12勝6敗0分で制しました。勝率で並んだ巨人を勝利数で上回りました。阪神は3位（14勝12敗0分）。',
+  );
+
+  // Identical records: 巨人 took two of three from ソフトバンク.
+  const byHeadToHead = [
+    ...interleagueGames('giants', 'hawks', 2),
+    ...interleagueGames('hawks', 'giants', 1),
+    ...interleagueGames('giants', 'lions', 10),
+    ...interleagueGames('lions', 'giants', 5),
+    ...interleagueGames('hawks', 'carp', 11),
+    ...interleagueGames('carp', 'hawks', 4),
+  ];
+  const headToHead = rankInterleague(byHeadToHead);
+  assert.deepEqual([headToHead.standings.giants.rank, headToHead.standings.hawks.rank], [1, 2]);
+  assert.equal(headToHead.tiebreak('giants', 'hawks'), 'headToHead');
+  assert.match(
+    createInterleagueNotice(lastGameUnplayed(byHeadToHead), byHeadToHead, 2026, 'hawks', 'x')
+      ?.body ?? '',
+    /SBは勝率で並びましたが、直接対戦の成績で及ばず2位（12勝6敗0分）。$/,
+  );
+
+  // Two Central clubs never meet in 交流戦: the run differential decides, then the club order.
+  const byRuns = [
+    ...interleagueGames('giants', 'hawks', 12, 9, 1),
+    ...interleagueGames('hawks', 'giants', 6),
+    ...interleagueGames('tigers', 'lions', 12),
+    ...interleagueGames('lions', 'tigers', 6),
+  ];
+  const runs = rankInterleague(byRuns);
+  assert.equal(runs.standings.giants.rank, 1);
+  assert.equal(runs.tiebreak('giants', 'tigers'), 'runDifferential');
+  const even = rankInterleague([
+    ...interleagueGames('tigers', 'lions', 12),
+    ...interleagueGames('lions', 'tigers', 6),
+    ...interleagueGames('giants', 'hawks', 12),
+    ...interleagueGames('hawks', 'giants', 6),
+  ]);
+  assert.equal(even.standings.giants.rank, 1, 'the fixed club order, セ first');
+  assert.equal(even.tiebreak('giants', 'tigers'), 'order');
+  assert.equal(even.tiebreak('tigers', 'giants'), null);
+  // The league standings still rank by win percentage alone (the draft reads them): 阪神
+  // 12-6 tops 交流戦 on wins, while the pennant table keeps 巨人 10-5 first, as before.
+  const sameLeague = [
+    ...interleagueGames('tigers', 'hawks', 12),
+    ...interleagueGames('hawks', 'tigers', 6),
+    ...interleagueGames('giants', 'lions', 10),
+    ...interleagueGames('lions', 'giants', 5),
+  ];
+  assert.equal(calcInterleagueStandings(sameLeague).tigers.rank, 1);
+  const league = calcStandings(sameLeague);
+  assert.deepEqual([league.giants.rank, league.tigers.rank], [1, 2]);
+});
+
+test('the champion record of the year keeps the 交流戦 winner the tie-break chose', () => {
+  const teams = initTeams();
+  const schedule = tiedOnWinPct();
+  const state = applyChampionship(
+    {
+      ...initialState,
+      loading: false,
+      screen: 'postseason',
+      teams,
+      playerTeam: 'giants',
+      viewTeam: 'giants',
+      season: { year: 2026, schedule },
+      standings: calcStandings(schedule),
+    },
+    'giants',
+    'hawks',
+  );
+  assert.deepEqual(state.championHistory.at(-1)?.interleague, {
+    champion: 'hawks',
+    w: 12,
+    l: 6,
+    d: 0,
+  });
 });

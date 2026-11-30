@@ -1,5 +1,11 @@
 import { CENTRAL, PACIFIC, TINFO } from '../data';
-import { ACHIEVEMENT_KIND_LABEL, calcOVR, featOrdinalText, magicLit } from '../engine';
+import {
+  ACHIEVEMENT_KIND_LABEL,
+  calcOVR,
+  featOrdinalText,
+  isCombinedPerfectGame,
+  magicLit,
+} from '../engine';
 import type {
   ForeignLifecycleEvent,
   LineupSubstitution,
@@ -263,7 +269,7 @@ function achievementBody(event: AchievementEvent): string {
     const opponent = TINFO[feat.opponentKey].ab;
     const how =
       feat.type === 'combinedNoHitter'
-        ? `${(feat.pitcherNames ?? [event.playerName]).join('→')}の継投で${opponent}打線を無安打無得点に抑えました。`
+        ? `${(feat.pitcherNames ?? [event.playerName]).join('→')}の継投で${opponent}打線を${isCombinedPerfectGame(event) ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`
         : feat.type === 'cycle'
           ? `${opponent}戦で単打・二塁打・三塁打・本塁打を放ちました。`
           : `${opponent}打線を${feat.type === 'perfectGame' ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`;

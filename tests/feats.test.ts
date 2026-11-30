@@ -9,6 +9,7 @@ import {
   detectGameFeats,
   isNotableGame,
   mergeAchievements,
+  refreshCareerRecordValues,
   refreshSeasonRecordValues,
   type AchievementEvent,
   type BatterStats,
@@ -133,7 +134,7 @@ test('feats are numbered in history (史上○人目), the postseason counted ap
   assert.equal(first[0]?.kind, 'feat');
   assert.equal(first[0]?.id, 'feat:g-2026-05-01-1:pit-1:perfectGame');
   assert.equal(first[0]?.metricLabel, '完全試合');
-  assert.equal(achievementValueText(first[0]!), '史上1人目');
+  assert.equal(achievementValueText(first[0]!), '史上初');
 
   // The same game seen again (a re-run batch) adds nothing.
   assert.deepEqual(detectFeatAchievements([box()], first), []);
@@ -162,7 +163,7 @@ test('feats are numbered in history (史上○人目), the postseason counted ap
     [box({ gameId: 'postseason:2027-10-20:giants:hawks:3', homeKey: 'giants', awayKey: 'hawks' })],
     [...first, ...again],
   );
-  assert.equal(achievementValueText(postseason[0]!), 'ポストシーズン史上1人目');
+  assert.equal(achievementValueText(postseason[0]!), 'ポストシーズン史上初');
   assert.equal(postseason[0]?.feat?.postseason, true);
 });
 
@@ -171,7 +172,7 @@ test('feat notices, articles and the paper speak of 快挙 and the place in hist
   assert.ok(event);
   const [notice] = createAchievementNotices([event]);
   assert.equal(notice?.title, '【快挙】巨人 佐藤 隆 ノーヒットノーラン達成');
-  assert.match(notice?.body ?? '', /史上1人目/);
+  assert.equal(notice?.body, '阪神打線を無安打無得点に抑えました。史上初。');
   const article = articleFromAchievement(event);
   assert.equal(article.headline, '【快挙】佐藤 隆、ノーヒットノーラン');
   const front = newspaperFront(article);
@@ -274,6 +275,85 @@ test('a single-season record follows the running total for the rest of that seas
   // Another year's entry, or no change, keeps the very same array.
   const untouched = [record];
   assert.equal(refreshSeasonRecordValues(untouched, 2027, stats, '2027-10-01'), untouched);
+});
+
+test('a record entry follows its holder only while he still leads', () => {
+  const entry = (playerId: string, value: number, kind: AchievementEvent['kind']) => ({
+    id: `${kind}:2029:${playerId}:h`,
+    kind,
+    playerId,
+    playerName: playerId,
+    teamKey: 'giants' as TeamKey,
+    metricLabel: '安打',
+    value,
+    previousValue: 174,
+    previousHolderName: '伊藤 卓也',
+    year: 2029,
+    date: '2029-08-01',
+  });
+  const hits = (first: number, second: number) => ({
+    first: { type: 'bat', name: 'first', h: first } as BatterStats,
+    second: { type: 'bat', name: 'second', h: second } as BatterStats,
+  });
+  const leading = refreshSeasonRecordValues(
+    [entry('first', 180, 'seasonRecord')],
+    2029,
+    hits(182, 170),
+    '2029-08-08',
+  );
+  assert.equal(leading[0]?.value, 182);
+  // The second has passed the first: the first's entry keeps the mark he held.
+  const both = [entry('first', 182, 'seasonRecord'), entry('second', 186, 'seasonRecord')];
+  assert.deepEqual(
+    refreshSeasonRecordValues(both, 2029, hits(185, 190), '2029-08-15').map((e) => e.value),
+    [182, 190],
+  );
+  // Career records the same way, against everyone's career totals.
+  const career = [entry('first', 2040, 'careerRecord')];
+  assert.equal(refreshCareerRecordValues(career, 2029, hits(2060, 2050), 'x')[0]?.value, 2060);
+  assert.equal(refreshCareerRecordValues(career, 2029, hits(2060, 2070), 'x'), career);
+});
+
+test('a 継投完全試合 is numbered apart from combined no-hitters and nobody reached base', () => {
+  const staff = (walks: number) => [
+    pitcher({ ip3: 21, bb: walks }),
+    pitcher({
+      playerId: 'pit-2',
+      name: '田中 悠',
+      role: 'relief',
+      appearanceOrder: 2,
+      ip3: 6,
+      decision: null,
+    }),
+    pitcher({ playerId: 'pit-9', teamKey: 'tigers', ip3: 24, h: 8 }),
+  ];
+  const game = (day: string, walks: number) =>
+    box({ gameId: `g-2026-${day}-1`, date: `2026-${day}`, pitcherLines: staff(walks) });
+  const [hitless] = detectFeatAchievements([game('05-01', 2)], []);
+  const [perfect] = detectFeatAchievements([game('06-01', 0)], [hitless!]);
+  assert.equal(hitless?.metricLabel, '継投ノーヒットノーラン');
+  assert.equal(perfect?.metricLabel, '継投完全試合');
+  assert.equal(achievementValueText(perfect!), '史上初', 'not the second combined no-hitter');
+  const [hitlessNotice, perfectNotice] = createAchievementNotices([hitless!, perfect!]);
+  assert.equal(
+    hitlessNotice?.body,
+    '佐藤 隆→田中 悠の継投で阪神打線を無安打無得点に抑えました。史上初。',
+  );
+  assert.equal(
+    perfectNotice?.body,
+    '佐藤 隆→田中 悠の継投で阪神打線を一人の走者も出さずに抑えました。史上初。',
+  );
+  assert.match(articleFromAchievement(perfect!).segments[0]!.text, /一人の走者も出さずに抑え/);
+
+  // Each kind keeps counting on its own, saved perfect games included (they carry the label).
+  const later = detectFeatAchievements([game('07-01', 1), game('08-01', 0)], [hitless!, perfect!]);
+  assert.deepEqual(
+    later.map((event) => [event.metricLabel, achievementValueText(event)]),
+    [
+      ['継投ノーヒットノーラン', '史上2度目'],
+      ['継投完全試合', '史上2度目'],
+    ],
+  );
 });
 
 test('record labels say what is compared: the best season, and the league career record', () => {
