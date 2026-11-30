@@ -31,6 +31,7 @@ import './styles/records.css';
 import './styles/draft-report.css';
 import './styles/season-ux.css';
 import './styles/tactics.css';
+import './styles/season-flow.css';
 import './styles/graphics-upgrade.css';
 
 const root = document.getElementById('root');

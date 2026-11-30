@@ -20,8 +20,10 @@ import { PageShell, SettingsButton } from './components/ui';
 import { GameDetailModal } from './components/widgets/GameDetailModal';
 import { PlayerDetailModal } from './components/widgets/PlayerDetailModal';
 import { SettingsSheet } from './components/widgets/SettingsSheet';
+import { AutoAdvanceReport } from './components/widgets/AutoAdvanceReport';
 import type { NarrativeArticle } from './narrative/types';
 import { GameProvider, useGameState } from './state/gameState';
+import { postseasonBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
 
 /** The picture behind the season screens: spring through May, night games after, and the
@@ -107,8 +109,12 @@ function GameRouter() {
   // The club's own season totals leave out whoever joined it this winter; the league's
   // cover everyone.
   const ownTotals = isPlayerTeam && !workspace;
+  // A postseason game being played is in the bracket until the championship files it.
   const selectedGameBox = game.selectedGameId
-    ? (game.gameBoxScores[game.selectedGameId] ?? game.gameSummaries[game.selectedGameId] ?? null)
+    ? (game.gameBoxScores[game.selectedGameId] ??
+      postseasonBoxScore(game.postseason, game.selectedGameId) ??
+      game.gameSummaries[game.selectedGameId] ??
+      null)
     : null;
   const selectBoxScorePlayer = (playerId: string) => {
     const player =
@@ -193,6 +199,13 @@ function GameRouter() {
               ownTeam={game.playerTeam}
               players={livePlayers}
               onClose={() => setLiveGameId(null)}
+            />
+          )}
+          {game.advanceReport && (
+            <AutoAdvanceReport
+              years={game.advanceReport}
+              onClose={game.dismissAdvanceReport}
+              suspended={Boolean(frontPage)}
             />
           )}
           {frontPage && <NewspaperFrontModal article={frontPage} onClose={closeFrontPage} />}

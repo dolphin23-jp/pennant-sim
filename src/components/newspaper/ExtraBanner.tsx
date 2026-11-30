@@ -48,7 +48,10 @@ export function ExtraBanner() {
             event.teamKey === game.playerTeam &&
             event.year === game.season.year,
         ),
-        championHistory: game.championHistory,
+        // The club's own Japan Series title only: losing the series is not its 号外.
+        championHistory: game.championHistory.filter(
+          (record) => record.champion === game.playerTeam,
+        ),
         awardHistory: [],
         narrativeEvents: game.narrativeEvents,
       },
@@ -86,7 +89,9 @@ export function ExtraBanner() {
       >
         <span className="extra-banner__stamp">{stamp}</span>
         <span className="extra-banner__headline">{article.headline}</span>
-        <span aria-hidden="true">紙面を開く ›</span>
+        <span aria-hidden="true" className="extra-banner__open">
+          紙面を開く ›
+        </span>
       </button>
       <button
         type="button"

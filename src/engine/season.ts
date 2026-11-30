@@ -701,6 +701,9 @@ export function skipGames(
   userLineup: Player[] | null = null,
   /** The user's 作戦方針, used in the user's games only; null plays the standard rules. */
   userTactics: TeamTactics | null = null,
+  /** When each club's 一軍 was last reviewed. A run split into several calls passes one
+   * map through all of them, so it reviews exactly as one call would. */
+  rosterReviews: Map<TeamKey, string> = new Map(),
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -732,13 +735,16 @@ export function skipGames(
             ? Math.min(25, remaining.length)
             : remaining.length;
   let skipped = 0;
+  // A skip that reaches the user's last game (or one made after it) plays the rest of the
+  // league too: the remaining days hold only other clubs' makeup games, and stopping before
+  // them would leave the season unfinished with nothing left for the user to play.
+  const finishesSeason = mode === 'season' || remaining.length <= target;
   // The day the user's last game fell on: the rest of that day's games are played too, so a
   // skip never leaves the league half a day behind (results and standings stay whole days).
   let lastDate: string | null = null;
-  const rosterReviews = new Map<TeamKey, string>();
   for (let index = 0; index < nextSchedule.length; index += 1) {
     const game = nextSchedule[index] as ScheduleGame;
-    if (skipped >= target && game.date !== lastDate) break;
+    if (!finishesSeason && skipped >= target && game.date !== lastDate) break;
     if (game.played) continue;
     manageActiveRosters(
       teams,

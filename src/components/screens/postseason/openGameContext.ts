@@ -1,6 +1,5 @@
 import { createContext } from 'react';
 
-import type { GameBoxScore } from '../../../engine';
-
-/** Opens a postseason game's box score from any series card. */
-export const OpenGameContext = createContext<(box: GameBoxScore) => void>(() => undefined);
+/** Opens a postseason game's box score (by game id) from any series card, in the same
+ * game-detail modal as a regular-season game. */
+export const OpenGameContext = createContext<(gameId: string) => void>(() => undefined);

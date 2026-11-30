@@ -1,0 +1,198 @@
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+
+import { TINFO } from '../../data';
+import { buildNarrativeFeed } from '../../narrative/generate';
+import type { NarrativeArticle } from '../../narrative/types';
+import type { AutoAdvanceYear } from '../../state/autoAdvanceReport';
+import { useGameState } from '../../state/gameState';
+import { useOpenNewspaper } from '../newspaper/newspaperContext';
+import { Button } from '../ui';
+import { useFocusTrap } from './useFocusTrap';
+
+/** The 号外 of a year the club won its league or the Japan Series. */
+function useExtras(years: readonly AutoAdvanceYear[]): Map<number, NarrativeArticle[]> {
+  const game = useGameState();
+  const { championHistory, narrativeEvents, playerTeam } = game;
+  return useMemo(() => {
+    const extras = new Map<number, NarrativeArticle[]>();
+    if (!playerTeam) return extras;
+    for (const year of years) {
+      if (!year.pennant && !year.japanSeries) continue;
+      const feed = buildNarrativeFeed(
+        {
+          gameBoxScores: {},
+          achievementHistory: [],
+          // Only the club's own title: a lost Japan Series is not its 号外.
+          championHistory: championHistory.filter(
+            (record) => record.year === year.year && record.champion === playerTeam,
+          ),
+          awardHistory: [],
+          narrativeEvents,
+        },
+        {
+          kinds: ['championship', 'pennantClinch'],
+          teamKey: playerTeam,
+          year: year.year,
+          limit: 4,
+        },
+      );
+      if (feed.articles.length) extras.set(year.year, feed.articles);
+    }
+    return extras;
+  }, [years, championHistory, narrativeEvents, playerTeam]);
+}
+
+function YearRow({
+  year,
+  extras,
+  onOpenExtra,
+}: {
+  year: AutoAdvanceYear;
+  extras: NarrativeArticle[];
+  onOpenExtra(article: NarrativeArticle): void;
+}) {
+  const info = TINFO[year.team];
+  const record = year.record;
+  return (
+    <section
+      className={`auto-report__year${year.japanSeries ? ' auto-report__year--champion' : ''}`}
+      style={{ '--team-color': info.c } as CSSProperties}
+      aria-label={`${year.year}年`}
+    >
+      <div className="auto-report__year-head">
+        <h3 className="auto-report__year-title">{year.year}年</h3>
+        <span className="auto-report__result">{year.result}</span>
+        {record && (
+          <span className="auto-report__record">
+            {record.w}勝{record.l}敗{record.d ? `${record.d}分` : ''}
+          </span>
+        )}
+        {year.grade && (
+          <span className="auto-report__grade">
+            監督評価 {year.grade.grade}（{year.grade.label}）
+          </span>
+        )}
+      </div>
+      <dl className="auto-report__lines">
+        <div className="auto-report__line">
+          <dt>最終順位</dt>
+          <dd>
+            <ol className="auto-report__order">
+              {year.leagueOrder.map((teamKey, index) => (
+                <li
+                  key={teamKey}
+                  className={teamKey === year.team ? 'auto-report__order-own' : undefined}
+                >
+                  {index + 1}
+                  {TINFO[teamKey].ab}
+                </li>
+              ))}
+            </ol>
+          </dd>
+        </div>
+        {year.champion && year.champion !== year.team && (
+          <div className="auto-report__line">
+            <dt>日本一</dt>
+            <dd>{TINFO[year.champion].n}</dd>
+          </div>
+        )}
+        <div className="auto-report__line">
+          <dt>タイトル・表彰</dt>
+          <dd>{year.honors.length ? year.honors.join('、') : 'なし'}</dd>
+        </div>
+        {year.moves.map((move) => (
+          <div key={move.label} className="auto-report__line">
+            <dt>{move.label}</dt>
+            <dd>{move.names.join('、')}</dd>
+          </div>
+        ))}
+        {!year.moves.length && (
+          <div className="auto-report__line">
+            <dt>オフの動き</dt>
+            <dd>目立った出入りなし</dd>
+          </div>
+        )}
+      </dl>
+      {extras.length > 0 && (
+        <div className="auto-report__extras">
+          {extras.map((article) => (
+            <Button
+              key={article.id}
+              onClick={() => onOpenExtra(article)}
+              color={info.c}
+              ariaLabel={`号外を開く：${article.headline}`}
+            >
+              {article.kind === 'championship' ? '日本一の号外を開く' : '優勝の号外を開く'}
+            </Button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * What おまかせ進行 did, year by year, once it ends: where the club finished, how far
+ * October went, the owner's grade, the club's titles and honors, and the winter's moves
+ * (FA, foreign signings, trades, the first-round pick, retirements), with the 号外 of a
+ * pennant or a Japan Series title one tap away.
+ */
+export function AutoAdvanceReport({
+  years,
+  onClose,
+  suspended = false,
+}: {
+  years: AutoAdvanceYear[];
+  onClose(): void;
+  /** A 号外 opened from the report is on top: keys and focus are its own until it closes. */
+  suspended?: boolean;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const openNewspaper = useOpenNewspaper();
+  const extras = useExtras(years);
+  useFocusTrap(dialogRef, !suspended);
+  useEffect(() => {
+    if (suspended) return;
+    window.requestAnimationFrame(() => dialogRef.current?.focus());
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, suspended]);
+  const first = years[0]!;
+  const last = years.at(-1)!;
+  return (
+    <div className="auto-report" role="presentation">
+      <div
+        ref={dialogRef}
+        className="auto-report__dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auto-report-title"
+        tabIndex={-1}
+      >
+        <header className="auto-report__header">
+          <h2 id="auto-report-title">おまかせ進行の結果</h2>
+          <p className="auto-report__lead">
+            {first.year === last.year ? `${first.year}年` : `${first.year}〜${last.year}年`}の
+            {TINFO[first.team].n}
+          </p>
+        </header>
+        <div className="auto-report__body">
+          {years.map((year) => (
+            <YearRow
+              key={year.year}
+              year={year}
+              extras={extras.get(year.year) ?? []}
+              onOpenExtra={openNewspaper}
+            />
+          ))}
+        </div>
+        <footer className="auto-report__footer">
+          <Button onClick={onClose}>閉じる</Button>
+        </footer>
+      </div>
+    </div>
+  );
+}

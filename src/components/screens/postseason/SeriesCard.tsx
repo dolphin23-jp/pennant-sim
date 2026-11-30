@@ -1,7 +1,7 @@
 import { useContext, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
-import type { SeriesGame, SeriesResult, TeamKey } from '../../../engine';
+import type { PostseasonSeries, SeriesGame, TeamKey } from '../../../engine';
 import {
   GAME_OUTCOME_LABEL,
   GAME_OUTCOME_MARK,
@@ -101,7 +101,7 @@ function SeriesGameRow({ game, ownTeam }: { game: SeriesGame; ownTeam: TeamKey |
   return (
     <button
       type="button"
-      onClick={() => openGame(game.box)}
+      onClick={() => openGame(game.id)}
       aria-label={`${label}。試合詳細を開く`}
       className={`postseason-series__game${outcome ? ` postseason-series__game--${outcome}` : ''}`}
     >
@@ -130,9 +130,27 @@ function SeriesGameRow({ game, ownTeam }: { game: SeriesGame; ownTeam: TeamKey |
   );
 }
 
+/** A series in the bracket: opened (maybe partly played) or still to be decided. */
+export type SeriesShown = Pick<
+  PostseasonSeries,
+  'first' | 'second' | 'firstWins' | 'secondWins' | 'games' | 'winner' | 'finished'
+>;
+
+/** 「第2戦まで 1勝1敗」 under the title while a series is being played, 「決着」 once over. */
+function SeriesStatus({ series }: { series: SeriesShown }) {
+  if (series.finished)
+    return <span className="postseason-series__status postseason-series__status--done">決着</span>;
+  return (
+    <span className="postseason-series__status" aria-live="polite">
+      第{series.games.length}戦まで
+    </span>
+  );
+}
+
 /**
- * A series in the bracket. Before it is played it shows its two slots (a club, or the
- * series that will decide it); once it is, the wins, every game and the series MVP.
+ * A series in the bracket. Before its first game it shows its two slots (a club, or the
+ * series that will decide it); then the wins and every game, and once it is decided the
+ * winner and the series MVP.
  */
 export function SeriesCard({
   title,
@@ -145,7 +163,7 @@ export function SeriesCard({
 }: {
   title: string;
   note?: string;
-  series: SeriesResult | null;
+  series: SeriesShown | null;
   slots: [SeriesSlot, SeriesSlot];
   ownTeam: TeamKey | null;
   /** CSファイナルMVP or 日本シリーズMVP; the First Stage has none. */
@@ -154,11 +172,16 @@ export function SeriesCard({
 }) {
   const teams = series ? [series.first, series.second] : slots.map((slot) => slot.team);
   const own = ownTeam != null && teams.includes(ownTeam);
+  const played = series && series.games.length ? series : null;
+  const winner = played?.finished ? played.winner : null;
   return (
     <Card ariaLabel={title} className={`postseason-series${own ? ' postseason-series--own' : ''}`}>
-      <SectionTitle>{title}</SectionTitle>
+      <div className="postseason-series__heading">
+        <SectionTitle>{title}</SectionTitle>
+        {played && <SeriesStatus series={played} />}
+      </div>
       {note && <div className="postseason-series__note">{note}</div>}
-      {!series ? (
+      {!played ? (
         <div className="postseason-series__teams">
           {slots.map((slot, index) => (
             <SlotPill
@@ -172,28 +195,29 @@ export function SeriesCard({
         <>
           <div className="postseason-series__teams postseason-series__teams--spaced">
             <TeamPill
-              teamKey={series.first}
-              won={series.winner === series.first}
-              wins={series.firstWins}
-              own={series.first === ownTeam}
+              teamKey={played.first}
+              won={winner === played.first}
+              wins={played.firstWins}
+              own={played.first === ownTeam}
             />
             <TeamPill
-              teamKey={series.second}
-              won={series.winner === series.second}
-              wins={series.secondWins}
-              own={series.second === ownTeam}
+              teamKey={played.second}
+              won={winner === played.second}
+              wins={played.secondWins}
+              own={played.second === ownTeam}
             />
           </div>
           <div className="postseason-series__games">
-            {series.games.map((game) => (
+            {played.games.map((game) => (
               <SeriesGameRow key={game.id} game={game} ownTeam={ownTeam} />
             ))}
           </div>
-          {mvpLabel && (
+          {/* Only a decided series has an MVP. */}
+          {mvpLabel && winner && (
             <SeriesMvpLine
               label={mvpLabel}
-              boxes={series.games.map((game) => game.box)}
-              winner={series.winner}
+              boxes={played.games.map((game) => game.box)}
+              winner={winner}
               onSelectPlayer={onSelectPlayer}
             />
           )}

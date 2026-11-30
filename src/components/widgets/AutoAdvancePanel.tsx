@@ -1,16 +1,73 @@
 import { useSettings } from '../../state/settings';
 import { useConfirm } from '../ConfirmDialog';
 import { useGameState } from '../../state/gameState';
+import type { AdvanceProgress } from '../../state/gameState';
 import { Button, Card, SectionTitle } from '../ui';
 
 const YEAR_OPTIONS = [1, 5, 10] as const;
 
+const PHASES: Array<{ id: NonNullable<AdvanceProgress['phase']>; label: string }> = [
+  { id: 'season', label: 'レギュラーシーズン' },
+  { id: 'postseason', label: 'ポストシーズン' },
+  { id: 'offseason', label: 'オフシーズン' },
+];
+
+/** The run in progress: the year and its part, years done, and a way to stop. */
+function AutoAdvanceProgress({
+  progress,
+  onCancel,
+}: {
+  progress: AdvanceProgress;
+  onCancel(): void;
+}) {
+  const current = PHASES.findIndex((phase) => phase.id === progress.phase);
+  // Three parts per year, so the bar moves while a year is played.
+  const value = progress.done * PHASES.length + Math.max(0, current);
+  const part =
+    current < 0
+      ? null
+      : progress.phase === 'season' && progress.month
+        ? `${progress.month}月（${PHASES[current]!.label}）`
+        : PHASES[current]!.label;
+  return (
+    <div className="auto-advance__progress">
+      <span role="status" aria-live="polite" className="auto-advance__status">
+        <span className="auto-advance__spinner" aria-hidden="true" />
+        {progress.year && part ? `${progress.year}年 ${part}を進めています…` : '準備しています…'}（
+        {progress.done}/{progress.total}年完了）
+      </span>
+      <progress
+        className="auto-advance__bar"
+        value={value}
+        max={progress.total * PHASES.length}
+        aria-hidden="true"
+      />
+      <ol className="auto-advance__steps" aria-label="この年の進行">
+        {PHASES.map((phase, index) => (
+          <li
+            key={phase.id}
+            className={`auto-advance__step${index < current ? ' auto-advance__step--done' : index === current ? ' auto-advance__step--current' : ''}`}
+          >
+            {phase.label}
+          </li>
+        ))}
+      </ol>
+      <div className="auto-advance__actions">
+        <Button onClick={onCancel} color="var(--color-surface-muted)">
+          この年で止める
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Hands whole years to the CPU: the rest of the season, the postseason and an offseason in
  * which the user's club is managed like the others. For players who mostly watch the
- * league's history unfold rather than manage every step.
+ * league's history unfold rather than manage every step. Each year is played in three
+ * parts with the progress painted between them; the result report opens when it is done.
+ * `onFinished` runs once the requested years are done (or stopped), e.g. to open the review.
  */
-/** `onFinished` runs once the requested years are done (or stopped), e.g. to open the review. */
 export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
   const game = useGameState();
   const { skipConfirmations } = useSettings();
@@ -35,23 +92,13 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
   return (
     <Card ariaLabel="おまかせ進行">
       <SectionTitle>おまかせ進行</SectionTitle>
-      <div
-        style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 10 }}
-      >
-        レギュラーシーズン・ポストシーズン・オフシーズンをまとめて進めます。1年ごとに自動保存します。
-      </div>
+      <p className="auto-advance__lead">
+        レギュラーシーズン・ポストシーズン・オフシーズンをまとめて進めます。終わると、その間の順位や補強をまとめて表示します。
+      </p>
       {progress ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span role="status" aria-live="polite" style={{ fontWeight: 800 }}>
-            {game.season.year}年を進行中…（{progress.done}/{progress.total}年完了）
-          </span>
-          <progress value={progress.done} max={progress.total} aria-hidden="true" />
-          <Button onClick={game.cancelAdvance} color="var(--color-surface-muted)">
-            この年で止める
-          </Button>
-        </div>
+        <AutoAdvanceProgress progress={progress} onCancel={game.cancelAdvance} />
       ) : (
-        <nav aria-label="おまかせ進行" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <nav aria-label="おまかせ進行" className="auto-advance__actions">
           {YEAR_OPTIONS.map((years) => (
             <Button
               key={years}

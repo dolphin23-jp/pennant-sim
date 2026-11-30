@@ -1,12 +1,12 @@
-import { GRADE_LABEL, trustLabel, type ManagerRecord, type ManagerSeason } from '../../engine';
+import {
+  GRADE_LABEL,
+  POSTSEASON_REACH_LABEL,
+  seasonResultLabel,
+  trustLabel,
+  type ManagerRecord,
+  type ManagerSeason,
+} from '../../engine';
 import { Card, SectionTitle } from '../ui';
-
-const REACH_LABEL: Record<ManagerSeason['postseason'], string> = {
-  champion: '日本一',
-  japanSeries: '日本シリーズ進出',
-  climax: 'CS進出',
-  none: 'ポストシーズン逃す',
-};
 
 function TrustMeter({ trust, label }: { trust: number; label?: string }) {
   return (
@@ -52,8 +52,7 @@ export function ManagerSeasonCard({ season }: { season: ManagerSeason }) {
         </div>
         <div className="manager-card__detail">
           <div className="manager-card__line">
-            目標「{season.targetLabel}」→ 結果 <strong>{season.finalRank}位</strong>・
-            {REACH_LABEL[season.postseason]}
+            目標「{season.targetLabel}」→ 結果 <strong>{seasonResultLabel(season)}</strong>
           </div>
           <blockquote className="manager-card__comment">オーナー「{season.comment}」</blockquote>
           <div className="manager-card__line">
@@ -98,8 +97,8 @@ export function ManagerHistoryCard({ record }: { record: ManagerRecord }) {
                 <tr key={season.year}>
                   <th scope="row">{season.year}</th>
                   <td>{season.targetLabel}</td>
-                  <td>{season.finalRank}位</td>
-                  <td>{REACH_LABEL[season.postseason]}</td>
+                  <td>{season.finalRank === 1 ? '優勝' : `${season.finalRank}位`}</td>
+                  <td>{POSTSEASON_REACH_LABEL[season.postseason]}</td>
                   <td>
                     <span className={`manager-history__grade manager-card__grade--${season.grade}`}>
                       {season.grade}

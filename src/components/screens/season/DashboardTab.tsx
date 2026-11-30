@@ -16,6 +16,7 @@ import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
 import { RecordPaceBand } from '../../widgets/RecordPaceBand';
 import { LeagueTable } from '../../widgets/StandingsTable';
+import { SeasonEndCard } from './SeasonEndCard';
 import { TacticsSummary } from '../../widgets/TacticsCard';
 
 const shortDate = (date: string) => {
@@ -96,9 +97,9 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
     return (
       <Card ariaLabel="次の試合" className="matchup-hero matchup-hero--ended">
         <SectionTitle>次の試合</SectionTitle>
-        <div className="matchup-hero__ended">レギュラーシーズン終了</div>
+        <div className="matchup-hero__ended">自球団の全日程終了</div>
         <p className="matchup-hero__note">
-          下のバーの「ポストシーズンへ」から、クライマックスシリーズと日本シリーズへ進めます。
+          他球団の残り試合が終わると、レギュラーシーズンの最終順位が決まります。下のバーの「残り試合を消化」で進めます。
         </p>
       </Card>
     );
@@ -324,11 +325,14 @@ export function DashboardTab({
     ? game.season.year - 1
     : null;
 
+  // Once every game is played, the season-end card takes the matchup's place.
+  const seasonOver = game.isSeasonOver && !spoilerFree.hiddenGameId;
   return (
     <div className="stack">
       <ExtraBanner />
-      <div className="dashboard-lead">
-        <MatchupHero nextGame={nextGame} />
+      {seasonOver && <SeasonEndCard onSelectTeam={onSelectTeam} />}
+      <div className={`dashboard-lead${seasonOver ? ' dashboard-lead--season-over' : ''}`}>
+        {!seasonOver && <MatchupHero nextGame={nextGame} />}
         <LatestGameCard />
       </div>
 

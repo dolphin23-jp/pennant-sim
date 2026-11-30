@@ -1,6 +1,6 @@
 import { TINFO } from '../../../data';
-import type { PostseasonResults, SeriesResult, TeamKey } from '../../../engine';
-import { SeriesCard } from './SeriesCard';
+import type { PostseasonState, TeamKey } from '../../../engine';
+import { SeriesCard, type SeriesShown } from './SeriesCard';
 
 function BracketArrow() {
   return (
@@ -9,6 +9,10 @@ function BracketArrow() {
     </div>
   );
 }
+
+/** The club a decided series sends on, or null while it is still being played. */
+const decided = (series: SeriesShown | undefined): TeamKey | null =>
+  series?.finished ? series.winner : null;
 
 /** One league's Climax Series: the First Stage (2nd vs 3rd) feeding the Final Stage. */
 function LeagueBracketRow({
@@ -22,8 +26,8 @@ function LeagueBracketRow({
   leagueLabel: string;
   /** The league's top three, in order. */
   ranking: readonly [TeamKey, TeamKey, TeamKey];
-  firstSeries: SeriesResult | null;
-  finalSeries: SeriesResult | null;
+  firstSeries: SeriesShown | undefined;
+  finalSeries: SeriesShown | undefined;
   ownTeam: TeamKey | null;
   onSelectPlayer(playerId: string): void;
 }) {
@@ -32,27 +36,27 @@ function LeagueBracketRow({
     <div className="postseason-bracket__row">
       <SeriesCard
         title={`${leagueLabel} CS 1st`}
-        series={firstSeries}
+        series={firstSeries ?? null}
         slots={[{ team: second }, { team: third }]}
         ownTeam={ownTeam}
-        note={`2位 ${TINFO[second].ab} vs 3位 ${TINFO[third].ab}`}
+        note={`2位 ${TINFO[second].ab} vs 3位 ${TINFO[third].ab}（全試合 ${TINFO[second].ab}の本拠地）`}
         onSelectPlayer={onSelectPlayer}
       />
       <BracketArrow />
       <SeriesCard
         title={`${leagueLabel} CS Final`}
-        series={finalSeries}
+        series={finalSeries ?? null}
         slots={[
           { team: first },
           // The First Stage decides the challenger; until then no club is presumed.
           {
-            team: firstSeries?.winner ?? null,
+            team: decided(firstSeries),
             placeholder: 'ファーストステージ勝者',
             hint: `${TINFO[second].ab}・${TINFO[third].ab}`,
           },
         ]}
         ownTeam={ownTeam}
-        note={`1位 ${TINFO[first].ab} に1勝のアドバンテージ`}
+        note={`1位 ${TINFO[first].ab} に1勝のアドバンテージ（全試合 ${TINFO[first].ab}の本拠地）`}
         mvpLabel="CSファイナルMVP"
         onSelectPlayer={onSelectPlayer}
       />
@@ -60,35 +64,35 @@ function LeagueBracketRow({
   );
 }
 
-/** Both leagues' Climax Series and the Japan Series. */
+/** Both leagues' Climax Series and the Japan Series, as far as they have been played. */
 export function PostseasonBracket({
-  centralRanking,
-  pacificRanking,
-  results,
+  state,
   ownTeam,
   onSelectPlayer,
 }: {
-  centralRanking: readonly [TeamKey, TeamKey, TeamKey];
-  pacificRanking: readonly [TeamKey, TeamKey, TeamKey];
-  results: PostseasonResults | null;
+  state: PostseasonState;
   ownTeam: TeamKey | null;
   onSelectPlayer(playerId: string): void;
 }) {
+  const { series } = state;
+  const japan = series.japanSeries;
+  // 2-3-2, the leagues taking turns to open at home (even years: the Central League's).
+  const opener = state.year % 2 === 0 ? 'セ・リーグ' : 'パ・リーグ';
   return (
     <>
       <LeagueBracketRow
         leagueLabel="セ・リーグ"
-        ranking={centralRanking}
-        firstSeries={results?.centralFirst ?? null}
-        finalSeries={results?.centralFinal ?? null}
+        ranking={state.central}
+        firstSeries={series.centralFirst}
+        finalSeries={series.centralFinal}
         ownTeam={ownTeam}
         onSelectPlayer={onSelectPlayer}
       />
       <LeagueBracketRow
         leagueLabel="パ・リーグ"
-        ranking={pacificRanking}
-        firstSeries={results?.pacificFirst ?? null}
-        finalSeries={results?.pacificFinal ?? null}
+        ranking={state.pacific}
+        firstSeries={series.pacificFirst}
+        finalSeries={series.pacificFinal}
         ownTeam={ownTeam}
         onSelectPlayer={onSelectPlayer}
       />
@@ -97,12 +101,13 @@ export function PostseasonBracket({
         <BracketArrow />
         <SeriesCard
           title="日本シリーズ"
-          series={results?.japanSeries ?? null}
+          series={japan ?? null}
           slots={[
-            { team: results?.centralFinal.winner ?? null, placeholder: 'セ・リーグ代表' },
-            { team: results?.pacificFinal.winner ?? null, placeholder: 'パ・リーグ代表' },
+            { team: decided(series.centralFinal), placeholder: 'セ・リーグ代表' },
+            { team: decided(series.pacificFinal), placeholder: 'パ・リーグ代表' },
           ]}
           ownTeam={ownTeam}
+          note={`第1・2・6・7戦は${opener}代表の本拠地、第3〜5戦は相手の本拠地`}
           mvpLabel="日本シリーズMVP"
           onSelectPlayer={onSelectPlayer}
         />

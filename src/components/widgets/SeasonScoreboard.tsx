@@ -99,7 +99,10 @@ export function SeasonScoreboard() {
             設定
           </Button>
           <NewGameButton onStartNewGame={game.startNewGame} />
-          <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
+          <BackToTitleButton
+            onGoToTitle={() => game.setScreen('welcome')}
+            atRisk={game.progressAtRisk}
+          />
         </HeaderMenu>
       </div>
     </header>

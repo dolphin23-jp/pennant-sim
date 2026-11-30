@@ -4,6 +4,7 @@ import { TINFO } from '../../data';
 import type { ScheduleGame, TeamKey } from '../../engine';
 import { sound } from '../../audio/sound';
 import { useGameState } from '../../state/gameState';
+import { seasonEndAction } from '../../state/seasonEnd';
 import { useSettings } from '../../state/settings';
 import {
   useLiveGameId,
@@ -59,6 +60,64 @@ function describe(
     detail: `${played[0]!.date.slice(5).replace('-', '/')}〜${played.at(-1)!.date.slice(5).replace('-', '/')} ・ ${rankText}`,
     gameId: null,
   };
+}
+
+/** The bar once the user's club has played its last game: the other clubs' makeup games
+ * if any are left, then the way on to October (or back to it, or to the winter). */
+function SeasonEndActions({
+  busy,
+  teamColor,
+  onFinishLeague,
+}: {
+  busy: boolean;
+  teamColor: string;
+  onFinishLeague(): void;
+}) {
+  const game = useGameState();
+  const action = seasonEndAction(game);
+  if (!action) return null;
+  if (action.kind === 'finishLeague')
+    return (
+      <>
+        <div className="game-bar__next">
+          <span className="game-bar__label">自球団の全日程終了</span>
+          <span className="game-bar__matchup">他球団の残り {action.remaining}試合</span>
+        </div>
+        <div className="game-bar__actions game-bar__actions--single">
+          <Button
+            onClick={onFinishLeague}
+            disabled={busy}
+            color={teamColor}
+            ariaLabel="他球団の残り試合を実行してレギュラーシーズンを終える"
+            className="game-bar__primary"
+          >
+            残り試合を消化
+          </Button>
+        </div>
+      </>
+    );
+  return (
+    <>
+      <div className="game-bar__next">
+        <span className="game-bar__label">レギュラーシーズン終了</span>
+      </div>
+      <div className="game-bar__actions game-bar__actions--single">
+        <Button
+          onClick={() =>
+            action.kind === 'postseason' ? game.openPostseason() : game.setScreen('offseason')
+          }
+          disabled={busy}
+          color={teamColor}
+          ariaLabel={
+            action.kind === 'postseason' ? 'ポストシーズン画面へ移動' : 'オフシーズン画面へ移動'
+          }
+          className="game-bar__primary"
+        >
+          {action.label}
+        </Button>
+      </div>
+    </>
+  );
 }
 
 /**
@@ -292,22 +351,11 @@ export function GameControlBar() {
             </div>
           </>
         ) : (
-          <>
-            <div className="game-bar__next">
-              <span className="game-bar__label">レギュラーシーズン終了</span>
-            </div>
-            <div className="game-bar__actions game-bar__actions--single">
-              <Button
-                onClick={() => game.setScreen('postseason')}
-                disabled={busy}
-                color={teamColor}
-                ariaLabel="ポストシーズン画面へ移動"
-                className="game-bar__primary"
-              >
-                ポストシーズンへ
-              </Button>
-            </div>
-          </>
+          <SeasonEndActions
+            busy={busy}
+            teamColor={teamColor}
+            onFinishLeague={() => skip('season')}
+          />
         )}
         {busy && (
           <span className="game-bar__busy" role="status" aria-live="polite">

@@ -1,5 +1,5 @@
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TINFO } from '../../data';
 import {
@@ -22,6 +22,7 @@ import {
   type FirstRoundBid,
   type LotteryOutcome,
 } from '../../state/draftBoard';
+import type { DraftProgressSnapshot } from '../../state/offseasonProgress';
 import { Button, EmptyState, SectionTitle } from '../ui';
 import { DraftBoard } from './draft/DraftBoard';
 import { DraftClassSummary } from './draft/DraftClassSummary';
@@ -114,6 +115,8 @@ export function DraftScreen({
   onComplete,
   onSelectPlayer,
   narrativeYear,
+  resume = null,
+  onProgress,
 }: {
   teams: Teams;
   playerTeam: TeamKey;
@@ -121,20 +124,55 @@ export function DraftScreen({
   onComplete(teams: Teams, picks: DraftPick[], events: NarrativeEvent[]): void;
   onSelectPlayer(player: Player): void;
   narrativeYear?: number;
+  /** The draft as saved after its last pick; it resumes there with the same class and
+   * lotteries instead of drawing new ones. */
+  resume?: DraftProgressSnapshot | null;
+  /** Called after every change worth saving (the class, each pick, each lottery). */
+  onProgress?(snapshot: DraftProgressSnapshot): void;
 }) {
-  const [round, setRound] = useState(1);
-  const [initialProspects] = useState<Player[]>(() => generateDraftProspects());
-  const [prospects, setProspects] = useState<Player[]>(() => [...initialProspects]);
+  const [round, setRound] = useState(resume?.round ?? 1);
+  const [initialProspects] = useState<Player[]>(
+    () => resume?.initialProspects ?? generateDraftProspects(),
+  );
+  const [prospects, setProspects] = useState<Player[]>(
+    () => resume?.prospects ?? [...initialProspects],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [picks, setPicks] = useState<DraftPick[]>([]);
-  const [pendingFirstRoundTeams, setPendingFirstRoundTeams] = useState<TeamKey[]>(() => [...order]);
+  const [picks, setPicks] = useState<DraftPick[]>(resume?.picks ?? []);
+  const [pendingFirstRoundTeams, setPendingFirstRoundTeams] = useState<TeamKey[]>(
+    () => resume?.pendingFirstRoundTeams ?? [...order],
+  );
   // First-round nominations so far, wave by wave, and the latest result of the user's own.
-  const [bids, setBids] = useState<FirstRoundBid[]>([]);
-  const [waves, setWaves] = useState(0);
-  const [lottery, setLottery] = useState<LotteryOutcome | null>(null);
+  const [bids, setBids] = useState<FirstRoundBid[]>(resume?.bids ?? []);
+  const [waves, setWaves] = useState(resume?.waves ?? 0);
+  const [lottery, setLottery] = useState<LotteryOutcome | null>(resume?.lottery ?? null);
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
   // Every pick made: shown as the class summary until the user moves on to the season.
-  const [finished, setFinished] = useState<DraftPick[] | null>(null);
+  const [finished, setFinished] = useState<DraftPick[] | null>(resume?.finished ?? null);
+  useEffect(() => {
+    onProgress?.({
+      round,
+      initialProspects,
+      prospects,
+      picks,
+      pendingFirstRoundTeams,
+      bids,
+      waves,
+      lottery,
+      finished,
+    });
+  }, [
+    onProgress,
+    round,
+    initialProspects,
+    prospects,
+    picks,
+    pendingFirstRoundTeams,
+    bids,
+    waves,
+    lottery,
+    finished,
+  ]);
   // The side panels sit beside the prospects on wide screens; on a phone they fall below a
   // long list, so they start collapsed there.
   const [wide] = useState(() => !window.matchMedia?.('(max-width: 760px)').matches);

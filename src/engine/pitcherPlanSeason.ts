@@ -16,6 +16,8 @@ export function skipGamesWithPitcherPlan(
   manageUserRoster = false,
   userLineup: import('./types').Player[] | null = null,
   userTactics: TeamTactics | null = null,
+  /** Shared across the calls of a run played in parts (see skipGames). */
+  rosterReviews?: Map<TeamKey, string>,
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -39,5 +41,6 @@ export function skipGamesWithPitcherPlan(
     manageUserRoster,
     userLineup,
     userTactics,
+    rosterReviews,
   );
 }

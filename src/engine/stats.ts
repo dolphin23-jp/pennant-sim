@@ -128,12 +128,16 @@ export function accumulateStatsAll(
   previous: AccumulatedStats,
 ): AccumulatedStats {
   const next: AccumulatedStats = { ...previous };
+  // A line first opened without a name (a run scored or an error charged before the
+  // player's own plate appearance) takes his name as soon as one is known.
   const ensureBatter = (id: string, name: string): BatterStats => {
     if (!next[id]) next[id] = createBatterStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as BatterStats;
   };
   const ensurePitcher = (id: string, name: string): PitcherStats => {
     if (!next[id]) next[id] = createPitcherStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as PitcherStats;
   };
   for (const entry of gameResult.atBatLog) {
@@ -177,12 +181,16 @@ export function accumulateStats(
   previous: AccumulatedStats,
 ): AccumulatedStats {
   const next: AccumulatedStats = { ...previous };
+  // A line first opened without a name (a run scored or an error charged before the
+  // player's own plate appearance) takes his name as soon as one is known.
   const ensureBatter = (id: string, name: string): BatterStats => {
     if (!next[id]) next[id] = createBatterStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as BatterStats;
   };
   const ensurePitcher = (id: string, name: string): PitcherStats => {
     if (!next[id]) next[id] = createPitcherStats(name);
+    else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as PitcherStats;
   };
   const teamPlayerIds = new Set<string>();
@@ -258,6 +266,8 @@ export function mergeStatMaps(
         target[key] = (typeof target[key] === 'number' ? target[key] : 0) + value;
       }
     }
+    // Keep a known name; a line opened without one (see accumulateStats) never erases it.
+    if (!target.name && stats.name) target.name = stats.name;
     output[id] = target as unknown as PlayerStats;
   }
   return output;
