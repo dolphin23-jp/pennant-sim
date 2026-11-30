@@ -87,6 +87,11 @@ const HONOR_BONUS: Record<SeasonHonorRecord['honorId'], number> = {
   climaxMvp: 3,
 };
 
+/** An All-Star selection and an All-Star MVP, added at the season's end like a small
+ * honor (below a Golden Glove's 2 and a Best Nine's 4), so the games leave the rest of the
+ * regular season exactly as it would have been without them. */
+export const ALL_STAR_POPULARITY_BONUS = { selected: 1, mvp: 3 } as const;
+
 export interface PopularitySeason {
   year: number;
   stats: AccumulatedStats;
@@ -94,6 +99,8 @@ export interface PopularitySeason {
   honors: SeasonHonorRecord[];
   achievements: AchievementEvent[];
   champion?: TeamKey | null;
+  /** The year's All-Stars and the games' MVPs (an MVP of both games counts twice). */
+  allStar?: { selected: readonly string[]; mvps: readonly string[] };
 }
 
 export interface PopularityChange {
@@ -122,6 +129,10 @@ export function nextPopularity(player: Player, team: TeamKey, season: Popularity
     9,
     3 * season.achievements.filter((event) => event.playerId === player.id).length,
   );
+  if (season.allStar?.selected.includes(player.id)) after += ALL_STAR_POPULARITY_BONUS.selected;
+  after +=
+    ALL_STAR_POPULARITY_BONUS.mvp *
+    (season.allStar?.mvps.filter((playerId) => playerId === player.id).length ?? 0);
   if (season.champion === team && performance !== null) after += 4;
   return Math.round(clamp(after));
 }

@@ -385,6 +385,9 @@ test('a season played a month at a time is the same season as one whole skip', (
   });
   const strip = (state: RuntimeState) => ({ ...state, autosaveSeq: 0 });
   assert.ok(whole.season.schedule.every((game) => game.played));
+  // The season crosses the All-Star break: both ways play the game once, the same game.
+  assert.equal(whole.allStarHistory.length, 1);
+  assert.equal(parts.allStarHistory.length, 1);
   assert.deepEqual(strip(parts), strip(whole));
 });
 

@@ -47,6 +47,7 @@ import {
   CLIMAX_SERIES_SPOTS,
   GRADE_LABEL,
   INITIAL_TRUST,
+  allStarHonorees,
   applyInSeasonPopularity,
   applyOwnerBudget,
   evaluateSeason,
@@ -61,6 +62,7 @@ import {
 import type {
   AccumulatedStats,
   AchievementEvent,
+  AllStarRecord,
   GameBoxScore,
   GamePlayLog,
   GameState,
@@ -102,6 +104,7 @@ import {
 import type { OffseasonProgress } from './offseasonProgress';
 import { buildSeasonPaceWatch } from './recordPace';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
+import { allStarBreakHook, createAllStarNotices } from './allStarSeason';
 import {
   createEmptyPitcherPlan,
   createEmptyRotations,
@@ -143,6 +146,8 @@ export interface RuntimeState {
   awardHistory: SeasonTitleRecord[];
   achievementHistory: AchievementEvent[];
   honorHistory: SeasonHonorRecord[];
+  /** Each year's All-Star game, played once in the break (see allStarBreakHook). */
+  allStarHistory: AllStarRecord[];
   narrativeEvents: NarrativeEventLedger;
   narrativeQuarantine?: unknown[];
   lastGame: GameState | null;
@@ -196,6 +201,7 @@ export const initialState: RuntimeState = {
   awardHistory: [],
   achievementHistory: [],
   honorHistory: [],
+  allStarHistory: [],
   narrativeEvents: {},
   lastGame: null,
   selectedPlayer: null,
@@ -291,11 +297,14 @@ export function applySkip(
   current: RuntimeState,
   mode: 'next' | 'week' | 'month' | 'season',
   manageUserRoster = false,
-  played?: { teams: Teams; result: SkipResult },
+  played?: { teams: Teams; result: SkipResult; allStarRecord?: AllStarRecord | null },
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
   const teams = played?.teams ?? { ...current.teams };
+  // The All-Star game, played when this skip crosses the break (once a year). A run played
+  // in parts (おまかせ) plays it inside the part that crosses the break and hands it in.
+  const allStar = played ? null : allStarBreakHook(current);
   let result = played?.result;
   result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
@@ -310,7 +319,10 @@ export function applySkip(
     manageUserRoster,
     manageUserRoster ? null : current.lineup,
     manageUserRoster ? null : current.tactics,
+    undefined,
+    allStar?.hook ?? null,
   );
+  const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
   const repaired = repairLineup(teams[current.playerTeam], current.lineup);
   const accumulated = mergeStats(current.accumulated, result.distStats);
   const leagueAccumulated = mergeStats(current.leagueAccumulated, result.leagueDistStats);
@@ -401,6 +413,9 @@ export function applySkip(
     ]),
     gameSummaries: { ...current.gameSummaries, ...result.gameSummaries },
     gameBoxScores: { ...current.gameBoxScores, ...result.gameBoxScores },
+    allStarHistory: allStarRecord
+      ? [...(current.allStarHistory ?? []), allStarRecord]
+      : current.allStarHistory,
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
     lineup: repaired.lineup,
@@ -427,6 +442,9 @@ export function applySkip(
         injuries: createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
         achievements: [...achievementNotices, ...paceNotices],
         interleague: interleagueNotice,
+        allStar: allStarRecord
+          ? createAllStarNotices(allStarRecord, current.playerTeam, current.favorites)
+          : [],
         games: gameNotices,
         digest: createGameDigestNotice(
           Object.values(result.gameBoxScores),
@@ -660,6 +678,7 @@ export function applyOffseasonCompletion(
     honors: [...seasonHonors, ...keptHonors.filter((record) => record.year === completedYear)],
     achievements: current.achievementHistory.filter((event) => event.year === completedYear),
     champion: current.championHistory.find((record) => record.year === completedYear)?.champion,
+    allStar: allStarHonorees(current.allStarHistory ?? [], completedYear),
   });
   const nextTeams = popularity.teams;
   const year = completedYear + 1;
@@ -850,13 +869,17 @@ export interface AutoSeasonRun {
   /** The season's stats before the next part: the start plus every part played. */
   seasonSoFar: AccumulatedStats;
   result: SkipResult;
+  /** This year's All-Star game, played inside the part that crosses the break (once). */
+  allStar: { break: NonNullable<ReturnType<typeof allStarBreakHook>>; played: boolean } | null;
 }
 
 export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
+  const allStar = allStarBreakHook(current);
   return {
     start: current,
     teams: { ...(current.teams as Teams) },
     reviews: new Map(),
+    allStar: allStar ? { break: allStar, played: false } : null,
     seasonSoFar: current.leagueAccumulated,
     result: {
       sched: current.season.schedule,
@@ -880,6 +903,18 @@ export const autoSeasonNextDate = (run: AutoSeasonRun): string | null =>
 
 export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
   const { start, result } = run;
+  const { allStar } = run;
+  // Each part starts its own skip, so the break hook is handed in only until it has run.
+  const allStarHook =
+    allStar && !allStar.played
+      ? {
+          ...allStar.break.hook,
+          run: (input: Parameters<typeof allStar.break.hook.run>[0]) => {
+            allStar.played = true;
+            allStar.break.hook.run(input);
+          },
+        }
+      : null;
   const part = skipGamesWithPitcherPlan(
     result.sched,
     run.teams,
@@ -894,6 +929,7 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
     // おまかせ進行 manages with the standard rules, like a whole-season skip.
     null,
     run.reviews,
+    allStarHook,
   );
   return {
     ...run,
@@ -912,7 +948,11 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
 }
 
 export function finishAutoSeason(run: AutoSeasonRun): RuntimeState {
-  return applySkip(run.start, 'season', true, { teams: run.teams, result: run.result });
+  return applySkip(run.start, 'season', true, {
+    teams: run.teams,
+    result: run.result,
+    allStarRecord: run.allStar?.break.record() ?? null,
+  });
 }
 
 /** The rest of the postseason, played by the CPU from wherever it stands. */

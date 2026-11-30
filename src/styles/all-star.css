@@ -1,0 +1,444 @@
+/* The All-Star game: dashboard card, its page (dialog), history and player ticket. */
+
+/* Shared: a selected player's name, his club and the 推し star; the user's club's rows. */
+.all-star-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-1);
+  min-width: 0;
+}
+
+.all-star-name .roster-player-button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.all-star-name__favorite {
+  color: var(--color-gold);
+  font-size: var(--text-xs);
+}
+
+.all-star-name__club {
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-row--own {
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.all-star-note,
+.all-star-lead {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.all-star-lead {
+  margin: 0 0 var(--space-3);
+}
+
+/* Dashboard card */
+.all-star-card {
+  border-left: 4px solid var(--color-gold);
+}
+
+.all-star-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.all-star-card__series {
+  color: var(--color-gold);
+  font-weight: 800;
+}
+
+.all-star-card__lead {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.all-star-card__leaders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.all-star-card__leader {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: var(--text-sm);
+}
+
+.all-star-card__position {
+  flex: 0 0 auto;
+  min-width: 3.2em;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-card__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.all-star-card__club {
+  flex: 0 0 auto;
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-card__votes {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.all-star-card__own {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.all-star-card__games {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.all-star-card__game {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  font-size: var(--text-md);
+}
+
+.all-star-card__game-label {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-card__score {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.all-star-card__mvp {
+  min-width: 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.all-star-card__actions,
+.all-star-game__actions,
+.all-star-history__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 900px) {
+  .all-star-card__leaders {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .all-star-card__leaders {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The page */
+.all-star-sheet {
+  width: min(1080px, 100%);
+}
+
+@media (max-width: 640px) {
+  /* Three views side by side, where the game dialog's two take half each. */
+  .all-star-sheet .game-modal__views .segmented-control {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.all-star-games {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.all-star-game__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.all-star-game__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.all-star-game__score {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.all-star-game__highlights {
+  display: grid;
+  gap: 2px;
+  margin: var(--space-2) 0 0;
+  padding-left: 1.2em;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.all-star-game__box {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.all-star-mvp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-md);
+}
+
+.all-star-mvp__label {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-gold) 22%, transparent);
+  color: var(--color-gold);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.all-star-mvp__line {
+  color: var(--color-text-muted);
+}
+
+.all-star-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .all-star-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.all-star-league__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 3px solid var(--all-star-league, var(--color-accent));
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+
+.all-star-league__count {
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+}
+
+.all-star-group + .all-star-group {
+  margin-top: var(--space-3);
+}
+
+.all-star-group__label {
+  margin-bottom: var(--space-1);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.all-star-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.all-star-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: var(--text-md);
+}
+
+.all-star-row--elected .all-star-row__rank {
+  color: var(--color-gold);
+}
+
+.all-star-row__rank,
+.all-star-row__position {
+  flex: 0 0 auto;
+  min-width: 3.2em;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-row__votes {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.all-star-kind {
+  flex: 0 0 auto;
+  min-width: 5.2em;
+  padding: 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  text-align: center;
+}
+
+.all-star-kind--fan {
+  border-color: color-mix(in srgb, var(--color-gold) 60%, var(--color-border));
+  color: var(--color-gold);
+}
+
+.all-star-kind--players {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  color: var(--color-accent);
+}
+
+/* 歴代記録 and 年度総括 */
+/* A short card among the review's lists keeps its own height. */
+.all-star-review {
+  align-self: start;
+}
+
+.all-star-history {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.all-star-history__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.all-star-history__title {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 800;
+}
+
+.all-star-history__series {
+  flex: 1 1 auto;
+  color: var(--color-gold);
+  font-weight: 800;
+}
+
+.all-star-history__games {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.all-star-history__game {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  font-size: var(--text-md);
+}
+
+.all-star-history__label {
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-history__score {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.all-star-history__mvp {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-1);
+  min-width: 0;
+}
+
+.all-star-history__club {
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.all-star-history__line,
+.all-star-history__own {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.all-star-history__own {
+  margin-top: var(--space-2);
+}
+
+/* Player detail */
+.player-modal__ticket--all-star {
+  border-color: color-mix(in srgb, var(--color-gold) 60%, var(--color-border));
+  color: var(--color-gold);
+}

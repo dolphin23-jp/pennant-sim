@@ -3,6 +3,7 @@ import { dedupeAchievements, qualifiesForRate, STATS_QUALIFICATION } from '../en
 import type {
   AccumulatedStats,
   AchievementEvent,
+  AllStarRecord,
   PlayerSeasonRecord,
   SeasonHonorId,
   SeasonHonorRecord,
@@ -26,6 +27,8 @@ export interface YearReviewSource {
   awardHistory: SeasonTitleRecord[];
   /** Optional so callers without honors (older tests, generated years) still work. */
   honorHistory?: SeasonHonorRecord[];
+  /** Optional likewise: years from before the All-Star game have none. */
+  allStarHistory?: AllStarRecord[];
   achievementHistory: AchievementEvent[];
   narrativeEvents: NarrativeEventLedger;
   yearlyStats: YearlyPlayerRecords;
@@ -61,6 +64,8 @@ export interface YearReview {
   /** Honors nobody qualified for (沢村賞 該当者なし). */
   vacantHonors: SeasonHonorId[];
   interleague: ChampionRecord['interleague'] | null;
+  /** The year's All-Star game: results, MVPs and teams. */
+  allStar: AllStarRecord | null;
   leaders: Array<{ label: string; entries: YearReviewLeader[] }>;
   achievements: AchievementEvent[];
   moves: { total: number; highlights: TransactionNarrativeEvent[] };
@@ -267,6 +272,7 @@ export function buildYearReview(source: YearReviewSource, year: number): YearRev
     japanSeriesMvp: yearHonors.find((honor) => honor.honorId === 'japanSeriesMvp') ?? null,
     vacantHonors: champion?.vacantHonors ?? [],
     interleague: champion?.interleague ?? null,
+    allStar: source.allStarHistory?.find((record) => record.year === year) ?? null,
     leaders: seasonLeaders(source.yearlyStats[String(year)] ?? []),
     // Older saves appended a record once per skip that extended it.
     achievements: dedupeAchievements(

@@ -67,7 +67,7 @@ const POSITION_SHORT: Record<NonNullable<BatterLine['position']>, string> = {
 const positionTitle = (position: NonNullable<BatterLine['position']>) =>
   position === 'DH' ? '指名打者' : position;
 
-function BatterTable({
+export function BatterTable({
   title,
   lines,
   onSelectPlayer,
@@ -161,7 +161,7 @@ function ipText(ip3: number): string {
   return `${Math.floor(ip3 / 3)}${outs > 0 ? ` ${outs}/3` : ''}`;
 }
 
-function PitcherTable({
+export function PitcherTable({
   title,
   lines,
   onSelectPlayer,
