@@ -1,0 +1,108 @@
+/* 作戦方針: the tactics card under 野手編成 and 投手編成, and its line in the dashboard's
+   スタメン card. One row per setting: the name, the picker, and what the choice trades away. */
+.tactics-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.tactics-card__head .section-title {
+  margin-bottom: 0;
+}
+
+.tactics-card__badge {
+  padding: 2px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.tactics-card__lead {
+  margin: 6px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.tactics-card__rows {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.tactics-card__row {
+  display: grid;
+  grid-template-columns: 6.5em auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.tactics-card__label {
+  font-size: var(--text-md);
+  font-weight: 900;
+}
+
+.tactics-card .segmented-control {
+  flex-wrap: nowrap;
+}
+
+.tactics-card .segmented-control__option {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.tactics-card__explain {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.tactics-card__season {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.tactics-card__status {
+  margin: 0;
+  color: var(--color-success);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.tactics-card__status:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+/* Phones and narrow tablets: the explanation goes under the picker. */
+@media (max-width: 760px) {
+  .tactics-card__row {
+    grid-template-columns: 5.5em minmax(0, 1fr);
+  }
+
+  .tactics-card__explain {
+    grid-column: 1 / -1;
+  }
+}
+
+.tactics-summary {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.tactics-summary__label {
+  margin-right: 8px;
+  color: var(--color-text-muted);
+  font-weight: 700;
+}

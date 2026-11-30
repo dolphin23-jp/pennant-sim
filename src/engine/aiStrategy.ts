@@ -4,6 +4,14 @@ import { closerRating } from './pitcherPlan';
 import { clamp } from './random';
 import { designatedHitterScore, selectRosterPool } from './ratings';
 import { hasGold, hasSpecial, specialLevel } from './specials';
+import {
+  buntTacticRule,
+  stealRateBounds,
+  stealTacticMultiplier,
+  TEAM_TACTICS_BALANCE,
+  type BuntTactic,
+  type StealTactic,
+} from './tactics';
 import type {
   AccumulatedStats,
   FieldPosition,
@@ -320,6 +328,9 @@ export interface SacrificeBuntContext {
  * when he does and when he lets the batter swing away. The reason is picked after the roll. */
 export interface SacrificeBuntDecision {
   rate: number;
+  /** The rate under the standard 送りバント setting (CPU clubs' rate); `rate` itself when the
+   * setting is the standard one. */
+  standardRate: number;
   attemptReason: string;
   holdReason: string;
 }
@@ -329,21 +340,31 @@ export interface SacrificeBuntDecision {
  * worth swinging away against what the base is worth: a batter weak for his lineup who
  * bunts well, above all in a one-run game late, sacrifices; a power hitter never does.
  * Returns the attempt rate and the manager's reasons for bunting and for swinging away.
+ * A 送りバント setting (the user's club only) moves the value line and the rate.
  */
 export function sacrificeBuntDecision(
   batter: Player,
   strategy: TeamStrategy,
   context: SacrificeBuntContext,
+  tactic: BuntTactic = 'standard',
 ): SacrificeBuntDecision {
   if (context.outs !== 0 || context.bases[2] || (!context.bases[0] && !context.bases[1]))
-    return { rate: 0, attemptReason: '犠打の場面ではない', holdReason: '犠打の場面ではない' };
+    return {
+      rate: 0,
+      standardRate: 0,
+      attemptReason: '犠打の場面ではない',
+      holdReason: '犠打の場面ではない',
+    };
   const sacrifice = AT_BAT_BALANCE.sacrificeBunt;
   const reference = context.lineupHitterValue ?? sacrifice.defaultLineupHitterValue;
-  const weakness = clamp(
-    (reference + sacrifice.weaknessOffset - buntHitterValue(batter)) / sacrifice.weaknessScale,
-    0,
-    sacrifice.maximumWeakness,
-  );
+  // How far the batter sits below the line where bunting stops paying.
+  const weaknessBelow = (weaknessOffset: number) =>
+    clamp(
+      (reference + weaknessOffset - buntHitterValue(batter)) / sacrifice.weaknessScale,
+      0,
+      sacrifice.maximumWeakness,
+    );
+  const weakness = weaknessBelow(sacrifice.weaknessOffset);
   const skill = clamp(
     ((batter.p.bnt ?? 50) - sacrifice.skillFloorRating) / sacrifice.skillScale,
     sacrifice.minimumSkill,
@@ -363,16 +384,27 @@ export function sacrificeBuntDecision(
         : lateClose
           ? sacrifice.lateCloseFactor
           : 1;
-  const raw =
-    (sacrifice.attemptScale * weakness * skill +
-      specialLevel(batter, 'bnt') * sacrifice.attemptPerSpecialLevel) *
-    powerVeto *
-    situation;
-  const rate = clamp(
-    (raw / (1 + raw / sacrifice.saturation)) * strategy.buntAggression,
-    0,
-    sacrifice.maximumAttemptRate,
-  );
+  const rateFor = (weaknessValue: number, rateMultiplier: number) => {
+    const raw =
+      (sacrifice.attemptScale * weaknessValue * skill +
+        specialLevel(batter, 'bnt') * sacrifice.attemptPerSpecialLevel) *
+      powerVeto *
+      situation;
+    return clamp(
+      (raw / (1 + raw / sacrifice.saturation)) * strategy.buntAggression * rateMultiplier,
+      0,
+      sacrifice.maximumAttemptRate,
+    );
+  };
+  const standardRate = rateFor(weakness, 1);
+  const rule = buntTacticRule(tactic);
+  const rate =
+    tactic === 'standard'
+      ? standardRate
+      : rateFor(
+          weaknessBelow(sacrifice.weaknessOffset + rule.weaknessOffsetShift),
+          rule.rateMultiplier,
+        );
   const attemptReason =
     context.scoreDifference <= -2
       ? 'まず1点を返すため送りバント'
@@ -397,7 +429,7 @@ export function sacrificeBuntDecision(
             : weakness >= 0.6
               ? '下位打線だが強攻を選択'
               : '打者の打力・球団方針から強攻';
-  return { rate, attemptReason, holdReason };
+  return { rate, standardRate, attemptReason, holdReason };
 }
 
 /**
@@ -429,8 +461,9 @@ export function sacrificeBuntAttemptRate(
   batter: Player,
   strategy: TeamStrategy,
   context: SacrificeBuntContext,
+  tactic: BuntTactic = 'standard',
 ): number {
-  return sacrificeBuntDecision(batter, strategy, context).rate;
+  return sacrificeBuntDecision(batter, strategy, context, tactic).rate;
 }
 
 export function sacrificeBuntSuccessRate(batter: Player): number {
@@ -455,7 +488,8 @@ function catcherArmAgainstSteals(catcher: Player | undefined): number {
 
 /**
  * How often a runner on first (second open) breaks for second. Speed drives it on a
- * convex, saturating curve; two out, the battery and the score hold him back.
+ * convex, saturating curve; two out, the battery and the score hold him back. A 盗塁
+ * setting (the user's club only) scales it by the runner's chance of making it.
  */
 export function stealAttemptRate(
   runner: Player,
@@ -463,6 +497,7 @@ export function stealAttemptRate(
   pitcher: Player,
   strategy: TeamStrategy,
   context: { inning: number; outs: number; scoreDifference: number },
+  tactic: StealTactic = 'standard',
 ): number {
   if (context.outs >= 3) return 0;
   const stealing = AT_BAT_BALANCE.stealing;
@@ -492,14 +527,24 @@ export function stealAttemptRate(
           : context.inning <= 2
             ? 0.82
             : 1;
-  return clamp(
+  const rate =
     abilityRate *
-      strategy.stealAggression *
-      deterrence *
-      scoreFactor *
-      stealing.leagueRateCalibration,
-    stealing.minimumAttemptRate,
-    stealing.maximumAttemptRate,
+    strategy.stealAggression *
+    deterrence *
+    scoreFactor *
+    stealing.leagueRateCalibration;
+  if (tactic === 'standard')
+    return clamp(rate, stealing.minimumAttemptRate, stealing.maximumAttemptRate);
+  const bounds = stealRateBounds(tactic, stealing.minimumAttemptRate, stealing.maximumAttemptRate);
+  return clamp(
+    rate *
+      stealTacticMultiplier(
+        tactic,
+        stealSuccessRate(runner, catcher, pitcher),
+        TEAM_TACTICS_BALANCE.steal.breakEven.second,
+      ),
+    bounds.minimum,
+    bounds.maximum,
   );
 }
 
@@ -543,6 +588,7 @@ export function stealThirdAttemptRate(
   pitcher: Player,
   strategy: TeamStrategy,
   context: { inning: number; outs: number; scoreDifference: number },
+  tactic: StealTactic = 'standard',
 ): number {
   if (context.outs >= 2) return 0;
   let abilityRate = clamp((((runner.p.sp ?? 50) - 30) / 260) * 0.32, 0.005, 0.075);
@@ -564,7 +610,19 @@ export function stealThirdAttemptRate(
           : context.inning <= 2
             ? 0.82
             : 1;
-  return clamp(abilityRate * strategy.stealAggression * deterrence * scoreFactor, 0.002, 0.1);
+  const rate = abilityRate * strategy.stealAggression * deterrence * scoreFactor;
+  if (tactic === 'standard') return clamp(rate, 0.002, 0.1);
+  const bounds = stealRateBounds(tactic, 0.002, 0.1);
+  return clamp(
+    rate *
+      stealTacticMultiplier(
+        tactic,
+        stealThirdSuccessRate(runner, catcher, pitcher),
+        TEAM_TACTICS_BALANCE.steal.breakEven.third,
+      ),
+    bounds.minimum,
+    bounds.maximum,
+  );
 }
 
 export function stealThirdSuccessRate(

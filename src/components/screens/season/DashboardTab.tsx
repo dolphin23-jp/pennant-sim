@@ -16,6 +16,7 @@ import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
 import { RecordPaceBand } from '../../widgets/RecordPaceBand';
 import { LeagueTable } from '../../widgets/StandingsTable';
+import { TacticsSummary } from '../../widgets/TacticsCard';
 
 const shortDate = (date: string) => {
   const [, month, day] = date.split('-').map(Number);
@@ -287,6 +288,7 @@ function StartingLineupCard({ team, busy }: { team: Team; busy: boolean }) {
           {note}
         </span>
       </div>
+      <TacticsSummary tactics={game.tactics} />
     </Card>
   );
 }

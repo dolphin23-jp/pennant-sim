@@ -15,6 +15,7 @@ import {
   type LineupSlot,
 } from '../../widgets/FieldDiagram';
 import { PositionPickerSheet } from '../../widgets/PositionPickerSheet';
+import { TacticsCard } from '../../widgets/TacticsCard';
 
 interface EditorState {
   assignments: LineupAssignments;
@@ -417,13 +418,16 @@ export function LineupTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): vo
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
   return (
-    <LineupEditor
-      team={game.teams[game.playerTeam]}
-      lineup={game.lineup}
-      accumulated={game.accumulated}
-      onCommit={game.setLineup}
-      onSelectPlayer={game.selectPlayer}
-      onDirtyChange={onDirtyChange}
-    />
+    <div className="stack">
+      <LineupEditor
+        team={game.teams[game.playerTeam]}
+        lineup={game.lineup}
+        accumulated={game.accumulated}
+        onCommit={game.setLineup}
+        onSelectPlayer={game.selectPlayer}
+        onDirtyChange={onDirtyChange}
+      />
+      <TacticsCard scope="offense" />
+    </div>
   );
 }

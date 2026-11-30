@@ -25,6 +25,7 @@ import {
   registerExistingNames,
 } from '../engine';
 import type { GameBoxScore, Player, TeamKey, Teams } from '../engine';
+import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { mergeNotices } from './notices';
 import {
   createEmptyRotations,
@@ -67,6 +68,8 @@ interface GameContextValue extends RuntimeState {
   setViewTeam(teamKey: TeamKey): void;
   setLineup(lineup: Player[]): void;
   setPitcherPlan(plan: PitcherPlan): void;
+  /** 作戦方針 for the user's club; saved at once, used from the next game. */
+  setTactics(tactics: TeamTactics): void;
   selectPlayer(player: Player | null): void;
   selectGame(gameId: string | null): void;
   /** Follow or unfollow a player (推し選手). */
@@ -109,6 +112,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     rotN: state.rotN,
     lineup: state.lineup,
     pitcherPlan: state.pitcherPlan,
+    tactics: state.tactics,
     standings: state.standings,
     accumulated: state.accumulated,
     leagueAccumulated: state.leagueAccumulated,
@@ -198,6 +202,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           honorHistory: saved.honorHistory ?? [],
           recentPlayLogs: saved.recentPlayLogs ?? {},
           favorites: saved.favorites ?? [],
+          tactics: saved.tactics ?? { ...DEFAULT_TEAM_TACTICS },
           // Saves from before owner goals start with this season's goal already set.
           manager:
             saved.manager ??
@@ -463,6 +468,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState((current) => ({ ...current, lineup, autosaveSeq: nextAutosaveSeq() })),
       setPitcherPlan: (pitcherPlan) =>
         setState((current) => ({ ...current, pitcherPlan, autosaveSeq: nextAutosaveSeq() })),
+      setTactics: (tactics) =>
+        setState((current) => ({ ...current, tactics, autosaveSeq: nextAutosaveSeq() })),
       selectPlayer: (selectedPlayer) => setState((current) => ({ ...current, selectedPlayer })),
       toggleFavorite: (playerId: string) =>
         setState((current) => ({

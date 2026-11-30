@@ -97,6 +97,7 @@ import {
   withAnnouncedPace,
 } from './recordNotices';
 import { buildSeasonPaceWatch } from './recordPace';
+import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import {
   createEmptyPitcherPlan,
   createEmptyRotations,
@@ -122,6 +123,8 @@ export interface RuntimeState {
   rotN: Record<TeamKey, number>;
   lineup: Player[];
   pitcherPlan: PitcherPlan;
+  /** 作戦方針 for the user's games; おまかせ進行 plays the standard rules instead. */
+  tactics: TeamTactics;
   standings: Record<TeamKey, StandingRecord>;
   accumulated: AccumulatedStats;
   leagueAccumulated: AccumulatedStats;
@@ -169,6 +172,7 @@ export const initialState: RuntimeState = {
   rotN: createEmptyRotations(),
   lineup: [],
   pitcherPlan: createEmptyPitcherPlan(),
+  tactics: { ...DEFAULT_TEAM_TACTICS },
   standings: calcStandings([]),
   accumulated: {},
   leagueAccumulated: {},
@@ -285,6 +289,7 @@ export function applySkip(
     current.leagueAccumulated,
     manageUserRoster,
     manageUserRoster ? null : current.lineup,
+    manageUserRoster ? null : current.tactics,
   );
   const repaired = repairLineup(teams[current.playerTeam], current.lineup);
   const accumulated = mergeStats(current.accumulated, result.distStats);

@@ -43,4 +43,5 @@ export * from './specials';
 export * from './stats';
 export * from './statsFormat';
 export * from './statsQualification';
+export * from './tactics';
 export * from './types';

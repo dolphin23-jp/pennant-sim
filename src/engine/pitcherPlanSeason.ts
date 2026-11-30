@@ -1,6 +1,7 @@
 import type { GameBoxScore, GameSummary } from './boxScore';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { skipGames } from './season';
+import type { TeamTactics } from './tactics';
 import type { AccumulatedStats, ScheduleGame, TeamKey, Teams } from './types';
 
 export function skipGamesWithPitcherPlan(
@@ -14,6 +15,7 @@ export function skipGamesWithPitcherPlan(
   seasonStatsSoFar: AccumulatedStats = {},
   manageUserRoster = false,
   userLineup: import('./types').Player[] | null = null,
+  userTactics: TeamTactics | null = null,
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -36,5 +38,6 @@ export function skipGamesWithPitcherPlan(
     hasPlan ? pitcherPlan : null,
     manageUserRoster,
     userLineup,
+    userTactics,
   );
 }

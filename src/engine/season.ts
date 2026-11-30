@@ -9,6 +9,7 @@ import { simulateGame } from './game';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { random, uid } from './random';
 import { accumulateStats, accumulateStatsAll, mergeStatMaps } from './stats';
+import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
   Player,
@@ -698,6 +699,8 @@ export function skipGames(
   /** The user's saved lineup, played (and repaired) in the user's games; null lets the
    * AI pick the lineup, as おまかせ進行 does. */
   userLineup: Player[] | null = null,
+  /** The user's 作戦方針, used in the user's games only; null plays the standard rules. */
+  userTactics: TeamTactics | null = null,
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -760,6 +763,13 @@ export function skipGames(
         homePlan,
         awayPlan,
         game.date,
+        'regular',
+        userTactics
+          ? {
+              homeTactics: game.homeKey === playerTeam ? userTactics : null,
+              awayTactics: game.awayKey === playerTeam ? userTactics : null,
+            }
+          : {},
       );
     nextSchedule[index] = { ...game, played: true, hs: result.score.home, as: result.score.away };
     narrativeEvents.push(
