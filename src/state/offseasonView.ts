@@ -1,0 +1,218 @@
+import {
+  calcOVR,
+  effectiveOVR,
+  formatManYen,
+  isForeignPlayer,
+  signFreeAgent,
+  teamPayroll,
+  teamStrength,
+} from '../engine';
+import type { Player, Team, TeamKey, Teams } from '../engine';
+import type { TradeOffer } from './offseason';
+
+/** The OVR the offseason screens compare players by (a fielder at his own position). */
+export function playerOverall(player: Player): number {
+  return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
+}
+
+/** 先発 / 捕手 ...: a pitcher's role or a fielder's position. */
+export function roleLabel(player: Player): string {
+  return (player.isP ? player.role : player.pos) ?? (player.isP ? '投手' : '野手');
+}
+
+/** What is left of his contract this winter: the coming season counts, and an expired one
+ * is renewed at the end of the winter (契約更改). */
+export function contractStatus(player: Player): string {
+  const years = isForeignPlayer(player)
+    ? (player.foreignProfile?.contractYearsRemaining ?? player.contractYears ?? 0)
+    : (player.contractYears ?? 0);
+  return years > 0 ? `残り${years}年` : '今オフ更改';
+}
+
+/** A market player's asking terms: 「1億2000万円×3年」. */
+export function askText(player: Player): string {
+  if (player.ask == null) return '';
+  const years = player.askYears ?? 1;
+  return years > 1 ? `${formatManYen(player.ask)}×${years}年` : formatManYen(player.ask);
+}
+
+/** Retirement candidates for the user's club: veterans of 35 and over, the furthest in
+ * decline first (OVR against age), at most ten. */
+export function retirementCandidates(team: Team): Player[] {
+  return [...team.pitchers, ...team.fielders]
+    .filter((player) => player.age >= 35)
+    .sort(
+      (first, second) =>
+        calcOVR(first, first.pos) - first.age - (calcOVR(second, second.pos) - second.age),
+    )
+    .slice(0, 10);
+}
+
+/** The rosters with one player replaced wherever he is; the same object when he is not on
+ * any of them. */
+export function replacePlayerInTeams(teams: Teams, updated: Player): Teams {
+  let changed = false;
+  const replace = (players: Player[]): Player[] => {
+    if (!players.some((player) => player.id === updated.id)) return players;
+    changed = true;
+    return players.map((player) => (player.id === updated.id ? updated : player));
+  };
+  const next = Object.fromEntries(
+    Object.entries(teams).map(([teamKey, team]) => {
+      const pitchers = replace(team.pitchers);
+      const fielders = replace(team.fielders);
+      return [
+        teamKey,
+        pitchers === team.pitchers && fielders === team.fielders
+          ? team
+          : { ...team, pitchers, fielders },
+      ];
+    }),
+  ) as Teams;
+  return changed ? next : teams;
+}
+
+/** A list with one player replaced; the same array when he is not in it. */
+export function replacePlayerInList(players: Player[], updated: Player): Player[] {
+  return players.some((player) => player.id === updated.id)
+    ? players.map((player) => (player.id === updated.id ? updated : player))
+    : players;
+}
+
+// ---------------------------------------------------------------------------------------
+// Trades
+
+export interface TradeSummary {
+  /** Change in the club's strength (teamStrength: lineup, rotation and bullpen), the
+   * measure the owner's expectations use. */
+  strength: number;
+  /** Change in the yearly payroll (万円). */
+  salary: number;
+  /** Average age of the players coming in minus that of the players going out. */
+  age: number;
+}
+
+/** The user's club after the offer: its players out, the other club's players in. */
+export function rosterAfterTrade(team: Team, offer: TradeOffer): Team {
+  const outgoing = new Set(offer.receive.map((player) => player.id));
+  const incoming = offer.give.map((player) => ({ ...player, tk: team.key }));
+  return {
+    ...team,
+    pitchers: [
+      ...team.pitchers.filter((player) => !outgoing.has(player.id)),
+      ...incoming.filter((player) => player.isP),
+    ],
+    fielders: [
+      ...team.fielders.filter((player) => !outgoing.has(player.id)),
+      ...incoming.filter((player) => !player.isP),
+    ],
+  };
+}
+
+const averageAge = (players: Player[]) =>
+  players.length ? players.reduce((total, player) => total + player.age, 0) / players.length : 0;
+
+const salaryTotal = (players: Player[]) =>
+  players.reduce((total, player) => total + (player.salary ?? 0), 0);
+
+export function tradeSummary(team: Team, offer: TradeOffer): TradeSummary {
+  return {
+    strength: teamStrength(rosterAfterTrade(team, offer)) - teamStrength(team),
+    salary: salaryTotal(offer.give) - salaryTotal(offer.receive),
+    age: Math.round((averageAge(offer.give) - averageAge(offer.receive)) * 10) / 10,
+  };
+}
+
+/** 「+2」「−8,000万円」「±0」: signed figures for the trade summary. */
+export function signedNumber(value: number, digits = 0): string {
+  const rounded = Number(value.toFixed(digits));
+  if (rounded === 0) return '±0';
+  return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded).toFixed(digits)}`;
+}
+
+export function signedManYen(value: number): string {
+  if (Math.round(value) === 0) return '±0';
+  return `${value > 0 ? '+' : '−'}${formatManYen(Math.abs(value))}`;
+}
+
+// ---------------------------------------------------------------------------------------
+// Free agents and foreign players
+
+export type MarketSort = 'ovr' | 'salary' | 'age';
+export type PositionGroup = 'all' | 'pitcher' | 'catcher' | 'infield' | 'outfield';
+
+const INFIELD = new Set(['一塁手', '二塁手', '三塁手', '遊撃手']);
+const OUTFIELD = new Set(['左翼手', '中堅手', '右翼手']);
+
+export function positionGroupOf(player: Player): Exclude<PositionGroup, 'all'> {
+  if (player.isP) return 'pitcher';
+  if (player.pos === '捕手') return 'catcher';
+  if (player.pos && INFIELD.has(player.pos)) return 'infield';
+  if (player.pos && OUTFIELD.has(player.pos)) return 'outfield';
+  return 'infield';
+}
+
+export const POSITION_GROUP_LABEL: Record<PositionGroup, string> = {
+  all: 'すべて',
+  pitcher: '投手',
+  catcher: '捕手',
+  infield: '内野',
+  outfield: '外野',
+};
+
+/** OVR and salary high to low, age young to old; ties keep the market's own order. */
+export function sortMarket(players: readonly Player[], sort: MarketSort): Player[] {
+  const key = (player: Player) =>
+    sort === 'ovr' ? -playerOverall(player) : sort === 'salary' ? -(player.ask ?? 0) : player.age;
+  return players
+    .map((player, index) => ({ player, index }))
+    .sort((first, second) => key(first.player) - key(second.player) || first.index - second.index)
+    .map((entry) => entry.player);
+}
+
+export function filterByPosition(players: readonly Player[], group: PositionGroup): Player[] {
+  return group === 'all'
+    ? [...players]
+    : players.filter((player) => positionGroupOf(player) === group);
+}
+
+export interface SigningPreview {
+  /** Payroll after the signing, with any 人的補償 player gone. */
+  payroll: number;
+  /** The player the former club takes (人的補償), and where he goes. */
+  compensation: { player: Player; toTeam: TeamKey } | null;
+  /** Whether the former club is owed compensation at all (A/B rank, another club). */
+  compensationDue: boolean;
+}
+
+/**
+ * What signing this market player does to the user's club, worked out exactly the way the
+ * signing will: 人的補償 is chosen deterministically from the unprotected players, so the
+ * player who would leave is known before the user commits.
+ */
+export function previewSigning(teams: Teams, teamKey: TeamKey, player: Player): SigningPreview {
+  const compensationDue =
+    player.faFrom != null &&
+    player.faFrom !== teamKey &&
+    (player.faRank === 'A' || player.faRank === 'B');
+  const after = signFreeAgent(teams, teamKey, player);
+  // He cannot join (a full foreign-player list): show what his salary alone would do.
+  if (after === teams)
+    return {
+      payroll: teamPayroll(teams[teamKey]) + (player.ask ?? 0),
+      compensation: null,
+      compensationDue,
+    };
+  const lost = departedPlayers(teams[teamKey], after[teamKey])[0];
+  return {
+    payroll: teamPayroll(after[teamKey]),
+    compensation: lost && player.faFrom ? { player: lost, toTeam: player.faFrom } : null,
+    compensationDue,
+  };
+}
+
+/** The players who left the user's club between two rosters (a 人的補償 after a signing). */
+export function departedPlayers(before: Team, after: Team): Player[] {
+  const kept = new Set([...after.pitchers, ...after.fielders].map((player) => player.id));
+  return [...before.pitchers, ...before.fielders].filter((player) => !kept.has(player.id));
+}

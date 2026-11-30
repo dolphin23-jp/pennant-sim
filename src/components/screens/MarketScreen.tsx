@@ -1,196 +1,366 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { calcOVR, effectiveOVR, formatManYen } from '../../engine';
-import type { Player, TeamKey } from '../../engine';
-import { Button, Card, EmptyState, SectionTitle, teamTextColor } from '../ui';
+import { formatManYen } from '../../engine';
+import type { Player, TeamKey, Teams } from '../../engine';
+import {
+  askText,
+  filterByPosition,
+  playerOverall,
+  positionGroupOf,
+  POSITION_GROUP_LABEL,
+  previewSigning,
+  roleLabel,
+  sortMarket,
+  type MarketSort,
+  type PositionGroup,
+  type SigningPreview,
+} from '../../state/offseasonView';
+import { useSettings } from '../../state/settings';
+import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../ui';
 import { PlayerStatusBadges } from '../widgets/PlayerStatusBadges';
+import { FilterGroup } from './offseason/FilterGroup';
+import { SigningConfirmDialog } from './offseason/SigningConfirmDialog';
 
-/** Payroll against budget, with what a signing would leave. */
+interface Finances {
+  payroll: number;
+  budget: number;
+}
+
+const roomText = (room: number) =>
+  room >= 0 ? `余力 ${formatManYen(room)}` : `予算超過 ${formatManYen(-room)}`;
+
+/** Payroll against budget, the foreign-player list, and this step's signings. */
 function BudgetSummary({
   finances,
-  selected,
+  foreignRoster,
+  signed,
 }: {
-  finances: { payroll: number; budget: number };
-  selected: Player | null;
+  finances: Finances;
+  foreignRoster?: { count: number; limit: number };
+  signed: Player[];
 }) {
   const room = finances.budget - finances.payroll;
-  const after = selected ? room - (selected.ask ?? 0) : null;
   return (
-    <div
-      aria-label="球団予算"
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: '4px 16px',
-        padding: '8px 10px',
-        marginBottom: 10,
-        border: '1px solid var(--color-border)',
-        borderRadius: 8,
-        background: 'var(--color-surface-raised)',
-        fontSize: 'var(--text-sm)',
-      }}
-    >
+    <div aria-label="球団予算" className="market-budget">
       <span>予算 {formatManYen(finances.budget)}</span>
       <span>年俸総額 {formatManYen(finances.payroll)}</span>
-      <strong style={{ color: room >= 0 ? 'var(--color-success)' : 'var(--color-warning)' }}>
-        {room >= 0 ? `余力 ${formatManYen(room)}` : `予算超過 ${formatManYen(-room)}`}
+      <strong className={room >= 0 ? 'market-budget__room' : 'market-budget__room--over'}>
+        {roomText(room)}
       </strong>
-      {after != null && (
-        <span style={{ color: 'var(--color-text-muted)' }}>
-          獲得後 {after >= 0 ? `余力 ${formatManYen(after)}` : `超過 ${formatManYen(-after)}`}
+      {foreignRoster && (
+        <span>
+          外国人登録 {foreignRoster.count}/{foreignRoster.limit}人
+        </span>
+      )}
+      {signed.length > 0 && (
+        <span className="market-budget__signed">
+          獲得済み：{signed.map((player) => player.name).join('、')}
         </span>
       )}
     </div>
   );
 }
 
-function askText(player: Player): string {
-  if (player.ask == null) return '';
-  const years = player.askYears ?? 1;
-  return years > 1 ? `${formatManYen(player.ask)}×${years}年` : formatManYen(player.ask);
+/** Whether signing him hands his former club a 人的補償 (another club's A/B rank). */
+const owesCompensation = (player: Player, playerTeam: TeamKey) =>
+  player.faFrom != null &&
+  player.faFrom !== playerTeam &&
+  (player.faRank === 'A' || player.faRank === 'B');
+
+function MarketCard({
+  player,
+  playerTeam,
+  active,
+  blocked,
+  onToggle,
+}: {
+  player: Player;
+  playerTeam: TeamKey;
+  active: boolean;
+  blocked: string | null;
+  onToggle(): void;
+}) {
+  const overall = playerOverall(player);
+  const former = player.faFrom ? TINFO[player.faFrom] : null;
+  const ownPlayer = player.faFrom != null && player.faFrom === playerTeam;
+  const terms = askText(player);
+  return (
+    <button
+      className="selection-button market-card"
+      type="button"
+      role="option"
+      aria-selected={active}
+      aria-pressed={active}
+      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、OVR ${overall}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
+      onClick={onToggle}
+    >
+      <span className="market-card__head">
+        <span className="market-card__name">{player.name}</span>
+        <span className="market-card__ovr">{overall}</span>
+      </span>
+      <span className="market-card__meta">
+        <span className="market-card__meta-item">{roleLabel(player)}</span>
+        <span className="market-card__meta-item">{player.age}歳</span>
+        {player.note && <span className="market-card__meta-item">{player.note}</span>}
+      </span>
+      <span className="market-card__foot">
+        <span className="market-card__from">
+          {former && (
+            <span>
+              <span
+                className="market-card__club"
+                style={{ '--team-color': former.c } as CSSProperties}
+              >
+                {former.ab}
+              </span>
+              {ownPlayer ? '（自球団）から宣言' : 'から宣言'}
+            </span>
+          )}
+          {owesCompensation(player, playerTeam) && (
+            <span className="market-card__tag">人的補償あり</span>
+          )}
+        </span>
+        <span className={`market-card__ask${blocked ? ' market-card__ask--blocked' : ''}`}>
+          {terms}
+        </span>
+      </span>
+      <PlayerStatusBadges player={player} compact />
+    </button>
+  );
 }
 
+/** The selected player and his price, with the step's actions; sticks to the bottom of the
+ * screen so the decision never sits a long list away from the choice. */
+function MarketActionBar({
+  title,
+  selected,
+  preview,
+  finances,
+  blockedReason,
+  playerTeam,
+  nextLabel,
+  accent,
+  onNext,
+  onDetail,
+  onSign,
+}: {
+  title: string;
+  selected: Player | null;
+  preview: SigningPreview | null;
+  finances: Finances;
+  blockedReason: string | null;
+  playerTeam: TeamKey;
+  nextLabel: string;
+  accent: string;
+  onNext(): void;
+  onDetail(player: Player): void;
+  onSign(player: Player): void;
+}) {
+  const resign = selected?.faFrom != null && selected.faFrom === playerTeam;
+  const lost = preview?.compensation;
+  return (
+    <div className="market-bar" role="region" aria-label={`${title}の操作`}>
+      <div className="market-bar__selection" aria-live="polite">
+        {selected ? (
+          <>
+            <span className="market-bar__name">
+              {selected.name}
+              <span className="market-bar__role">
+                （{roleLabel(selected)}・OVR {playerOverall(selected)}）
+              </span>
+            </span>
+            <span className="market-bar__terms">{askText(selected)}</span>
+            {preview && (
+              <span className="market-bar__after">
+                獲得後 {roomText(finances.budget - preview.payroll)}
+                {lost && `（人的補償で${lost.player.name}が移籍）`}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="market-bar__hint">候補を選ぶと、ここで条件を確認して獲得できます。</span>
+        )}
+      </div>
+      <div className="market-bar__actions">
+        <Button onClick={onNext} color="var(--color-surface-muted)">
+          {nextLabel}
+        </Button>
+        {selected && (
+          <Button
+            onClick={() => onDetail(selected)}
+            color="var(--color-surface-muted)"
+            ariaLabel={`${selected.name}の詳細を表示`}
+          >
+            詳細
+          </Button>
+        )}
+        <Button
+          onClick={() => selected && onSign(selected)}
+          disabled={!selected || blockedReason != null}
+          color={accent}
+          ariaLabel={blockedReason ?? (selected ? `${selected.name}を獲得` : '選手を選択して獲得')}
+        >
+          {blockedReason ?? (!selected ? '選手を選択' : resign ? '再契約する' : '獲得する')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const SORT_OPTIONS: Array<{ id: MarketSort; label: string; ariaLabel: string }> = [
+  { id: 'ovr', label: 'OVR順', ariaLabel: 'OVRの高い順に並べる' },
+  { id: 'salary', label: '年俸順', ariaLabel: '年俸の高い順に並べる' },
+  { id: 'age', label: '年齢順', ariaLabel: '年齢の若い順に並べる' },
+];
+
 export function MarketScreen({
+  kind,
   title,
   subtitle,
   players,
+  teams,
   accent,
   onSign,
   onNext,
+  nextLabel = 'スキップして次へ',
   signDisabled = false,
   signDisabledReason,
   playerTeam,
   finances,
+  foreignRoster,
+  signed = [],
   unavailableReason,
+  onSelectPlayer,
 }: {
+  kind: 'fa' | 'foreign';
   title: string;
   subtitle: string;
   players: Player[];
+  /** The offseason's rosters, to preview a signing (payroll, 人的補償). */
+  teams: Teams;
   accent: string;
   onSign(player: Player): void;
   onNext(): void;
+  nextLabel?: string;
   signDisabled?: boolean;
   signDisabledReason?: string;
-  playerTeam?: TeamKey;
-  finances?: { payroll: number; budget: number };
+  playerTeam: TeamKey;
+  finances: Finances;
+  foreignRoster?: { count: number; limit: number };
+  /** Players signed in this step so far. */
+  signed?: Player[];
   /** Why this particular player cannot be signed (e.g. the budget), or null. */
   unavailableReason?(player: Player): string | null;
+  onSelectPlayer(player: Player): void;
 }) {
+  const { skipConfirmations } = useSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sort, setSort] = useState<MarketSort>('ovr');
+  const [group, setGroup] = useState<PositionGroup>('all');
+  const [confirming, setConfirming] = useState<Player | null>(null);
+  const cancelConfirm = useCallback(() => setConfirming(null), []);
   const selected = players.find((player) => player.id === selectedId) ?? null;
+  const preview = useMemo(
+    () => (selected ? previewSigning(teams, playerTeam, selected) : null),
+    [teams, playerTeam, selected],
+  );
   const selectedBlocked = selected ? (unavailableReason?.(selected) ?? null) : null;
   const blockedReason = signDisabled ? (signDisabledReason ?? '獲得上限です') : selectedBlocked;
+  const groups = (['all', 'pitcher', 'catcher', 'infield', 'outfield'] as const).filter(
+    (id) => id === 'all' || players.some((player) => positionGroupOf(player) === id),
+  );
+  const shown = sortMarket(filterByPosition(players, groups.includes(group) ? group : 'all'), sort);
+
+  const sign = (player: Player) => {
+    onSign(player);
+    setSelectedId(null);
+    setConfirming(null);
+  };
+  const requestSign = (player: Player) => {
+    if (owesCompensation(player, playerTeam) && !skipConfirmations) setConfirming(player);
+    else sign(player);
+  };
+
   return (
-    <section aria-label={title}>
-      <Card style={{ marginBottom: 14 }} ariaLabel={title}>
+    <section
+      aria-label={title}
+      className={`market market--${kind}`}
+      style={{ '--market-accent': accent } as CSSProperties}
+    >
+      <Card ariaLabel={title}>
         <SectionTitle>{title}</SectionTitle>
-        <p style={{ color: 'var(--color-text-faint)', fontSize: 'var(--text-sm)', marginTop: 0 }}>
-          {subtitle}
-        </p>
-        {finances && <BudgetSummary finances={finances} selected={selected} />}
+        <p className="market__subtitle">{subtitle}</p>
+        <BudgetSummary finances={finances} foreignRoster={foreignRoster} signed={signed} />
         {!players.length ? (
           <EmptyState>候補選手はいません。</EmptyState>
         ) : (
-          <div
-            role="listbox"
-            aria-label={`${title}の候補選手`}
-            className="fill-grid fill-grid--compact"
-          >
-            {players.map((player) => {
-              const overall = player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
-              const active = player.id === selectedId;
-              const former = player.faFrom ? TINFO[player.faFrom] : null;
-              const ownPlayer = player.faFrom != null && player.faFrom === playerTeam;
-              const blocked = unavailableReason?.(player) ?? null;
-              return (
-                <button
-                  className="selection-button"
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  aria-pressed={active}
-                  aria-label={`${player.name}、${player.isP ? player.role : player.pos}、OVR ${overall}、${askText(player)}を選択`}
+          <>
+            <div className="market__controls">
+              <FilterGroup label="並び替え">
+                <SegmentedControl<MarketSort>
+                  ariaLabel="並び順"
+                  options={SORT_OPTIONS}
+                  value={sort}
+                  onChange={setSort}
+                />
+              </FilterGroup>
+              {groups.length > 2 && (
+                <FilterGroup label="守備">
+                  <SegmentedControl<PositionGroup>
+                    ariaLabel="ポジションで絞り込む"
+                    options={groups.map((id) => ({
+                      id,
+                      label: `${POSITION_GROUP_LABEL[id]} ${filterByPosition(players, id).length}`,
+                      ariaLabel: `${POSITION_GROUP_LABEL[id]}を表示`,
+                    }))}
+                    value={groups.includes(group) ? group : 'all'}
+                    onChange={setGroup}
+                  />
+                </FilterGroup>
+              )}
+            </div>
+            <div
+              role="listbox"
+              aria-label={`${title}の候補選手`}
+              className="fill-grid fill-grid--compact market__list"
+            >
+              {shown.map((player) => (
+                <MarketCard
                   key={player.id}
-                  onClick={() => setSelectedId(active ? null : player.id)}
-                  style={{
-                    textAlign: 'left',
-                    padding: 12,
-                    borderRadius: 8,
-                    border: `1px solid ${active ? accent : 'var(--color-border)'}`,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                    <div>
-                      <div style={{ fontWeight: 800 }}>{player.name}</div>
-                      <div
-                        style={{
-                          color: 'var(--color-text-faint)',
-                          fontSize: 'var(--text-xs)',
-                          marginTop: 4,
-                        }}
-                      >
-                        {player.isP ? player.role : player.pos} / {player.age}歳 / {player.note}
-                      </div>
-                      {former && (
-                        <div style={{ fontSize: 'var(--text-xs)', marginTop: 3 }}>
-                          <span style={{ color: teamTextColor(former.c), fontWeight: 800 }}>
-                            {former.ab}
-                          </span>
-                          {ownPlayer ? '（自球団）から宣言' : 'から宣言'}
-                        </div>
-                      )}
-                      <div style={{ marginTop: 6 }}>
-                        <PlayerStatusBadges player={player} compact />
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 'var(--text-xl)', fontWeight: 900 }}>{overall}</div>
-                      <div
-                        style={{
-                          color: blocked ? 'var(--color-warning)' : 'var(--color-text-faint)',
-                          fontSize: 'var(--text-2xs)',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {askText(player)}
-                      </div>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  player={player}
+                  playerTeam={playerTeam}
+                  active={player.id === selectedId}
+                  blocked={unavailableReason?.(player) ?? null}
+                  onToggle={() => setSelectedId(player.id === selectedId ? null : player.id)}
+                />
+              ))}
+            </div>
+          </>
         )}
+        <MarketActionBar
+          title={title}
+          selected={selected}
+          preview={preview}
+          finances={finances}
+          blockedReason={blockedReason}
+          playerTeam={playerTeam}
+          nextLabel={nextLabel}
+          accent={accent}
+          onNext={onNext}
+          onDetail={onSelectPlayer}
+          onSign={requestSign}
+        />
       </Card>
-      <nav
-        aria-label={`${title}の操作`}
-        style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}
-      >
-        <Button onClick={onNext} color="var(--color-surface-muted)">
-          スキップして次へ
-        </Button>
-        <Button
-          onClick={() => {
-            if (!selected) return;
-            onSign(selected);
-            setSelectedId(null);
-          }}
-          disabled={!selected || blockedReason != null}
-          color={accent}
-          ariaLabel={
-            blockedReason
-              ? blockedReason
-              : selected
-                ? `${selected.name}を獲得`
-                : '選手を選択して獲得'
-          }
-        >
-          {blockedReason ??
-            (selected?.faFrom && selected.faFrom === playerTeam ? '再契約する' : '選手を獲得')}
-        </Button>
-      </nav>
+      {confirming && preview && confirming.id === selected?.id && (
+        <SigningConfirmDialog
+          player={confirming}
+          preview={preview}
+          budget={finances.budget}
+          onConfirm={() => sign(confirming)}
+          onCancel={cancelConfirm}
+        />
+      )}
     </section>
   );
 }
