@@ -401,14 +401,19 @@ export const AT_BAT_BALANCE = {
     maxRate: 0.34,
   },
   walk: {
-    baseRate: 0.068,
-    controlScale: 2000,
+    // The base rate moves with controlScale: league control sits a little below 50, so a
+    // stronger control term also shifts the league mean. Tuned to NPB 2025's 7.1% of PA.
+    baseRate: 0.0695,
+    // Control is a real lever: elite control takes about 2.6 points off a pitcher's walk
+    // rate, so qualified starters spread from about 4% to 10% as in NPB (3.6%-8.7%).
+    controlScale: 900,
     disciplineScale: 1100,
     fatigueBonus: 0.16,
     minRate: 0.018,
     maxRate: 0.16,
   },
-  hitByPitch: { baseRate: 0.009, fatigueBonus: 0.004, minRate: 0.004, maxRate: 0.022 },
+  // NPB 2025: 49.6 hit batters per club (0.93% of PA).
+  hitByPitch: { baseRate: 0.008, fatigueBonus: 0.004, minRate: 0.004, maxRate: 0.022 },
   // Stage 2 — what kind of ball was hit. Shares are the league-average mix before the
   // pitcher's and batter's tendencies move them; NPB sits near 45% grounders, 20% liners,
   // 27% fly balls and 8% pop-ups.
@@ -432,8 +437,10 @@ export const AT_BAT_BALANCE = {
   // Stage 4 — does the ball fall in. These are hit rates on contact BEFORE the fielder's
   // ability is applied, so they sit above the finished BABIP.
   hitOnContact: {
-    /** Hit rates for a fielder of league-average defence (defenseReference). */
-    base: { ground: 0.183, line: 0.588, fly: 0.143, popup: 0.01 },
+    /** Hit rates for a fielder of league-average defence (defenseReference). Raised a
+     * little when 対エース○ stopped inflating its holders' hit rates and the speed/contact top
+     * end was tapered, so the league BABIP (about .290) did not move. */
+    base: { ground: 0.191, line: 0.602, fly: 0.148, popup: 0.01 },
     /** Rating points of fielder defence needed to move the hit rate by one unit. Team
      * defence is the widest run-prevention lever, so it is kept gentle enough that a
      * club's gloves do not outweigh its pitching staff. */
@@ -441,39 +448,60 @@ export const AT_BAT_BALANCE = {
     defenseReference: 63.5,
     /** Batter speed matters most on ground balls, least in the air. */
     speedScale: { ground: 700, line: 4000, fly: 4000, popup: 8000 },
+    /** Speed and contact count in full up to 75 (25 over average, a good regular) and with
+     * diminishing returns above it (see kneeSoftRatingDelta). Linear all the way, the
+     * fastest high-contact hitters ran BABIPs over .400 and hit-leader seasons of 230-260
+     * (NPB record: 216). */
+    topEndKnee: 25,
+    topEndSoftness: 40,
     /** Balls hit to the gaps and down the lines are harder to field than centre cuts. */
     directionFactor: { pull: 1.04, center: 0.93, oppo: 1.03 },
+    /** Rating points of pitcher stuff (velocity, movement and best breaking ball averaged)
+     * needed to move the hit rate by one unit; see pitcherContactEdge. */
+    pitcherContactScale: 1100,
+    /** The stuff rating at which the edge is zero: the settled league's ball-in-play
+     * weighted mean (57-58 over 40 measured seasons), so the edge averages out. Re-measure it
+     * whenever the pitcher rating distribution moves, or league BABIP will drift with it. */
+    pitcherContactReference: 57,
     minRate: 0.01,
     maxRate: 0.92,
   },
   // Stage 4b — a fly ball that carries out. Only outfield fly balls and line drives are
   // eligible; the batter's power moves this far more than anything else.
   homeRunOnFly: {
-    flyBase: 0.0395,
+    flyBase: 0.033,
     lineDriveFactor: 0.28,
     powerCurveReference: 60,
-    // A slightly steeper curve moves home runs from ordinary hitters toward genuine
-    // sluggers without imposing a cap on record seasons or raising the league total.
-    powerCurveScale: 18,
+    // Power has its own, much gentler rating softness than the strikeout tail (45). With the
+    // shared 45 a power point above 100 was worth under a quarter of one near 50, so a
+    // 130-power hitter averaged barely 1.5x the home runs of a 90-power one and the 30/40 HR
+    // tail came almost only from stacked specials. 120 keeps the curve rising through the
+    // whole attainable range without a plateau; no cap is placed on a record season.
+    powerDeltaSoftness: 120,
+    powerCurveScale: 22,
     minimumPowerLogMultiplier: -1.6,
-    maximumPowerLogMultiplier: 1.6,
+    // A guard rather than the shape of the curve: not reached below about 139 adjusted power.
+    maximumPowerLogMultiplier: 1.9,
     velocityScale: 3400,
     movementScale: 3400,
     directionFactor: { pull: 1.4, center: 0.85, oppo: 0.62 },
     fatigueBonus: 0.18,
-    // Made more common (see slugger_gold's rarity roll in players.ts) and correspondingly
-    // smaller per player, so the 30-40 HR band fills in with several sluggers instead of a
-    // single jackpot hitter towering over an otherwise flat power distribution.
-    sluggerBaseMultiplier: 1.38,
+    // アーチスト is a finishing touch on top of power, not the source of the tail: at the old
+    // 1.38-1.78x its holders (about a tenth of regulars) owned four in five 30+ HR seasons,
+    // and stacked with プルヒッター and a hitter's park it produced lone 50+ seasons while
+    // 120-130 power hitters without it stalled near 25.
+    sluggerBaseMultiplier: 1.15,
     sluggerPowerBonusScale: 100,
-    sluggerMaximumPowerBonus: 0.4,
+    sluggerMaximumPowerBonus: 0.15,
     minRate: 0.0005,
     maxRate: 0.6,
   },
-  // Stage 5 — how far the batter got on a hit.
+  // Stage 5 — how far the batter got on a hit. Calibrated to NPB 2025, where doubles were
+  // 3.6% and triples 0.41% of plate appearances (192.9 and 21.9 per club); the speed bonus
+  // below adds about two points to every share in a league of 70-speed regulars.
   hitType: {
-    tripleShare: { ground: 0.004, line: 0.022, fly: 0.03, popup: 0 },
-    doubleShare: { ground: 0.03, line: 0.24, fly: 0.34, popup: 0.02 },
+    tripleShare: { ground: 0.004, line: 0.019, fly: 0.026, popup: 0 },
+    doubleShare: { ground: 0.024, line: 0.195, fly: 0.275, popup: 0.02 },
     /** Balls into the gaps stretch into extra bases far more often. */
     directionExtraBase: { pull: 1.08, center: 1.16, oppo: 1.0 },
     speedScale: 900,
@@ -537,8 +565,11 @@ export const AT_BAT_BALANCE = {
     gameCallingPerLevel: 4,
     /** 勝負強さ: contact bonus with a runner in scoring position. */
     clutchHitPerLevel: 0.022,
-    /** 対エース○: shields the batter from a strong starter's edge. */
-    aceKillerPerLevel: 0.18,
+    /** 対エース○: share of a pitcher's strikeout, home-run and contact edges each level
+     * cancels (level 5 takes back three quarters). It used to multiply the batter's hit and
+     * home-run rates outright (up to 1.5x against an ace), lifting holders far past even:
+     * with under a tenth of lineup spots they had two in five of the top-five hits seasons. */
+    aceShieldPerLevel: 0.15,
     /** 初球○/×: swinging early trades walks for balls in play. */
     firstPitchWalkPerLevel: 0.05,
     firstPitchContactPerLevel: 0.012,

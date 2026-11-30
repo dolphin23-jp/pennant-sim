@@ -11,6 +11,7 @@ import {
   qualifiesForRate,
   simulateGame,
   type AccumulatedStats,
+  type BatterStats,
   type Player,
   type PlayerParams,
   type PlayerStats,
@@ -166,18 +167,40 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
     homeRunLeader = Math.max(0, ...batting.map((line) => line.hr)),
     runsBattedInLeader = Math.max(0, ...batting.map((line) => line.rbi)),
     stolenBaseLeader = Math.max(0, ...batting.map((line) => line.sb)),
+    hitsLeader = Math.max(0, ...batting.map((line) => line.h)),
+    savesLeader = Math.max(0, ...pitching.map((line) => line.sv)),
     errors = sumStats(batting, 'e'),
     runsAllowed = sumStats(pitching, 'r'),
     // Rate titles are only open to players who reached the qualifying thresholds, so the
     // distribution of .300 hitters and sub-2.00 ERAs must be measured the same way.
     teamGames = games / 6,
     qualifiedBatters = batting.filter((line) => qualifiesForRate(line, teamGames)),
-    qualifiedPitchers = pitching.filter((line) => qualifiesForRate(line, teamGames));
+    qualifiedPitchers = pitching.filter((line) => qualifiesForRate(line, teamGames)),
+    // Pooled over the qualified group (not a mean of their ERAs), to set against league ERA.
+    qualifiedEra = safeRatio(
+      sumStats(qualifiedPitchers, 'er') * 27,
+      sumStats(qualifiedPitchers, 'ip3'),
+    ),
+    era = safeRatio(earnedRuns * 27, pitchingOuts),
+    battingAverageOf = (line: BatterStats) => safeRatio(line.h, line.ab),
+    babipOf = (line: BatterStats) =>
+      safeRatio(line.h - line.hr, line.ab - line.k - line.hr + line.sf);
   return {
     games,
     battingAverage: safeRatio(hits, atBats),
-    era: safeRatio(earnedRuns * 27, pitchingOuts),
+    babip: safeRatio(
+      hits - homeRuns,
+      atBats - sumStats(batting, 'k') - homeRuns + sumStats(batting, 'sf'),
+    ),
+    era,
     homeRuns,
+    doublesPerTeam: sumStats(batting, 'd') / 12,
+    triplesPerTeam: sumStats(batting, 't') / 12,
+    hitByPitchPerTeam: sumStats(batting, 'hbp') / 12,
+    hitsLeader,
+    hits200PlusCount: batting.filter((line) => line.h >= 200).length,
+    battingAverageLeader: Math.max(0, ...qualifiedBatters.map(battingAverageOf)),
+    qualifiedBabipLeader: Math.max(0, ...qualifiedBatters.map(babipOf)),
     homeRunLeader,
     homeRuns30Plus: batting.filter((line) => line.hr >= 30).length,
     homeRuns40Plus: batting.filter((line) => line.hr >= 40).length,
@@ -192,6 +215,9 @@ function finalizeSeason(accumulatedStats: AccumulatedStats, games: number) {
     walkRate: safeRatio(walks, plateAppearances),
     battingAverage300PlusCount: qualifiedBatters.filter((line) => line.h / line.ab >= 0.3).length,
     era200MinusCount: qualifiedPitchers.filter((line) => (line.er * 27) / line.ip3 < 2).length,
+    qualifiedPitcherCount: qualifiedPitchers.length,
+    qualifiedEraGap: qualifiedPitchers.length ? era - qualifiedEra : 0,
+    savesLeader,
     errorsPerTeam: errors / 12,
     unearnedRunShare: safeRatio(runsAllowed - earnedRuns, runsAllowed),
   };
@@ -302,6 +328,35 @@ async function main(): Promise<void> {
         3,
       ),
       walkRate: roundSummary(summarize(seasonStats.map((stats) => stats.walkRate)), 6),
+      babip: roundSummary(summarize(seasonStats.map((stats) => stats.babip)), 6),
+      doublesPerTeam: roundSummary(summarize(seasonStats.map((stats) => stats.doublesPerTeam)), 3),
+      triplesPerTeam: roundSummary(summarize(seasonStats.map((stats) => stats.triplesPerTeam)), 3),
+      hitByPitchPerTeam: roundSummary(
+        summarize(seasonStats.map((stats) => stats.hitByPitchPerTeam)),
+        3,
+      ),
+      hitsLeader: roundSummary(summarize(seasonStats.map((stats) => stats.hitsLeader)), 3),
+      hits200PlusCount: roundSummary(
+        summarize(seasonStats.map((stats) => stats.hits200PlusCount)),
+        3,
+      ),
+      battingAverageLeader: roundSummary(
+        summarize(seasonStats.map((stats) => stats.battingAverageLeader)),
+        6,
+      ),
+      qualifiedBabipLeader: roundSummary(
+        summarize(seasonStats.map((stats) => stats.qualifiedBabipLeader)),
+        6,
+      ),
+      qualifiedPitcherCount: roundSummary(
+        summarize(seasonStats.map((stats) => stats.qualifiedPitcherCount)),
+        3,
+      ),
+      qualifiedEraGap: roundSummary(
+        summarize(seasonStats.map((stats) => stats.qualifiedEraGap)),
+        6,
+      ),
+      savesLeader: roundSummary(summarize(seasonStats.map((stats) => stats.savesLeader)), 3),
       batterOvrStandardDeviation: roundSummary(
         summarize(seasonStats.map((stats) => stats.batterOvrStandardDeviation)),
         6,
@@ -364,14 +419,40 @@ async function main(): Promise<void> {
       ),
     },
     targetEvaluation = evaluateNpbScoringTargets(summary),
+    // Mean and spread hide how far a single record season reaches; the leader tails are
+    // reported separately so they inform tuning without joining the 2% baseline gate.
+    leaderDistribution = Object.fromEntries(
+      (
+        [
+          ['homeRunLeader', 0],
+          ['runsBattedInLeader', 0],
+          ['hitsLeader', 0],
+          ['battingAverageLeader', 4],
+          ['qualifiedBabipLeader', 4],
+          ['stolenBaseLeader', 0],
+          ['savesLeader', 0],
+        ] as const
+      ).map(([metric, digits]) => {
+        const values = seasonStats.map((stats) => stats[metric]);
+        return [
+          metric,
+          {
+            median: Number(percentile(values, 0.5).toFixed(digits)),
+            p90: Number(percentile(values, 0.9).toFixed(digits)),
+            maximum: Number(Math.max(...values).toFixed(digits)),
+          },
+        ];
+      }),
+    ),
     output = {
-      schemaVersion: 6,
+      schemaVersion: 7,
       source: 'src/engine',
       seasons: options.seasons,
       seed: options.seed,
       targets: NPB_SCORING_TARGETS,
       targetEvaluation,
       summary,
+      leaderDistribution,
     };
   const outputPath = resolve(options.output);
   await mkdir(dirname(outputPath), { recursive: true });

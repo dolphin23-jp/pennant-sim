@@ -159,6 +159,25 @@ export function resolveDirection(batter: Player): BattedBallDirection {
   return pickWeighted(shares);
 }
 
+/**
+ * How much the batter's power multiplies the base home-run rate. Power uses its own, gentle
+ * rating softness (not the strikeout tail's), so each extra point keeps paying off through
+ * the whole attainable range and the 30/40 HR tail comes from power itself rather than from
+ * stacked specials.
+ */
+export function homeRunPowerMultiplier(adjustedPower: number): number {
+  const config = AT_BAT_BALANCE.homeRunOnFly;
+  return Math.exp(
+    clamp(
+      (softRatingDelta(adjustedPower, config.powerDeltaSoftness) -
+        softRatingDelta(config.powerCurveReference, config.powerDeltaSoftness)) /
+        config.powerCurveScale,
+      config.minimumPowerLogMultiplier,
+      config.maximumPowerLogMultiplier,
+    ),
+  );
+}
+
 /** Stage 4a — the chance an outfield fly or liner carries over the fence. */
 function homeRunChanceOnContact(input: {
   battedBall: BattedBallType;
@@ -171,22 +190,18 @@ function homeRunChanceOnContact(input: {
   pitcher: Player;
   park: ParkFactors;
   batterContextMultiplier: number;
+  aceShield: number;
 }): number {
   const config = AT_BAT_BALANCE.homeRunOnFly;
-  const powerMultiplier = Math.exp(
-    clamp(
-      (softRatingDelta(input.adjustedPower) - softRatingDelta(config.powerCurveReference)) /
-        config.powerCurveScale,
-      config.minimumPowerLogMultiplier,
-      config.maximumPowerLogMultiplier,
-    ),
-  );
   let chance = config.flyBase;
   if (input.battedBall === 'line') chance *= config.lineDriveFactor;
-  chance *= powerMultiplier;
+  chance *= homeRunPowerMultiplier(input.adjustedPower);
   chance *= config.directionFactor[input.direction];
-  chance -= softRatingDelta(input.adjustedVelocity) / config.velocityScale;
-  chance -= softRatingDelta(input.adjustedMovement) / config.movementScale;
+  chance -= shieldPitcherEdge(
+    softRatingDelta(input.adjustedVelocity) / config.velocityScale +
+      softRatingDelta(input.adjustedMovement) / config.movementScale,
+    input.aceShield,
+  );
   chance *= 1 + (1 - input.staminaRatio) * config.fatigueBonus;
   chance *= 1 - specialLevel(input.pitcher, 'heavy') * 0.05;
   if (hasGold(input.pitcher, 'heavy_gold')) chance *= 0.84;
@@ -202,6 +217,25 @@ function homeRunChanceOnContact(input: {
   return clamp(chance, config.minRate, config.maxRate);
 }
 
+/**
+ * Stage 4c — how much the pitcher's stuff (velocity, late movement and his best breaking
+ * ball) takes off the hit rate on balls in play. It is measured from the league reference,
+ * so the league's BABIP stays where it is and only the spread between pitchers grows: aces
+ * allow weaker contact, fringe arms get squared up more.
+ */
+export function pitcherContactEdge(
+  adjustedVelocity: number,
+  adjustedMovement: number,
+  bestBreakingBall: number,
+): number {
+  const config = AT_BAT_BALANCE.hitOnContact,
+    rating = (adjustedVelocity + adjustedMovement + bestBreakingBall) / 3;
+  return (
+    (softRatingDelta(rating) - softRatingDelta(config.pitcherContactReference)) /
+    config.pitcherContactScale
+  );
+}
+
 /** Stage 4c — the chance a fielded ball falls in for a hit. */
 function hitChanceOnContact(input: {
   battedBall: BattedBallType;
@@ -213,13 +247,22 @@ function hitChanceOnContact(input: {
   park: ParkFactors;
   batterContextMultiplier: number;
   isPinch: boolean;
+  pitcherContactEdge: number;
 }): number {
   const config = AT_BAT_BALANCE.hitOnContact;
   let chance = config.base[input.battedBall];
   // Better defence turns more of the same batted balls into outs.
   chance -= (input.defenseScore - config.defenseReference) / config.defenseScale;
-  chance += (input.adjustedSpeed - 50) / config.speedScale[input.battedBall];
-  chance += (input.adjustedContact - 50) / AT_BAT_BALANCE.ballsInPlay.contactScale;
+  chance -= input.pitcherContactEdge;
+  // Speed and contact keep lifting the hit rate above a good regular's level, with
+  // diminishing returns, so a 120-speed, 120-contact hitter wins batting titles instead of
+  // threatening .400 and 240 hits.
+  chance +=
+    kneeSoftRatingDelta(input.adjustedSpeed, config.topEndKnee, config.topEndSoftness) /
+    config.speedScale[input.battedBall];
+  chance +=
+    kneeSoftRatingDelta(input.adjustedContact, config.topEndKnee, config.topEndSoftness) /
+    AT_BAT_BALANCE.ballsInPlay.contactScale;
   chance *= config.directionFactor[input.direction];
   chance *= 1 + specialLevel(input.batter, 'avg') * 0.02;
   chance *= 1 + specialLevel(input.batter, 'spray') * 0.015;
@@ -262,9 +305,34 @@ export function resolveHitType(
   return '1B';
 }
 
-function softRatingDelta(value: number): number {
-  const raw = value - 50,
-    softness = PITCHER_USAGE_BALANCE.strikeoutTail.ratingDeltaSoftness;
+/** 対エース○: the share `shield` of a pitcher's edge over the batter is cancelled; a
+ * pitcher without an edge is unaffected. */
+export function shieldPitcherEdge(edge: number, shield: number): number {
+  return edge > 0 ? edge * (1 - shield) : edge;
+}
+
+/**
+ * A rating's distance from 50, linear up to `knee` points above it and with diminishing
+ * returns beyond: a point `softness` past the knee is worth a quarter of one below it. Only
+ * the very top is reshaped; average and weak ratings keep their full slope.
+ */
+export function kneeSoftRatingDelta(value: number, knee: number, softness: number): number {
+  const raw = value - 50;
+  if (raw <= knee) return raw;
+  const excess = raw - knee;
+  return knee + excess / (1 + excess / softness);
+}
+
+/**
+ * A rating's distance from the league-average 50, compressed toward the extremes so each
+ * further point is worth a little less. `softness` is the distance at which a point is worth
+ * a quarter of one near 50; the strikeout tail's 45 is the default.
+ */
+export function softRatingDelta(
+  value: number,
+  softness: number = PITCHER_USAGE_BALANCE.strikeoutTail.ratingDeltaSoftness,
+): number {
+  const raw = value - 50;
   return raw / (1 + Math.abs(raw) / softness);
 }
 
@@ -293,25 +361,19 @@ export function simAB(
       AT_BAT_BALANCE.familiarity.maxMultiplier,
       1 + Math.max(0, priorMatchups) * AT_BAT_BALANCE.familiarity.perPriorMatchup,
     ),
-    // 対エース○ gives the batter back part of what a high-quality pitcher takes away.
-    pitcherQualityEdge = Math.max(
-      0,
-      ((pitcherParams.vel ?? 50) + (pitcherParams.nobi ?? 50) + (pitcherParams.ctrl ?? 50)) / 3 -
-        50,
+    // 対エース○ gives the batter back part of what a strong pitcher takes away (his
+    // strikeout, home-run and contact edges), so it matters more the better the pitcher is.
+    // It never lifts the batter past even and does nothing against a pitcher with no edge.
+    aceShield = Math.min(
+      1,
+      specialLevel(batter, 'ace') * AT_BAT_BALANCE.specials.aceShieldPerLevel,
     ),
-    aceKillerMultiplier =
-      1 +
-      (specialLevel(batter, 'ace') *
-        AT_BAT_BALANCE.specials.aceKillerPerLevel *
-        pitcherQualityEdge) /
-        50,
     // The spotlight: a popular batter who rises to it hits a little better, one who
     // tightens a little worse; the pitcher's temperament works the other way.
     spotlightEdge =
       spotlightMultiplier(batter, situation.highLeverage) /
       spotlightMultiplier(pitcher, situation.highLeverage),
-    batterContextMultiplier =
-      platoonMultiplier * familiarityMultiplier * aceKillerMultiplier * spotlightEdge;
+    batterContextMultiplier = platoonMultiplier * familiarityMultiplier * spotlightEdge;
   const catcherLeadMultiplier = catcherGameCalling
     ? AT_BAT_BALANCE.catcherLead.baseMultiplier +
       (catcherGameCalling / 100) * AT_BAT_BALANCE.catcherLead.ratingShare
@@ -335,9 +397,12 @@ export function simAB(
     adjustedBreakingContact = (batterParams.cb ?? 50) * batterMasteryMultiplier * batterAdaptation,
     adjustedContact = (adjustedFastballContact + adjustedBreakingContact) / 2;
   const strikeoutRatingEdge =
-    softRatingDelta(adjustedVelocity) / AT_BAT_BALANCE.strikeout.velocityScale +
-    softRatingDelta(adjustedMovement) / AT_BAT_BALANCE.strikeout.movementScale +
-    breakingBallContribution -
+    shieldPitcherEdge(
+      softRatingDelta(adjustedVelocity) / AT_BAT_BALANCE.strikeout.velocityScale +
+        softRatingDelta(adjustedMovement) / AT_BAT_BALANCE.strikeout.movementScale +
+        breakingBallContribution,
+      aceShield,
+    ) -
     softRatingDelta(adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
   let strikeoutRate =
     AT_BAT_BALANCE.strikeout.baseRate +
@@ -427,6 +492,7 @@ export function simAB(
       pitcher,
       park,
       batterContextMultiplier,
+      aceShield,
     });
     if (random() < homeRunChance) return finishContact('HR', battedBall, slot, direction, null);
   }
@@ -447,6 +513,10 @@ export function simAB(
     park,
     batterContextMultiplier,
     isPinch: situation.isPinch,
+    pitcherContactEdge: shieldPitcherEdge(
+      pitcherContactEdge(adjustedVelocity, adjustedMovement, bestBreakingPitch?.shr ?? 50),
+      aceShield,
+    ),
   });
   if (random() >= hitChance) {
     // An out. A ground ball with a force at first and room for two outs can be doubled up.
