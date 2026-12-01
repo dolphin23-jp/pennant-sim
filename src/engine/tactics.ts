@@ -190,3 +190,37 @@ export function starterTacticRules(tactic: BullpenTactic): StarterTacticRules {
     dominantMaximumBaserunners: pitchCount.lateStarter.dominantMaximumBaserunners,
   };
 }
+
+import type { RosterPolicy } from './types';
+export type { RosterPolicy };
+
+export const ROSTER_POLICY_CHOICES: readonly RosterPolicy[] = [
+  'balanced',
+  'youth',
+  'defense',
+  'power',
+  'speed',
+] as const;
+
+export const ROSTER_POLICY_LABEL: Record<RosterPolicy, string> = {
+  balanced: '実力重視（標準）',
+  youth: '若手・育成重視',
+  defense: '守備重視',
+  power: '打撃・長打重視',
+  speed: '機動力・出塁重視',
+};
+
+export const ROSTER_POLICY_EXPLANATION: Record<RosterPolicy, string> = {
+  balanced: '総合力を素直に評価して一軍登録・AIオーダーを組みます。',
+  youth:
+    '25歳以下・高潜在の若手を一軍昇格・スタメンで積極抜擢します（実戦経験による成長・叩き上げと好相性）。',
+  defense: '捕手・二遊間・中堅を中心に守備力と肩力を高く評価してオーダーを組みます。',
+  power: '長打力・強打者を優先して一軍枠と中軸打順を組みます。',
+  speed: '走力と選球眼・出塁能力を重視して機動力型の打線を組みます。',
+};
+
+export function normalizeRosterPolicy(value: unknown): RosterPolicy {
+  return (ROSTER_POLICY_CHOICES as readonly unknown[]).includes(value)
+    ? (value as RosterPolicy)
+    : 'balanced';
+}

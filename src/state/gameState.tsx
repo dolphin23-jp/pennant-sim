@@ -13,13 +13,16 @@ import {
   type ReactNode,
 } from 'react';
 
+import { TINFO } from '../data';
 import {
   recommendedLineup,
+  repairLineup,
   calcStandings,
   INITIAL_TRUST,
   seasonExpectation,
   createFictionalLeagueHistory,
   generateSchedule,
+  assignActiveRoster,
   assignAllActiveRosters,
   initSettledWorld,
   registerExistingNames,
@@ -28,6 +31,7 @@ import type { Player, Team, TeamKey, Teams } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
 import { mergeNotices } from './notices';
+import { applyTrade, type TradeOffer } from './offseason';
 import type { OffseasonProgress } from './offseasonProgress';
 import {
   applyPostseasonStep,
@@ -46,6 +50,11 @@ import {
   type SaveSlot,
 } from './storage';
 import {
+  countUserTradesInYear,
+  MAX_USER_TRADES_PER_YEAR,
+  tradeDeadlineStatus,
+} from './tradeProposal';
+import {
   AUTO_ADVANCE_PHASES,
   advanceYearPhase,
   applyOffseasonCompletion,
@@ -58,6 +67,7 @@ import {
   nextAutosaveSeq,
   playAutoSeasonMonth,
   startAutoSeason,
+  withNarrativeEvents,
   type AdvanceProgress,
   type AutoSeasonRun,
   type GameScreen,
@@ -135,6 +145,8 @@ interface GameContextValue extends RuntimeState {
   /** Overwrite one player wherever they sit in `teams`, keeping `lineup` and `selectedPlayer`
    * in sync so open cards and detail modals reflect the edit immediately. */
   updatePlayer(player: Player): void;
+  /** Execute an accepted in-season trade before July 31, syncing active rosters and lineups. */
+  executeInSeasonTrade(offer: TradeOffer): boolean;
   toggleDebugMode(): void;
   completeOffseason(
     teams: Teams,
@@ -504,6 +516,70 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const executeInSeasonTrade = useCallback((offer: TradeOffer): boolean => {
+    const before = latest.current;
+    if (!before.teams || !before.playerTeam) return false;
+    const deadline = tradeDeadlineStatus(before.season.schedule, before.season.year);
+    if (!deadline.open) return false;
+    const used = countUserTradesInYear(
+      before.narrativeEvents,
+      before.season.year,
+      before.playerTeam,
+    );
+    if (used >= MAX_USER_TRADES_PER_YEAR) return false;
+
+    let applied = false;
+    setState((current) => {
+      if (!current.teams || !current.playerTeam) return current;
+      const curDeadline = tradeDeadlineStatus(current.season.schedule, current.season.year);
+      if (!curDeadline.open) return current;
+      const events: NarrativeEvent[] = [];
+      const traded = applyTrade(current.teams, current.playerTeam, offer, {
+        year: current.season.year,
+        date: curDeadline.currentDate,
+        emit: (event) => events.push(event),
+      });
+      if (traded === current.teams) return current;
+      applied = true;
+
+      const nextUserTeam = assignActiveRoster(traded[current.playerTeam]);
+      const nextPartnerTeam = assignActiveRoster(traded[offer.fromTeam]);
+      const nextTeams: Teams = {
+        ...traded,
+        [current.playerTeam]: nextUserTeam,
+        [offer.fromTeam]: nextPartnerTeam,
+      };
+      const repaired = repairLineup(nextUserTeam, current.lineup);
+      const syncedLineup = syncLineupWithTeam(nextUserTeam, repaired.lineup);
+      const validPitcherIds = new Set(nextUserTeam.pitchers.map((p) => p.id));
+      const nextPitcherPlan: PitcherPlan = {
+        rotationOrder: current.pitcherPlan.rotationOrder.filter((id) => validPitcherIds.has(id)),
+        closerPriority: current.pitcherPlan.closerPriority.filter((id) => validPitcherIds.has(id)),
+      };
+      const giveNames = offer.give.map((p) => p.name).join('・');
+      const receiveNames = offer.receive.map((p) => p.name).join('・');
+      const tradeNotice: Notice = {
+        id: `trade:inseason:${current.season.year}:${offer.id}:${Date.now()}`,
+        kind: 'system',
+        title: `${TINFO[offer.fromTeam].ab}とのトレード成立`,
+        body: `${receiveNames} ⇄ ${giveNames} のトレードが成立し、一軍登録とオーダーを更新しました。`,
+        tone: 'good',
+        date: curDeadline.currentDate,
+        teamKey: current.playerTeam,
+      };
+      return {
+        ...current,
+        ...withNarrativeEvents(current, events),
+        teams: nextTeams,
+        lineup: syncedLineup,
+        pitcherPlan: nextPitcherPlan,
+        notices: mergeNotices(current.notices, [tradeNotice]),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+    return applied;
+  }, []);
+
   const completeOffseason = useCallback(
     (
       teams: Teams,
@@ -755,6 +831,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           };
         }),
       updatePlayer,
+      executeInSeasonTrade,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,
     }),
@@ -778,6 +855,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       resumeFromTitle,
       saveCurrent,
       updatePlayer,
+      executeInSeasonTrade,
       completeOffseason,
     ],
   );

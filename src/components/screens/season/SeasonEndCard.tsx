@@ -3,8 +3,12 @@ import { useMemo, type CSSProperties } from 'react';
 import { CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
   CLIMAX_SERIES_SPOTS,
+  completeGamesByPitcher,
   GRADE_LABEL,
+  POSTSEASON_HONOR_IDS,
+  SEASON_HONOR_LABEL,
   seasonResultLabel,
+  selectSeasonHonors,
   selectSeasonTitles,
   type StandingRecord,
   type TeamKey,
@@ -86,7 +90,7 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
   const game = useGameState();
   const summary = seasonEndSummary(game);
   const action = seasonEndAction(game);
-  const { teams, leagueAccumulated, standings, season } = game;
+  const { teams, leagueAccumulated, standings, season, gameBoxScores, honorHistory } = game;
   const titles = useMemo(
     () =>
       teams
@@ -101,9 +105,24 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
         : [],
     [teams, leagueAccumulated, standings, season.year],
   );
+  const honors = useMemo(() => {
+    if (!teams) return [];
+    const regular = selectSeasonHonors(
+      season.year,
+      teams,
+      leagueAccumulated,
+      standings,
+      completeGamesByPitcher(Object.values(gameBoxScores), season.year),
+    );
+    const post = honorHistory.filter(
+      (record) => record.year === season.year && POSTSEASON_HONOR_IDS.includes(record.honorId),
+    );
+    return [...regular, ...post];
+  }, [teams, season.year, leagueAccumulated, standings, gameBoxScores, honorHistory]);
   if (!summary) return null;
   const info = TINFO[summary.team];
   const ownTitles = titles.filter((title) => title.teamKey === summary.team);
+  const ownHonors = honors.filter((honor) => honor.teamKey === summary.team);
   const { record, evaluation, goal } = summary;
   return (
     <Card ariaLabel={`${summary.year}年レギュラーシーズン終了`} className="season-end">
@@ -152,9 +171,21 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
       </p>
 
       <div className="season-end__titles">
-        <span className="season-end__titles-label">自球団のタイトル</span>
-        {ownTitles.length ? (
+        <span className="season-end__titles-label">自球団の表彰・タイトル</span>
+        {ownHonors.length || ownTitles.length ? (
           <ul className="season-end__title-list">
+            {ownHonors.map((honor) => (
+              <li
+                key={`honor:${honor.honorId}:${honor.position ?? ''}:${honor.playerId}`}
+                className="season-end__honor-chip"
+              >
+                <strong>
+                  {SEASON_HONOR_LABEL[honor.honorId]}
+                  {honor.position ? `（${honor.position}）` : ''}
+                </strong>{' '}
+                {honor.playerName}（{honor.summary}）
+              </li>
+            ))}
             {ownTitles.map((title) => (
               <li key={`${title.titleId}:${title.playerId}`}>
                 {title.titleLabel} {title.playerName}（{title.displayValue}）

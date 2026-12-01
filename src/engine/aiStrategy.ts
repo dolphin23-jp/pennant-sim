@@ -186,11 +186,86 @@ function batterForm(player: Player): number {
   return Number.isFinite(form) ? Math.max(-10, Math.min(10, form)) : 0;
 }
 
+export function strategyForTeam(team: Team): TeamStrategy {
+  const base = teamStrategyFor(team.key);
+  const policy = team.rosterPolicy;
+  if (!policy) return base;
+  if (policy === 'balanced') {
+    return {
+      ...base,
+      philosophy: 'balanced',
+      lineupPhilosophy: 'traditional',
+      youthPreference: 0.14,
+      veteranPreference: 0.1,
+      defenseWeight: 0.28,
+      offenseWeight: 0.65,
+      onBaseWeight: 0.24,
+      powerWeight: 0.24,
+      speedWeight: 0.14,
+    };
+  }
+  if (policy === 'youth') {
+    return {
+      ...base,
+      philosophy: 'youth',
+      lineupPhilosophy: 'traditional',
+      youthPreference: 0.95,
+      veteranPreference: 0,
+      defenseWeight: 0.24,
+      offenseWeight: 0.6,
+      onBaseWeight: 0.22,
+      powerWeight: 0.22,
+      speedWeight: 0.16,
+    };
+  }
+  if (policy === 'defense') {
+    return {
+      ...base,
+      philosophy: 'defense',
+      lineupPhilosophy: 'traditional',
+      youthPreference: 0.12,
+      veteranPreference: 0.1,
+      defenseWeight: 0.72,
+      offenseWeight: 0.56,
+      onBaseWeight: 0.22,
+      powerWeight: 0.18,
+      speedWeight: 0.16,
+    };
+  }
+  if (policy === 'power') {
+    return {
+      ...base,
+      philosophy: 'power',
+      lineupPhilosophy: 'powerFirst',
+      youthPreference: 0.12,
+      veteranPreference: 0.1,
+      defenseWeight: 0.18,
+      offenseWeight: 0.72,
+      onBaseWeight: 0.22,
+      powerWeight: 0.68,
+      speedWeight: 0.08,
+    };
+  }
+  return {
+    ...base,
+    philosophy: 'speed',
+    lineupPhilosophy: 'speedFirst',
+    youthPreference: 0.16,
+    veteranPreference: 0.08,
+    defenseWeight: 0.26,
+    offenseWeight: 0.6,
+    onBaseWeight: 0.56,
+    powerWeight: 0.16,
+    speedWeight: 0.62,
+  };
+}
+
 export function auditLineupCandidate(
   player: Player,
   position: FieldPosition,
   strategy: TeamStrategy,
   basePositionScore: number,
+  options?: { allowCatcherRest?: boolean },
 ): CandidateAudit {
   const contact = ((player.p.cf ?? 50) + (player.p.cb ?? 50)) / 2;
   const discipline = player.p.dc ?? 50;
@@ -199,9 +274,25 @@ export function auditLineupCandidate(
   const defense = ((player.p.df ?? 50) + (player.p.arm ?? 50)) / 2;
   const offense = contact * 0.55 + discipline * 0.2 + power * 0.25;
   const ageDelta = player.age <= 25 ? 26 - player.age : player.age >= 32 ? player.age - 31 : 0;
-  const youth = player.age <= 25 ? ageDelta * strategy.youthPreference * 2.2 : 0;
+  const maxPotGap =
+    player.age <= 25 && strategy.youthPreference >= 0.4
+      ? Math.max(
+          0,
+          ...Object.entries(player.pot ?? {}).map(([k, v]) => {
+            const cur = player.p[k as keyof typeof player.p];
+            return typeof v === 'number' && typeof cur === 'number' ? v - cur : 0;
+          }),
+        )
+      : 0;
+  const youth =
+    player.age <= 25
+      ? ageDelta * strategy.youthPreference * 2.2 + Math.min(7, maxPotGap * 0.16)
+      : 0;
   const veteran = player.age >= 32 ? ageDelta * strategy.veteranPreference * 1.25 : 0;
-  const fatigue = -Math.max(0, Number(player.fatigue ?? 0) - 35) * strategy.fatigueReaction * 0.12;
+  const catcherRest =
+    position === '捕手' && options?.allowCatcherRest && (player.catcherStreak ?? 0) >= 5 ? -22 : 0;
+  const fatigue =
+    -Math.max(0, Number(player.fatigue ?? 0) - 35) * strategy.fatigueReaction * 0.12 + catcherRest;
   const injury = (player.injuryDays ?? 0) > 0 ? -1000 : 0;
   const form = batterForm(player) * strategy.formReaction;
   const components = [
@@ -704,9 +795,15 @@ function strategicBattingOrder(players: Player[], strategy: TeamStrategy): Playe
 
 export function strategicBestLineup(
   team: Team,
-  strategy: TeamStrategy = teamStrategyFor(team.key),
+  strategy: TeamStrategy = strategyForTeam(team),
 ): { lineup: Player[]; audit: Record<FieldPosition, CandidateAudit[]> } {
   const pool = selectRosterPool(team.fielders, 9);
+  const catcherCount = pool.filter(
+    (player) =>
+      (player.injuryDays ?? 0) <= 0 &&
+      (player.pos === '捕手' || player.positions?.some((entry) => entry.pos === '捕手')),
+  ).length;
+  const allowCatcherRest = catcherCount >= 2;
   const positions: FieldPosition[] = [
     '捕手',
     '遊撃手',
@@ -731,6 +828,7 @@ export function strategicBestLineup(
             position,
             strategy,
             approximatePositionScore(player, position),
+            { allowCatcherRest },
           ),
         )
         .sort((first, second) => second.score - first.score),
@@ -793,14 +891,27 @@ export interface LineupSubstitution {
 export function repairLineup(
   team: Team,
   saved: readonly Player[],
+  options?: { allowCatcherRest?: boolean },
 ): { lineup: Player[]; substitutions: LineupSubstitution[] } {
   if (!saved.length) return { lineup: recommendedLineup(team), substitutions: [] };
   const roster = new Map(team.fielders.map((player) => [player.id, player]));
   const available = (player: Player) =>
     (player.injuryDays ?? 0) <= 0 && player.activeRoster !== false;
+  const activeCatchers = team.fielders.filter(
+    (player) =>
+      available(player) &&
+      (player.pos === '捕手' || player.positions?.some((entry) => entry.pos === '捕手')),
+  );
   let foreignKept = 0;
   const kept = saved.slice(0, 9).map((entry) => {
     const current = roster.get(entry.id);
+    const assignedCatcher =
+      !entry._isDH && (entry._assignedPos ?? current?.pos ?? entry.pos) === '捕手';
+    const needsCatcherRest =
+      Boolean(options?.allowCatcherRest) &&
+      assignedCatcher &&
+      activeCatchers.length >= 2 &&
+      (current?.catcherStreak ?? 0) >= 5;
     const slot: {
       entry: Player;
       current: Player | null;
@@ -809,7 +920,7 @@ export function repairLineup(
       ? { entry, current: null, reason: 'departed' }
       : (current.injuryDays ?? 0) > 0
         ? { entry, current: null, reason: 'injury' }
-        : current.activeRoster === false
+        : current.activeRoster === false || needsCatcherRest
           ? { entry, current: null, reason: 'farm' }
           : isForeignPlayer(current) &&
               foreignKept >= FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit

@@ -49,12 +49,14 @@ import {
   INITIAL_TRUST,
   allStarHonorees,
   applyInSeasonPopularity,
+  applyMidSeasonDevelopment,
   applyOwnerBudget,
   evaluateSeason,
   seasonExpectation,
   trustLabel,
   updateSeasonPopularity,
   type ManagerRecord,
+  type MidSeasonShift,
   type PostseasonReach,
   type PostseasonState,
   type SeasonExpectation,
@@ -378,17 +380,62 @@ export function applySkip(
     noticeDate,
   );
   // Walk-offs, shutouts, feats, milestones and records make names during the season too.
-  const popularTeams = applyInSeasonPopularity(
+  let evolvedTeams = applyInSeasonPopularity(
     teams,
     current.season.year,
     Object.values(result.gameBoxScores),
     recorded.added,
   );
+
+  // Twice-yearly mid-season development & veteran wear checkpoints (interleague end & Aug 31).
+  const ilBefore = current.season.schedule.filter((g) => g.isInterleague);
+  const ilAfter = result.sched.filter((g) => g.isInterleague);
+  const crossedInterleague =
+    ilAfter.length > 0 && ilBefore.some((g) => !g.played) && ilAfter.every((g) => g.played);
+  const augCutoff = `${current.season.year}-08-31`;
+  const crossedAugust =
+    !current.season.schedule.some((g) => g.played && g.date >= augCutoff) &&
+    result.sched.some((g) => g.played && g.date >= augCutoff);
+
+  const midSeasonNotices: Notice[] = [];
+  const runCheckpoint = (checkpoint: 'interleague' | 'august', label: string) => {
+    const mid = applyMidSeasonDevelopment(
+      evolvedTeams,
+      leagueAccumulated,
+      current.season.year,
+      checkpoint,
+    );
+    evolvedTeams = mid.teams;
+    const ownShifts: MidSeasonShift[] = mid.shifts.filter((s) => s.teamKey === current.playerTeam);
+    if (ownShifts.length > 0) {
+      const lines = ownShifts
+        .slice(0, 5)
+        .map((s) => `${s.playerName}（${s.summary}）`)
+        .join(' ／ ');
+      midSeasonNotices.push({
+        id: `midseason:${current.season.year}:${checkpoint}:${current.playerTeam}`,
+        kind: 'growth',
+        title: `${label}の能力変動（${ownShifts.length}名）`,
+        body: lines + (ownShifts.length > 5 ? ` ほか${ownShifts.length - 5}名` : ''),
+        tone: ownShifts.some((s) => s.deltaOvr > 0) ? 'good' : 'info',
+        date: noticeDate,
+        teamKey: current.playerTeam ?? undefined,
+      });
+    }
+  };
+  if (crossedInterleague) runCheckpoint('interleague', '交流戦明け');
+  if (crossedAugust) runCheckpoint('august', '夏場・8月末');
+
+  const finalRepaired =
+    crossedInterleague || crossedAugust
+      ? repairLineup(evolvedTeams[current.playerTeam], repaired.lineup)
+      : repaired;
+
   // The season ends on the season screen (its final standings card); the postseason opens
   // from there.
   const next: RuntimeState = {
     ...current,
-    teams: popularTeams,
+    teams: evolvedTeams,
     season: { ...current.season, schedule: result.sched },
     rotN: result.rotN,
     standings,
@@ -418,7 +465,7 @@ export function applySkip(
       : current.allStarHistory,
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
-    lineup: repaired.lineup,
+    lineup: finalRepaired.lineup,
     announcedPace: withAnnouncedPace(current.announcedPace, current.season.year, paceNotices),
     // Race milestones lead; a skip's game results fold into one digest at the end.
     notices: mergeNotices(
@@ -438,7 +485,7 @@ export function applySkip(
           current.playerTeam,
           noticeDate,
         ),
-        development: developmentNotices,
+        development: [...developmentNotices, ...midSeasonNotices],
         injuries: createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
         achievements: [...achievementNotices, ...paceNotices],
         interleague: interleagueNotice,

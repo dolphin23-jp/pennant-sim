@@ -10,10 +10,10 @@ import {
   stealThirdAttemptRate,
   stealThirdSuccessRate,
   strategicBestLineup,
+  strategyForTeam,
   repairLineup,
   strategicPitcherOrder,
   strategicPitcherPlan,
-  teamStrategyFor,
   type TeamStrategy,
 } from './aiStrategy';
 import { advBases, buildDesc, simAB } from './atBat';
@@ -98,11 +98,11 @@ function normalizeDesignatedHitter(lineup: Player[]): Player[] {
   );
 }
 
-function resolveLineup(team: Team, supplied?: Player[] | null): Player[] {
+function resolveLineup(team: Team, supplied?: Player[] | null, allowCatcherRest = false): Player[] {
   if (supplied === null || supplied === undefined)
     return normalizeDesignatedHitter(strategicBestLineup(team).lineup);
   // The manager's order, with anyone hurt, sent down or gone replaced one for one.
-  return normalizeDesignatedHitter(repairLineup(team, supplied).lineup);
+  return normalizeDesignatedHitter(repairLineup(team, supplied, { allowCatcherRest }).lineup);
 }
 interface HalfInningManagement {
   battingStrategy: TeamStrategy;
@@ -193,9 +193,9 @@ export function simHalf(
 ): HalfInningResult {
   const fieldingSide: Side = battingSide === 'home' ? 'away' : 'home';
   const battingStrategy =
-      management?.battingStrategy ?? teamStrategyFor(teamKeyForSide(gameState, battingSide)),
+      management?.battingStrategy ?? strategyForTeam(gameState.teams[battingSide]),
     fieldingStrategy =
-      management?.fieldingStrategy ?? teamStrategyFor(teamKeyForSide(gameState, fieldingSide)),
+      management?.fieldingStrategy ?? strategyForTeam(gameState.teams[fieldingSide]),
     closerPriority = management?.closerPriority ?? [],
     bullpenPriority = management?.bullpenPriority ?? [],
     // Without a 作戦方針 a side plays the standard rules, which is what every CPU club does.
@@ -1062,8 +1062,12 @@ export function assignDecisions(gameState: GameState): void {
 
   // --- Save, hold and blown save ---
   const finisher = winners[winners.length - 1];
-  const isSaveSituation = (entry: (typeof winners)[number]): boolean => {
-    const leadOnEntry = leadFor(winningSide, entry.scoreOnEntry);
+  const lastBySide: Record<Side, (typeof appearances)[number] | undefined> = {
+    home: [...appearances].reverse().find((entry) => entry.side === 'home'),
+    away: [...appearances].reverse().find((entry) => entry.side === 'away'),
+  };
+  const isSaveSituationFor = (side: Side, entry: (typeof appearances)[number]): boolean => {
+    const leadOnEntry = leadFor(side, entry.scoreOnEntry);
     if (leadOnEntry <= 0) return false;
     // Ahead by no more than three, or the tying run already at bat or on deck.
     if (leadOnEntry <= 3) return true;
@@ -1088,16 +1092,27 @@ export function assignDecisions(gameState: GameState): void {
     earnsSave(finisher)
       ? finisher.pitcherId
       : null;
-  gameState.holdPitcherIds = winners
-    .filter(
-      (entry) =>
-        !entry.isStarter &&
-        entry !== finisher &&
-        entry.pitcherId !== gameState.winnerPitcherId &&
-        isSaveSituation(entry) &&
-        entry.outsRecorded >= 1 &&
-        leadFor(winningSide, entry.scoreOnExit) > 0,
-    )
+  // NPB Official Hold rule: awarded to middle relievers on either side who record >= 1 out
+  // without being the winning, losing, or save pitcher, and either:
+  // (a) enter in a save situation and leave with the lead intact, or
+  // (b) enter a tie game, allow 0 runs, and leave tied or ahead before the game ends.
+  gameState.holdPitcherIds = appearances
+    .filter((entry) => {
+      if (entry.isStarter) return false;
+      if (entry === lastBySide[entry.side]) return false;
+      if (
+        entry.pitcherId === gameState.winnerPitcherId ||
+        entry.pitcherId === gameState.loserPitcherId ||
+        entry.pitcherId === gameState.savePitcherId
+      )
+        return false;
+      if (entry.outsRecorded < 1) return false;
+      const leadOnEntry = leadFor(entry.side, entry.scoreOnEntry);
+      const leadOnExit = leadFor(entry.side, entry.scoreOnExit);
+      if (isSaveSituationFor(entry.side, entry) && leadOnExit > 0) return true;
+      if (leadOnEntry === 0 && entry.runsCharged === 0 && leadOnExit >= 0) return true;
+      return false;
+    })
     .map((entry) => entry.pitcherId);
   // A blown save is entering with a lead to protect and letting it go, on either side.
   gameState.blownSavePitcherIds = appearances
@@ -1111,6 +1126,20 @@ export function assignDecisions(gameState: GameState): void {
     .map((entry) => entry.pitcherId);
 }
 
+function updateCatcherStreaks(team: Team, lineup: readonly Player[]): Team {
+  const startedCatcherId = lineup.find(
+    (player) => !player._isDH && (player._assignedPos ?? player.pos) === '捕手',
+  )?.id;
+  return {
+    ...team,
+    fielders: team.fielders.map((fielder) => {
+      const nextStreak = fielder.id === startedCatcherId ? (fielder.catcherStreak ?? 0) + 1 : 0;
+      if ((fielder.catcherStreak ?? 0) === nextStreak) return fielder;
+      return { ...fielder, catcherStreak: nextStreak };
+    }),
+  };
+}
+
 // Post-game bookkeeping shared by decided and drawn games: development events, pitcher
 // workload, and writing the resulting rosters back for the caller.
 function finalizeGame(
@@ -1120,6 +1149,13 @@ function finalizeGame(
   awayKey: TeamKey,
   gameDate?: string,
 ): GameState {
+  const pitchesByPitcher = new Map<string, number>();
+  for (const entry of gameState.atBatLog) {
+    pitchesByPitcher.set(
+      entry.pitcherId,
+      (pitchesByPitcher.get(entry.pitcherId) ?? 0) + (entry.pc ?? 0),
+    );
+  }
   const participantIds = (side: Side): Set<string> => {
       const teamKey = gameState.teams[side].key,
         ids = new Set<string>();
@@ -1129,19 +1165,21 @@ function finalizeGame(
       }
       return ids;
     },
-    homePostGame = applyPostGamePlayerEvents(gameState.teams.home, participantIds('home')),
-    awayPostGame = applyPostGamePlayerEvents(gameState.teams.away, participantIds('away')),
-    homeAfterWorkload = applyPitcherWorkloads(
-      homePostGame.team,
-      gameState.atBatLog,
-      gameDate,
-      gameState.starterH.id,
+    homePostGame = applyPostGamePlayerEvents(gameState.teams.home, participantIds('home'), {
+      starterId: gameState.starterH.id,
+      pitches: pitchesByPitcher.get(gameState.starterH.id) ?? 0,
+    }),
+    awayPostGame = applyPostGamePlayerEvents(gameState.teams.away, participantIds('away'), {
+      starterId: gameState.starterA.id,
+      pitches: pitchesByPitcher.get(gameState.starterA.id) ?? 0,
+    }),
+    homeAfterWorkload = updateCatcherStreaks(
+      applyPitcherWorkloads(homePostGame.team, gameState.atBatLog, gameDate, gameState.starterH.id),
+      gameState.lineups.home,
     ),
-    awayAfterWorkload = applyPitcherWorkloads(
-      awayPostGame.team,
-      gameState.atBatLog,
-      gameDate,
-      gameState.starterA.id,
+    awayAfterWorkload = updateCatcherStreaks(
+      applyPitcherWorkloads(awayPostGame.team, gameState.atBatLog, gameDate, gameState.starterA.id),
+      gameState.lineups.away,
     );
   gameState.teams = { home: homeAfterWorkload, away: awayAfterWorkload };
   gameState.postGameEvents = {
@@ -1179,7 +1217,7 @@ export function probableStarter(
 ): Player {
   const prepared = prepareTeamPitchersForGame(team, gameDate);
   const plan =
-    pitcherPlan ?? strategicPitcherPlan(prepared, teamStrategyFor(team.key), accumulatedStats);
+    pitcherPlan ?? strategicPitcherPlan(prepared, strategyForTeam(prepared), accumulatedStats);
   return pickStarter(prepared, plan.rotationOrder, starterIndex);
 }
 
@@ -1190,6 +1228,8 @@ export interface SimulateGameOptions {
    * rules, as does the user's club under おまかせ. */
   homeTactics?: TeamTactics | null;
   awayTactics?: TeamTactics | null;
+  /** When skipping multiple games (week/month/season), allow backup catchers to spell tired starters. */
+  allowCatcherRest?: boolean;
 }
 
 export function simulateGame(
@@ -1211,14 +1251,14 @@ export function simulateGame(
     awayTactics = options.awayTactics ? normalizeTeamTactics(options.awayTactics) : null;
   const homeTeam = prepareTeamPitchersForGame(teams[homeKey], gameDate),
     awayTeam = prepareTeamPitchersForGame(teams[awayKey], gameDate),
-    homeStrategy = teamStrategyFor(homeKey),
-    awayStrategy = teamStrategyFor(awayKey),
+    homeStrategy = strategyForTeam(homeTeam),
+    awayStrategy = strategyForTeam(awayTeam),
     resolvedHomePitcherPlan =
       homePitcherPlan ?? strategicPitcherPlan(homeTeam, homeStrategy, accumulatedStats),
     resolvedAwayPitcherPlan =
       awayPitcherPlan ?? strategicPitcherPlan(awayTeam, awayStrategy, accumulatedStats),
-    resolvedHomeLineup = resolveLineup(homeTeam, homeLineup),
-    resolvedAwayLineup = resolveLineup(awayTeam, awayLineup),
+    resolvedHomeLineup = resolveLineup(homeTeam, homeLineup, Boolean(options.allowCatcherRest)),
+    resolvedAwayLineup = resolveLineup(awayTeam, awayLineup, Boolean(options.allowCatcherRest)),
     homeStarter = pickStarter(homeTeam, resolvedHomePitcherPlan.rotationOrder, homeStarterIndex),
     awayStarter = pickStarter(awayTeam, resolvedAwayPitcherPlan.rotationOrder, awayStarterIndex);
   const gameState: GameState = {

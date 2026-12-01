@@ -197,15 +197,23 @@ export interface Player {
   draftRound?: number;
   /** How he takes the spotlight: raised by it, unmoved, or tightened by it. */
   temperament?: Temperament;
+  /** Consecutive games started at catcher; resets to 0 on any game he does not start behind the plate. */
+  catcherStreak?: number;
   [key: string]: unknown;
 }
 /** 人的補償 ranks: A and B bring the former club a player (or cash); C brings nothing. */
 export type FreeAgentRank = 'A' | 'B' | 'C';
-/** A club's money, in 万円: the payroll budget for the coming season and the revenue it
- * followed from. Missing on legacy saves; defaults come from the club's market size. */
+/** User-selectable roster & lineup policy for AI lineup generation, 一軍 registration, and auto-advance. */
+export type RosterPolicy = 'balanced' | 'youth' | 'defense' | 'power' | 'speed';
+/** A club's money, in 万円: the payroll budget for the coming season, the revenue it
+ * followed from, star/team popularity merchandise income, and carried-over surplus reserve. */
 export interface TeamFinance {
   budget: number;
   revenue: number;
+  /** Carryover reserve from prior seasons' unused budget (万円), available as extra spending room. */
+  reserve?: number;
+  /** Merchandise & sponsorship revenue from team and star-player popularity (万円, included in revenue). */
+  merchandiseRevenue?: number;
 }
 export interface Team extends TeamInfo {
   key: TeamKey;
@@ -213,6 +221,8 @@ export interface Team extends TeamInfo {
   fielders: Player[];
   rotSize: number;
   finance?: TeamFinance;
+  /** Optional manager roster policy (used on the user's club; CPU clubs use their club philosophy). */
+  rosterPolicy?: RosterPolicy;
 }
 export type Teams = Record<TeamKey, Team>;
 export type Side = 'home' | 'away';

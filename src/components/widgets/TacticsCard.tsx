@@ -3,10 +3,15 @@ import { useMemo, useState } from 'react';
 import {
   changedTactics,
   DEFAULT_TEAM_TACTICS,
+  normalizeRosterPolicy,
+  ROSTER_POLICY_CHOICES,
+  ROSTER_POLICY_EXPLANATION,
+  ROSTER_POLICY_LABEL,
   TACTIC_CATEGORY_LABEL,
   TACTIC_CHOICES,
   TACTIC_LABEL,
   type AccumulatedStats,
+  type RosterPolicy,
   type TeamTactics,
 } from '../../engine';
 import { useGameState } from '../../state/gameState';
@@ -105,6 +110,8 @@ export function TacticsCard({ scope }: { scope: TacticsScope }) {
   const game = useGameState();
   const [status, setStatus] = useState('');
   const tactics = game.tactics;
+  const ownTeam = game.playerTeam && game.teams ? game.teams[game.playerTeam] : null;
+  const rosterPolicy = normalizeRosterPolicy(ownTeam?.rosterPolicy);
   const clubs = Object.keys(game.teams ?? {}).length;
   const line = useMemo(
     () => seasonLine(scope, totalsOf(game.accumulated), totalsOf(game.leagueAccumulated), clubs),
@@ -116,6 +123,20 @@ export function TacticsCard({ scope }: { scope: TacticsScope }) {
     game.setTactics({ ...tactics, [key]: value });
     setStatus(
       `${TACTIC_CATEGORY_LABEL[key]}を「${TACTIC_LABEL[key][value]}」にしました。次の試合から使います。`,
+    );
+  };
+
+  const chooseRosterPolicy = (nextPolicy: RosterPolicy) => {
+    if (!game.teams || !game.playerTeam || !ownTeam || rosterPolicy === nextPolicy) return;
+    game.replaceTeams(
+      {
+        ...game.teams,
+        [game.playerTeam]: { ...ownTeam, rosterPolicy: nextPolicy },
+      },
+      { autosave: true },
+    );
+    setStatus(
+      `起用・編成方針を「${ROSTER_POLICY_LABEL[nextPolicy]}」にしました。AIオーダーと一軍自動編成に反映されます。`,
     );
   };
 
@@ -140,16 +161,35 @@ export function TacticsCard({ scope }: { scope: TacticsScope }) {
   );
 
   const changed = changedTactics(tactics).filter((key) => SCOPE_KEYS[scope].includes(key));
+  const hasChange = changed.length > 0 || (scope === 'offense' && rosterPolicy !== 'balanced');
   return (
     <Card ariaLabel={SCOPE_TITLE[scope]} className="tactics-card">
       <div className="tactics-card__head">
         <SectionTitle>{SCOPE_TITLE[scope]}</SectionTitle>
-        <span className="tactics-card__badge">{changed.length ? '変更あり' : 'すべて標準'}</span>
+        <span className="tactics-card__badge">{hasChange ? '変更あり' : 'すべて標準'}</span>
       </div>
       <p className="tactics-card__lead">
-        レギュラーシーズンの自球団の試合で使います。おまかせ進行では標準の采配に戻ります。
+        レギュラーシーズンの自球団の試合で使います。起用・編成方針はおまかせ進行時の一軍昇格・AIオーダーにも反映されます。
       </p>
-      <div className="tactics-card__rows">{SCOPE_KEYS[scope].map((key) => row(key))}</div>
+      <div className="tactics-card__rows">
+        {scope === 'offense' && ownTeam && (
+          <div className="tactics-card__row">
+            <span className="tactics-card__label">起用・編成方針</span>
+            <SegmentedControl<RosterPolicy>
+              options={ROSTER_POLICY_CHOICES.map((id) => ({
+                id,
+                label: ROSTER_POLICY_LABEL[id],
+                ariaLabel: `起用・編成方針：${ROSTER_POLICY_LABEL[id]}`,
+              }))}
+              value={rosterPolicy}
+              onChange={chooseRosterPolicy}
+              ariaLabel="起用・編成方針"
+            />
+            <p className="tactics-card__explain">{ROSTER_POLICY_EXPLANATION[rosterPolicy]}</p>
+          </div>
+        )}
+        {SCOPE_KEYS[scope].map((key) => row(key))}
+      </div>
       {line && <p className="tactics-card__season">{line}</p>}
       <p className="tactics-card__status" role="status" aria-live="polite">
         {status}

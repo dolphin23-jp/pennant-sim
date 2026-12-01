@@ -11,6 +11,7 @@ import {
   cpuAutoSignMarketRounds,
   cpuAutoTradeBetweenTeams,
   draftOrderFromStandings,
+  effectiveBudget,
   finalizeCpuRosters,
   financeOf,
   isForeignPlayer,
@@ -47,6 +48,7 @@ import {
   remainingTradeOffers,
   type TradeOffer,
 } from '../../state/offseason';
+import { countUserTradesInYear } from '../../state/tradeProposal';
 import { useSettings } from '../../state/settings';
 import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
@@ -376,10 +378,18 @@ function OffseasonContent({
       ],
     });
   };
+  const fin = financeOf(workTeams[playerTeam]);
   const finances = {
     payroll: teamPayroll(workTeams[playerTeam]),
-    budget: financeOf(workTeams[playerTeam]).budget,
+    budget: effectiveBudget(workTeams[playerTeam]),
+    reserve: fin.reserve ?? 0,
   };
+  const tradesUsedThisYear = countUserTradesInYear(
+    game.narrativeEvents,
+    game.season.year,
+    playerTeam,
+    trades.accepted.length,
+  );
 
   return (
     <PageShell>
@@ -526,6 +536,9 @@ function OffseasonContent({
           accepted={trades.accepted}
           withdrawn={trades.withdrawn}
           team={workTeams[playerTeam]}
+          teams={workTeams}
+          outcome={outcome}
+          tradesUsedThisYear={tradesUsedThisYear}
           playerTeam={playerTeam}
           finances={finances}
           onSelectPlayer={game.selectPlayer}

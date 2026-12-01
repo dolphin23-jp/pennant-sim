@@ -77,11 +77,15 @@ export const PLAYER_DEVELOPMENT_BALANCE = {
     offseasonBaseRate: 0.012,
   },
   injury: {
-    participantGameRate: 0.00075,
-    severityWeights: { light: 0.74, mid: 0.23, heavy: 0.03 },
+    participantGameRate: 0.0011,
+    starterGameRate: 0.0024,
+    starterOverworkPitchThreshold: 100,
+    starterOverworkPerPitch: 0.00009,
+    starterFatigueScale: 0.0014,
+    severityWeights: { light: 0.76, mid: 0.22, heavy: 0.02 },
     recoveryDays: {
-      light: { minimum: 2, maximum: 5 },
-      mid: { minimum: 8, maximum: 18 },
+      light: { minimum: 2, maximum: 6 },
+      mid: { minimum: 8, maximum: 21 },
       heavy: { minimum: 35, maximum: 70 },
     },
     heavyPermanentLoss: {
@@ -183,9 +187,19 @@ export const FINANCE_BALANCE = {
   winPctRevenueEffect: 0.8,
   postseasonRevenue: { climax: 0.02, japanSeries: 0.04, champion: 0.06 },
   /** Share of the gap to this season's revenue closed each winter. */
-  budgetAdjustment: 0.35,
+  budgetAdjustment: 0.38,
   minimumBudgetShare: 0.88,
-  maximumBudgetShare: 1.15,
+  maximumBudgetShare: 1.4,
+  /** Surplus carryover (内部留保): share of unused budget retained into next year, and cap as a share of baseBudget. */
+  surplusCarryoverRate: 0.5,
+  reserveDecayRate: 0.75,
+  maximumReserveShare: 0.35,
+  /** Merchandise & sponsorship bonus from club fan popularity (>55) and star players (popularity >= 75), in 万円. */
+  merchandisePerClubPopularityPoint: 900,
+  merchandiseClubPopularityPivot: 55,
+  merchandiseStarPopularityThreshold: 75,
+  merchandisePerStarPlayer: 12000,
+  maximumMerchandiseRevenue: 110000,
   /** Clubs may overspend the budget by this share to complete a signing. */
   overspendAllowance: 0.03,
   /** A club over budget scales renewals by budget / payroll, down to this factor. */

@@ -1,3 +1,5 @@
+import { useState, type CSSProperties } from 'react';
+
 import { CENTRAL, TINFO } from '../../../data';
 import {
   aggregateTeamStats,
@@ -7,6 +9,7 @@ import {
   CLUB_PLAN_LABEL,
   clubPlanFor,
   deriveTeamForm,
+  effectiveBudget,
   financeOf,
   formatManYen,
   gameAttendance,
@@ -37,13 +40,20 @@ const PHILOSOPHY_LABEL: Record<TeamPhilosophy, string> = {
   youth: '若手育成',
   veteran: 'ベテラン重用',
 };
-import type { CSSProperties } from 'react';
 
 import { ExtensionCandidateList } from '../../widgets/ExtensionCandidateList';
+import { LeagueStrengthComparison } from '../../widgets/LeagueStrengthComparison';
 import { ManagerHistoryCard } from '../../widgets/ManagerReport';
 import { nextGameDate } from '../../widgets/playerLines';
 import { useGameState } from '../../../state/gameState';
-import { Card, LampFigure, SectionTitle, StatChip, teamTextColor } from '../../ui';
+import {
+  Card,
+  LampFigure,
+  SectionTitle,
+  SegmentedControl,
+  StatChip,
+  teamTextColor,
+} from '../../ui';
 import { TeamFormationOverview } from '../../widgets/TeamFormationOverview';
 import { TeamStrengthAnalysis } from '../../widgets/TeamStrengthAnalysis';
 import { TeamSwitcher } from '../../widgets/TeamSwitcher';
@@ -103,9 +113,10 @@ function ClubFinances({
       )
     : null;
   const finance = financeOf(team);
+  const effBudget = effectiveBudget(team);
   const plan = clubPlanFor(team, { standings });
   const payroll = teamPayroll(team);
-  const room = finance.budget - payroll;
+  const room = effBudget - payroll;
   const roster = [...team.pitchers, ...team.fielders];
   const topSalaries = [...roster].sort((a, b) => salaryOf(b) - salaryOf(a)).slice(0, 5);
   // Rights are counted at the start of the winter, so a player one season short of them
@@ -124,14 +135,18 @@ function ClubFinances({
     <Card ariaLabel={`${team.n}の球団経営`}>
       <SectionTitle>球団財務</SectionTitle>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-        <StatChip label="予算" value={formatManYen(finance.budget)} />
+        <StatChip label="基本予算" value={formatManYen(finance.budget)} />
+        <StatChip label="繰越留保" value={formatManYen(finance.reserve ?? 0)} />
         <StatChip label="年俸総額" value={formatManYen(payroll)} />
         <StatChip
-          label={room >= 0 ? '余力' : '超過'}
+          label={room >= 0 ? '実質余力' : '超過'}
           value={formatManYen(Math.abs(room))}
           tone={room >= 0 ? 'var(--color-success)' : 'var(--color-warning)'}
         />
         <StatChip label="前年収入" value={formatManYen(finance.revenue)} />
+        {finance.merchandiseRevenue != null && (
+          <StatChip label="グッズ・スポンサー" value={formatManYen(finance.merchandiseRevenue)} />
+        )}
         <StatChip label="ファン人気" value={String(teamPopularity(team))} />
         {attendance !== null && (
           <StatChip label="観客動員（平均）" value={`${attendance.toLocaleString('ja-JP')}人`} />
@@ -163,7 +178,7 @@ function ClubFinances({
         <div className="club-empty">該当する選手はいません</div>
       )}
       <p className="club-note">
-        CPU球団はオフに、成績と主力の年齢から「勝負」（FAで即戦力を獲る）・「再建」（ベテランを出して若手を集める）・「中庸」の方針を決めます。予算は本拠地の市場規模と前年の成績・ポストシーズン収入で決まります。年俸総額が予算を超えている球団はFA選手を獲得できず、主力がFA宣言しやすくなります。
+        予算は市場規模・成績・人気選手のグッズ収入で決まり、前年の予算余剰の50%は繰越留保（最大基本予算の35%）として翌年の実質予算に加算されます。
       </p>
     </Card>
   );
@@ -171,6 +186,7 @@ function ClubFinances({
 
 export function TeamReportTab() {
   const game = useGameState();
+  const [reportMode, setReportMode] = useState<'single' | 'allClubs'>('single');
   if (!game.teams || !game.playerTeam) return null;
 
   const teams = game.teams;
@@ -206,81 +222,110 @@ export function TeamReportTab() {
 
   return (
     <div className="stack">
-      <TeamSwitcher
-        title="球団情報"
-        cardAriaLabel="表示する球団を選択"
-        selectAriaLabel="編成・成績を表示する球団"
-        value={viewedKey}
-        teamKeys={Object.keys(teams) as TeamKey[]}
-        onChange={game.setViewTeam}
-      />
+      <div className="team-report-mode-bar">
+        <SegmentedControl<'single' | 'allClubs'>
+          ariaLabel="球団情報の表示モード"
+          value={reportMode}
+          onChange={setReportMode}
+          options={[
+            { id: 'single', label: '球団別 詳細レポート' },
+            { id: 'allClubs', label: '12球団 戦力一括比較' },
+          ]}
+        />
+      </div>
 
-      {isOwnTeam && <ManagerHistoryCard record={game.manager} />}
-
-      <Card ariaLabel={`${TINFO[viewedKey].n}の成績スナップショット`}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            marginBottom: 6,
-            flexWrap: 'wrap',
+      {reportMode === 'allClubs' ? (
+        <LeagueStrengthComparison
+          teams={teams}
+          ownTeam={game.playerTeam}
+          statsSource={game.leagueAccumulated}
+          onSelectClub={(teamKey) => {
+            game.setViewTeam(teamKey);
+            setReportMode('single');
           }}
-        >
-          <SectionTitle>チーム概況</SectionTitle>
-          <span
-            className="team-overview__name"
-            style={{ '--team-text': teamTextColor(TINFO[viewedKey].c) } as CSSProperties}
-          >
-            {TINFO[viewedKey].n}
-          </span>
-          <span className="team-overview__league">{leagueLabel(viewedKey)}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          <LampFigure
-            label={TINFO[viewedKey].ab}
-            value={record.rank ? `${record.rank}位` : '-'}
-            elite={Boolean(record.rank && record.rank <= 3)}
-            ariaLabel={`${TINFO[viewedKey].n} 現在${record.rank ?? '-'}位`}
+        />
+      ) : (
+        <>
+          <TeamSwitcher
+            title="球団情報"
+            cardAriaLabel="表示する球団を選択"
+            selectAriaLabel="編成・成績を表示する球団"
+            value={viewedKey}
+            teamKeys={Object.keys(teams) as TeamKey[]}
+            onChange={game.setViewTeam}
           />
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <StatChip label="勝敗分" value={`${record.w}-${record.l}-${record.d}`} />
-            <StatChip label="勝率" value={pctText} />
-            <StatChip label="差" value={record.gb ?? '-'} />
-            <StatChip label="直近10" value={`${form.last10.w}-${form.last10.l}-${form.last10.d}`} />
-            <StatChip label="連続" value={form.streak} tone={streakTone} />
-            <StatChip label="チーム打率" value={teamStats.avg.toFixed(3).replace(/^0/, '')} />
-            <StatChip label="本塁打" value={String(teamStats.hr)} />
-            <StatChip label="チーム防御率" value={teamStats.era.toFixed(2)} />
-            <StatChip label="奪三振" value={String(teamStats.k)} />
-          </div>
-        </div>
-      </Card>
 
-      <TeamStrengthAnalysis
-        teams={teams}
-        teamKey={viewedKey}
-        statsSource={statsSource}
-        onSelectPlayer={game.selectPlayer}
-      />
+          {isOwnTeam && <ManagerHistoryCard record={game.manager} />}
 
-      <ClubFinances
-        team={viewedTeam}
-        standings={game.standings}
-        schedule={game.season.schedule}
-        onSelect={game.selectPlayer}
-        isOwnTeam={isOwnTeam}
-      />
+          <Card ariaLabel={`${TINFO[viewedKey].n}の成績スナップショット`}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: 6,
+                flexWrap: 'wrap',
+              }}
+            >
+              <SectionTitle>チーム概況</SectionTitle>
+              <span
+                className="team-overview__name"
+                style={{ '--team-text': teamTextColor(TINFO[viewedKey].c) } as CSSProperties}
+              >
+                {TINFO[viewedKey].n}
+              </span>
+              <span className="team-overview__league">{leagueLabel(viewedKey)}</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+              <LampFigure
+                label={TINFO[viewedKey].ab}
+                value={record.rank ? `${record.rank}位` : '-'}
+                elite={Boolean(record.rank && record.rank <= 3)}
+                ariaLabel={`${TINFO[viewedKey].n} 現在${record.rank ?? '-'}位`}
+              />
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <StatChip label="勝敗分" value={`${record.w}-${record.l}-${record.d}`} />
+                <StatChip label="勝率" value={pctText} />
+                <StatChip label="差" value={record.gb ?? '-'} />
+                <StatChip
+                  label="直近10"
+                  value={`${form.last10.w}-${form.last10.l}-${form.last10.d}`}
+                />
+                <StatChip label="連続" value={form.streak} tone={streakTone} />
+                <StatChip label="チーム打率" value={teamStats.avg.toFixed(3).replace(/^0/, '')} />
+                <StatChip label="本塁打" value={String(teamStats.hr)} />
+                <StatChip label="チーム防御率" value={teamStats.era.toFixed(2)} />
+                <StatChip label="奪三振" value={String(teamStats.k)} />
+              </div>
+            </div>
+          </Card>
 
-      <TeamFormationOverview
-        lineup={lineup}
-        rotation={rotation}
-        bullpenClosers={bullpenClosers}
-        bullpenRelievers={bullpenRelievers}
-        statsSource={statsSource}
-        restDate={nextGameDate(game.season.schedule, viewedKey)}
-        onSelectPlayer={game.selectPlayer}
-      />
+          <TeamStrengthAnalysis
+            teams={teams}
+            teamKey={viewedKey}
+            statsSource={statsSource}
+            onSelectPlayer={game.selectPlayer}
+          />
+
+          <ClubFinances
+            team={viewedTeam}
+            standings={game.standings}
+            schedule={game.season.schedule}
+            onSelect={game.selectPlayer}
+            isOwnTeam={isOwnTeam}
+          />
+
+          <TeamFormationOverview
+            lineup={lineup}
+            rotation={rotation}
+            bullpenClosers={bullpenClosers}
+            bullpenRelievers={bullpenRelievers}
+            statsSource={statsSource}
+            restDate={nextGameDate(game.season.schedule, viewedKey)}
+            onSelectPlayer={game.selectPlayer}
+          />
+        </>
+      )}
     </div>
   );
 }

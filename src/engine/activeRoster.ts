@@ -1,4 +1,5 @@
 import { ACTIVE_ROSTER_BALANCE, FIELD_POSITIONS, PITCHER_USAGE_BALANCE } from '../data';
+import { strategicBestLineup } from './aiStrategy';
 import { bestLineup, calcOVR, effectiveOVR, hasPositionAptitude } from './ratings';
 import type { Player, Team, TeamKey, Teams } from './types';
 
@@ -6,6 +7,27 @@ const healthy = (player: Player) => (player.injuryDays ?? 0) <= 0;
 
 const daysBetween = (from: string, to: string) =>
   (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+
+function policyBonus(player: Player, team: Team): number {
+  const policy = team.rosterPolicy;
+  if (!policy || policy === 'balanced') return 0;
+  if (policy === 'youth') {
+    if (player.age > 25) return 0;
+    const potGap = Math.max(
+      0,
+      ...Object.entries(player.pot ?? {}).map(([k, v]) => {
+        const cur = player.p[k as keyof typeof player.p];
+        return typeof v === 'number' && typeof cur === 'number' ? v - cur : 0;
+      }),
+    );
+    return (26 - player.age) * 1.4 + Math.min(6, potGap * 0.14);
+  }
+  if (player.isP) return 0;
+  if (policy === 'defense') return ((player.p.df ?? 50) + (player.p.arm ?? 50) - 100) * 0.12;
+  if (policy === 'power') return ((player.p.pw ?? 50) - 55) * 0.18;
+  if (policy === 'speed') return ((player.p.sp ?? 50) + (player.p.dc ?? 50) - 105) * 0.12;
+  return 0;
+}
 
 /**
  * The club's 一軍 (active) registration: the rotation, the closers and the best of the
@@ -15,7 +37,8 @@ const daysBetween = (from: string, to: string) =>
  */
 export function assignActiveRoster(team: Team): Team {
   const balance = ACTIVE_ROSTER_BALANCE;
-  const pitchers = team.pitchers.filter(healthy).sort((a, b) => calcOVR(b) - calcOVR(a));
+  const pitcherRank = (player: Player) => calcOVR(player) + policyBonus(player, team);
+  const pitchers = team.pitchers.filter(healthy).sort((a, b) => pitcherRank(b) - pitcherRank(a));
   const chosen = new Set<string>();
   const take = (players: Player[], count: number) => {
     for (const player of players) {
@@ -37,7 +60,7 @@ export function assignActiveRoster(team: Team): Team {
     balance.pitchers - team.pitchers.filter((player) => chosen.has(player.id)).length;
   // A worn-out arm is sent down for a fresh one, as clubs do with a tired bullpen.
   const bullpenValue = (player: Player) =>
-    calcOVR(player) + (player.role === 'リリーフ' ? 5 : 0) - (player.fatigue ?? 0) * 0.4;
+    pitcherRank(player) + (player.role === 'リリーフ' ? 5 : 0) - (player.fatigue ?? 0) * 0.4;
   take(
     [...pitchers].sort((a, b) => bullpenValue(b) - bullpenValue(a)),
     pitcherSlots(),
@@ -48,11 +71,16 @@ export function assignActiveRoster(team: Team): Team {
     ...team,
     fielders: fielders.map((player) => ({ ...player, activeRoster: true })),
   };
-  take(bestLineup(allActive), 9);
+  take(team.rosterPolicy ? strategicBestLineup(allActive).lineup : bestLineup(allActive), 9);
   take(
     fielders
       .filter((player) => hasPositionAptitude(player, '捕手'))
-      .sort((a, b) => effectiveOVR(b, '捕手') - effectiveOVR(a, '捕手')),
+      .sort(
+        (a, b) =>
+          effectiveOVR(b, '捕手') +
+          policyBonus(b, team) -
+          (effectiveOVR(a, '捕手') + policyBonus(a, team)),
+      ),
     balance.catchers -
       fielders.filter((player) => chosen.has(player.id) && player.pos === '捕手').length,
   );
@@ -66,8 +94,10 @@ export function assignActiveRoster(team: Team): Team {
         1,
       );
   const fielderSlots = balance.limit - balance.pitchers;
+  const benchRank = (player: Player) =>
+    effectiveOVR(player, player.pos) + policyBonus(player, team);
   take(
-    [...fielders].sort((a, b) => effectiveOVR(b, b.pos) - effectiveOVR(a, a.pos)),
+    [...fielders].sort((a, b) => benchRank(b) - benchRank(a)),
     fielderSlots - fielders.filter((player) => chosen.has(player.id)).length,
   );
 

@@ -1,8 +1,8 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
-import type { Player, Team, TeamKey } from '../../engine';
+import type { Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
 import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';
 import {
@@ -16,7 +16,8 @@ import {
   tradeSummary,
 } from '../../state/offseasonView';
 import { TRADE_BALANCE } from '../../state/tradeValue';
-import { Button, Card, EmptyState, PageIntro, SectionTitle } from '../ui';
+import { Button, Card, EmptyState, PageIntro, SectionTitle, SegmentedControl } from '../ui';
+import { TradeProposalBuilder } from '../widgets/TradeProposalBuilder';
 import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
 
 /** Up to this age a player's ceiling (潜在) is part of his trade value. */
@@ -186,6 +187,9 @@ export function TradeScreen({
   accepted,
   withdrawn,
   team,
+  teams,
+  outcome,
+  tradesUsedThisYear = 0,
   playerTeam,
   finances,
   onAccept,
@@ -200,22 +204,26 @@ export function TradeScreen({
   withdrawn: TradeOffer[];
   /** The user's club as it stands, to measure each offer against. */
   team: Team;
+  /** All 12 clubs, enabling user-initiated trade proposals. */
+  teams?: Teams;
+  outcome?: SeasonOutcome;
+  tradesUsedThisYear?: number;
   playerTeam: TeamKey;
   finances: Finances;
   onAccept(offer: TradeOffer): void;
   onSkip(): void;
   onSelectPlayer(player: Player): void;
 }) {
+  const [tab, setTab] = useState<'offers' | 'propose'>('offers');
   const total = offers.length + accepted.length + withdrawn.length;
   return (
     <div className="stack">
       <PageIntro
         className="page-intro--front-office"
-        title="トレードの申し出"
+        title="トレード交渉"
         lead={
           <>
-            各球団が自軍の補強ポイントと今オフの方針（勝負・再建・中庸）から考えた申し出です。このオフの申し出は
-            {total}件で、成立させても新しい申し出は届きません。
+            他球団からの申し出への回答に加え、こちらから他球団へ最大2対2のトレードを申し込むことができます。
             <span className="trade-intro__legend">
               戦力は来季の打線・先発・救援の総合力の増減、平均年齢は獲得する選手と放出する選手の平均の差です。
             </span>
@@ -238,6 +246,28 @@ export function TradeScreen({
         <BudgetSummary finances={finances} />
       </PageIntro>
 
+      {teams && (
+        <Card ariaLabel="トレードメニュー切り替え">
+          <SegmentedControl<'offers' | 'propose'>
+            ariaLabel="トレードの方式"
+            value={tab}
+            onChange={setTab}
+            options={[
+              {
+                id: 'offers',
+                label: `他球団からの申し出（${offers.length}件）`,
+                ariaLabel: '他球団から届いているトレード申し出を表示',
+              },
+              {
+                id: 'propose',
+                label: 'こちらからトレード提案',
+                ariaLabel: 'こちらから他球団へトレードを申し込む',
+              },
+            ]}
+          />
+        </Card>
+      )}
+
       <AcceptedTrades trades={accepted} />
       {withdrawn.length > 0 && (
         <p className="trade-withdrawn" role="status">
@@ -246,7 +276,16 @@ export function TradeScreen({
         </p>
       )}
 
-      {!offers.length ? (
+      {tab === 'propose' && teams ? (
+        <TradeProposalBuilder
+          teams={teams}
+          playerTeam={playerTeam}
+          outcome={outcome}
+          tradesUsedThisYear={tradesUsedThisYear}
+          onExecuteTrade={onAccept}
+          onSelectPlayer={onSelectPlayer}
+        />
+      ) : !offers.length ? (
         <Card>
           <EmptyState>
             {total ? '残っている申し出はありません。' : '今オフは申し出がありませんでした。'}

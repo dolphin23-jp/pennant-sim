@@ -600,7 +600,7 @@ export function openOffseason(
     context,
   );
   const served = accrueServiceTime(foreignReview.teams, seasonStats);
-  const growth = growthPhase(served, context);
+  const growth = growthPhase(served, context, seasonStats);
   const funded = updateTeamFinances(growth.teams, options.outcome);
   const mlb = resolveMlbDepartures(
     funded,

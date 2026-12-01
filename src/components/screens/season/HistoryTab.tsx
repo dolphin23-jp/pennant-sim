@@ -20,6 +20,7 @@ import { Button, Card, EmptyState, PageIntro, SectionTitle, teamTextColor } from
 import { AllStarHistoryView } from '../../widgets/AllStarHistory';
 import { CollectionView } from '../../widgets/CollectionView';
 import { DraftReportView } from '../../widgets/DraftReportView';
+import { HonorsHistoryView } from '../../widgets/HonorsHistoryView';
 import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
 import { TeamCrest } from '../../widgets/TeamCrest';
 
@@ -141,6 +142,7 @@ function AchievementRow({ event }: { event: AchievementEvent }) {
 
 type HistoryView =
   | 'collection'
+  | 'honors'
   | 'franchise'
   | 'hall'
   | 'watch'
@@ -151,6 +153,7 @@ type HistoryView =
 
 const HISTORY_VIEWS: Array<{ id: HistoryView; label: string }> = [
   { id: 'collection', label: 'コレクション' },
+  { id: 'honors', label: '年度別表彰・B9/GG' },
   { id: 'franchise', label: '球団史' },
   { id: 'hall', label: '殿堂' },
   { id: 'watch', label: '記録ウォッチ' },
@@ -424,6 +427,7 @@ export function HistoryTab() {
         ))}
       </nav>
       {view === 'collection' && <CollectionView source={source} />}
+      {view === 'honors' && <HonorsHistoryView source={source} />}
       {view === 'franchise' && <FranchiseView source={source} />}
       {view === 'hall' && <HallView source={source} />}
       {view === 'watch' && <WatchView source={source} />}

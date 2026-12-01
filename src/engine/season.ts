@@ -795,12 +795,15 @@ export function skipGames(
         awayPlan,
         game.date,
         'regular',
-        userTactics
-          ? {
-              homeTactics: game.homeKey === playerTeam ? userTactics : null,
-              awayTactics: game.awayKey === playerTeam ? userTactics : null,
-            }
-          : {},
+        {
+          ...(userTactics
+            ? {
+                homeTactics: game.homeKey === playerTeam ? userTactics : null,
+                awayTactics: game.awayKey === playerTeam ? userTactics : null,
+              }
+            : {}),
+          allowCatcherRest: mode !== 'next',
+        },
       );
     nextSchedule[index] = { ...game, played: true, hs: result.score.home, as: result.score.away };
     narrativeEvents.push(

@@ -46,14 +46,30 @@ function applyHeavyPermanentLoss(player: Player): {
   return { player: { ...player, p: params }, changes };
 }
 
+export interface StarterInjuryContext {
+  starterId?: string;
+  pitches?: number;
+}
+
+function injuryChanceFor(player: Player, starterContext?: StarterInjuryContext): number {
+  const balance = PLAYER_DEVELOPMENT_BALANCE.injury;
+  if (player.isP && starterContext?.starterId === player.id) {
+    const pitches = starterContext.pitches ?? 85;
+    const overwork =
+      Math.max(0, pitches - balance.starterOverworkPitchThreshold) *
+      balance.starterOverworkPerPitch;
+    const fatigue = clamp((player.fatigue ?? 0) / 100, 0, 1) * balance.starterFatigueScale;
+    return balance.starterGameRate + overwork + fatigue;
+  }
+  return balance.participantGameRate;
+}
+
 function applyInjury(
   teamKey: TeamKey,
   player: Player,
+  starterContext?: StarterInjuryContext,
 ): { player: Player; event: InjuryEvent | null } {
-  if (
-    (player.injuryDays ?? 0) > 0 ||
-    random() >= PLAYER_DEVELOPMENT_BALANCE.injury.participantGameRate
-  )
+  if ((player.injuryDays ?? 0) > 0 || random() >= injuryChanceFor(player, starterContext))
     return { player, event: null };
   const severity = chooseSeverity(),
     range = PLAYER_DEVELOPMENT_BALANCE.injury.recoveryDays[severity],
@@ -84,6 +100,7 @@ function applyInjury(
 export function applyPostGamePlayerEvents(
   team: Team,
   participantIds: ReadonlySet<string>,
+  starterContext?: StarterInjuryContext,
 ): { team: Team; events: PostGameEvents } {
   const recoveries: NonNullable<PostGameEvents['recoveries']> = [];
   const recover = (player: Player): Player => {
@@ -102,7 +119,7 @@ export function applyPostGamePlayerEvents(
     injuries: InjuryEvent[] = [];
   const applyToPlayer = (player: Player): Player => {
     if (!participantIds.has(player.id)) return player;
-    const result = applyInjury(team.key, player);
+    const result = applyInjury(team.key, player, starterContext);
     if (result.event) injuries.push(result.event);
     return result.player;
   };

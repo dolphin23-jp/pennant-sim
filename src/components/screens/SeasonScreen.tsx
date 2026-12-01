@@ -14,6 +14,7 @@ import { RankingTab } from './season/RankingTab';
 import { RosterTab } from './season/RosterTab';
 import { RotationTab } from './season/RotationTab';
 import { ScheduleTab } from './season/ScheduleTab';
+import { SeasonTradeTab } from './season/SeasonTradeTab';
 import { SquadTab } from './season/SquadTab';
 import { StandingsTab } from './season/StandingsTab';
 import { StatsTab } from './season/StatsTab';
@@ -34,6 +35,7 @@ type SeasonTab =
   | 'teamReport'
   | 'roster'
   | 'squad'
+  | 'trade'
   | 'history';
 
 type TabGroup = 'home' | 'team' | 'games' | 'league' | 'records';
@@ -53,6 +55,7 @@ const groups: Array<{
       { id: 'squad', label: '一軍・二軍' },
       { id: 'roster', label: '選手一覧' },
       { id: 'teamReport', label: '球団情報' },
+      { id: 'trade', label: 'トレード' },
     ],
   },
   {
@@ -232,6 +235,7 @@ export function SeasonScreen() {
         {activeTab === 'teamReport' && <TeamReportTab />}
         {activeTab === 'roster' && <RosterTab />}
         {activeTab === 'squad' && <SquadTab />}
+        {activeTab === 'trade' && <SeasonTradeTab />}
         {activeTab === 'history' && <HistoryTab />}
       </section>
       <GameControlBar />

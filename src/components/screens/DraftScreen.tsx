@@ -46,10 +46,11 @@ function automaticPick(
   teamKey: TeamKey,
   prospects: Player[],
   autoUser: TeamKey | null,
+  round = 1,
 ): Player | undefined {
   return teamKey === autoUser
     ? userAutoDraftPick(teams[teamKey], prospects)
-    : cpuDraftPick(teams[teamKey], prospects);
+    : cpuDraftPick(teams[teamKey], prospects, { teams, round });
 }
 
 function runSequentialCpuPicks(
@@ -62,7 +63,7 @@ function runSequentialCpuPicks(
   let remaining = [...progress.prospects];
   const nextPicks = [...progress.picks];
   for (const teamKey of teamKeys) {
-    const selected = automaticPick(nextTeams, teamKey, remaining, autoUser);
+    const selected = automaticPick(nextTeams, teamKey, remaining, autoUser, round);
     if (!selected) continue;
     const pick: DraftPick = { ...selected, teamKey, round };
     nextPicks.push(pick);

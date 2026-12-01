@@ -1,7 +1,7 @@
 import { FINANCE_BALANCE } from '../data';
 import {
   clubPlanFor,
-  financeOf,
+  effectiveBudget,
   marketSalary,
   salaryOf,
   teamPayroll,
@@ -160,7 +160,7 @@ export function tradeClubView(team: Team, outcome?: SeasonOutcome, evenly = fals
     weights: TRADE_BALANCE.weights[evenly ? 'balanced' : plan.mode],
     strength: teamStrengthRaw(ready),
     payroll: teamPayroll(team),
-    payrollLimit: financeOf(team).budget * (1 + FINANCE_BALANCE.overspendAllowance),
+    payrollLimit: effectiveBudget(team) * (1 + FINANCE_BALANCE.overspendAllowance),
   };
 }
 

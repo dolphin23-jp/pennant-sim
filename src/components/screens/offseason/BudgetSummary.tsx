@@ -4,6 +4,7 @@ import { roomText } from '../../../state/offseasonView';
 export interface Finances {
   payroll: number;
   budget: number;
+  reserve?: number;
 }
 
 /**
@@ -24,7 +25,10 @@ export function BudgetSummary({
   const room = finances.budget - finances.payroll;
   return (
     <div aria-label="球団予算" className="market-budget">
-      <span>予算 {formatManYen(finances.budget)}</span>
+      <span>
+        実質予算 {formatManYen(finances.budget)}
+        {(finances.reserve ?? 0) > 0 ? `（うち繰越留保 ${formatManYen(finances.reserve!)}）` : ''}
+      </span>
       <span>年俸総額 {formatManYen(finances.payroll)}</span>
       <strong className={room >= 0 ? 'market-budget__room' : 'market-budget__room--over'}>
         {roomText(room)}
