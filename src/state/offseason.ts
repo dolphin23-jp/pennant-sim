@@ -2,7 +2,7 @@ import { emitRosterExits, emitTrade } from '../engine/narrativeEvents';
 import { CENTRAL, FINANCE_BALANCE, PACIFIC, TINFO } from '../data';
 import {
   calcOVR,
-  financeOf,
+  effectiveBudget,
   isForeignPlayer,
   salaryOf,
   teamPayroll,
@@ -314,7 +314,7 @@ function respectsForeignLimits(teams: Teams, playerTeam: TeamKey, offer: TradeOf
 function canTakeOn(team: Team, added: number): boolean {
   return (
     added <= 0 ||
-    teamPayroll(team) + added <= financeOf(team).budget * (1 + FINANCE_BALANCE.overspendAllowance)
+    teamPayroll(team) + added <= effectiveBudget(team) * (1 + FINANCE_BALANCE.overspendAllowance)
   );
 }
 

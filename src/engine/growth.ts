@@ -11,16 +11,28 @@ import {
 } from '../data';
 import { generatePotential, pickSpecialAbilities } from './players';
 import { calcOVR, hasPositionAptitude } from './ratings';
-import { clamp, gaussian, random, randomChoice, randomInt } from './random';
+import {
+  clamp,
+  gaussian,
+  hashSeed,
+  random,
+  randomChoice,
+  randomInt,
+  seededRandom,
+  withRandomSource,
+} from './random';
 import { ensureSpecialLevels, syncSpecialsFromLevels } from './specials';
 import { trainingFocus, withTrainingFocus } from './training';
 import type {
+  AccumulatedStats,
   AwakeningEvent,
   AwakeningResult,
   FieldPosition,
   Maturity,
   Player,
   PlayerParams,
+  PlayerStats,
+  TeamKey,
   Teams,
 } from './types';
 
@@ -108,10 +120,72 @@ export function growthParameters(player: Player): Array<keyof PlayerParams> {
         ...(hasPositionAptitude(player, '捕手') ? (['ld'] as Array<keyof PlayerParams>) : []),
       ];
 }
-export function growPlayer(player: Player): Player {
+/**
+ * Playing-time development bonus:
+ * - Omitted `stats` (unit tests / silent pre-pro burn-in) returns 1.0 untouched.
+ * - Farm / 0-game players retain 1.0x baseline minor-league training growth.
+ * - Top-team regulars earn up to +35% faster development from live NPB plate appearances / innings.
+ */
+export function playingTimeGrowthMultiplier(player: Player, stats?: PlayerStats): number {
+  if (!stats) return 1;
+  if (!player.isP && stats.type === 'bat') {
+    return 1 + clamp(stats.pa / 450, 0, 1) * 0.35;
+  }
+  if (player.isP && stats.type === 'pit') {
+    const share = Math.max(stats.ip3 / 390, stats.g / 50);
+    return 1 + clamp(share, 0, 1) * 0.35;
+  }
+  return 1;
+}
+
+/**
+ * 叩き上げ (Ceiling Breakthrough):
+ * Young players (<= 26) who log real 一軍 playing time gradually push 2-3 ability ceilings (`pot`)
+ * higher, allowing late-round / development-squad sleepers who earn playing time to blossom into
+ * genuine regulars or stars without consuming draws from the main game RNG stream.
+ */
+function expandCeilingFromExperience(
+  player: Player,
+  potential: Player['pot'],
+  parameterNames: ReadonlyArray<keyof PlayerParams>,
+  stats?: PlayerStats,
+): Player['pot'] {
+  if (!stats || player.age > 26 || !parameterNames.length) return potential;
+  const share =
+    !player.isP && stats.type === 'bat'
+      ? stats.pa / 360
+      : player.isP && stats.type === 'pit'
+        ? Math.max(stats.ip3 / 300, stats.g / 42)
+        : 0;
+  if (share < 0.32) return potential;
+
+  const rng = seededRandom(hashSeed(`${player.id}:exp-pot:${player.age}:${stats.g}`));
+  const isLateSleeper = (player.draftRound ?? 1) >= 4 || Boolean(player.isDev);
+  const count = share >= 0.85 || isLateSleeper ? 3 : 2;
+  const maxCeiling = PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.elite;
+  const nextPot: Player['pot'] = { ...potential };
+  const pool = [...parameterNames];
+  for (let i = 0; i < count && pool.length > 0; i += 1) {
+    const pickIdx = Math.floor(rng() * pool.length);
+    const param = pool.splice(pickIdx, 1)[0]!;
+    const currentVal = Number(player.p[param] ?? 50);
+    const currentPot = Number(nextPot[param] ?? currentVal + 4);
+    const baseBoost = 1 + Math.floor(rng() * (isLateSleeper ? 4 : 3));
+    const tightGapBonus = isLateSleeper && currentPot - currentVal <= 8 ? 2 : 0;
+    const boosted = Math.min(
+      maxCeiling,
+      currentPot + Math.round((baseBoost + tightGapBonus) * clamp(share, 0.5, 1.2)),
+    );
+    (nextPot as Record<string, unknown>)[param] = boosted;
+  }
+  return nextPot;
+}
+
+export function growPlayer(player: Player, stats?: PlayerStats): Player {
   const params = { ...player.p },
-    potential = { ...player.pot },
     parameterNames = growthParameters(player),
+    potential = expandCeilingFromExperience(player, { ...player.pot }, parameterNames, stats),
+    playingTimeMultiplier = playingTimeGrowthMultiplier(player, stats),
     ageEffect = developmentAgeCoefficient(player.age, player.mat),
     currentOverall = calcOVR(player, player.pos),
     overallDeclineMultiplier =
@@ -151,6 +225,7 @@ export function growPlayer(player: Player): Player {
                 definition.c *
                 adjustedAgeEffect *
                 annualVariation *
+                playingTimeMultiplier *
                 (player.potentialClass === 'elite'
                   ? player.generationalTalent
                     ? PLAYER_DEVELOPMENT_BALANCE.careerCurve.generationalGrowthMultiplier
@@ -195,10 +270,13 @@ export function growPlayer(player: Player): Player {
   if (player.isP && params.pitches?.length)
     params.pitches = developPitchRepertoire(player.p, params);
   const overallBefore = calcOVR(player, player.pos),
-    // A player only reaches growPlayer once their rookie season has been fully played out
-    // (the draft assigns rookieSeason after this offseason's growth step, so it survives
-    // exactly one trip through here before clearing).
-    updatedPlayer: Player = { ...player, p: params, age: player.age + 1, rookieSeason: undefined },
+    updatedPlayer: Player = {
+      ...player,
+      p: params,
+      ...(stats ? { pot: potential } : {}),
+      age: player.age + 1,
+      rookieSeason: undefined,
+    },
     overallAfter = calcOVR(updatedPlayer, updatedPlayer.pos);
   updatedPlayer.growthLog = [
     ...(player.growthLog ?? []).slice(-9),
@@ -391,6 +469,7 @@ export function checkAwakening(player: Player, inSeason: boolean): AwakeningResu
 export function growthPhase(
   teams: Teams,
   context?: NarrativeEventContext,
+  seasonStats?: AccumulatedStats,
 ): {
   teams: Teams;
   awakeEvents: Array<AwakeningResult & { tk: string; name: string }>;
@@ -400,7 +479,7 @@ export function growthPhase(
   for (const teamKey of Object.keys(nextTeams) as Array<keyof Teams>) {
     const team = { ...nextTeams[teamKey] };
     team.pitchers = team.pitchers.map((pitcher) => {
-      const grown = growPlayer(pitcher);
+      const grown = growPlayer(pitcher, seasonStats?.[pitcher.id]);
       emitGrowth(context, teamKey, grown);
       grown.seasonAwakenDone = false;
       const awakening = checkAwakening(grown, false);
@@ -425,12 +504,9 @@ export function growthPhase(
       return grown;
     });
     team.fielders = team.fielders.map((fielder) => {
-      // Seed catcher-only attributes before growth runs, not after: growth would
-      // otherwise see ld already gated into growthParameters (via hasPositionAptitude)
-      // but still at its unset 0 baseline, take one degenerate tiny growth step on it,
-      // and leave that non-zero-but-broken value behind for ensureCatcherAttributes'
-      // "already set" check to wrongly treat as already backfilled.
-      const grown = advancePositionConversion(growPlayer(ensureCatcherAttributes(fielder)));
+      const grown = advancePositionConversion(
+        growPlayer(ensureCatcherAttributes(fielder), seasonStats?.[fielder.id]),
+      );
       emitGrowth(context, teamKey, grown);
       grown.seasonAwakenDone = false;
       const awakening = checkAwakening(grown, false);
@@ -458,6 +534,154 @@ export function growthPhase(
   }
   return { teams: nextTeams, awakeEvents };
 }
+
+export interface MidSeasonShift {
+  teamKey: TeamKey;
+  playerId: string;
+  playerName: string;
+  age: number;
+  deltaOvr: number;
+  summary: string;
+}
+
+/**
+ * Twice-yearly mid-season development & veteran wear checkpoint (end of interleague & Aug 31).
+ * Uses a dedicated seeded stream so the main game RNG sequence is completely untouched.
+ */
+export function applyMidSeasonDevelopment(
+  teams: Teams,
+  seasonStats: AccumulatedStats,
+  year: number,
+  checkpoint: 'interleague' | 'august',
+): { teams: Teams; shifts: MidSeasonShift[] } {
+  const shifts: MidSeasonShift[] = [];
+  const minBatterPa = checkpoint === 'interleague' ? 75 : 165;
+  const minPitcherOuts = checkpoint === 'interleague' ? 54 : 120;
+  const minPitcherGames = checkpoint === 'interleague' ? 14 : 28;
+  const maxRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.maximumRating;
+  const minRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.minimumRating;
+
+  const nextTeams = withRandomSource(
+    seededRandom(hashSeed(`midseason:${year}:${checkpoint}`)),
+    () => {
+      const out = { ...teams };
+      for (const teamKey of Object.keys(out) as TeamKey[]) {
+        const team = out[teamKey];
+        const evolve = (player: Player): Player => {
+          const st = seasonStats[player.id];
+          const params = { ...player.p };
+          const pot = { ...player.pot };
+          const candidates = growthParameters(player);
+          if (!candidates.length) return player;
+
+          const activeEnough =
+            st &&
+            (st.type === 'bat'
+              ? st.pa >= minBatterPa
+              : st.ip3 >= minPitcherOuts || st.g >= minPitcherGames);
+
+          // 1. Young / prime player gaining from live NPB reps
+          const paramLabel = (k: keyof PlayerParams): string => {
+            const labels: Partial<Record<keyof PlayerParams, string>> = {
+              vel: '球速',
+              ctrl: '制球',
+              stam: 'スタミナ',
+              nobi: 'ノビ',
+              fld: '投手守備',
+              cf: 'ミート直',
+              cb: 'ミート変',
+              pw: 'パワー',
+              dc: '選球眼',
+              sp: '走力',
+              df: '守備力',
+              arm: '肩力',
+              ld: 'リード',
+            };
+            return labels[k] ?? String(k);
+          };
+          if (player.age <= 27 && activeEnough && random() < (player.age <= 23 ? 0.34 : 0.22)) {
+            const count = random() < 0.4 ? 2 : 1;
+            const pool = [...candidates];
+            const labels: string[] = [];
+            for (let i = 0; i < count && pool.length > 0; i += 1) {
+              const pKey = randomChoice(pool);
+              pool.splice(pool.indexOf(pKey), 1);
+              const before = Number(params[pKey] ?? 50);
+              const ceiling = Math.max(before + 2, Number(pot[pKey] ?? before + 4));
+              const gain = Math.min(randomInt(1, 3), Math.max(1, ceiling - before));
+              const after = clamp(before + gain, minRating, maxRating);
+              if (after > before) {
+                (params as unknown as Record<string, unknown>)[pKey] = after;
+                if (after > Number(pot[pKey] ?? 0)) {
+                  (pot as Record<string, unknown>)[pKey] = after;
+                }
+                labels.push(`${paramLabel(pKey)}+${after - before}`);
+              }
+            }
+            if (labels.length > 0) {
+              const updated: Player = { ...player, p: params, pot };
+              const delta =
+                calcOVR(updated, updated.isP ? undefined : updated.pos) -
+                calcOVR(player, player.isP ? undefined : player.pos);
+              shifts.push({
+                teamKey,
+                playerId: player.id,
+                playerName: player.name,
+                age: player.age,
+                deltaOvr: delta,
+                summary: `実戦成長（${labels.join('・')}）`,
+              });
+              return updated;
+            }
+          }
+
+          // 2. Veteran mid-season wear / decline (33+ years old)
+          if (player.age >= 33 && activeEnough && random() < (player.age >= 36 ? 0.28 : 0.16)) {
+            const wearKeys = (
+              player.isP ? ['vel', 'stam', 'nobi'] : ['sp', 'pw', 'df', 'cf']
+            ).filter((k) => candidates.includes(k as keyof PlayerParams)) as Array<
+              keyof PlayerParams
+            >;
+            if (wearKeys.length > 0) {
+              const pKey = randomChoice(wearKeys);
+              const before = Number(params[pKey] ?? 50);
+              const drop = randomInt(1, 2);
+              const after = clamp(before - drop, minRating, maxRating);
+              if (after < before) {
+                (params as unknown as Record<string, unknown>)[pKey] = after;
+                const updated: Player = { ...player, p: params };
+                const delta =
+                  calcOVR(updated, updated.isP ? undefined : updated.pos) -
+                  calcOVR(player, player.isP ? undefined : player.pos);
+                shifts.push({
+                  teamKey,
+                  playerId: player.id,
+                  playerName: player.name,
+                  age: player.age,
+                  deltaOvr: delta,
+                  summary: `勤続疲労・衰え（${paramLabel(pKey)}${after - before}）`,
+                });
+                return updated;
+              }
+            }
+          }
+
+          return player;
+        };
+
+        out[teamKey] = {
+          ...team,
+          pitchers: team.pitchers.map(evolve),
+          fielders: team.fielders.map(evolve),
+        };
+      }
+      return out;
+    },
+  );
+
+  return { teams: nextTeams, shifts };
+}
+
 export function applyInSeasonAwakening(
   team: Teams[keyof Teams],
   eligiblePlayerIds?: ReadonlySet<string>,

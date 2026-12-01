@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { CENTRAL, TINFO } from '../../data';
-import { postseasonResults, selectSeasonTitles } from '../../engine';
+import {
+  completeGamesByPitcher,
+  POSTSEASON_HONOR_IDS,
+  postseasonResults,
+  selectSeasonHonors,
+  selectSeasonTitles,
+} from '../../engine';
 import type { Player, PostseasonSeriesId, PostseasonState, TeamKey } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import {
@@ -90,6 +96,18 @@ export function PostseasonScreen() {
       Object.entries(game.standings).map(([teamKey, standing]) => [teamKey, standing.g]),
     ),
   );
+  const honors = [
+    ...selectSeasonHonors(
+      year,
+      teams,
+      game.leagueAccumulated,
+      game.standings,
+      completeGamesByPitcher(Object.values(game.gameBoxScores), year),
+    ),
+    ...game.honorHistory.filter(
+      (record) => record.year === year && POSTSEASON_HONOR_IDS.includes(record.honorId),
+    ),
+  ];
   const fate = (() => {
     if (!ownTeam || recordedOnly) return null;
     const ranking = CENTRAL.includes(ownTeam) ? visible.central : visible.pacific;
@@ -138,7 +156,12 @@ export function PostseasonScreen() {
               onSelectPlayer={selectPlayerById}
             />
           )}
-          <SeasonTitlesPanel titles={titles} players={players} onSelect={game.selectPlayer} />
+          <SeasonTitlesPanel
+            titles={titles}
+            honors={honors}
+            players={players}
+            onSelect={game.selectPlayer}
+          />
           {!complete && <AutoAdvancePanel />}
         </div>
         <PostseasonControlBar

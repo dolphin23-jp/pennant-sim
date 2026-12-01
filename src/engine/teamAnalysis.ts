@@ -298,17 +298,23 @@ export function analyzeClubStrength(
     const grade = gradeFromRank(leagueRank, score, 68);
 
     const minHealthyCount = slot === '先発' ? 6 : slot === 'リリーフ' ? 7 : 2;
+    const thinBackupFloor = slot === '先発' ? 47 : slot === 'リリーフ' ? 48 : 51;
+    const urgentStarterFloor = slot === 'リリーフ' ? 54 : 56;
     let diagnosis: SlotDiagnosis = '安定';
-    if (!starter || leagueRank >= 10 || starterOvr < 57) {
+    if (!starter || leagueRank >= 10 || starterOvr < urgentStarterFloor) {
       diagnosis = '最優先補強';
     } else if (
       (starter.age >= 32 || averageAge >= 31.5) &&
       (futureOutlook === '×' || futureOutlook === '△')
     ) {
       diagnosis = '世代交代急務';
-    } else if (candidates.length < minHealthyCount || backupOvr < 51) {
+    } else if (candidates.length < minHealthyCount || backupOvr < thinBackupFloor) {
       diagnosis = '層が薄い';
-    } else if (leagueRank <= 3 && backupOvr >= 63 && candidates.length >= minHealthyCount) {
+    } else if (
+      leagueRank <= 3 &&
+      backupOvr >= thinBackupFloor + 11 &&
+      candidates.length >= minHealthyCount
+    ) {
       diagnosis = '充実・余剰';
     } else if (leagueRank <= 4 && (futureOutlook === '◎' || futureOutlook === '○')) {
       diagnosis = '盤石';
@@ -409,4 +415,80 @@ export function analyzeClubStrength(
     slots,
     reinforcements: reinforcements.slice(0, 5),
   };
+}
+
+/**
+ * Zero-mean 12-club relative draft need per slot (`+` = weaker/older than the 12-club mean,
+ * `-` = stronger/deeper than the 12-club mean). Because every slot — including `先発` and
+ * `リリーフ` — is centered on the 12-club average rather than an absolute OVR floor, pitchers
+ * never appear artificially "short for every club".
+ */
+export function relativeDraftNeedScores(
+  teams: Teams,
+  teamKey: TeamKey,
+): Record<AnalysisSlotId, number> {
+  const allKeys: TeamKey[] = [...CENTRAL, ...PACIFIC];
+  const result = {} as Record<AnalysisSlotId, number>;
+  for (const { slot } of ALL_SLOTS) {
+    const scores = allKeys.map((k) => {
+      const club = teams[k];
+      const base = rawSlotScore(club, slot);
+      const young = slotCandidates(club, slot)
+        .filter(({ player }) => player.age <= 25)
+        .map(({ player }) => playerCeilingOVR(player))
+        .sort((a, b) => b - a)[0];
+      const futureTerm = (young ?? 52) * 0.25;
+      return { key: k, combined: base * 0.75 + futureTerm };
+    });
+    const mean = scores.reduce((sum, item) => sum + item.combined, 0) / scores.length;
+    const mine = scores.find((item) => item.key === teamKey)?.combined ?? mean;
+    result[slot] = Math.round((mean - mine) * 10) / 10;
+  }
+  return result;
+}
+
+export interface ClubComparisonRow {
+  teamKey: TeamKey;
+  overallRank: number;
+  overallGrade: StrengthGrade;
+  overallScore: number;
+  pillars: Record<PillarGrade['id'], PillarGrade>;
+  topNeed: ReinforcementPoint | null;
+  topSurplus: ReinforcementPoint | null;
+}
+
+/** Computes all 12 clubs' strength reports in one pass for side-by-side comparison. */
+export function analyzeAllClubs(
+  teams: Teams,
+  statsSource: AccumulatedStats = {},
+): ClubComparisonRow[] {
+  const allKeys: TeamKey[] = [...CENTRAL, ...PACIFIC];
+  return allKeys
+    .map((key) => {
+      const report = analyzeClubStrength(teams, key, statsSource);
+      const byId = Object.fromEntries(report.pillars.map((p) => [p.id, p])) as Record<
+        PillarGrade['id'],
+        PillarGrade
+      >;
+      const overallScore =
+        Math.round(
+          (byId.lineup.score * 0.24 +
+            byId.rotation.score * 0.24 +
+            byId.bullpen.score * 0.16 +
+            byId.defense.score * 0.12 +
+            byId.depth.score * 0.1 +
+            byId.future.score * 0.14) *
+            10,
+        ) / 10;
+      return {
+        teamKey: key,
+        overallRank: report.overallRank,
+        overallGrade: report.overallGrade,
+        overallScore,
+        pillars: byId,
+        topNeed: report.reinforcements.find((r) => r.priority !== 'surplus') ?? null,
+        topSurplus: report.reinforcements.find((r) => r.priority === 'surplus') ?? null,
+      };
+    })
+    .sort((a, b) => a.overallRank - b.overallRank);
 }
