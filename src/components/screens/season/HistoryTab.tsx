@@ -20,6 +20,7 @@ import { Button, Card, EmptyState, PageIntro, SectionTitle, teamTextColor } from
 import { AllStarHistoryView } from '../../widgets/AllStarHistory';
 import { DraftReportView } from '../../widgets/DraftReportView';
 import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
+import { TeamCrest } from '../../widgets/TeamCrest';
 
 const ACHIEVEMENT_KIND_CLASS: Record<AchievementEvent['kind'], string> = {
   milestone: 'history-achievement__kind--milestone',
@@ -43,10 +44,13 @@ function ChampionCard({
       style={{ borderLeft: `4px solid ${champion.c}` }}
     >
       <div className="history-champion__header">
-        <div>
-          <div className="history-champion__year">{record.year}年 日本一</div>
-          <div className="history-champion__name" style={{ color: teamTextColor(champion.c) }}>
-            {champion.n}
+        <div className="history-champion__club">
+          <TeamCrest teamKey={record.champion} size={38} />
+          <div>
+            <div className="history-champion__year">{record.year}年 日本一</div>
+            <div className="history-champion__name" style={{ color: teamTextColor(champion.c) }}>
+              {champion.n}
+            </div>
           </div>
         </div>
         {record.record && (
@@ -292,6 +296,7 @@ function HallView({ source }: { source: HistorySource }) {
   return (
     <section aria-label="殿堂" className="history-view">
       <PageIntro
+        className="page-intro--hall-of-fame"
         title="殿堂"
         lead="引退した選手のうち、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、三冠王・投手三冠の選手、MVPや沢村賞を2回以上受賞した選手、タイトルとベストナインを重ねた選手です。"
       />

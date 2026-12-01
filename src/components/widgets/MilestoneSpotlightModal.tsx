@@ -6,6 +6,7 @@ import { ACHIEVEMENT_KIND_LABEL, achievementValueText, type AchievementEvent } f
 import { useSettings } from '../../state/settings';
 import { Button, teamTextColor } from '../ui';
 import { Confetti } from './Confetti';
+import { TeamCrest } from './TeamCrest';
 import { useFocusTrap } from './useFocusTrap';
 
 function shortJapaneseDate(date: string): string {
@@ -94,6 +95,7 @@ export function MilestoneSpotlightModal({
           </h2>
 
           <div className="milestone-plaque__player">
+            <TeamCrest teamKey={event.teamKey} size={28} />
             <span
               className="milestone-plaque__club"
               style={{ color: teamTextColor(info.c) } as CSSProperties}

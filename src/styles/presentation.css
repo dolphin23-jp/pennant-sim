@@ -45,9 +45,15 @@
   border: 1px solid color-mix(in srgb, var(--color-gold) 45%, var(--color-border-strong));
   border-top: 4px solid var(--team-color, var(--color-gold));
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(circle at 50% 0%, rgb(255 209 102 / 12%), transparent 62%),
-    linear-gradient(180deg, #16241c 0%, #0d1611 100%);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgb(255 209 102 / 14%), transparent 62%),
+    linear-gradient(180deg, rgb(14 23 18 / 86%) 0%, rgb(10 17 13 / 94%) 100%),
+    url('../assets/draft-lottery-box.webp');
+  background-position:
+    center,
+    center,
+    center 42%;
+  background-size: cover, cover, cover;
   box-shadow:
     0 24px 60px rgb(0 0 0 / 72%),
     inset 0 1px 0 rgb(255 255 255 / 8%);
@@ -57,13 +63,14 @@
 
 .draft-ceremony--won {
   border-color: color-mix(in srgb, var(--team-color) 65%, var(--color-gold));
-  background:
+  background-image:
     radial-gradient(
       circle at 50% 0%,
-      color-mix(in srgb, var(--team-color) 26%, transparent),
+      color-mix(in srgb, var(--team-color) 28%, transparent),
       transparent 68%
     ),
-    linear-gradient(180deg, #18281e 0%, #0d1611 100%);
+    linear-gradient(180deg, rgb(16 28 21 / 84%) 0%, rgb(10 17 13 / 94%) 100%),
+    url('../assets/draft-lottery-box.webp');
 }
 
 .draft-ceremony__header {
@@ -741,11 +748,19 @@
   padding: clamp(16px, 4vw, 26px);
   border: 1px solid rgb(216 166 72 / 45%);
   border-radius: calc(var(--radius-lg) - 4px);
-  background: radial-gradient(
-    circle at 50% 0%,
-    color-mix(in srgb, var(--team-color) 24%, transparent),
-    transparent 65%
-  );
+  background-image:
+    radial-gradient(
+      circle at 50% 0%,
+      color-mix(in srgb, var(--team-color) 24%, transparent),
+      transparent 65%
+    ),
+    linear-gradient(180deg, rgb(12 18 14 / 80%) 0%, rgb(10 15 12 / 92%) 100%),
+    url('../assets/hall-of-fame-trophy.webp');
+  background-position:
+    center,
+    center,
+    center 45%;
+  background-size: cover, cover, cover;
 }
 
 .milestone-plaque__crest {
@@ -793,7 +808,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   margin-top: 2px;
 }
@@ -841,9 +856,21 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
-  padding: 10px 14px;
+  min-height: 112px;
+  align-content: start;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--color-border);
-  background: color-mix(in srgb, var(--team-color) 16%, #0c1410);
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--team-color) 26%, rgb(8 14 18 / 60%)) 0%,
+      rgb(16 25 20 / 88%) 100%
+    ),
+    url('../assets/press-conference.webp');
+  background-position:
+    center,
+    center 46%;
+  background-size: cover, cover;
   text-align: center;
   user-select: none;
 }
@@ -851,8 +878,8 @@
 .press-conf__logo {
   padding: 3px 4px;
   border-radius: 4px;
-  background: rgb(255 255 255 / 5%);
-  color: rgb(255 255 255 / 42%);
+  background: rgb(6 10 14 / 44%);
+  color: rgb(255 255 255 / 62%);
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 900;
@@ -920,6 +947,12 @@
   border-left: 4px solid var(--team-color);
   border-radius: var(--radius-md);
   background: var(--color-surface-raised);
+}
+
+.press-conf__club-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .press-conf__club {
@@ -1016,6 +1049,22 @@
 /* --------------------------------------------------------------------------
    6. Year-End Trophy Showcase (特別表彰ショーケース)
    -------------------------------------------------------------------------- */
+.card.honor-showcase {
+  border-color: rgb(216 166 72 / 46%);
+  background-image:
+    linear-gradient(
+      108deg,
+      rgb(10 14 11 / 92%) 0%,
+      rgb(10 14 11 / 78%) 58%,
+      rgb(10 14 11 / 56%) 100%
+    ),
+    url('../assets/hall-of-fame-trophy.webp');
+  background-position:
+    center,
+    center 44%;
+  background-size: cover, cover;
+}
+
 .honor-showcase__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -1029,15 +1078,16 @@
   border: 1px solid var(--color-border);
   border-top: 3px solid var(--team-color, var(--color-leader));
   border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+  background: rgb(18 28 22 / 86%);
+  backdrop-filter: blur(4px);
 }
 
 .trophy-plaque--gold {
   border-color: color-mix(in srgb, var(--color-gold) 45%, var(--color-border));
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--color-gold) 10%, var(--color-surface-raised)),
-    var(--color-surface-raised)
+    color-mix(in srgb, var(--color-gold) 14%, rgb(18 28 22 / 90%)),
+    rgb(18 28 22 / 88%)
   );
 }
 

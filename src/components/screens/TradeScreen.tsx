@@ -210,6 +210,7 @@ export function TradeScreen({
   return (
     <div className="stack">
       <PageIntro
+        className="page-intro--front-office"
         title="トレードの申し出"
         lead={
           <>

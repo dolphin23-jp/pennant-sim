@@ -62,6 +62,8 @@ import { AptitudeFieldMap } from './AptitudeFieldMap';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { CareerRetrospective } from './CareerRetrospective';
 import { PlayerEditTab } from './PlayerEditTab';
+import { PlayerRoleSilhouette } from './PlayerRoleSilhouette';
+import { TeamCrest } from './TeamCrest';
 import { handText, nextGameDate } from './playerLines';
 import { AllStarTicket } from './AllStarHistory';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
@@ -691,15 +693,18 @@ export function PlayerDetailModal({
         onTouchEnd={handleTouchEnd}
       >
         <header
-          className="player-modal__header"
+          className="player-modal__header player-modal__header--illustrated"
           style={{
             borderLeft: `5px solid ${teamColor ?? 'var(--color-accent)'}`,
           }}
         >
           <div>
-            <h1 className="player-modal__title" id="player-modal-title">
-              {player.name}
-            </h1>
+            <div className="player-modal__title-row">
+              {clubKey && <TeamCrest teamKey={clubKey} size={34} className="player-modal__crest" />}
+              <h1 className="player-modal__title" id="player-modal-title">
+                {player.name}
+              </h1>
+            </div>
             <div className="player-modal__meta" id="player-modal-description">
               <span
                 className="player-modal__ticket"
@@ -760,6 +765,11 @@ export function PlayerDetailModal({
               閉じる
             </Button>
           </div>
+          <PlayerRoleSilhouette
+            isPitcher={player.isP}
+            pos={player.pos}
+            color={teamColor ?? undefined}
+          />
         </header>
 
         <div className="player-modal__tabs" role="tablist" aria-label="選手詳細の表示項目">

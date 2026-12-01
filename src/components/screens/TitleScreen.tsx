@@ -14,6 +14,7 @@ import {
 import { useConfirm } from '../ConfirmDialog';
 import { Button } from '../ui';
 import { SaveSlotControls } from '../widgets/SaveSlotControls';
+import { TeamCrest } from '../widgets/TeamCrest';
 
 const updatedText = (time: number | null): string =>
   time
@@ -38,7 +39,8 @@ function SlotCard({
   onContinue(): void;
   onStartNew(): void;
 }) {
-  const team = summary?.exists && summary.playerTeam ? TINFO[summary.playerTeam] : null;
+  const teamKey = summary?.exists && summary.playerTeam ? summary.playerTeam : null;
+  const team = teamKey ? TINFO[teamKey] : null;
   return (
     <article
       className={`title-slot${team ? ' title-slot--used' : ''}`}
@@ -51,7 +53,10 @@ function SlotCard({
       </header>
       {summary?.exists ? (
         <>
-          <div className="title-slot__team">{team?.n ?? 'チーム未選択'}</div>
+          <div className="title-slot__club">
+            {teamKey && <TeamCrest teamKey={teamKey} size={34} className="title-slot__crest" />}
+            <div className="title-slot__team">{team?.n ?? 'チーム未選択'}</div>
+          </div>
           <div className="title-slot__meta">
             {summary.year ? `${summary.year}年シーズン` : ''}
             {summary.updatedAt ? ` ・ ${updatedText(summary.updatedAt)} 保存` : ''}

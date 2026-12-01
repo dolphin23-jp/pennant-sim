@@ -19,6 +19,7 @@ import { RecordPaceBand } from '../../widgets/RecordPaceBand';
 import { LeagueTable } from '../../widgets/StandingsTable';
 import { SeasonEndCard } from './SeasonEndCard';
 import { TacticsSummary } from '../../widgets/TacticsCard';
+import { TeamCrest } from '../../widgets/TeamCrest';
 
 const shortDate = (date: string) => {
   const [, month, day] = date.split('-').map(Number);
@@ -48,8 +49,11 @@ function MatchupSide({
       style={{ '--matchup-color': info.c } as CSSProperties}
     >
       <div className="matchup-side__venue">{side === 'home' ? 'ホーム' : 'ビジター'}</div>
-      <div className="matchup-side__team" style={{ color: teamTextColor(info.c) }}>
-        {info.ab}
+      <div className="matchup-side__emblem">
+        <TeamCrest teamKey={teamKey} size={40} className="matchup-side__crest" />
+        <div className="matchup-side__team" style={{ color: teamTextColor(info.c) }}>
+          {info.ab}
+        </div>
       </div>
       <div className="matchup-side__record">
         {record.rank ?? '-'}位 ・ {record.w}勝{record.l}敗{record.d ? `${record.d}分` : ''}

@@ -6,6 +6,7 @@ import type { Player, TeamKey } from '../../../engine';
 import { askText, playerOverall, roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
+import { TeamCrest } from '../../widgets/TeamCrest';
 import { useFocusTrap } from '../../widgets/useFocusTrap';
 
 export interface PressConferenceSigning {
@@ -94,8 +95,11 @@ export function PressConferenceModal({
           </h2>
 
           <div className="press-conf__card">
-            <div className="press-conf__club" style={{ color: teamTextColor(info.c) }}>
-              {info.n}
+            <div className="press-conf__club-row">
+              <TeamCrest teamKey={playerTeam} size={32} />
+              <div className="press-conf__club" style={{ color: teamTextColor(info.c) }}>
+                {info.n}
+              </div>
             </div>
             <div className="press-conf__player-row">
               <strong className="press-conf__name">{player.name}</strong>

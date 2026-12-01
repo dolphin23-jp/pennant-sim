@@ -6,6 +6,7 @@ import type { StandingRecord, TeamKey } from '../../../engine';
 import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
+import { TeamCrest } from '../../widgets/TeamCrest';
 import { useFocusTrap } from '../../widgets/useFocusTrap';
 
 const CELEBRATION_MS = 7500;
@@ -78,6 +79,7 @@ export function PennantClinchModal({
           <span className="pennant-banner__text">{leagueEn}</span>
         </div>
 
+        <TeamCrest teamKey={team} size={52} />
         <p className="series-celebration__eyebrow">
           {year}年 {leagueJa}制覇
         </p>

@@ -8,6 +8,7 @@ import { playerOverall, roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
+import { TeamCrest } from '../../widgets/TeamCrest';
 import { useFocusTrap } from '../../widgets/useFocusTrap';
 
 type CeremonyPhase = 'choose' | 'opening' | 'revealed';
@@ -178,6 +179,7 @@ export function DraftLotteryModal({
                     .join(' ')}
                   style={{ '--club-color': info.c, color: teamTextColor(info.c) } as CSSProperties}
                 >
+                  <TeamCrest teamKey={teamKey} size={18} />
                   {info.ab}
                   {isOwn && <small>自軍</small>}
                 </span>
