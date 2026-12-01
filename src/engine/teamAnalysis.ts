@@ -417,6 +417,32 @@ export function analyzeClubStrength(
   };
 }
 
+const teamCombinedSlotCache = new WeakMap<Team, Record<AnalysisSlotId, number>>();
+const relativeNeedTableCache = new WeakMap<
+  Teams,
+  Record<TeamKey, Record<AnalysisSlotId, number>>
+>();
+
+function clubCombinedSlotScores(club: Team): Record<AnalysisSlotId, number> {
+  const cached = teamCombinedSlotCache.get(club);
+  if (cached) return cached;
+  const scores = {} as Record<AnalysisSlotId, number>;
+  for (const { slot } of ALL_SLOTS) {
+    const base = rawSlotScore(club, slot);
+    let topYoung = 0;
+    for (const { player } of slotCandidates(club, slot)) {
+      if (player.age <= 25) {
+        const ceil = playerCeilingOVR(player);
+        if (ceil > topYoung) topYoung = ceil;
+      }
+    }
+    const futureTerm = (topYoung > 0 ? topYoung : 52) * 0.25;
+    scores[slot] = base * 0.75 + futureTerm;
+  }
+  teamCombinedSlotCache.set(club, scores);
+  return scores;
+}
+
 /**
  * Zero-mean 12-club relative draft need per slot (`+` = weaker/older than the 12-club mean,
  * `-` = stronger/deeper than the 12-club mean). Because every slot — including `先発` and
@@ -427,24 +453,26 @@ export function relativeDraftNeedScores(
   teams: Teams,
   teamKey: TeamKey,
 ): Record<AnalysisSlotId, number> {
-  const allKeys: TeamKey[] = [...CENTRAL, ...PACIFIC];
-  const result = {} as Record<AnalysisSlotId, number>;
-  for (const { slot } of ALL_SLOTS) {
-    const scores = allKeys.map((k) => {
-      const club = teams[k];
-      const base = rawSlotScore(club, slot);
-      const young = slotCandidates(club, slot)
-        .filter(({ player }) => player.age <= 25)
-        .map(({ player }) => playerCeilingOVR(player))
-        .sort((a, b) => b - a)[0];
-      const futureTerm = (young ?? 52) * 0.25;
-      return { key: k, combined: base * 0.75 + futureTerm };
-    });
-    const mean = scores.reduce((sum, item) => sum + item.combined, 0) / scores.length;
-    const mine = scores.find((item) => item.key === teamKey)?.combined ?? mean;
-    result[slot] = Math.round((mean - mine) * 10) / 10;
+  let table = relativeNeedTableCache.get(teams);
+  if (!table) {
+    const allKeys: TeamKey[] = [...CENTRAL, ...PACIFIC];
+    const byClub = Object.fromEntries(
+      allKeys.map((k) => [k, clubCombinedSlotScores(teams[k])]),
+    ) as Record<TeamKey, Record<AnalysisSlotId, number>>;
+    table = Object.fromEntries(
+      allKeys.map((k) => [k, {} as Record<AnalysisSlotId, number>]),
+    ) as Record<TeamKey, Record<AnalysisSlotId, number>>;
+    for (const { slot } of ALL_SLOTS) {
+      let sum = 0;
+      for (const k of allKeys) sum += byClub[k][slot];
+      const mean = sum / allKeys.length;
+      for (const k of allKeys) {
+        table[k][slot] = Math.round((mean - byClub[k][slot]) * 10) / 10;
+      }
+    }
+    relativeNeedTableCache.set(teams, table);
   }
-  return result;
+  return table[teamKey];
 }
 
 export interface ClubComparisonRow {

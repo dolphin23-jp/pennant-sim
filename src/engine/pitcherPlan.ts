@@ -48,10 +48,18 @@ export function resolveStarterRotation(team: Team, rotationOrder: string[] = [])
 /** How many arms the manager lines up to close games (抑え第1・第2). */
 export const CLOSER_SLOT_COUNT = 2;
 
+const closerRatingCache = new WeakMap<Player, number>();
+
 /** A pitcher's value as a closer: his overall graded with the closer's weights, whatever
  * his listed role, so the bullpen's best arm can close rather than whoever is labelled. */
 export function closerRating(pitcher: Player): number {
-  return calcOVR(pitcher.role === 'クローザー' ? pitcher : { ...pitcher, role: 'クローザー' });
+  const cached = closerRatingCache.get(pitcher);
+  if (cached !== undefined) return cached;
+  const rating = calcOVR(
+    pitcher.role === 'クローザー' ? pitcher : { ...pitcher, role: 'クローザー' },
+  );
+  closerRatingCache.set(pitcher, rating);
+  return rating;
 }
 
 const isBullpenArm = (pitcher: Player): boolean => pitcher.role !== '先発';
