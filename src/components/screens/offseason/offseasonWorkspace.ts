@@ -11,15 +11,27 @@ import type { Player, Teams } from '../../../engine';
  */
 export interface OffseasonWorkspace {
   teams: Teams;
-  /** Lists browsed outside the rosters (FA, foreign players), each navigated on its own in
-   * the player detail. */
+  /** Lists browsed outside the rosters (FA, foreign players, draft prospects), each
+   * navigated on its own in the player detail. */
   markets: readonly (readonly Player[])[];
+  /** Players retired or released so far this winter. */
+  retired?: readonly Player[];
+  /** Players in MLB so far this winter. */
+  overseas?: readonly Player[];
+  /** Rookies drafted by the user's club in the in-progress draft. */
+  ownDraftIds?: ReadonlySet<string>;
   updatePlayer(player: Player): void;
 }
+
+export const OffseasonWorkspaceContext = createContext<OffseasonWorkspace | null>(null);
 
 export const PublishOffseasonWorkspaceContext = createContext<
   (workspace: OffseasonWorkspace | null) => void
 >(() => undefined);
+
+export function useOffseasonWorkspace(): OffseasonWorkspace | null {
+  return useContext(OffseasonWorkspaceContext);
+}
 
 /** Hands the workspace to App for as long as the offseason screen is mounted. Pass a
  * memoized object: every new one re-renders App. */

@@ -673,7 +673,7 @@ export function PlayerDetailModal({
 
   return (
     <div
-      className="player-modal-backdrop"
+      className="player-modal-backdrop player-modal-backdrop--top"
       role="presentation"
       onMouseDown={(event) => {
         if (event.currentTarget === event.target) onClose();

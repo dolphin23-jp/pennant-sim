@@ -9,6 +9,7 @@ import {
   teamStrength,
 } from '../engine';
 import type { Player, Team, TeamKey, Teams } from '../engine';
+import { potentialOverall } from './draftBoard';
 import type { TradeOffer } from './offseason';
 
 /** The OVR the offseason screens compare players by (a fielder at his own position). */
@@ -47,6 +48,23 @@ export function retirementCandidates(team: Team): Player[] {
         calcOVR(first, first.pos) - first.age - (calcOVR(second, second.pos) - second.age),
     )
     .slice(0, 10);
+}
+
+/** Domestic players under 35 not on multi-year contracts, weakest current + ceiling value
+ * first, so the user can trim excess roster spots (戦力外通告) over multi-season play. */
+export function releaseCandidates(team: Team): Player[] {
+  const keepScore = (player: Player) =>
+    playerOverall(player) + Math.max(0, potentialOverall(player) - playerOverall(player)) * 0.35;
+  return [...team.pitchers, ...team.fielders]
+    .filter(
+      (player) =>
+        player.age < 35 &&
+        !isForeignPlayer(player) &&
+        !player.rookieSeason &&
+        (player.contractYears ?? 0) <= 1,
+    )
+    .sort((first, second) => keepScore(first) - keepScore(second) || second.age - first.age)
+    .slice(0, 24);
 }
 
 /** The rosters with one player replaced wherever he is; the same object when he is not on

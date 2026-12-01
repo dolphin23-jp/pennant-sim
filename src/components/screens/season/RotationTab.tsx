@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   calcOVR,
@@ -28,6 +28,12 @@ interface EditorState {
   closerAutomatic: boolean;
 }
 
+function starterReadiness(pitcher: Player): number {
+  if (pitcher.activeRoster === false) return 0;
+  if ((pitcher.injuryDays ?? 0) > 0) return 1;
+  return 2;
+}
+
 function orderedIds(players: Player[], preferredIds: string[]): string[] {
   const byId = new Map(players.map((player) => [player.id, player]));
   const output: string[] = [];
@@ -50,7 +56,10 @@ export function rotationSlotCount(team: Team): number {
 function createEditorState(team: Team, plan: PitcherPlan): EditorState {
   const starters = team.pitchers
     .filter((pitcher) => pitcher.role === '先発')
-    .sort((first, second) => calcOVR(second) - calcOVR(first));
+    .sort(
+      (first, second) =>
+        starterReadiness(second) - starterReadiness(first) || calcOVR(second) - calcOVR(first),
+    );
   const startersById = new Map(starters.map((pitcher) => [pitcher.id, pitcher]));
   // Closers/candidates only ever surface 一軍 pitchers as new picks; a 二軍
   // pitcher already holding a rotation slot stays put (badged), matching the
@@ -127,6 +136,17 @@ function RotationEditor({
   const currentPlan = planFromEditor(editor);
   const signature = planSignature(currentPlan);
   const dirty = signature !== savedSignature;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+
+  // Keep a clean editor synchronized when games/seasons advance or roster registration changes.
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    const next = createEditorState(team, plan);
+    setEditor(next);
+    setSavedSignature(planSignature(planFromEditor(next)));
+  }, [team, plan]);
+
   const rotationPitchers = useMemo(
     () => playersFromIds(editor.rotationIds, team.pitchers),
     [editor.rotationIds, team.pitchers],
@@ -208,10 +228,12 @@ function RotationEditor({
       const rotationIds = [...current.rotationIds];
       const displacedId = rotationIds[slotIndex] as string;
       rotationIds[slotIndex] = candidateId;
+      const pitcherById = new Map(team.pitchers.map((pitcher) => [pitcher.id, pitcher]));
       const overallById = new Map(team.pitchers.map((pitcher) => [pitcher.id, calcOVR(pitcher)]));
+      const displacedActive = pitcherById.get(displacedId)?.activeRoster !== false;
       const candidateIds = [
         ...current.candidateIds.filter((id) => id !== candidateId),
-        displacedId,
+        ...(displacedActive ? [displacedId] : []),
       ].sort((first, second) => (overallById.get(second) ?? 0) - (overallById.get(first) ?? 0));
       return { ...current, rotationIds, candidateIds, rotationAutomatic: false };
     });

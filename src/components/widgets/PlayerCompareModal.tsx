@@ -9,12 +9,14 @@ import {
   velocityKmhText,
 } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
+import { useGameState } from '../../state/gameState';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 import {
   AbilityRadarChart,
   type AbilityRadarItem,
   type AbilityRadarSeries,
 } from './AbilityRadarChart';
+import { useFocusTrap } from './useFocusTrap';
 
 const RADAR_COLORS = ['var(--color-accent)', 'var(--color-warning)', 'var(--color-growth)'];
 
@@ -43,6 +45,7 @@ interface CompareMetric {
   label: string;
   value(player: Player): number | null;
   format(value: number): string;
+  highlight?: 'max' | 'min' | 'none';
 }
 
 const integerText = (value: number): string => String(Math.round(value));
@@ -64,7 +67,13 @@ function playerSpecialAdjustment(player: Player): number {
 }
 
 const basicMetrics: CompareMetric[] = [
-  { id: 'age', label: '年齢', value: (player) => player.age, format: integerText },
+  {
+    id: 'age',
+    label: '年齢',
+    value: (player) => player.age,
+    format: integerText,
+    highlight: 'none',
+  },
   { id: 'raw-ovr', label: '能力値OVR', value: playerRawOVR, format: integerText },
   { id: 'effective-ovr', label: '基本総合値', value: playerEffectiveOVR, format: integerText },
   {
@@ -217,6 +226,7 @@ function currentMetrics(accumulated: AccumulatedStats): CompareMetric[] {
         return stats?.type === 'pit' && stats.ip3 > 0 ? (stats.er * 27) / stats.ip3 : null;
       },
       format: decimalText,
+      highlight: 'min',
     },
     {
       id: 'wins',
@@ -263,7 +273,15 @@ function MetricRows({ metrics, players }: { metrics: CompareMetric[]; players: P
       {metrics.map((metric) => {
         const values = players.map(metric.value);
         const available = values.filter((value): value is number => value !== null);
-        const maximum = available.length ? Math.max(...available) : null;
+        const mode = metric.highlight ?? 'max';
+        const hasSpread =
+          available.length >= 2 && Math.min(...available) !== Math.max(...available);
+        const best =
+          mode === 'none' || !hasSpread
+            ? null
+            : mode === 'min'
+              ? Math.min(...available)
+              : Math.max(...available);
         return (
           <tr key={metric.id}>
             <th scope="row" className="compare-table__label">
@@ -272,7 +290,7 @@ function MetricRows({ metrics, players }: { metrics: CompareMetric[]; players: P
             {values.map((value, index) => (
               <td
                 key={players[index]?.id ?? `${metric.id}-${index}`}
-                className={`compare-table__value${value !== null && value === maximum ? ' metric-highlight' : ''}`}
+                className={`compare-table__value${value !== null && best !== null && value === best ? ' metric-highlight' : ''}`}
               >
                 {value === null ? '-' : metric.format(value)}
               </td>
@@ -295,7 +313,9 @@ export function PlayerCompareModal({
   onSelect(player: Player): void;
   onClose(): void;
 }) {
+  const game = useGameState();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const yielding = game.selectedPlayer !== null;
   const metrics = useMemo(() => currentMetrics(accumulated), [accumulated]);
   const hasBatter = players.some((player) => !player.isP);
   const hasPitcher = players.some((player) => player.isP);
@@ -313,16 +333,22 @@ export function PlayerCompareModal({
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (yielding) return;
     window.requestAnimationFrame(() => dialogRef.current?.focus());
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, yielding]);
+
+  useFocusTrap(dialogRef, !yielding);
 
   return (
     <div

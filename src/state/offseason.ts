@@ -331,12 +331,18 @@ export function remainingTradeOffers(
   return offers.filter((offer) => {
     const user = teams[playerTeam];
     const club = teams[offer.fromTeam];
-    const userIds = new Set(rosterOf(user).map((player) => player.id));
-    const clubIds = new Set(rosterOf(club).map((player) => player.id));
-    if (!offer.receive.every((player) => userIds.has(player.id))) return false;
-    if (!offer.give.every((player) => clubIds.has(player.id))) return false;
-    const toUser = offer.give.reduce((total, player) => total + salaryOf(player), 0);
-    const toClub = offer.receive.reduce((total, player) => total + salaryOf(player), 0);
+    const userById = new Map(rosterOf(user).map((player) => [player.id, player]));
+    const clubById = new Map(rosterOf(club).map((player) => [player.id, player]));
+    if (!offer.receive.every((player) => userById.has(player.id))) return false;
+    if (!offer.give.every((player) => clubById.has(player.id))) return false;
+    const toUser = offer.give.reduce(
+      (total, player) => total + salaryOf(clubById.get(player.id) ?? player),
+      0,
+    );
+    const toClub = offer.receive.reduce(
+      (total, player) => total + salaryOf(userById.get(player.id) ?? player),
+      0,
+    );
     return (
       canTakeOn(user, toUser - toClub) &&
       canTakeOn(club, toClub - toUser) &&
@@ -352,6 +358,8 @@ function tradedRosters(
 ): { user: Team; opponent: Team } {
   const user = teams[playerTeam];
   const opponent = teams[offer.fromTeam];
+  const userById = new Map(rosterOf(user).map((player) => [player.id, player]));
+  const opponentById = new Map(rosterOf(opponent).map((player) => [player.id, player]));
   const receiveIds = new Set(offer.receive.map((player) => player.id));
   const giveIds = new Set(offer.give.map((player) => player.id));
 
@@ -361,12 +369,14 @@ function tradedRosters(
   const opponentFielders = opponent.fielders.filter((player) => !giveIds.has(player.id));
 
   for (const player of offer.give) {
-    const moved = { ...player, tk: playerTeam };
+    const current = opponentById.get(player.id) ?? player;
+    const moved = { ...current, tk: playerTeam };
     if (moved.isP) userPitchers.push(moved);
     else userFielders.push(moved);
   }
   for (const player of offer.receive) {
-    const moved = { ...player, tk: offer.fromTeam };
+    const current = userById.get(player.id) ?? player;
+    const moved = { ...current, tk: offer.fromTeam };
     if (moved.isP) opponentPitchers.push(moved);
     else opponentFielders.push(moved);
   }
@@ -424,6 +434,68 @@ export function applyTrade(
     offer.cash,
   );
   return next;
+}
+
+export const MINIMUM_DOMESTIC_PITCHERS = 18;
+export const MINIMUM_DOMESTIC_FIELDERS = 22;
+
+/**
+ * 戦力外通告: the user's club releases non-multi-year domestic players to keep its roster
+ * and payroll manageable across multi-year play, while preserving playable depth.
+ */
+export function releaseDomesticPlayers(
+  teams: Teams,
+  teamKey: TeamKey,
+  playerIds: readonly string[],
+  context?: NarrativeEventContext,
+): { teams: Teams; released: Player[] } {
+  if (!playerIds.length) return { teams, released: [] };
+  const requested = new Set(playerIds);
+  const team = teams[teamKey];
+  let pitchersLeft = team.pitchers.length;
+  let fieldersLeft = team.fielders.length;
+  const released: Player[] = [];
+  const releasedSet = new Set<string>();
+
+  for (const player of [...team.pitchers, ...team.fielders]) {
+    if (!requested.has(player.id) || isForeignPlayer(player)) continue;
+    if ((player.contractYears ?? 0) > 1) continue;
+    if (player.isP) {
+      if (pitchersLeft <= MINIMUM_DOMESTIC_PITCHERS) continue;
+      pitchersLeft -= 1;
+    } else {
+      if (fieldersLeft <= MINIMUM_DOMESTIC_FIELDERS) continue;
+      fieldersLeft -= 1;
+    }
+    released.push(player);
+    releasedSet.add(player.id);
+  }
+  if (!released.length) return { teams, released: [] };
+
+  emitRosterExits(
+    context,
+    released.map((player): RosterExit => ({
+      teamKey,
+      playerId: player.id,
+      name: player.name,
+      age: player.age,
+      isPitcher: player.isP,
+      ovr: calcOVR(player, player.isP ? undefined : player.pos),
+      reason: 'rosterCompetition',
+      player,
+    })),
+  );
+  return {
+    teams: {
+      ...teams,
+      [teamKey]: {
+        ...team,
+        pitchers: team.pitchers.filter((player) => !releasedSet.has(player.id)),
+        fielders: team.fielders.filter((player) => !releasedSet.has(player.id)),
+      },
+    },
+    released,
+  };
 }
 
 /**

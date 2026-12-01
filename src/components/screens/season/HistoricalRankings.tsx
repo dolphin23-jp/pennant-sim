@@ -36,10 +36,10 @@ export function HistoricalRankings() {
         for (const player of [...team.fielders, ...team.pitchers]) players.set(player.id, player);
       }
     }
-    for (const player of game.retiredPlayers)
+    for (const player of [...game.retiredPlayers, ...game.overseasPlayers])
       if (!players.has(player.id)) players.set(player.id, player);
     return players;
-  }, [game.teams, game.retiredPlayers]);
+  }, [game.teams, game.retiredPlayers, game.overseasPlayers]);
   const activePlayerIds = useMemo(() => {
     const ids = new Set<string>();
     if (!game.teams) return ids;
@@ -48,6 +48,10 @@ export function HistoricalRankings() {
     }
     return ids;
   }, [game.teams]);
+  const overseasIds = useMemo(
+    () => new Set(game.overseasPlayers.map((player) => player.id)),
+    [game.overseasPlayers],
+  );
   const entries = useMemo(
     () =>
       buildHistoricalRanking(game.yearlyStats, {
@@ -176,7 +180,13 @@ export function HistoricalRankings() {
                       <td style={{ color: teamTextColor(TINFO[entry.teamKey].c) }}>
                         {entry.teamAbbreviation}
                       </td>
-                      <td>{entry.isActive ? '現役' : '引退'}</td>
+                      <td>
+                        {entry.isActive
+                          ? '現役'
+                          : overseasIds.has(entry.playerId)
+                            ? '海外'
+                            : '引退'}
+                      </td>
                     </tr>
                   );
                 })}

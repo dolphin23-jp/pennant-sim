@@ -152,6 +152,13 @@ export function AutoAdvanceReport({
   const extras = useExtras(years);
   useFocusTrap(dialogRef, !suspended);
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+  useEffect(() => {
     if (suspended) return;
     window.requestAnimationFrame(() => dialogRef.current?.focus());
     const handleKeyDown = (event: KeyboardEvent) => {

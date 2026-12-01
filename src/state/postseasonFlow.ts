@@ -69,11 +69,12 @@ export function clubSeriesId(state: PostseasonState, team: TeamKey): PostseasonS
   return null;
 }
 
-/** What the club meets next: the series, its opponent and, once it is open, the game. */
+/** What the club meets next: the series, its opponent (null until decided) and, once it
+ * is open, the game. */
 export interface NextClubGame {
   seriesId: PostseasonSeriesId;
-  opponent: TeamKey;
-  /** Null while the series waits for the other league's round. */
+  opponent: TeamKey | null;
+  /** Null while the series waits for an earlier round. */
   game: { number: number; date: string; home: TeamKey } | null;
 }
 
@@ -93,14 +94,19 @@ export function nextClubGame(state: PostseasonState, team: TeamKey): NextClubGam
       },
     };
   }
-  // Not open yet: the Final Stage meets the league leader, the Japan Series the other
-  // league's champion (decided or not).
   const central = CENTRAL.includes(team);
   if (seriesId === 'japanSeries') {
     const other = state.series[central ? 'pacificFinal' : 'centralFinal'];
-    return other?.winner ? { seriesId, opponent: other.winner, game: null } : null;
+    return { seriesId, opponent: other?.winner ?? null, game: null };
   }
-  return { seriesId, opponent: (central ? state.central : state.pacific)[0], game: null };
+  // Final Stage not open yet: the league champion awaits its First Stage winner; the First
+  // Stage winner (waiting on the other league) meets the league leader.
+  const leader = (central ? state.central : state.pacific)[0];
+  if (leader === team) {
+    const firstStage = state.series[central ? 'centralFirst' : 'pacificFirst'];
+    return { seriesId, opponent: firstStage?.winner ?? null, game: null };
+  }
+  return { seriesId, opponent: leader, game: null };
 }
 
 const involves = (played: PlayedPostseasonGame, team: TeamKey) =>
@@ -126,6 +132,7 @@ export function applyPostseasonStep(current: RuntimeState, step: PostseasonStep)
       team,
       lineup: current.lineup.length ? current.lineup : null,
       pitcherPlan: plan.rotationOrder.length || plan.closerPriority.length ? plan : null,
+      tactics: current.tactics,
     },
   };
   const played: PlayedPostseasonGame[] = [];

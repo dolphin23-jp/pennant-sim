@@ -6,6 +6,7 @@ import { narrativeEventsFromPostGame } from './narrativeEvents';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { buildPlayLog, type GamePlayLog } from './playLog';
 import { addDays, postseasonSeriesDates } from './season';
+import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
   Player,
@@ -278,6 +279,7 @@ export interface PostseasonManager {
   team: TeamKey;
   lineup: Player[] | null;
   pitcherPlan: PitcherPlanInput | null;
+  tactics?: TeamTactics | null;
 }
 
 export interface PostseasonDayOptions {
@@ -307,6 +309,8 @@ function playSeriesGame(
   const rotation = series.games.length;
   const manager = options.manager;
   const managed = (team: TeamKey) => (manager && manager.team === team ? manager : null);
+  const homeTactics = managed(home)?.tactics ?? null;
+  const awayTactics = managed(away)?.tactics ?? null;
   const result = simulateGame(
     home,
     away,
@@ -321,6 +325,7 @@ function playSeriesGame(
     // No date: postseason pitchers keep the rest rules they have always had.
     undefined,
     'postseason',
+    homeTactics || awayTactics ? { homeTactics, awayTactics } : {},
   );
   const id = `postseason:${series.startDate}:${series.first}:${series.second}:${gameNumber}`;
   const date = postseasonGameDate(series, series.games.length);

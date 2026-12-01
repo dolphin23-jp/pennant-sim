@@ -45,6 +45,7 @@ function resultNotes(box: GameSummary | GameBoxScore): string[] {
 export function GameDetailModal({
   box,
   playLog,
+  yielding = false,
   onSelectPlayer,
   onClose,
   onWatchLive,
@@ -52,6 +53,8 @@ export function GameDetailModal({
   box: GameSummary | GameBoxScore | null;
   /** Play-by-play, kept for the user's most recent games. */
   playLog?: GamePlayLog | null;
+  /** True while PlayerDetailModal is open above this modal. */
+  yielding?: boolean;
   onSelectPlayer?(playerId: string, teamKey: TeamKey): void;
   onClose(): void;
   /** Replays the game in the live viewer, for games whose play-by-play is kept. */
@@ -72,15 +75,16 @@ export function GameDetailModal({
   }, [box]);
 
   useEffect(() => {
-    if (!box) return;
+    if (!box || yielding) return;
+    window.requestAnimationFrame(() => dialogRef.current?.focus());
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [box, onClose]);
+  }, [box, onClose, yielding]);
 
-  useFocusTrap(dialogRef, Boolean(box));
+  useFocusTrap(dialogRef, Boolean(box) && !yielding);
 
   if (!box) return null;
 

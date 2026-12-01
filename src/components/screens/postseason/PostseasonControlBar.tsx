@@ -66,12 +66,15 @@ function upcomingText(
 ): { label: string; text: string } {
   const next = team ? nextClubGame(state, team) : null;
   if (next) {
-    const opponent = TINFO[next.opponent].ab;
-    if (!next.game)
+    if (!next.game) {
       return {
         label: '次の試合',
-        text: `${SERIES_LABEL[next.seriesId]} vs ${opponent}（日程待ち）`,
+        text: next.opponent
+          ? `${SERIES_LABEL[next.seriesId]} vs ${TINFO[next.opponent].ab}（日程待ち）`
+          : `${SERIES_LABEL[next.seriesId]}（対戦相手待ち）`,
       };
+    }
+    const opponent = next.opponent ? TINFO[next.opponent].ab : '';
     const venue = next.game.home === team ? 'vs' : '@';
     return {
       label: '次の試合',
@@ -125,14 +128,14 @@ export function PostseasonControlBar({
     pressed.current = null;
     const described = describe(fresh, team);
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
-      // No flash and no sound yet: the replay tells the result.
+      // Live viewer already opened in the same render; hold the flash until it closes.
       pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
-      openLive(described.gameId);
+      if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
     setFlash({ key: Date.now(), ...described });
     sound.play(described.tone === 'win' ? 'win' : described.tone === 'loss' ? 'lose' : 'chime');
-  }, [state, team, game.advanceProgress, openLive, playLogs]);
+  }, [state, team, game.advanceProgress, openLive, playLogs, liveGameId]);
 
   // The watched game's result lights up once its replay closes.
   useEffect(() => {
@@ -148,11 +151,22 @@ export function PostseasonControlBar({
     pendingFlash.current = null;
     pressed.current = press;
     if (press !== 'other') setAutoLiveWatch(press === 'watch');
-    run(() => game.playPostseason(mode));
+    run(() =>
+      game.playPostseason(
+        mode,
+        press === 'watch'
+          ? (playedId) => {
+              if (playedId) openLive(playedId);
+            }
+          : undefined,
+      ),
+    );
   };
 
   const teamColor = team ? TINFO[team].c : 'var(--color-accent)';
   const alive = team ? clubSeriesId(state, team) !== null : false;
+  const nextOwn = team ? nextClubGame(state, team) : null;
+  const waitingForEarlierRound = Boolean(nextOwn && !nextOwn.game);
   const upcoming = upcomingText(state, team);
 
   return (
@@ -245,14 +259,25 @@ export function PostseasonControlBar({
                   >
                     結果だけ
                   </Button>
-                  <Button
-                    onClick={() => step('series', 'other')}
-                    disabled={busy}
-                    color="var(--color-surface-muted)"
-                    ariaLabel="自球団のシリーズを最後まで実行"
-                  >
-                    シリーズ終了まで
-                  </Button>
+                  {waitingForEarlierRound ? (
+                    <Button
+                      onClick={() => step('day', 'other')}
+                      disabled={busy}
+                      color="var(--color-surface-muted)"
+                      ariaLabel="他球団のシリーズを1日進める"
+                    >
+                      次の日程へ
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={() => step('series', 'other')}
+                      disabled={busy}
+                      color="var(--color-surface-muted)"
+                      ariaLabel="自球団のシリーズを最後まで実行"
+                    >
+                      シリーズ終了まで
+                    </Button>
+                  )}
                 </>
               ) : (
                 <Button

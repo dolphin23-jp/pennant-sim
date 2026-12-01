@@ -164,7 +164,7 @@ export function GameControlBar() {
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
       // No flash and no sound yet: the replay tells the result.
       pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
-      openLive(described.gameId);
+      if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
     setFlash({ key: Date.now(), ...described });
@@ -177,6 +177,7 @@ export function GameControlBar() {
     team,
     openLive,
     playLogs,
+    liveGameId,
   ]);
 
   // The watched game's result lights up once its replay closes.
@@ -194,7 +195,15 @@ export function GameControlBar() {
     pendingFlash.current = null;
     pressedNext.current = mode;
     setAutoLiveWatch(mode === 'watch');
-    run(game.simulateNextGame);
+    run(() =>
+      game.simulateNextGame(
+        mode === 'watch'
+          ? (playedId) => {
+              if (playedId) openLive(playedId);
+            }
+          : undefined,
+      ),
+    );
   };
   // The live viewer's end panel (次の試合へ) plays the next game through this same flow.
   useProvideLiveNextGame(playNext);
