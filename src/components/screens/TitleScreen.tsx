@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { useGameState } from '../../state/gameState';
+import { prepareForReload, useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import {
   SAVE_SLOTS,
@@ -115,6 +115,7 @@ export function TitleScreen() {
   }, []);
 
   const handleContinue = async (slot: SaveSlot) => {
+    prepareForReload();
     await setActiveSaveSlot(slot);
     window.location.reload();
   };
@@ -132,8 +133,7 @@ export function TitleScreen() {
       }))
     )
       return;
-    await setActiveSaveSlot(slot);
-    game.startNewGame();
+    game.startNewGame(slot);
   };
 
   // Back to the screen the title was opened from (the postseason or offseason in progress

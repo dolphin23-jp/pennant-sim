@@ -213,7 +213,7 @@ function selectVotedHonors(
     const rookie = best(
       candidates.filter(
         (candidate) =>
-          (candidate.player.serviceYears ?? 0) === 0 &&
+          ((candidate.player.serviceYears ?? 0) === 0 || candidate.player.rookieSeason === true) &&
           !isForeignPlayer(candidate.player) &&
           (candidate.stats.type === 'bat'
             ? candidate.stats.pa >= 150

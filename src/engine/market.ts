@@ -289,6 +289,7 @@ function protectedIds(team: Team, signedId: string): Set<string> {
   return new Set([
     signedId,
     ...[...team.pitchers, ...team.fielders]
+      .filter((player) => player.id !== signedId && !isForeignPlayer(player))
       .sort((first, second) => value(second) - value(first))
       .slice(0, FREE_AGENCY_BALANCE.protectedPlayers)
       .map((player) => player.id),

@@ -798,6 +798,7 @@ export function repairLineup(
   const roster = new Map(team.fielders.map((player) => [player.id, player]));
   const available = (player: Player) =>
     (player.injuryDays ?? 0) <= 0 && player.activeRoster !== false;
+  let foreignKept = 0;
   const kept = saved.slice(0, 9).map((entry) => {
     const current = roster.get(entry.id);
     const slot: {
@@ -810,7 +811,11 @@ export function repairLineup(
         ? { entry, current: null, reason: 'injury' }
         : current.activeRoster === false
           ? { entry, current: null, reason: 'farm' }
-          : { entry, current, reason: null };
+          : isForeignPlayer(current) &&
+              foreignKept >= FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit
+            ? { entry, current: null, reason: 'farm' }
+            : { entry, current, reason: null };
+    if (slot.current && isForeignPlayer(slot.current)) foreignKept += 1;
     return slot;
   });
   const used = new Set(kept.flatMap((slot) => (slot.current ? [slot.current.id] : [])));

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { calcOVR, effectiveOVR, recommendedLineup } from '../../../engine';
+import { FOREIGN_PLAYER_BALANCE } from '../../../data';
+import { calcOVR, effectiveOVR, isForeignPlayer, recommendedLineup } from '../../../engine';
 import type { AccumulatedStats, FieldPosition, Player, Team } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import { Button, Card, SectionTitle } from '../../ui';
@@ -62,10 +63,14 @@ function createEditorState(lineup: Player[], fielders: Player[]): EditorState {
     })
     .filter((player): player is Player => player !== null);
   const used = new Set<string>();
+  let foreignUsed = 0;
   // Auto-fill only pulls from the 一軍 roster; a saved slot referencing a
   // player since sent to 二軍 stays visible above (flagged, not dropped) so
   // the mismatch is legible instead of silently rewritten.
   const activeFielders = fielders.filter((player) => player.activeRoster !== false);
+  const canAutoPick = (player: Player) =>
+    !used.has(player.id) &&
+    (!isForeignPlayer(player) || foreignUsed < FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit);
 
   for (const position of FIELD_SLOT_ORDER) {
     const savedAtPosition = savedPlayers.find(
@@ -74,20 +79,33 @@ function createEditorState(lineup: Player[], fielders: Player[]): EditorState {
     const naturalAtPosition = savedPlayers.find(
       (player) => !used.has(player.id) && player.pos === position,
     );
-    const bestAvailable = activeFielders
-      .filter((player) => !used.has(player.id))
-      .sort((first, second) => effectiveOVR(second, position) - effectiveOVR(first, position))[0];
+    const bestAvailable =
+      activeFielders
+        .filter(canAutoPick)
+        .sort(
+          (first, second) => effectiveOVR(second, position) - effectiveOVR(first, position),
+        )[0] ??
+      activeFielders
+        .filter((player) => !used.has(player.id))
+        .sort((first, second) => effectiveOVR(second, position) - effectiveOVR(first, position))[0];
     const selected = savedAtPosition ?? naturalAtPosition ?? bestAvailable ?? null;
     assignments[position] = selected;
-    if (selected) used.add(selected.id);
+    if (selected) {
+      used.add(selected.id);
+      if (isForeignPlayer(selected)) foreignUsed += 1;
+    }
   }
 
   const savedExtra =
     savedPlayers.find((player) => player._isDH && !used.has(player.id)) ??
     savedPlayers.find((player) => !used.has(player.id));
-  const bestExtra = activeFielders
-    .filter((player) => !used.has(player.id))
-    .sort((first, second) => calcOVR(second) - calcOVR(first))[0];
+  const bestExtra =
+    activeFielders
+      .filter(canAutoPick)
+      .sort((first, second) => calcOVR(second) - calcOVR(first))[0] ??
+    activeFielders
+      .filter((player) => !used.has(player.id))
+      .sort((first, second) => calcOVR(second) - calcOVR(first))[0];
   assignments.extra = savedExtra ?? bestExtra ?? null;
 
   return {
@@ -104,6 +122,19 @@ function editorSignature(editor: EditorState): string {
     slots: LINEUP_SLOT_ORDER.map((slot) => [slot, editor.assignments[slot]?.id ?? null]),
     order: editor.orderIds,
   });
+}
+
+function resolveLiveAssignments(
+  assignments: LineupAssignments,
+  fielders: readonly Player[],
+): LineupAssignments {
+  const byId = new Map(fielders.map((player) => [player.id, player]));
+  return Object.fromEntries(
+    LINEUP_SLOT_ORDER.map((slot) => {
+      const assigned = assignments[slot];
+      return [slot, assigned ? (byId.get(assigned.id) ?? assigned) : null];
+    }),
+  ) as LineupAssignments;
 }
 
 function selectedPlayers(editor: EditorState): Player[] {
@@ -165,20 +196,43 @@ function LineupEditor({
   const [armedBenchId, setArmedBenchId] = useState<string | null>(null);
   const [status, setStatus] = useState('');
 
-  const signature = editorSignature(editor);
+  const liveEditor = useMemo<EditorState>(
+    () => ({
+      assignments: resolveLiveAssignments(editor.assignments, team.fielders),
+      orderIds: editor.orderIds,
+    }),
+    [editor.assignments, editor.orderIds, team.fielders],
+  );
+  const signature = editorSignature(liveEditor);
   const dirty = signature !== savedSignature;
-  const battingOrder = useMemo(() => selectedPlayers(editor), [editor]);
-  const complete =
-    LINEUP_SLOT_ORDER.every((slot) => Boolean(editor.assignments[slot])) &&
-    new Set(LINEUP_SLOT_ORDER.map((slot) => editor.assignments[slot]?.id)).size === 9 &&
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+
+  // Keep a clean editor synchronized when games advance, players get edited/demoted,
+  // or multi-year simulation replaces the club's lineup while this tab is mounted.
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    const next = createEditorState(lineup, team.fielders);
+    const nextSig = editorSignature(next);
+    setEditor(next);
+    setSavedSignature(nextSig);
+  }, [lineup, team.fielders]);
+
+  const battingOrder = useMemo(() => selectedPlayers(liveEditor), [liveEditor]);
+  const foreignCount = useMemo(() => battingOrder.filter(isForeignPlayer).length, [battingOrder]);
+  const tooManyForeign = foreignCount > FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit;
+  const slotsFilled =
+    LINEUP_SLOT_ORDER.every((slot) => Boolean(liveEditor.assignments[slot])) &&
+    new Set(LINEUP_SLOT_ORDER.map((slot) => liveEditor.assignments[slot]?.id)).size === 9 &&
     battingOrder.length === 9;
+  const complete = slotsFilled && !tooManyForeign;
   const activeFielders = useMemo(
     () => team.fielders.filter((player) => player.activeRoster !== false),
     [team.fielders],
   );
   const benchPlayers = useMemo(() => {
     const startingIds = new Set(
-      LINEUP_SLOT_ORDER.map((slot) => editor.assignments[slot]?.id).filter((id): id is string =>
+      LINEUP_SLOT_ORDER.map((slot) => liveEditor.assignments[slot]?.id).filter((id): id is string =>
         Boolean(id),
       ),
     );
@@ -188,7 +242,7 @@ function LineupEditor({
     return activeFielders
       .filter((player) => !startingIds.has(player.id))
       .sort((first, second) => calcOVR(second) - calcOVR(first));
-  }, [activeFielders, editor.assignments]);
+  }, [activeFielders, liveEditor.assignments]);
   const armedPlayer = armedBenchId
     ? (benchPlayers.find((player) => player.id === armedBenchId) ?? null)
     : null;
@@ -293,7 +347,7 @@ function LineupEditor({
 
   const saveLineup = () => {
     if (!complete) return;
-    onCommit(lineupFromEditor(editor));
+    onCommit(lineupFromEditor(liveEditor));
     setSavedSignature(signature);
     setStatus('✓ オーダーを保存しました。');
   };
@@ -360,15 +414,17 @@ function LineupEditor({
         >
           {armedPlayer
             ? `${armedPlayer.name}の配置先を、控えのカードか守備位置図から選んでください。`
-            : !complete
+            : !slotsFilled
               ? '9つの枠すべてに異なる選手を配置してください。'
-              : status || (dirty ? '未保存の変更があります。' : '保存済みです。')}
+              : tooManyForeign
+                ? `打線に同時に入れる外国人野手は${FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit}人までです（現在${foreignCount}人）。`
+                : status || (dirty ? '未保存の変更があります。' : '保存済みです。')}
         </div>
       </Card>
 
       <div className="lineup-columns">
         <FieldDiagram
-          assignments={editor.assignments}
+          assignments={liveEditor.assignments}
           selectedSlot={selectedSlot}
           armedPlayerName={armedPlayer?.name ?? null}
           onSelectSlot={handleSelectSlot}
@@ -376,7 +432,7 @@ function LineupEditor({
         />
         <BattingOrderList
           players={battingOrder}
-          assignments={editor.assignments}
+          assignments={liveEditor.assignments}
           accumulated={accumulated}
           onMove={moveBatter}
           onReorder={reorderBatters}
@@ -388,7 +444,7 @@ function LineupEditor({
         players={benchPlayers}
         accumulated={accumulated}
         armedPlayerId={armedBenchId}
-        assignments={editor.assignments}
+        assignments={liveEditor.assignments}
         onToggleArm={toggleArmBench}
         onPlace={(slot) => {
           if (!armedPlayer) return;
@@ -405,7 +461,7 @@ function LineupEditor({
         <PositionPickerSheet
           slot={selectedSlot}
           players={activeFielders}
-          assignments={editor.assignments}
+          assignments={liveEditor.assignments}
           onSelect={(player) => assignPlayer(selectedSlot, player)}
           onClose={closePicker}
         />

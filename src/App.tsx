@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { OffseasonScreen } from './components/screens/OffseasonScreen';
 import {
+  OffseasonWorkspaceContext,
   PublishOffseasonWorkspaceContext,
   type OffseasonWorkspace,
 } from './components/screens/offseason/offseasonWorkspace';
@@ -105,10 +106,25 @@ function GameRouter() {
   const modalRoster = selectedTeam
     ? [...selectedTeam.fielders, ...selectedTeam.pitchers]
     : [...(selectedMarket ?? [])];
-  const isPlayerTeam = selectedTeam?.key === game.playerTeam;
+  // Always display the freshest Player object from the active roster/market/archive so no
+  // caller (e.g. a cached lineup snapshot) can show or overwrite stale contract/edit state.
+  const resolvedPlayer = selectedId
+    ? (modalRoster.find((candidate) => candidate.id === selectedId) ??
+      [
+        ...(workspace?.retired ?? []),
+        ...(workspace?.overseas ?? []),
+        ...game.retiredPlayers,
+        ...game.overseasPlayers,
+      ].find((candidate) => candidate.id === selectedId) ??
+      game.selectedPlayer)
+    : null;
+  const isPlayerTeam = Boolean(
+    selectedTeam?.key === game.playerTeam ||
+    (workspace?.ownDraftIds?.has(selectedId ?? '') ?? false),
+  );
   // The club's own season totals leave out whoever joined it this winter; the league's
   // cover everyone.
-  const ownTotals = isPlayerTeam && !workspace;
+  const ownTotals = selectedTeam?.key === game.playerTeam && !workspace;
   // A postseason game being played is in the bracket until the championship files it.
   const selectedGameBox = game.selectedGameId
     ? (recordedBoxScore(game, game.selectedGameId) ??
@@ -120,9 +136,13 @@ function GameRouter() {
       Object.values(rosters ?? {})
         .flatMap((team) => [...team.fielders, ...team.pitchers])
         .find((candidate) => candidate.id === playerId) ??
-      [...game.retiredPlayers, ...game.overseasPlayers, ...(workspace?.markets.flat() ?? [])].find(
-        (candidate) => candidate.id === playerId,
-      ) ??
+      [
+        ...(workspace?.retired ?? []),
+        ...(workspace?.overseas ?? []),
+        ...game.retiredPlayers,
+        ...game.overseasPlayers,
+        ...(workspace?.markets.flat() ?? []),
+      ].find((candidate) => candidate.id === playerId) ??
       null;
     if (player) game.selectPlayer(player);
   };
@@ -146,13 +166,30 @@ function GameRouter() {
             />
           )}
           <PublishOffseasonWorkspaceContext.Provider value={setOffseasonWorkspace}>
-            {/* The screens keep a watched game's result to themselves until the viewer closes. */}
-            <LiveGameIdContext.Provider value={liveLog?.gameId ?? null}>
-              {screen}
-            </LiveGameIdContext.Provider>
+            <OffseasonWorkspaceContext.Provider value={workspace}>
+              {/* The screens keep a watched game's result to themselves until the viewer closes. */}
+              <LiveGameIdContext.Provider value={liveLog?.gameId ?? null}>
+                {screen}
+              </LiveGameIdContext.Provider>
+            </OffseasonWorkspaceContext.Provider>
           </PublishOffseasonWorkspaceContext.Provider>
+          <GameDetailModal
+            box={selectedGameBox}
+            playLog={game.selectedGameId ? game.recentPlayLogs[game.selectedGameId] : null}
+            yielding={resolvedPlayer !== null}
+            onSelectPlayer={selectBoxScorePlayer}
+            onClose={() => game.selectGame(null)}
+            onWatchLive={
+              game.selectedGameId && game.recentPlayLogs[game.selectedGameId]
+                ? () => {
+                    setLiveGameId(game.selectedGameId);
+                    game.selectGame(null);
+                  }
+                : undefined
+            }
+          />
           <PlayerDetailModal
-            player={game.selectedPlayer}
+            player={resolvedPlayer}
             accumulated={ownTotals ? game.accumulated : game.leagueAccumulated}
             careerAccumulated={ownTotals ? game.careerAccumulated : game.leagueCareerAccumulated}
             yearlyStats={game.yearlyStats}
@@ -172,24 +209,8 @@ function GameRouter() {
                 : game.updatePlayer
             }
             isOwnTeam={isPlayerTeam}
-            isFavorite={Boolean(
-              game.selectedPlayer && game.favorites.includes(game.selectedPlayer.id),
-            )}
+            isFavorite={Boolean(resolvedPlayer && game.favorites.includes(resolvedPlayer.id))}
             onToggleFavorite={game.toggleFavorite}
-          />
-          <GameDetailModal
-            box={selectedGameBox}
-            playLog={game.selectedGameId ? game.recentPlayLogs[game.selectedGameId] : null}
-            onSelectPlayer={selectBoxScorePlayer}
-            onClose={() => game.selectGame(null)}
-            onWatchLive={
-              game.selectedGameId && game.recentPlayLogs[game.selectedGameId]
-                ? () => {
-                    setLiveGameId(game.selectedGameId);
-                    game.selectGame(null);
-                  }
-                : undefined
-            }
           />
           {liveLog && (
             <LiveGameViewer
@@ -204,7 +225,7 @@ function GameRouter() {
             <AutoAdvanceReport
               years={game.advanceReport}
               onClose={game.dismissAdvanceReport}
-              suspended={Boolean(frontPage)}
+              suspended={Boolean(frontPage) || settingsOpen}
             />
           )}
           {frontPage && <NewspaperFrontModal article={frontPage} onClose={closeFrontPage} />}

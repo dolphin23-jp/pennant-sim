@@ -890,8 +890,12 @@ function migrateDraftSnapshot(value: unknown): DraftProgressSnapshot | null {
     isRecord(value.lottery) && typeof value.lottery.headline === 'string'
       ? (value.lottery as unknown as DraftProgressSnapshot['lottery'])
       : null;
+  const order = Array.isArray(value.order) ? value.order.filter(isValidTeamKey) : [];
+  const validOrder =
+    order.length === teamKeys.length && new Set(order).size === teamKeys.length ? order : undefined;
   return {
     round: value.round,
+    ...(validOrder ? { order: validOrder } : {}),
     initialProspects,
     prospects: migratePlayerArray(value.prospects),
     picks: migrateDraftPicks(value.picks),

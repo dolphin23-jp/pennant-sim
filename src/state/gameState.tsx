@@ -24,19 +24,26 @@ import {
   initSettledWorld,
   registerExistingNames,
 } from '../engine';
-import type { Player, TeamKey, Teams } from '../engine';
+import type { Player, Team, TeamKey, Teams } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
 import { mergeNotices } from './notices';
 import type { OffseasonProgress } from './offseasonProgress';
-import { applyPostseasonStep, openPostseason, type PostseasonStep } from './postseasonFlow';
+import {
+  applyPostseasonStep,
+  clubPostseasonGames,
+  openPostseason,
+  type PostseasonStep,
+} from './postseasonFlow';
 import {
   createEmptyRotations,
   loadGame,
   saveGame,
+  setActiveSaveSlot,
   type GameSaveData,
   type Notice,
   type PitcherPlan,
+  type SaveSlot,
 } from './storage';
 import {
   AUTO_ADVANCE_PHASES,
@@ -59,13 +66,37 @@ import {
 
 export type { AdvanceProgress, GameScreen } from './runtime';
 
+let reloadDisarmed = false;
+/** Disarms the unsaved-change beforeunload prompt right before an intentional slot reload. */
+export function prepareForReload(): void {
+  reloadDisarmed = true;
+}
+
+function syncLineupWithTeam(team: Team | undefined, lineup: Player[]): Player[] {
+  if (!team || !lineup.length) return lineup;
+  const byId = new Map([...team.fielders, ...team.pitchers].map((player) => [player.id, player]));
+  let changed = false;
+  const synced = lineup.map((entry) => {
+    const latest = byId.get(entry.id);
+    if (!latest) return entry;
+    const next: Player = {
+      ...latest,
+      _assignedPos: entry._isDH ? undefined : entry._assignedPos,
+      _isDH: entry._isDH,
+    };
+    changed = true;
+    return next;
+  });
+  return changed ? synced : lineup;
+}
+
 interface GameContextValue extends RuntimeState {
   recordNarrativeArticle(world: string, snapshot: ArticleSnapshot): void;
   isSeasonOver: boolean;
   debugMode: boolean;
-  startNewGame(): void;
+  startNewGame(targetSlot?: SaveSlot): void;
   chooseTeam(teamKey: TeamKey): void;
-  simulateNextGame(): void;
+  simulateNextGame(onPlayedGameId?: (gameId: string | null) => void): void;
   skip(mode: 'next' | 'week' | 'month' | 'season'): void;
   /** Hand whole years to the CPU (season, postseason, offseason), painting between parts. */
   advanceYears(years: number): Promise<void>;
@@ -78,12 +109,12 @@ interface GameContextValue extends RuntimeState {
   /** Go to the postseason screen; its bracket is saved from then on. */
   openPostseason(): void;
   /** Play on in the postseason (see PostseasonStep); every game is saved as it is played. */
-  playPostseason(step: PostseasonStep): void;
+  playPostseason(step: PostseasonStep, onPlayedGameId?: (gameId: string | null) => void): void;
   /** Keep the offseason's progress in the save (called after every step). */
   saveOffseasonProgress(progress: OffseasonProgress): void;
   /** Why leaving for the title could lose progress right now, or null when nothing would. */
   progressAtRisk: string | null;
-  /** From the title, back to the screen it was opened from (or where a reload resumes). */
+  /** From the title, back to the screen it was opened from (or where a reload would resume). */
   resumeFromTitle(): void;
   saveCurrent(): Promise<boolean>;
   setScreen(screen: GameScreen): void;
@@ -101,8 +132,8 @@ interface GameContextValue extends RuntimeState {
   /** Swap in new rosters. `autosave` persists a deliberate change made on a season screen
    * (一軍・二軍, 練習方針); interim rosters (a postseason being played) leave it off. */
   replaceTeams(teams: Teams, options?: { autosave?: boolean }): void;
-  /** Debug-only: overwrite one player wherever they sit in `teams`, keeping the currently
-   * selected player in sync so an open detail modal reflects the edit immediately. */
+  /** Overwrite one player wherever they sit in `teams`, keeping `lineup` and `selectedPlayer`
+   * in sync so open cards and detail modals reflect the edit immediately. */
   updatePlayer(player: Player): void;
   toggleDebugMode(): void;
   completeOffseason(
@@ -117,7 +148,8 @@ interface GameContextValue extends RuntimeState {
 const DEBUG_MODE_KEY = 'pennant-sim:debugMode';
 const GameContext = createContext<GameContextValue | null>(null);
 function snapshotFromState(state: RuntimeState): GameSaveData | null {
-  if (!state.teams) return null;
+  // Never persist an unfinished team-select state (`playerTeam === null`) over a save slot.
+  if (!state.teams || !state.playerTeam) return null;
   return {
     worldId: state.worldId,
     narrativeArticles: state.narrativeArticles,
@@ -166,10 +198,11 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
  * autosave leaves the explicit save button as the fallback; it must never surface as an
  * error to the player. Resolves whether the save reached storage.
  */
-async function autosave(next: RuntimeState): Promise<boolean> {
+async function autosave(next: RuntimeState, pendingSlot?: SaveSlot | null): Promise<boolean> {
   const snapshot = snapshotFromState(next);
   if (!snapshot) return true;
   try {
+    if (pendingSlot) await setActiveSaveSlot(pendingSlot);
     return await saveGame(snapshot);
   } catch (error: unknown) {
     console.error('Autosave failed', error);
@@ -237,6 +270,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     commitWaiter.current = null;
   }, [state]);
 
+  // Target slot chosen on the title screen for a new game, activated only once a team is picked.
+  const pendingSlotRef = useRef<SaveSlot | null>(null);
+
   // The last sequence number known to be in storage. Until a change reaches it, leaving
   // for the title (and loading a slot there) or closing the tab could lose it.
   const lastAutosaveSeq = useRef(0);
@@ -245,14 +281,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (state.autosaveSeq === lastAutosaveSeq.current) return;
     const seq = state.autosaveSeq;
     lastAutosaveSeq.current = seq;
-    void autosave(state).then((saved) => {
+    const targetSlot = pendingSlotRef.current;
+    if (targetSlot && state.playerTeam) pendingSlotRef.current = null;
+    void autosave(state, targetSlot && state.playerTeam ? targetSlot : null).then((saved) => {
       if (saved) setSavedSeq((current) => Math.max(current, seq));
     });
   }, [state]);
-  const unsaved = state.teams !== null && state.autosaveSeq > savedSeq;
+  const unsaved = state.teams !== null && state.playerTeam !== null && state.autosaveSeq > savedSeq;
   useEffect(() => {
     if (!unsaved) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (reloadDisarmed) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -323,18 +362,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const startNewGame = useCallback(() => {
+  const startNewGame = useCallback((targetSlot?: SaveSlot) => {
+    pendingSlotRef.current = targetSlot ?? null;
     // Rosters after twenty silent offseasons, so the first decades play at the same talent
     // level as the rest of the world's history (see initSettledTeams).
     const world = initSettledWorld();
-    setState({
+    setState((current) => ({
       ...initialState,
       worldId: crypto.randomUUID(),
       loading: false,
       screen: 'teamSelect',
       teams: world.teams,
       overseasPlayers: world.overseas,
-    });
+      // Keep the current sequence until a team is actually chosen, so backing out to the
+      // title screen never writes a half-initialized save.
+      autosaveSeq: current.autosaveSeq,
+    }));
   }, []);
 
   const chooseTeam = useCallback((teamKey: TeamKey) => {
@@ -359,6 +402,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // Opening day starts unplayed: the first advance plays it whole, like any other day.
       return {
         ...initialState,
+        worldId: current.worldId || crypto.randomUUID(),
         loading: false,
         screen: 'season',
         teams: openingTeams,
@@ -388,6 +432,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             teamKey,
           },
         ],
+        autosaveSeq: nextAutosaveSeq(),
       };
     });
   }, []);
@@ -395,8 +440,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // The next game goes through the same path as a skip: it plays whatever of the league
   // comes before the user's game, the game itself, and the rest of that day, so a single
   // game and a week always leave the league on the same day boundary.
-  const simulateNextGame = useCallback(() => {
-    setState((current) => applySkip(current, 'next'));
+  const simulateNextGame = useCallback((onPlayedGameId?: (gameId: string | null) => void) => {
+    const before = latest.current;
+    const next = applySkip(before, 'next');
+    latest.current = next;
+    setState(next);
+    if (onPlayedGameId && next.playerTeam) {
+      const team = next.playerTeam;
+      const beforePlayed = new Set(
+        before.season.schedule.filter((game) => game.played).map((game) => game.id),
+      );
+      const played = next.season.schedule.find(
+        (game) =>
+          game.played &&
+          !beforePlayed.has(game.id) &&
+          (game.homeKey === team || game.awayKey === team),
+      );
+      onPlayedGameId(played && next.recentPlayLogs[played.id] ? played.id : null);
+    }
   }, []);
 
   const skip = useCallback((mode: 'next' | 'week' | 'month' | 'season') => {
@@ -430,11 +491,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       return {
         ...current,
         teams,
+        lineup: current.playerTeam
+          ? syncLineupWithTeam(teams[current.playerTeam], current.lineup)
+          : current.lineup,
         retiredPlayers,
         overseasPlayers,
         selectedPlayer:
           current.selectedPlayer?.id === updated.id ? updated : current.selectedPlayer,
-        // A debug edit is a change like any other, so it reaches the save on its own.
+        // Any player update (extension, conversion, training policy, debug edit) autosaves.
         autosaveSeq: nextAutosaveSeq(),
       };
     });
@@ -459,9 +523,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setState((current) => openPostseason(current));
   }, []);
 
-  const playPostseason = useCallback((step: PostseasonStep) => {
-    setState((current) => applyPostseasonStep(current, step));
-  }, []);
+  const playPostseason = useCallback(
+    (step: PostseasonStep, onPlayedGameId?: (gameId: string | null) => void) => {
+      const before = latest.current;
+      const next = applyPostseasonStep(before, step);
+      latest.current = next;
+      setState(next);
+      if (onPlayedGameId && next.playerTeam && next.postseason) {
+        const team = next.playerTeam;
+        const beforeIds = new Set(
+          before.postseason ? clubPostseasonGames(before.postseason, team).map((g) => g.id) : [],
+        );
+        const fresh = clubPostseasonGames(next.postseason, team).filter(
+          (g) => !beforeIds.has(g.id),
+        );
+        const single = fresh.length === 1 ? fresh[0] : undefined;
+        onPlayedGameId(single && next.recentPlayLogs[single.id] ? single.id : null);
+      }
+    },
+    [],
+  );
 
   const saveOffseasonProgress = useCallback((progress: OffseasonProgress) => {
     setState((current) =>
@@ -619,12 +700,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
       progressAtRisk,
       resumeFromTitle,
       saveCurrent,
-      setScreen: (screen) =>
+      setScreen: (screen) => {
+        if (screen === 'welcome') pendingSlotRef.current = null;
         setState((current) => {
-          if (screen === 'welcome' && current.screen !== 'welcome')
+          if (
+            screen === 'welcome' &&
+            current.screen !== 'welcome' &&
+            current.screen !== 'teamSelect'
+          )
             titleReturn.current = current.screen;
           return { ...current, screen };
-        }),
+        });
+      },
       setViewTeam: (viewTeam) => setState((current) => ({ ...current, viewTeam })),
       // A saved lineup or staff plan reaches the save at once, not only after the next game.
       setLineup: (lineup) =>
@@ -650,11 +737,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
         })),
       clearNotices: () => setState((current) => ({ ...current, notices: [] })),
       replaceTeams: (teams, options) =>
-        setState((current) => ({
-          ...current,
-          teams,
-          ...(options?.autosave ? { autosaveSeq: nextAutosaveSeq() } : {}),
-        })),
+        setState((current) => {
+          const selectedId = current.selectedPlayer?.id;
+          const refreshedSelected = selectedId
+            ? Object.values(teams)
+                .flatMap((team) => [...team.fielders, ...team.pitchers])
+                .find((player) => player.id === selectedId)
+            : undefined;
+          return {
+            ...current,
+            teams,
+            lineup: current.playerTeam
+              ? syncLineupWithTeam(teams[current.playerTeam], current.lineup)
+              : current.lineup,
+            ...(refreshedSelected ? { selectedPlayer: refreshedSelected } : {}),
+            ...(options?.autosave ? { autosaveSeq: nextAutosaveSeq() } : {}),
+          };
+        }),
       updatePlayer,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,

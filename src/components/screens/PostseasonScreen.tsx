@@ -149,7 +149,13 @@ export function PostseasonScreen() {
         />
       </PageShell>
       {celebrated && ownTeam && (
-        <SeriesCelebration series={celebrated} team={ownTeam} year={year} onClose={close} />
+        <SeriesCelebration
+          series={celebrated}
+          team={ownTeam}
+          year={year}
+          suspended={Boolean(game.selectedGameId || game.selectedPlayer)}
+          onClose={close}
+        />
       )}
     </OpenGameContext.Provider>
   );

@@ -24,6 +24,8 @@ export const OFFSEASON_PHASES: readonly OffseasonPhase[] = [
 /** The draft as far as it has gone, so a reload resumes it with the same lotteries. */
 export interface DraftProgressSnapshot {
   round: number;
+  /** Frozen 12-club draft order, so an interleague tiebreak never re-rolls across renders. */
+  order?: TeamKey[];
   /** The whole class as it was announced (the board and the summary read from it). */
   initialProspects: Player[];
   prospects: Player[];

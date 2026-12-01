@@ -752,6 +752,10 @@ input[type='checkbox'] {
   background: rgb(1 8 18 / 86%);
 }
 
+.player-modal-backdrop--top {
+  z-index: 110;
+}
+
 :root[data-theme='light'] .player-modal-backdrop {
   background: rgb(22 36 48 / 60%);
 }

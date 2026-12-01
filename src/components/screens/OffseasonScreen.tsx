@@ -31,6 +31,7 @@ import {
 import {
   askText,
   departedPlayers,
+  releaseCandidates,
   replacePlayerInList,
   replacePlayerInTeams,
   retirementCandidates,
@@ -39,6 +40,9 @@ import { seasonOutcome } from '../../state/runtime';
 import {
   applyTrade,
   generateTradeOffers,
+  MINIMUM_DOMESTIC_FIELDERS,
+  MINIMUM_DOMESTIC_PITCHERS,
+  releaseDomesticPlayers,
   releaseForeignPlayer,
   remainingTradeOffers,
   type TradeOffer,
@@ -133,14 +137,21 @@ function OffseasonContent({
   const [overseas, setOverseas] = useState<Player[]>(initial.overseas);
   const [foreignMarket, setForeignMarket] = useState<Player[]>(initial.foreignMarket);
   const [retireIds, setRetireIds] = useState<string[]>([]);
+  const [releaseIds, setReleaseIds] = useState<string[]>([]);
   const [signed, setSigned] = useState<{ fa: Player[]; foreign: Player[] }>(initial.signed);
   const [toast, setToast] = useState<SigningToastMessage | null>(null);
-  // Foreign players the user let go (自由契約) on the foreign step.
+  // Foreign or domestic players the user let go (自由契約 / 戦力外通告) this winter.
   const [released, setReleased] = useState<Player[]>(initial.released);
   // The winter's trade offers, asked for once when the trade step opens: the open ones,
   // the ones made, and the ones a made trade called off. Nothing new comes in.
   const [trades, setTrades] = useState<OffseasonProgress['trades']>(initial.trades);
   const [draft, setDraft] = useState<DraftProgressSnapshot | null>(initial.draft);
+  const [frozenDraftOrder] = useState<TeamKey[]>(
+    () =>
+      initial.draft?.order ??
+      draftOrderFromStandings(game.standings, calcInterleagueStandings(game.season.schedule)),
+  );
+  const draftOrder = draft?.order ?? frozenDraftOrder;
 
   // Every step reaches the save: the winter so far, its markets and offers, the draft.
   const { saveOffseasonProgress } = game;
@@ -179,20 +190,62 @@ function OffseasonContent({
   ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
-  // edits) belong to the offseason's rosters, which replace the season's at completion.
+  // edits) belong to the offseason's rosters, markets and draft class, which replace the
+  // season's at completion.
   const updateWorkPlayer = useCallback((updated: Player) => {
     setWorkTeams((current) => replacePlayerInTeams(current, updated));
     setFaMarket((current) => replacePlayerInList(current, updated));
     setForeignMarket((current) => replacePlayerInList(current, updated));
+    setDraft((current) => {
+      if (!current) return current;
+      const replacePick = <T extends Player>(list: T[]): T[] =>
+        list.some((item) => item.id === updated.id)
+          ? list.map((item) => (item.id === updated.id ? ({ ...item, ...updated } as T) : item))
+          : list;
+      const initialProspects = replacePlayerInList(current.initialProspects, updated);
+      const prospects = replacePlayerInList(current.prospects, updated);
+      const picks = replacePick(current.picks);
+      const finished = current.finished ? replacePick(current.finished) : null;
+      if (
+        initialProspects === current.initialProspects &&
+        prospects === current.prospects &&
+        picks === current.picks &&
+        finished === current.finished
+      ) {
+        return current;
+      }
+      return { ...current, initialProspects, prospects, picks, finished };
+    });
   }, []);
-  const workspace = useMemo(
-    () => ({
+  const workspace = useMemo(() => {
+    const draftPicks = draft?.finished ?? draft?.picks ?? [];
+    const ownDraftIds = new Set(
+      draftPicks.filter((pick) => pick.teamKey === playerTeam).map((pick) => pick.id),
+    );
+    return {
       teams: workTeams,
-      markets: [faMarket, foreignMarket],
+      markets: [
+        faMarket,
+        foreignMarket,
+        ...(draft ? [draftPicks as readonly Player[], draft.prospects] : []),
+      ],
+      retired: [...retired, ...released, ...opening.exits],
+      overseas,
+      ownDraftIds,
       updatePlayer: updateWorkPlayer,
-    }),
-    [workTeams, faMarket, foreignMarket, updateWorkPlayer],
-  );
+    };
+  }, [
+    workTeams,
+    faMarket,
+    foreignMarket,
+    draft,
+    playerTeam,
+    retired,
+    released,
+    opening.exits,
+    overseas,
+    updateWorkPlayer,
+  ]);
   usePublishOffseasonWorkspace(workspace);
 
   const teamInfo = TINFO[playerTeam];
@@ -224,11 +277,25 @@ function OffseasonContent({
     () => retirementCandidates(workTeams[playerTeam]),
     [playerTeam, workTeams],
   );
+  const releasePool = useMemo(
+    () => releaseCandidates(workTeams[playerTeam]),
+    [playerTeam, workTeams],
+  );
 
   const completeRetirements = () => {
-    const result = capture((context) => retirePlayers(workTeams, playerTeam, retireIds, context));
-    setWorkTeams(result.teams);
-    setRetired((current) => [...current, ...result.retiredPlayers]);
+    const retiredResult = capture((context) =>
+      retirePlayers(workTeams, playerTeam, retireIds, context),
+    );
+    const releasedResult = capture((context) =>
+      releaseDomesticPlayers(retiredResult.teams, playerTeam, releaseIds, context),
+    );
+    setWorkTeams(releasedResult.teams);
+    if (retiredResult.retiredPlayers.length) {
+      setRetired((current) => [...current, ...retiredResult.retiredPlayers]);
+    }
+    if (releasedResult.released.length) {
+      setReleased((current) => [...current, ...releasedResult.released]);
+    }
     setPhase('fa');
   };
 
@@ -337,6 +404,21 @@ function OffseasonContent({
                 : [...current, playerId],
             )
           }
+          releasePool={releasePool}
+          releaseIds={releaseIds}
+          onToggleRelease={(playerId) =>
+            setReleaseIds((current) =>
+              current.includes(playerId)
+                ? current.filter((id) => id !== playerId)
+                : [...current, playerId],
+            )
+          }
+          rosterCounts={{
+            pitchers: workTeams[playerTeam].pitchers.length,
+            fielders: workTeams[playerTeam].fielders.length,
+            minPitchers: MINIMUM_DOMESTIC_PITCHERS,
+            minFielders: MINIMUM_DOMESTIC_FIELDERS,
+          }}
           onSelectPlayer={game.selectPlayer}
           onBack={() => setPhase('growth')}
           onConfirm={completeRetirements}
@@ -449,10 +531,7 @@ function OffseasonContent({
         <DraftScreen
           teams={workTeams}
           playerTeam={playerTeam}
-          order={draftOrderFromStandings(
-            game.standings,
-            calcInterleagueStandings(game.season.schedule),
-          )}
+          order={draftOrder}
           narrativeYear={game.season.year}
           onSelectPlayer={game.selectPlayer}
           resume={draft}

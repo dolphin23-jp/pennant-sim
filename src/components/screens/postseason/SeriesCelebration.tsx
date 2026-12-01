@@ -7,6 +7,7 @@ import { seriesRecordText } from '../../../state/postseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
+import { useFocusTrap } from '../../widgets/useFocusTrap';
 
 const FIRST_STAGE = { headline: 'ファーストステージ突破！', sub: 'クライマックスシリーズ' };
 const FINAL_STAGE = { headline: '日本シリーズ進出！', sub: 'クライマックスシリーズ制覇' };
@@ -29,21 +30,31 @@ export function SeriesCelebration({
   series,
   team,
   year,
+  suspended = false,
   onClose,
 }: {
   series: PostseasonSeries;
   team: TeamKey;
   year: number;
+  /** True while 試合詳細 or 選手詳細 is open over the celebration, so it waits for the user. */
+  suspended?: boolean;
   onClose(): void;
 }) {
   const { reduceEffects } = useSettings();
   const cardRef = useRef<HTMLDivElement>(null);
+  const fanfarePlayed = useRef(false);
   const info = TINFO[team];
   const opponent = TINFO[series.first === team ? series.second : series.first];
   const copy = CELEBRATION[series.id];
 
+  useFocusTrap(cardRef, !suspended);
+
   useEffect(() => {
-    sound.play('fanfare');
+    if (suspended) return;
+    if (!fanfarePlayed.current) {
+      fanfarePlayed.current = true;
+      sound.play('fanfare');
+    }
     cardRef.current?.focus();
     const timer = window.setTimeout(onClose, CELEBRATION_MS);
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -54,7 +65,7 @@ export function SeriesCelebration({
       window.clearTimeout(timer);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, [onClose, suspended]);
 
   return (
     <div className="series-celebration" role="presentation" onClick={onClose}>

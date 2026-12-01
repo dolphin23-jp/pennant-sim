@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { TINFO } from '../../data';
+import { prepareForReload } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import {
   SAVE_SLOTS,
@@ -90,6 +91,7 @@ export function SaveSlotControls({
         }))
       )
         return;
+      prepareForReload();
       await setActiveSaveSlot(slot);
       setActiveSlot(slot);
       setSelectedSlot(slot);
@@ -102,6 +104,7 @@ export function SaveSlotControls({
   };
 
   const handleLoadSelected = async () => {
+    prepareForReload();
     await setActiveSaveSlot(selectedSlot);
     window.location.reload();
   };
@@ -132,6 +135,7 @@ export function SaveSlotControls({
     const success = await importSaveFileToSlot(file, selectedSlot);
     setStatus(success ? `スロット${selectedSlot}へ読み込みました` : 'JSONを読み込めませんでした');
     if (success) {
+      prepareForReload();
       await setActiveSaveSlot(selectedSlot);
       window.location.reload();
     }

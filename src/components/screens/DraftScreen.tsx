@@ -152,6 +152,7 @@ export function DraftScreen({
   useEffect(() => {
     onProgress?.({
       round,
+      order,
       initialProspects,
       prospects,
       picks,
@@ -164,6 +165,7 @@ export function DraftScreen({
   }, [
     onProgress,
     round,
+    order,
     initialProspects,
     prospects,
     picks,

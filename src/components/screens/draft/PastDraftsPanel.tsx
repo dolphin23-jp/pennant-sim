@@ -4,18 +4,22 @@ import { draftReportYears } from '../../../state/draftReport';
 import { useGameState } from '../../../state/gameState';
 import type { HistorySource } from '../../../state/history';
 import { DraftReportView } from '../../widgets/DraftReportView';
+import { useOffseasonWorkspace } from '../offseason/offseasonWorkspace';
 
 /** 過去のドラフトを振り返る: the 記録 tab's ドラフト答え合わせ, folded under the draft
  * table once there is a past draft to grade. Built only when opened. */
 export function PastDraftsPanel() {
   const game = useGameState();
+  const workspace = useOffseasonWorkspace();
   const [open, setOpen] = useState(false);
   const years = useMemo(() => draftReportYears(game.narrativeEvents), [game.narrativeEvents]);
   const source: HistorySource = useMemo(
     () => ({
-      teams: game.teams,
-      retiredPlayers: game.retiredPlayers,
-      overseasPlayers: game.overseasPlayers,
+      teams: workspace?.teams ?? game.teams,
+      retiredPlayers: workspace?.retired
+        ? [...workspace.retired, ...game.retiredPlayers]
+        : game.retiredPlayers,
+      overseasPlayers: workspace?.overseas ? [...workspace.overseas] : game.overseasPlayers,
       leagueCareerAccumulated: game.leagueCareerAccumulated,
       yearlyStats: game.yearlyStats,
       championHistory: game.championHistory,
@@ -24,6 +28,7 @@ export function PastDraftsPanel() {
       narrativeEvents: game.narrativeEvents,
     }),
     [
+      workspace,
       game.teams,
       game.retiredPlayers,
       game.overseasPlayers,

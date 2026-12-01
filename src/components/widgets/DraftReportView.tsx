@@ -48,16 +48,15 @@ function GradeBadge({ grade, provisional }: { grade: DraftGrade | null; provisio
 }
 
 /** Drafted players the player card can open: on a roster, retired or in MLB. */
-function usePlayerLookup(): (playerId: string) => Player | null {
-  const game = useGameState();
+function usePlayerLookup(source: HistorySource): (playerId: string) => Player | null {
   return useMemo(() => {
     const players = new Map<string, Player>();
-    for (const player of [...game.retiredPlayers, ...game.overseasPlayers])
+    for (const player of [...source.retiredPlayers, ...source.overseasPlayers])
       players.set(player.id, player);
-    for (const team of Object.values(game.teams ?? {}))
+    for (const team of Object.values(source.teams ?? {}))
       for (const player of [...team.pitchers, ...team.fielders]) players.set(player.id, player);
     return (playerId: string) => players.get(playerId) ?? null;
-  }, [game.teams, game.retiredPlayers, game.overseasPlayers]);
+  }, [source.teams, source.retiredPlayers, source.overseasPlayers]);
 }
 
 function PickName({ pick, lookup }: { pick: DraftReportPick; lookup(id: string): Player | null }) {
@@ -300,7 +299,7 @@ function ClassLeaders({
 /** 記録タブ「ドラフト答え合わせ」: one draft, every club's picks and how they turned out. */
 export function DraftReportView({ source }: { source: HistorySource }) {
   const game = useGameState();
-  const lookup = usePlayerLookup();
+  const lookup = usePlayerLookup(source);
   const reportSource: DraftReportSource = useMemo(
     () => ({
       ...source,

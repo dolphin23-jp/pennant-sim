@@ -154,6 +154,7 @@ function PlayerName({ playerId, name }: { playerId: string; name: string }) {
       .flatMap((team) => [...team.pitchers, ...team.fielders])
       .find((candidate) => candidate.id === playerId) ??
     game.retiredPlayers.find((candidate) => candidate.id === playerId) ??
+    game.overseasPlayers.find((candidate) => candidate.id === playerId) ??
     null;
   if (!player) return <strong>{name}</strong>;
   return (

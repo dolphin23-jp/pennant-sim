@@ -164,7 +164,10 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
           .flatMap((team) => [...team.fielders, ...team.pitchers])
           .find((player) => player.id === playerId)
       : undefined;
-    const player = active ?? game.retiredPlayers.find((candidate) => candidate.id === playerId);
+    const player =
+      active ??
+      game.retiredPlayers.find((candidate) => candidate.id === playerId) ??
+      game.overseasPlayers.find((candidate) => candidate.id === playerId);
     if (player) game.selectPlayer(player);
   };
 

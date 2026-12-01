@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import type { AccumulatedStats, Player } from '../../../engine';
 import { formatManYen } from '../../../engine';
 import {
@@ -15,6 +17,8 @@ function RetirementRow({
   before,
   accumulated,
   selected,
+  disabled = false,
+  actionLabel = '引退させる',
   onToggle,
   onSelectPlayer,
 }: {
@@ -23,6 +27,8 @@ function RetirementRow({
   before: Player | undefined;
   accumulated: AccumulatedStats;
   selected: boolean;
+  disabled?: boolean;
+  actionLabel?: string;
   onToggle(): void;
   onSelectPlayer(player: Player): void;
 }) {
@@ -36,8 +42,9 @@ function RetirementRow({
           <input
             type="checkbox"
             checked={selected}
+            disabled={disabled && !selected}
             onChange={onToggle}
-            aria-label={`${player.name}を引退させる`}
+            aria-label={`${player.name}を${actionLabel}`}
           />
         </label>
       </td>
@@ -87,13 +94,17 @@ function RetirementRow({
   );
 }
 
-/** 引退: veterans the user may retire this winter, with what they did and what they cost. */
+/** 引退・戦力外: veterans the user may retire this winter, plus roster cuts for bloated squads. */
 export function RetirementStep({
   candidates,
   previous,
   accumulated,
   selectedIds,
   onToggle,
+  releasePool = [],
+  releaseIds = [],
+  onToggleRelease,
+  rosterCounts,
   onSelectPlayer,
   onBack,
   onConfirm,
@@ -105,12 +116,49 @@ export function RetirementStep({
   accumulated: AccumulatedStats;
   selectedIds: readonly string[];
   onToggle(playerId: string): void;
+  releasePool?: Player[];
+  releaseIds?: readonly string[];
+  onToggleRelease?(playerId: string): void;
+  rosterCounts?: {
+    pitchers: number;
+    fielders: number;
+    minPitchers: number;
+    minFielders: number;
+  };
   onSelectPlayer(player: Player): void;
   onBack(): void;
   onConfirm(): void;
   accent: string;
 }) {
-  const count = candidates.filter((player) => selectedIds.includes(player.id)).length;
+  const selectedRetire = candidates.filter((player) => selectedIds.includes(player.id));
+  const selectedRelease = releasePool.filter((player) => releaseIds.includes(player.id));
+  const count = selectedRetire.length;
+  const releaseCount = selectedRelease.length;
+  const [releaseOpen, setReleaseOpen] = useState(() =>
+    rosterCounts ? rosterCounts.pitchers + rosterCounts.fielders > 63 : false,
+  );
+
+  const pitchersAfter = rosterCounts
+    ? rosterCounts.pitchers -
+      selectedRetire.filter((player) => player.isP).length -
+      selectedRelease.filter((player) => player.isP).length
+    : 0;
+  const fieldersAfter = rosterCounts
+    ? rosterCounts.fielders -
+      selectedRetire.filter((player) => !player.isP).length -
+      selectedRelease.filter((player) => !player.isP).length
+    : 0;
+  const totalAfter = pitchersAfter + fieldersAfter;
+
+  const confirmLabel =
+    count && releaseCount
+      ? `${count}人引退・${releaseCount}人戦力外でFA市場へ`
+      : count
+        ? `${count}人を引退させてFA市場へ`
+        : releaseCount
+          ? `${releaseCount}人を戦力外にしてFA市場へ`
+          : '引退者なしでFA市場へ';
+
   return (
     <div className="offseason-step">
       <Card ariaLabel="引退管理">
@@ -152,12 +200,75 @@ export function RetirementStep({
           </table>
         )}
       </Card>
+
+      {onToggleRelease && releasePool.length > 0 && (
+        <details
+          className="card draft-picked"
+          aria-label="戦力外通告"
+          open={releaseOpen}
+          onToggle={(event) => setReleaseOpen(event.currentTarget.open)}
+        >
+          <summary className="draft-picked__summary">
+            <span className="section-title">
+              戦力外通告（34歳以下・単年契約
+              {rosterCounts
+                ? ` ／ 支配下 投手${pitchersAfter}・野手${fieldersAfter} 計${totalAfter}人`
+                : ''}
+              ）
+            </span>
+          </summary>
+          <p className="offseason-step__note">
+            ドラフトや補強で増えた支配下枠と年俸総額を整理できます（目安63人・最低 投手
+            {rosterCounts?.minPitchers ?? 18}人／野手{rosterCounts?.minFielders ?? 22}
+            人を維持）。複数年契約・新人・外国人選手は対象外です。
+          </p>
+          <table className="retire-table">
+            <caption className="visually-hidden">戦力外通告の候補選手</caption>
+            <thead>
+              <tr>
+                <th scope="col">戦力外</th>
+                <th scope="col">選手</th>
+                <th scope="col">役割</th>
+                <th scope="col">年齢</th>
+                <th scope="col">今季成績</th>
+                <th scope="col">年俸</th>
+                <th scope="col" className="retire-table__ovr">
+                  OVR（今季→来季）
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {releasePool.map((player) => {
+                const floorReached = rosterCounts
+                  ? player.isP
+                    ? pitchersAfter <= rosterCounts.minPitchers
+                    : fieldersAfter <= rosterCounts.minFielders
+                  : false;
+                return (
+                  <RetirementRow
+                    key={player.id}
+                    player={player}
+                    before={previous.get(player.id)}
+                    accumulated={accumulated}
+                    selected={releaseIds.includes(player.id)}
+                    disabled={floorReached}
+                    actionLabel="戦力外にする"
+                    onToggle={() => onToggleRelease(player.id)}
+                    onSelectPlayer={onSelectPlayer}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </details>
+      )}
+
       <div className="offseason-step__nav offseason-step__nav--split">
         <Button onClick={onBack} color="var(--color-surface-muted)">
           戻る
         </Button>
         <Button onClick={onConfirm} color={accent}>
-          {count ? `${count}人を引退させてFA市場へ` : '引退者なしでFA市場へ'}
+          {confirmLabel}
         </Button>
       </div>
     </div>
