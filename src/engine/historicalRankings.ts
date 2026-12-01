@@ -1,5 +1,16 @@
-import { qualifiesForRate, STATS_QUALIFICATION } from './statsQualification';
+import {
+  batterWar,
+  fieldingContextFromRecord,
+  fip,
+  formatSignedRuns,
+  formatWar,
+  pitcherWar,
+  uzr,
+  wrcPlus,
+  type FieldingContext,
+} from './sabermetrics';
 import { ops } from './statsFormat';
+import { qualifiesForRate, STATS_QUALIFICATION } from './statsQualification';
 import type { PlayerSeasonRecord, PlayerStats, TeamKey, YearlyPlayerRecords } from './types';
 
 // Season records here are always a completed 143-game NPB season (the schedule always
@@ -7,7 +18,7 @@ import type { PlayerSeasonRecord, PlayerStats, TeamKey, YearlyPlayerRecords } fr
 // team-games-played. Career totals are held to the same single-season bar: a career that
 // hasn't even cleared one qualifying season's worth of plate appearances/innings
 // shouldn't headline an all-time rate leaderboard either.
-const RATE_METRICS = new Set<HistoricalRankingMetric>(['average', 'era', 'ops']);
+const RATE_METRICS = new Set<HistoricalRankingMetric>(['average', 'era', 'ops', 'wrcPlus', 'fip']);
 
 function meetsRateQualification(metric: HistoricalRankingMetric, stats: PlayerStats): boolean {
   if (!RATE_METRICS.has(metric)) return true;
@@ -17,13 +28,18 @@ function meetsRateQualification(metric: HistoricalRankingMetric, stats: PlayerSt
 export type HistoricalRankingScope = 'season' | 'career';
 export type HistoricalRankingKind = 'bat' | 'pit';
 export type HistoricalRankingMetric =
+  | 'batterWar'
   | 'average'
   | 'hits'
   | 'homeRuns'
   | 'runsBattedIn'
   | 'stolenBases'
   | 'ops'
+  | 'wrcPlus'
+  | 'uzr'
+  | 'pitcherWar'
   | 'era'
+  | 'fip'
   | 'wins'
   | 'strikeouts'
   | 'saves'
@@ -51,13 +67,18 @@ export interface HistoricalRankingOptions {
 }
 
 const metricKind: Record<HistoricalRankingMetric, HistoricalRankingKind> = {
+  batterWar: 'bat',
   average: 'bat',
   hits: 'bat',
   homeRuns: 'bat',
   runsBattedIn: 'bat',
   stolenBases: 'bat',
   ops: 'bat',
+  wrcPlus: 'bat',
+  uzr: 'bat',
+  pitcherWar: 'pit',
   era: 'pit',
+  fip: 'pit',
   wins: 'pit',
   strikeouts: 'pit',
   saves: 'pit',
@@ -69,23 +90,30 @@ export function historicalMetricKind(metric: HistoricalRankingMetric): Historica
 }
 
 export function historicalMetricDirection(metric: HistoricalRankingMetric): 'asc' | 'desc' {
-  return metric === 'era' ? 'asc' : 'desc';
+  return metric === 'era' || metric === 'fip' ? 'asc' : 'desc';
 }
 
 export function historicalMetricValue(
   metric: HistoricalRankingMetric,
   stats: PlayerStats,
+  context?: FieldingContext,
 ): number | null {
   if (stats.type === 'bat') {
+    if (metric === 'batterWar')
+      return stats.pa > 0 || stats.g > 0 ? batterWar(stats, context) : null;
     if (metric === 'average') return stats.ab > 0 ? stats.h / stats.ab : null;
     if (metric === 'hits') return stats.h;
     if (metric === 'homeRuns') return stats.hr;
     if (metric === 'runsBattedIn') return stats.rbi;
     if (metric === 'stolenBases') return stats.sb;
     if (metric === 'ops') return stats.pa > 0 ? ops(stats) : null;
+    if (metric === 'wrcPlus') return stats.pa > 0 ? wrcPlus(stats) : null;
+    if (metric === 'uzr') return stats.g > 0 ? uzr(stats, context) : null;
     return null;
   }
+  if (metric === 'pitcherWar') return stats.ip3 > 0 ? pitcherWar(stats) : null;
   if (metric === 'era') return stats.ip3 > 0 ? (stats.er * 27) / stats.ip3 : null;
+  if (metric === 'fip') return stats.ip3 > 0 ? fip(stats) : null;
   if (metric === 'wins') return stats.w;
   if (metric === 'strikeouts') return stats.k;
   if (metric === 'saves') return stats.sv;
@@ -136,7 +164,7 @@ function seasonEntries(
   return records.flatMap((record) => {
     if (record.stats.type !== metricKind[metric]) return [];
     if (!meetsRateQualification(metric, record.stats)) return [];
-    const value = historicalMetricValue(metric, record.stats);
+    const value = historicalMetricValue(metric, record.stats, fieldingContextFromRecord(record));
     return value === null ? [] : [entryFromRecord(record, value, activePlayerIds)];
   });
 }
@@ -163,9 +191,24 @@ function careerEntries(
 
   return [...grouped.values()].flatMap(({ records: playerRecords, stats }) => {
     if (!meetsRateQualification(metric, stats)) return [];
-    const value = historicalMetricValue(metric, stats);
+    let value: number | null;
+    if (metric === 'batterWar' || metric === 'uzr' || metric === 'pitcherWar') {
+      // Sum season-by-season WAR / UZR so position changes & aging defense are preserved accurately.
+      let total = 0;
+      let any = false;
+      for (const rec of playerRecords) {
+        const v = historicalMetricValue(metric, rec.stats, fieldingContextFromRecord(rec));
+        if (v !== null) {
+          total += v;
+          any = true;
+        }
+      }
+      value = any ? Math.round(total * 10) / 10 : null;
+    } else {
+      value = historicalMetricValue(metric, stats);
+    }
     if (value === null) return [];
-    const latest = [...playerRecords].sort((a, b) => b.year - a.year)[0];
+    const latest = [...playerRecords].sort((a, b) => b.year - a.year)[0]!;
     return [
       {
         ...entryFromRecord(latest, value, activePlayerIds),
@@ -203,21 +246,28 @@ export function formatHistoricalRankingValue(
   value: number,
 ): string {
   if (metric === 'average' || metric === 'ops') return value.toFixed(3).replace(/^0/, '');
-  if (metric === 'era') return value.toFixed(2);
+  if (metric === 'era' || metric === 'fip') return value.toFixed(2);
+  if (metric === 'batterWar' || metric === 'pitcherWar') return formatWar(value);
+  if (metric === 'uzr') return formatSignedRuns(value);
   return String(Math.round(value));
 }
 
 export const BATTER_HISTORICAL_METRICS: Array<{ id: HistoricalRankingMetric; label: string }> = [
+  { id: 'batterWar', label: 'WAR（総合貢献）' },
   { id: 'average', label: '打率' },
   { id: 'hits', label: '安打' },
   { id: 'homeRuns', label: '本塁打' },
   { id: 'runsBattedIn', label: '打点' },
   { id: 'stolenBases', label: '盗塁' },
   { id: 'ops', label: 'OPS' },
+  { id: 'wrcPlus', label: 'wRC+' },
+  { id: 'uzr', label: 'UZR（守備）' },
 ];
 
 export const PITCHER_HISTORICAL_METRICS: Array<{ id: HistoricalRankingMetric; label: string }> = [
+  { id: 'pitcherWar', label: 'WAR（総合貢献）' },
   { id: 'era', label: '防御率' },
+  { id: 'fip', label: 'FIP' },
   { id: 'wins', label: '勝利' },
   { id: 'strikeouts', label: '奪三振' },
   { id: 'saves', label: 'セーブ' },

@@ -33,6 +33,7 @@ import './styles/season-ux.css';
 import './styles/tactics.css';
 import './styles/season-flow.css';
 import './styles/all-star.css';
+import './styles/sabermetrics-collection.css';
 import './styles/graphics-upgrade.css';
 import './styles/presentation.css';
 

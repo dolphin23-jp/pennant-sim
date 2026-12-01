@@ -22,9 +22,11 @@ import {
   cancelPositionConversion,
   displayOVRBreakdown,
   effectiveOVR,
+  fieldingContextFromPlayer,
   formatManYen,
   SEASON_HONOR_LABEL,
   isForeignPlayer,
+  playerCeilingOVR,
   popularityLabel,
   popularityOf,
   TEMPERAMENT_DESCRIPTION,
@@ -40,6 +42,7 @@ import {
 import type {
   AccumulatedStats,
   AchievementEvent,
+  FieldingContext,
   FieldPosition,
   Player,
   PlayerStats,
@@ -96,8 +99,14 @@ const tabs: Array<{ id: TabId; label: string }> = [
 ];
 const DEBUG_EDIT_TAB: { id: TabId; label: string } = { id: 'edit', label: '編集(Debug)' };
 
-function StatGrid({ stats }: { stats: PlayerStats | undefined }) {
-  const items = statItems(stats);
+function StatGrid({
+  stats,
+  context,
+}: {
+  stats: PlayerStats | undefined;
+  context?: FieldingContext;
+}) {
+  const items = statItems(stats, context);
   if (!items.length) return <EmptyState>記録された成績はありません。</EmptyState>;
   return (
     <dl className="stat-grid">
@@ -437,6 +446,15 @@ function BasicTab({
             <dd>
               <DisplayOVRValue player={player} position={player.isP ? undefined : player.pos} />
             </dd>
+          </div>
+          <div>
+            <dt>
+              <TermTooltip
+                term="潜在上限"
+                description="年齢・成長タイプ・潜在能力（pot）から推定した将来の最高到達OVRの目安です。"
+              />
+            </dt>
+            <dd>潜在OVR {playerCeilingOVR(player)}</dd>
           </div>
         </dl>
       </Card>
@@ -825,7 +843,7 @@ export function PlayerDetailModal({
             {activeTab === 'season' && (
               <Card className="detail-card" ariaLabel="今季成績">
                 <SectionTitle>今季成績</SectionTitle>
-                <StatGrid stats={current} />
+                <StatGrid stats={current} context={fieldingContextFromPlayer(player)} />
               </Card>
             )}
             {activeTab === 'career' && (
@@ -872,7 +890,7 @@ export function PlayerDetailModal({
                 </Card>
                 <Card className="detail-card detail-card--wide" ariaLabel="通算成績">
                   <SectionTitle>通算成績</SectionTitle>
-                  <StatGrid stats={career} />
+                  <StatGrid stats={career} context={fieldingContextFromPlayer(player)} />
                 </Card>
                 <Card className="detail-card detail-card--wide" ariaLabel="年度別成績">
                   <SectionTitle>年度別成績</SectionTitle>
@@ -901,7 +919,10 @@ export function PlayerDetailModal({
                               </span>
                             )}
                           </div>
-                          <StatGrid stats={row.stats} />
+                          <StatGrid
+                            stats={row.stats}
+                            context={row.context ?? fieldingContextFromPlayer(player)}
+                          />
                         </Card>
                       ))}
                     </div>

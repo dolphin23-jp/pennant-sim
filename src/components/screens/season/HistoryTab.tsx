@@ -18,6 +18,7 @@ import {
 import type { ChampionRecord } from '../../../state/storage';
 import { Button, Card, EmptyState, PageIntro, SectionTitle, teamTextColor } from '../../ui';
 import { AllStarHistoryView } from '../../widgets/AllStarHistory';
+import { CollectionView } from '../../widgets/CollectionView';
 import { DraftReportView } from '../../widgets/DraftReportView';
 import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
 import { TeamCrest } from '../../widgets/TeamCrest';
@@ -139,9 +140,17 @@ function AchievementRow({ event }: { event: AchievementEvent }) {
 }
 
 type HistoryView =
-  'franchise' | 'hall' | 'watch' | 'draft' | 'champions' | 'allStar' | 'achievements';
+  | 'collection'
+  | 'franchise'
+  | 'hall'
+  | 'watch'
+  | 'draft'
+  | 'champions'
+  | 'allStar'
+  | 'achievements';
 
 const HISTORY_VIEWS: Array<{ id: HistoryView; label: string }> = [
+  { id: 'collection', label: 'コレクション' },
   { id: 'franchise', label: '球団史' },
   { id: 'hall', label: '殿堂' },
   { id: 'watch', label: '記録ウォッチ' },
@@ -369,7 +378,7 @@ function WatchView({ source }: { source: HistorySource }) {
 
 export function HistoryTab() {
   const game = useGameState();
-  const [view, setView] = useState<HistoryView>('franchise');
+  const [view, setView] = useState<HistoryView>('collection');
   const champions = [...game.championHistory].sort((first, second) => second.year - first.year);
   const achievements = useMemo(
     () => dedupeAchievements(game.achievementHistory).reverse().slice(0, 200),
@@ -414,6 +423,7 @@ export function HistoryTab() {
           </Button>
         ))}
       </nav>
+      {view === 'collection' && <CollectionView source={source} />}
       {view === 'franchise' && <FranchiseView source={source} />}
       {view === 'hall' && <HallView source={source} />}
       {view === 'watch' && <WatchView source={source} />}

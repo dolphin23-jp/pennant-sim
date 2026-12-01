@@ -1,0 +1,685 @@
+/* ==========================================================================
+   Sabermetrics, Club Strength Analysis, Collection Book & 12-Club Roster
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Roster Mode Toggle & Global Search / Filters
+   -------------------------------------------------------------------------- */
+.roster-mode-card {
+  margin-bottom: var(--space-3);
+}
+
+.roster-mode-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.roster-mode-card__lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.roster-filters__field--search {
+  min-width: 170px;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+
+.roster-filters__search {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.roster-filters__search::placeholder {
+  color: var(--color-text-faint);
+}
+
+.roster-filters__search:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.roster-club-chip {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.roster-cell--upside {
+  color: var(--color-growth);
+}
+
+/* --------------------------------------------------------------------------
+   2. Club Strength & Reinforcement Analysis (TeamReportTab)
+   -------------------------------------------------------------------------- */
+.strength-analysis {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.strength-analysis__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.strength-analysis__lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.strength-overall {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.strength-overall__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.strength-overall__rank {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.strength-grade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid currentColor;
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.strength-grade--lg {
+  min-width: 32px;
+  height: 32px;
+  font-size: var(--text-xl);
+}
+
+.strength-grade--s {
+  color: var(--color-gold);
+  background: color-mix(in srgb, var(--color-gold) 15%, transparent);
+}
+
+.strength-grade--a {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 15%, transparent);
+}
+
+.strength-grade--b {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.strength-grade--c {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.strength-grade--d {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+}
+
+.strength-pillars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: var(--space-2);
+}
+
+.strength-pillar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.strength-pillar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.strength-pillar__label {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.strength-pillar__rank {
+  color: var(--color-text-faint);
+  font-weight: 700;
+}
+
+.strength-pillar__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.strength-pillar__bar {
+  flex: 1;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.strength-pillar__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.strength-pillar__score {
+  min-width: 24px;
+  text-align: right;
+  font-size: var(--text-sm);
+}
+
+/* Reinforcement points box */
+.reinforce-box {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reinforce-box__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: 800;
+}
+
+.reinforce-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-2);
+}
+
+.reinforce-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.reinforce-item--urgent {
+  border-left-color: var(--color-danger);
+}
+
+.reinforce-item--future {
+  border-left-color: var(--color-warning);
+}
+
+.reinforce-item--depth {
+  border-left-color: var(--color-accent);
+}
+
+.reinforce-item--strength,
+.reinforce-item--surplus {
+  border-left-color: var(--color-success);
+}
+
+.reinforce-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.reinforce-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+
+.reinforce-badge--urgent {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+.reinforce-badge--future {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+.reinforce-badge--depth {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+.reinforce-badge--strength,
+.reinforce-badge--surplus {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+}
+
+.reinforce-item__detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+/* Positional table & diagnosis chips */
+.strength-table th,
+.strength-table td {
+  vertical-align: middle;
+}
+
+.strength-table__left {
+  text-align: left;
+}
+
+.strength-table__rank {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.strength-table__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.strength-table__metric {
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.strength-table__submetric {
+  color: var(--color-text-muted);
+}
+
+.future-mark {
+  display: inline-block;
+  min-width: 18px;
+  text-align: center;
+  font-weight: 900;
+}
+
+.future-mark--◎ {
+  color: var(--color-gold);
+}
+
+.future-mark--○ {
+  color: var(--color-success);
+}
+
+.future-mark--△ {
+  color: var(--color-text-muted);
+}
+
+.future-mark--× {
+  color: var(--color-danger);
+}
+
+.slot-diag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.slot-diag--strong,
+.slot-diag--surplus {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 15%, transparent);
+}
+
+.slot-diag--ok {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.slot-diag--thin {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+}
+
+.slot-diag--aging {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+.slot-diag--urgent {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+/* Mobile strength cards */
+.strength-mobile-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.strength-mobile-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.strength-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.strength-mobile-card__rank {
+  margin-left: auto;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.strength-mobile-card__body {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+
+.strength-mobile-card__label {
+  color: var(--color-text-muted);
+}
+
+.strength-mobile-card__sub {
+  color: var(--color-text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   3. Collection & All-Time Franchise Dream Nine (HistoryTab)
+   -------------------------------------------------------------------------- */
+.collection-progress {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--space-2);
+  max-width: 440px;
+}
+
+.collection-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.collection-progress__bar {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 18%);
+  border: 1px solid rgb(255 255 255 / 22%);
+}
+
+.collection-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffa733, #ffd166);
+  transition: width 240ms ease;
+}
+
+.collection-badges__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: var(--space-3);
+}
+
+.collection-badge {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  transition: border-color 160ms ease;
+}
+
+.collection-badge--locked {
+  opacity: 0.72;
+  background: var(--color-surface);
+}
+
+.collection-badge--unlocked.collection-badge--gold {
+  border-color: color-mix(in srgb, var(--color-gold) 62%, var(--color-border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--color-gold) 12%, var(--color-surface-raised)) 0%,
+    var(--color-surface-raised) 70%
+  );
+}
+
+.collection-badge--unlocked.collection-badge--emerald {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+}
+
+.collection-badge--unlocked.collection-badge--silver {
+  border-color: color-mix(in srgb, var(--color-accent) 50%, var(--color-border));
+}
+
+.collection-badge__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-2xs);
+}
+
+.collection-badge__cat {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.collection-badge__status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-faint);
+  font-weight: 800;
+}
+
+.collection-badge--unlocked .collection-badge__status {
+  color: var(--color-gold);
+  background: color-mix(in srgb, var(--color-gold) 15%, transparent);
+}
+
+.collection-badge__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-base);
+}
+
+.collection-badge__medal {
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+.collection-badge__cond {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.collection-badge__holder {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+/* Franchise Dream Nine */
+.collection-dream__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.collection-dream__title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.collection-dream__note {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.collection-dream__select {
+  min-width: 210px;
+}
+
+.dream-nine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3);
+}
+
+.dream-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--team-color, var(--color-accent));
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.dream-card__slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.dream-card__years {
+  color: var(--color-text-faint);
+  font-weight: 600;
+}
+
+.dream-card__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dream-card__info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dream-card__name {
+  text-align: left;
+  font-size: var(--text-base);
+  font-weight: 800;
+}
+
+.dream-card__war {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
+
+.dream-card__war-chip {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-leader) 15%, transparent);
+  color: var(--color-leader);
+  font-weight: 700;
+}
+
+.dream-card__submetric {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.dream-card__stats {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 480px) {
+  .collection-grid,
+  .dream-nine-grid,
+  .reinforce-list {
+    grid-template-columns: 1fr;
+  }
+
+  .collection-dream__select {
+    width: 100%;
+    min-width: 0;
+  }
+}
