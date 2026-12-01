@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { OffseasonScreen } from './components/screens/OffseasonScreen';
 import {
@@ -8,6 +8,7 @@ import {
 } from './components/screens/offseason/offseasonWorkspace';
 import { PostseasonScreen } from './components/screens/PostseasonScreen';
 import { SeasonScreen } from './components/screens/SeasonScreen';
+import { PennantClinchModal } from './components/screens/season/PennantClinchModal';
 import { TeamSelectScreen } from './components/screens/TeamSelectScreen';
 import { TitleScreen } from './components/screens/TitleScreen';
 import { ConfirmProvider } from './components/ConfirmDialog';
@@ -19,24 +20,30 @@ import { OpenNewspaperContext } from './components/newspaper/newspaperContext';
 import { OpenSettingsContext } from './components/settingsSheetContext';
 import { PageShell, SettingsButton } from './components/ui';
 import { GameDetailModal } from './components/widgets/GameDetailModal';
+import { MilestoneSpotlightModal } from './components/widgets/MilestoneSpotlightModal';
 import { PlayerDetailModal } from './components/widgets/PlayerDetailModal';
 import { SettingsSheet } from './components/widgets/SettingsSheet';
 import { AutoAdvanceReport } from './components/widgets/AutoAdvanceReport';
+import { CENTRAL, PACIFIC } from './data';
+import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey } from './engine';
 import type { NarrativeArticle } from './narrative/types';
 import { GameProvider, useGameState } from './state/gameState';
+import { isHeadlineAchievement } from './state/milestoneSpotlight';
 import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
 
-/** The picture behind the season screens: spring through May, night games after, and the
- * scoreboard once the regular season is over. */
+/** The picture behind the season screens: spring camp before Opening Day, spring through
+ * May, interleague clash in June, summer/autumn night games, and winter once over. */
 function sceneFor(
   screen: string,
-  schedule: Array<{ date: string; played: boolean }>,
-): 'spring' | 'night' | 'winter' | null {
+  schedule: Array<{ date: string; played: boolean; isInterleague?: boolean }>,
+): 'camp' | 'spring' | 'interleague' | 'night' | 'winter' | null {
   if (screen === 'postseason' || screen === 'offseason') return 'winter';
   if (screen !== 'season') return null;
   const next = schedule.find((game) => !game.played);
   if (!next) return 'winter';
+  if (schedule.every((game) => !game.played)) return 'camp';
+  if (next.isInterleague) return 'interleague';
   return Number(next.date.slice(5, 7)) <= 5 ? 'spring' : 'night';
 }
 
@@ -48,12 +55,106 @@ function GameRouter() {
   const [frontPage, setFrontPage] = useState<NarrativeArticle | null>(null);
   const closeFrontPage = useCallback(() => setFrontPage(null), []);
   const [offseasonWorkspace, setOffseasonWorkspace] = useState<OffseasonWorkspace | null>(null);
+  const [pennantClinch, setPennantClinch] = useState<{
+    team: TeamKey;
+    year: number;
+    record: StandingRecord;
+  } | null>(null);
+  const [milestoneSpotlight, setMilestoneSpotlight] = useState<{
+    event: AchievementEvent;
+    extraCount: number;
+  } | null>(null);
+  const pennantRef = useRef<{ key: string; clinched: boolean } | null>(null);
+  const seenAchievementsRef = useRef<{ worldId: string; ids: Set<string> } | null>(null);
+
   const scene = sceneFor(game.screen, game.season.schedule);
   useEffect(() => {
     if (scene) document.documentElement.dataset.scene = scene;
     else delete document.documentElement.dataset.scene;
   }, [scene]);
   const liveLog = liveGameId ? game.recentPlayLogs[liveGameId] : null;
+
+  // Detect fresh league pennant clinches after any live game viewer closes, never on load or multi-year skip.
+  useEffect(() => {
+    if (game.loading || !game.teams || !game.playerTeam || liveLog) return;
+    if (game.screen !== 'season' || !game.season.schedule.length) return;
+    const team = game.playerTeam;
+    const key = `${game.worldId}:${game.season.year}:${team}`;
+    const league = (CENTRAL as readonly TeamKey[]).includes(team) ? CENTRAL : PACIFIC;
+    const clinched = Boolean(pennantRace(game.season.schedule, league)[team]?.clinchedPennant);
+    if (!pennantRef.current || pennantRef.current.key !== key) {
+      pennantRef.current = { key, clinched };
+      return;
+    }
+    const wasClinched = pennantRef.current.clinched;
+    pennantRef.current.clinched = clinched;
+    if (!wasClinched && clinched && !game.advanceReport) {
+      setPennantClinch({
+        team,
+        year: game.season.year,
+        record: { ...game.standings[team] },
+      });
+    }
+  }, [
+    game.loading,
+    game.teams,
+    game.playerTeam,
+    game.worldId,
+    game.season.year,
+    game.season.schedule,
+    game.standings,
+    game.screen,
+    game.advanceReport,
+    liveLog,
+  ]);
+
+  // Detect fresh major feats & milestones on the user's club after any live game viewer closes.
+  useEffect(() => {
+    if (game.loading || !game.teams || !game.playerTeam || liveLog) return;
+    const currentIds = game.achievementHistory.map((entry) => entry.id);
+    if (!seenAchievementsRef.current || seenAchievementsRef.current.worldId !== game.worldId) {
+      seenAchievementsRef.current = { worldId: game.worldId, ids: new Set(currentIds) };
+      return;
+    }
+    const seen = seenAchievementsRef.current.ids;
+    const fresh = game.achievementHistory.filter((entry) => !seen.has(entry.id));
+    if (!fresh.length) return;
+    for (const entry of fresh) seen.add(entry.id);
+    if (game.advanceReport) return;
+    const ownHeadlines = fresh.filter(
+      (entry) =>
+        entry.teamKey === game.playerTeam &&
+        entry.year === game.season.year &&
+        isHeadlineAchievement(entry),
+    );
+    if (ownHeadlines.length > 0) {
+      // Prioritize rare game feats first, then records, then milestones.
+      const rankKind = (entry: AchievementEvent) =>
+        entry.kind === 'feat'
+          ? 3
+          : entry.kind === 'careerRecord'
+            ? 2
+            : entry.kind === 'seasonRecord'
+              ? 1
+              : 0;
+      const sorted = [...ownHeadlines].sort(
+        (first, second) => rankKind(second) - rankKind(first) || second.value - first.value,
+      );
+      setMilestoneSpotlight({
+        event: sorted[0]!,
+        extraCount: Math.max(0, sorted.length - 1),
+      });
+    }
+  }, [
+    game.loading,
+    game.teams,
+    game.playerTeam,
+    game.worldId,
+    game.season.year,
+    game.achievementHistory,
+    game.advanceReport,
+    liveLog,
+  ]);
   const livePlayers = useMemo(() => {
     if (!liveLog) return undefined;
     const everyone = [
@@ -219,6 +320,26 @@ function GameRouter() {
               ownTeam={game.playerTeam}
               players={livePlayers}
               onClose={() => setLiveGameId(null)}
+            />
+          )}
+          {pennantClinch && (
+            <PennantClinchModal
+              key={`pennant-${pennantClinch.year}-${pennantClinch.team}`}
+              team={pennantClinch.team}
+              year={pennantClinch.year}
+              record={pennantClinch.record}
+              suspended={Boolean(resolvedPlayer || selectedGameBox || frontPage || settingsOpen)}
+              onClose={() => setPennantClinch(null)}
+            />
+          )}
+          {milestoneSpotlight && !pennantClinch && (
+            <MilestoneSpotlightModal
+              key={milestoneSpotlight.event.id}
+              event={milestoneSpotlight.event}
+              extraCount={milestoneSpotlight.extraCount}
+              suspended={Boolean(resolvedPlayer || selectedGameBox || frontPage || settingsOpen)}
+              onOpenPlayer={selectBoxScorePlayer}
+              onClose={() => setMilestoneSpotlight(null)}
             />
           )}
           {game.advanceReport && (

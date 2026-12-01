@@ -135,6 +135,7 @@ export function PageIntro({
   actions,
   children,
   id,
+  className = '',
 }: {
   title: ReactNode;
   lead?: ReactNode;
@@ -143,9 +144,10 @@ export function PageIntro({
   /** Extra content under the lead, such as a settings disclosure. */
   children?: ReactNode;
   id?: string;
+  className?: string;
 }) {
   return (
-    <div className="page-intro">
+    <div className={`page-intro ${className}`.trim()}>
       <div className="page-intro__text">
         <SectionTitle id={id}>{title}</SectionTitle>
         {lead && <p className="page-intro__lead">{lead}</p>}

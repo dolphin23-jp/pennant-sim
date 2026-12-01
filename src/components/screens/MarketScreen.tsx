@@ -254,8 +254,13 @@ export function MarketScreen({
       style={{ '--market-accent': accent } as CSSProperties}
     >
       <Card ariaLabel={title}>
-        <SectionTitle>{title}</SectionTitle>
-        <p className="market__subtitle">{subtitle}</p>
+        <div className="market__hero">
+          <p className="market__eyebrow">
+            {kind === 'foreign' ? 'INTERNATIONAL SCOUTING' : 'FREE AGENT MARKET'}
+          </p>
+          <SectionTitle>{title}</SectionTitle>
+          <p className="market__subtitle">{subtitle}</p>
+        </div>
         <BudgetSummary
           finances={finances}
           foreignRoster={foreignRoster}

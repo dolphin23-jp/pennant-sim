@@ -4,6 +4,7 @@ import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import type { TeamKey } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { BackToTitleButton, Button, PageShell, SectionTitle, teamTextColor } from '../ui';
+import { TeamCrest } from '../widgets/TeamCrest';
 
 const STRENGTH_MIN = 55;
 const STRENGTH_MAX = 85;
@@ -19,15 +20,6 @@ function outlook(teamKey: TeamKey): { label: string; tone: string } {
   if (place < 6) return { label: 'Aクラス争い', tone: 'contender' };
   if (place < 10) return { label: '上位進出を狙う', tone: 'middle' };
   return { label: '下剋上に挑む', tone: 'underdog' };
-}
-
-function TeamPennant({ color }: { color: string }) {
-  return (
-    <svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true">
-      <path d="M4 2 L4 32 L27 17 Z" fill={color} stroke="var(--color-bg)" strokeWidth="1.2" />
-      <line x1="4" y1="2" x2="4" y2="32" stroke="var(--color-text-faint)" strokeWidth="1.6" />
-    </svg>
-  );
 }
 
 function StrengthMeter({ value }: { value: number }) {
@@ -72,7 +64,7 @@ function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKe
               aria-label={team.n}
             >
               <div className="team-choice__head">
-                <TeamPennant color={team.c} />
+                <TeamCrest teamKey={teamKey} size={42} className="team-choice__crest" />
                 <div className="team-choice__names">
                   <div className="team-choice__abbr" style={{ color: teamTextColor(team.c) }}>
                     {team.ab}

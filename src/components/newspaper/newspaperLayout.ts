@@ -18,7 +18,8 @@ export const FRONT_PAGE_KINDS: ReadonlySet<NarrativeArticleKind> = new Set([
   'achievement',
 ]);
 
-export type FrontImage = 'celebration' | 'stadium' | 'scoreboard';
+export type FrontImage =
+  'celebration' | 'pennantToss' | 'noHitter' | 'walkoff' | 'stadium' | 'scoreboard';
 
 export interface NewspaperFront {
   articleId: string;
@@ -80,6 +81,16 @@ function bannerFor(article: NarrativeArticle, news: string): string {
   }
 }
 
+function frontImageFor(article: NarrativeArticle): FrontImage {
+  if (article.kind === 'championship') return 'celebration';
+  if (article.kind === 'pennantClinch') return 'pennantToss';
+  if (article.kind === 'achievement') {
+    if (/ノーヒットノーラン|完全試合|奪三振|セーブ|勝/.test(article.headline)) return 'noHitter';
+    if (/本塁打|安打|打点|三冠|サイクル|サヨナラ/.test(article.headline)) return 'walkoff';
+  }
+  return 'scoreboard';
+}
+
 export function newspaperFront(article: NarrativeArticle): NewspaperFront {
   // A story about several clubs (the title roundup) runs under the league, not under the
   // first club it happens to list; the champion's 号外 stays the champion's.
@@ -108,12 +119,7 @@ export function newspaperFront(article: NarrativeArticle): NewspaperFront {
     body: texts.slice(1),
     teamColor: team?.c ?? '#b3261e',
     teamName: team?.ab ?? null,
-    image:
-      article.kind === 'championship'
-        ? 'celebration'
-        : article.kind === 'pennantClinch'
-          ? 'stadium'
-          : 'scoreboard',
+    image: frontImageFor(article),
   };
 }
 

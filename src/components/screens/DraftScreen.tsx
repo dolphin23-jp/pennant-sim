@@ -1,6 +1,7 @@
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { sound } from '../../audio/sound';
 import { TINFO } from '../../data';
 import {
   applyDraftPicks,
@@ -23,9 +24,11 @@ import {
   type LotteryOutcome,
 } from '../../state/draftBoard';
 import type { DraftProgressSnapshot } from '../../state/offseasonProgress';
+import { useSettings } from '../../state/settings';
 import { Button, EmptyState, SectionTitle } from '../ui';
 import { DraftBoard } from './draft/DraftBoard';
 import { DraftClassSummary } from './draft/DraftClassSummary';
+import { DraftLotteryModal } from './draft/DraftLotteryModal';
 import { LotteryBanner } from './draft/LotteryBanner';
 import { PastDraftsPanel } from './draft/PastDraftsPanel';
 import { ProspectPanel } from './draft/ProspectPanel';
@@ -130,6 +133,7 @@ export function DraftScreen({
   /** Called after every change worth saving (the class, each pick, each lottery). */
   onProgress?(snapshot: DraftProgressSnapshot): void;
 }) {
+  const { reduceEffects } = useSettings();
   const [round, setRound] = useState(resume?.round ?? 1);
   const [initialProspects] = useState<Player[]>(
     () => resume?.initialProspects ?? generateDraftProspects(),
@@ -146,6 +150,14 @@ export function DraftScreen({
   const [bids, setBids] = useState<FirstRoundBid[]>(resume?.bids ?? []);
   const [waves, setWaves] = useState(resume?.waves ?? 0);
   const [lottery, setLottery] = useState<LotteryOutcome | null>(resume?.lottery ?? null);
+  const [ceremony, setCeremony] = useState<{
+    outcome: LotteryOutcome;
+    prospect: Player | null;
+    beforePicks: DraftPick[];
+    beforeBids: FirstRoundBid[];
+    beforeProspects: Player[];
+    beforeRound: number;
+  } | null>(null);
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
   // Every pick made: shown as the class summary until the user moves on to the season.
   const [finished, setFinished] = useState<DraftPick[] | null>(resume?.finished ?? null);
@@ -202,7 +214,11 @@ export function DraftScreen({
 
   const makePick = () => {
     if (!selected) return;
+    sound.unlock();
     if (round === 1) {
+      const beforePicks = picks;
+      const beforeBids = bids;
+      const beforeProspects = prospects;
       let draftTeams = applyDraftPicks(teams, picks);
       let remaining = [...prospects];
       let nextPicks = [...picks];
@@ -224,6 +240,18 @@ export function DraftScreen({
       const userWon = result.picks.some((pick) => pick.teamKey === playerTeam);
       setLottery(outcome);
       setFirstRoundMessage(outcome ? '' : '指名を確定できませんでした。候補を選び直してください。');
+      if (outcome?.contested && !reduceEffects) {
+        setCeremony({
+          outcome,
+          prospect: selected,
+          beforePicks,
+          beforeBids,
+          beforeProspects,
+          beforeRound: 1,
+        });
+      } else if (outcome?.won) {
+        sound.play('stamp');
+      }
       if (!userWon) {
         setProspects(remaining);
         setPicks(nextPicks);
@@ -261,6 +289,8 @@ export function DraftScreen({
       setRound(2);
       return;
     }
+
+    sound.play('chime');
 
     const draftTeams = applyDraftPicks(teams, picks);
     const userPick: DraftPick = { ...selected, teamKey: playerTeam, round };
@@ -349,14 +379,18 @@ export function DraftScreen({
     finish({ teams: draftTeams, prospects: remaining, picks: nextPicks });
   };
 
-  const userPicks = picks.filter((pick) => pick.teamKey === playerTeam);
+  const shownPicks = ceremony ? ceremony.beforePicks : picks;
+  const shownBids = ceremony ? ceremony.beforeBids : bids;
+  const shownProspects = ceremony ? ceremony.beforeProspects : prospects;
+  const shownRound = ceremony ? ceremony.beforeRound : round;
+  const userPicks = shownPicks.filter((pick) => pick.teamKey === playerTeam);
   const accent = TINFO[playerTeam].c;
   const board = (
     <DraftBoard
-      picks={picks}
+      picks={shownPicks}
       order={order}
-      bids={bids}
-      currentRound={finished ? 1 : latestRound(picks)}
+      bids={shownBids}
+      currentRound={finished ? 1 : latestRound(shownPicks)}
       playerTeam={playerTeam}
       onSelectPlayer={onSelectPlayer}
     />
@@ -375,9 +409,9 @@ export function DraftScreen({
           <div className="draft-hero__round">
             {finished
               ? `全${DRAFT_ROUNDS}巡の指名が終わりました`
-              : round === 1
+              : shownRound === 1
                 ? '第1巡 入札・競合抽選'
-                : `第${round}巡指名`}
+                : `第${shownRound}巡指名`}
           </div>
         </div>
         {!finished && (
@@ -396,7 +430,9 @@ export function DraftScreen({
           </div>
         )}
       </div>
-      {lottery && !finished && <LotteryBanner key={`${lottery.wave}`} outcome={lottery} />}
+      {lottery && !finished && !ceremony && (
+        <LotteryBanner key={`${lottery.wave}`} outcome={lottery} />
+      )}
       {firstRoundMessage && !finished && (
         <div className="draft-message" role="status">
           {firstRoundMessage}
@@ -419,9 +455,9 @@ export function DraftScreen({
       ) : (
         <div className="draft-layout">
           <ProspectPanel
-            prospects={prospects}
+            prospects={shownProspects}
             pool={initialProspects}
-            round={round}
+            round={shownRound}
             narrativeYear={narrativeYear}
             selectedId={selectedId}
             onSelect={setSelectedId}
@@ -450,6 +486,15 @@ export function DraftScreen({
         </div>
       )}
       <PastDraftsPanel />
+      {ceremony && (
+        <DraftLotteryModal
+          key={`ceremony-${ceremony.outcome.wave}`}
+          outcome={ceremony.outcome}
+          prospect={ceremony.prospect}
+          playerTeam={playerTeam}
+          onClose={() => setCeremony(null)}
+        />
+      )}
     </section>
   );
 }

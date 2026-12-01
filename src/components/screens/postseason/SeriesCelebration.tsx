@@ -7,6 +7,7 @@ import { seriesRecordText } from '../../../state/postseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
+import { TeamCrest } from '../../widgets/TeamCrest';
 import { useFocusTrap } from '../../widgets/useFocusTrap';
 
 const FIRST_STAGE = { headline: 'ファーストステージ突破！', sub: 'クライマックスシリーズ' };
@@ -80,6 +81,7 @@ export function SeriesCelebration({
         style={{ '--team-color': info.c } as CSSProperties}
         onClick={(event) => event.stopPropagation()}
       >
+        <TeamCrest teamKey={team} size={50} />
         <p className="series-celebration__eyebrow">
           {year}年 {copy.sub}
         </p>

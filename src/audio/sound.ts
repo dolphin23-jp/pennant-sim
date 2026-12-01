@@ -18,7 +18,11 @@ export type SoundCue =
   | 'win'
   | 'lose'
   | 'siren'
-  | 'chime';
+  | 'chime'
+  | 'drumroll'
+  | 'paper'
+  | 'stamp'
+  | 'shutter';
 
 type AudioContextClass = typeof AudioContext;
 
@@ -319,6 +323,39 @@ class SoundEngine {
       case 'chime':
         this.tone(0, E5, 0.25, 0.08, 'sine');
         this.tone(0.14, C6, 0.45, 0.08, 'sine');
+        break;
+      case 'drumroll':
+        // Snare-style filtered noise roll building toward the reveal.
+        for (let step = 0; step < 14; step += 1) {
+          const at = step * 0.055;
+          const level = 0.04 + (step / 14) * 0.16;
+          this.burst(at, 0.05, level, { type: 'bandpass', frequency: 1450, q: 1.1 }, 0.003);
+        }
+        break;
+      case 'paper':
+        // Envelope unsealing and card slide.
+        this.burst(0, 0.09, 0.16, { type: 'highpass', frequency: 2400, q: 0.9 }, 0.008);
+        this.burst(0.11, 0.14, 0.12, { type: 'bandpass', frequency: 1900, q: 1.2 }, 0.015);
+        break;
+      case 'stamp':
+        // Heavy hanko impact + bright confirmation chime.
+        this.burst(0, 0.08, 0.55, { type: 'lowpass', frequency: 520 }, 0.002);
+        this.tone(0, 115, 0.11, 0.28, 'sine', 58);
+        this.tone(0.06, G5, 0.22, 0.08, 'triangle');
+        this.tone(0.16, C6, 0.42, 0.1, 'triangle');
+        break;
+      case 'shutter':
+        // Press conference camera flashes (three quick mechanical clicks).
+        for (const offset of [0, 0.16, 0.38]) {
+          this.burst(offset, 0.035, 0.28, { type: 'highpass', frequency: 3200, q: 1.5 }, 0.001);
+          this.burst(
+            offset + 0.018,
+            0.03,
+            0.18,
+            { type: 'bandpass', frequency: 1600, q: 1.8 },
+            0.001,
+          );
+        }
         break;
     }
   }

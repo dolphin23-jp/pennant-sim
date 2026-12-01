@@ -1,9 +1,12 @@
+import type { CSSProperties } from 'react';
+
+import { TINFO } from '../../../data';
 import type { LotteryOutcome } from '../../../state/draftBoard';
+import { teamTextColor } from '../../ui';
 
 /**
- * The result of the user's first-round nomination, won or lost. A contested one is drawn
- * first (抽選中…) and then revealed; with 演出を控えめに or the OS's reduced motion the
- * result shows at once (draft.css).
+ * Persistent summary banner of the user's latest first-round nomination on DraftScreen.
+ * Shows the vermilion 交渉権確定 hanko seal on a win and color-coded competing club chips.
  */
 export function LotteryBanner({ outcome }: { outcome: LotteryOutcome }) {
   const classes = [
@@ -13,16 +16,43 @@ export function LotteryBanner({ outcome }: { outcome: LotteryOutcome }) {
   ]
     .filter(Boolean)
     .join(' ');
+  const bidders = outcome.bidders ?? [];
+
   return (
     <div className={classes} role="status">
-      {outcome.contested && (
-        <span className="draft-lottery__drum" aria-hidden="true">
-          抽選中…
-        </span>
-      )}
       <div className="draft-lottery__result">
-        <strong className="draft-lottery__headline">{outcome.headline}</strong>
+        <div className="draft-lottery__top">
+          {outcome.won ? (
+            <span className="draft-lottery__seal" aria-hidden="true">
+              交渉権確定
+            </span>
+          ) : (
+            <span className="draft-lottery__seal draft-lottery__seal--lost" aria-hidden="true">
+              抽選外れ
+            </span>
+          )}
+          <strong className="draft-lottery__headline">{outcome.headline}</strong>
+        </div>
         <span className="draft-lottery__detail">{outcome.detail}</span>
+        {bidders.length > 1 && (
+          <div className="draft-lottery__bidders" aria-label="競合球団">
+            <span className="draft-lottery__bidders-label">入札球団：</span>
+            {bidders.map((teamKey) => {
+              const info = TINFO[teamKey];
+              const won = teamKey === outcome.winner;
+              return (
+                <span
+                  key={teamKey}
+                  className={`draft-lottery__club${won ? ' draft-lottery__club--winner' : ''}`}
+                  style={{ color: teamTextColor(info.c) } as CSSProperties}
+                >
+                  {info.ab}
+                  {won ? '（獲得）' : ''}
+                </span>
+              );
+            })}
+          </div>
+        )}
         {outcome.others.length > 0 && (
           <span className="draft-lottery__others">ほかの競合：{outcome.others.join('、')}</span>
         )}

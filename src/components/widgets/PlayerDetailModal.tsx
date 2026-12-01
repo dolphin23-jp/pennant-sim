@@ -62,6 +62,9 @@ import { AptitudeFieldMap } from './AptitudeFieldMap';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { CareerRetrospective } from './CareerRetrospective';
 import { PlayerEditTab } from './PlayerEditTab';
+import { PlayerPortrait } from './PlayerPortrait';
+import { PlayerRoleSilhouette } from './PlayerRoleSilhouette';
+import { TeamCrest } from './TeamCrest';
 import { handText, nextGameDate } from './playerLines';
 import { AllStarTicket } from './AllStarHistory';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
@@ -691,42 +694,55 @@ export function PlayerDetailModal({
         onTouchEnd={handleTouchEnd}
       >
         <header
-          className="player-modal__header"
+          className="player-modal__header player-modal__header--illustrated"
           style={{
             borderLeft: `5px solid ${teamColor ?? 'var(--color-accent)'}`,
           }}
         >
-          <div>
-            <h1 className="player-modal__title" id="player-modal-title">
-              {player.name}
-            </h1>
-            <div className="player-modal__meta" id="player-modal-description">
-              <span
-                className="player-modal__ticket"
-                style={{ borderColor: teamColor ?? undefined }}
-              >
-                {player.age}歳
-              </span>
-              <span
-                className="player-modal__ticket"
-                style={{ borderColor: teamColor ?? undefined }}
-              >
-                {player.isP ? player.role : player.pos}
-              </span>
-              <span
-                className="player-modal__ticket player-modal__ticket--popularity"
-                title="人気（成績・タイトル・記録で上下し、観客動員と球団収入に影響します）"
-              >
-                人気 {popularityOf(player)}・{popularityLabel(popularityOf(player))}
-              </span>
-              <span
-                className={`player-modal__ticket player-modal__ticket--temperament player-modal__ticket--${temperamentOf(player)}`}
-                title={TEMPERAMENT_DESCRIPTION[temperamentOf(player)]}
-              >
-                {TEMPERAMENT_LABEL[temperamentOf(player)]}
-              </span>
-              <AllStarTicket playerId={player.id} />
-              <PlayerStatusBadges player={player} restDate={restDate} />
+          <div className="player-modal__identity">
+            <PlayerPortrait
+              player={player}
+              teamKey={clubKey}
+              size={64}
+              className="player-modal__portrait"
+            />
+            <div className="player-modal__identity-text">
+              <div className="player-modal__title-row">
+                {clubKey && (
+                  <TeamCrest teamKey={clubKey} size={32} className="player-modal__crest" />
+                )}
+                <h1 className="player-modal__title" id="player-modal-title">
+                  {player.name}
+                </h1>
+              </div>
+              <div className="player-modal__meta" id="player-modal-description">
+                <span
+                  className="player-modal__ticket"
+                  style={{ borderColor: teamColor ?? undefined }}
+                >
+                  {player.age}歳
+                </span>
+                <span
+                  className="player-modal__ticket"
+                  style={{ borderColor: teamColor ?? undefined }}
+                >
+                  {player.isP ? player.role : player.pos}
+                </span>
+                <span
+                  className="player-modal__ticket player-modal__ticket--popularity"
+                  title="人気（成績・タイトル・記録で上下し、観客動員と球団収入に影響します）"
+                >
+                  人気 {popularityOf(player)}・{popularityLabel(popularityOf(player))}
+                </span>
+                <span
+                  className={`player-modal__ticket player-modal__ticket--temperament player-modal__ticket--${temperamentOf(player)}`}
+                  title={TEMPERAMENT_DESCRIPTION[temperamentOf(player)]}
+                >
+                  {TEMPERAMENT_LABEL[temperamentOf(player)]}
+                </span>
+                <AllStarTicket playerId={player.id} />
+                <PlayerStatusBadges player={player} restDate={restDate} />
+              </div>
             </div>
           </div>
           <div className="player-modal__actions">
@@ -760,6 +776,11 @@ export function PlayerDetailModal({
               閉じる
             </Button>
           </div>
+          <PlayerRoleSilhouette
+            isPitcher={player.isP}
+            pos={player.pos}
+            color={teamColor ?? undefined}
+          />
         </header>
 
         <div className="player-modal__tabs" role="tablist" aria-label="選手詳細の表示項目">

@@ -7,6 +7,7 @@ import { useSpoilerFreeSeason } from '../live/useSpoilerFreeSeason';
 import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
 import { HeaderMenu } from './HeaderMenu';
+import { TeamCrest } from './TeamCrest';
 
 /**
  * The season screen's header as a ballpark scoreboard: the club and season on the left,
@@ -67,7 +68,7 @@ export function SeasonScoreboard() {
       style={{ '--season-board-color': team.c } as CSSProperties}
     >
       <div className="season-board__identity">
-        <span className="season-board__swatch" aria-hidden="true" />
+        <TeamCrest teamKey={game.playerTeam} size={38} />
         <div>
           <div className="season-board__team">{team.n}</div>
           <h1 id="season-screen-title" className="season-board__title">

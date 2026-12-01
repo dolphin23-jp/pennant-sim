@@ -82,6 +82,11 @@ export interface LotteryOutcome {
   detail: string;
   /** The wave's other contested lotteries: 「佐藤 健（3球団）→ ロッテ」. */
   others: string[];
+  prospectId?: string;
+  prospectName?: string;
+  bidders?: TeamKey[];
+  winner?: TeamKey;
+  playerTeam?: TeamKey;
 }
 
 /** What happened to the user's nomination in one wave. */
@@ -99,12 +104,20 @@ export function userLotteryOutcome(
   const others = waveBids
     .filter((bid) => bid !== own && bid.bidders.length > 1)
     .map((bid) => `${bid.prospectName}（${bid.bidders.length}球団）→ ${TINFO[bid.winner].ab}`);
+  const meta = {
+    prospectId: own.prospectId,
+    prospectName: own.prospectName,
+    bidders: [...own.bidders],
+    winner: own.winner,
+    playerTeam,
+  };
   if (!contested)
     return {
       won,
       contested,
       wave,
       others,
+      ...meta,
       headline: `${label}指名の${own.prospectName}は単独指名`,
       detail: `${TINFO[playerTeam].ab}が交渉権を獲得しました。`,
     };
@@ -113,6 +126,7 @@ export function userLotteryOutcome(
     contested,
     wave,
     others,
+    ...meta,
     headline: `${label}指名の${own.prospectName}に${own.bidders.length}球団が競合！`,
     detail: won
       ? `抽選の結果、${TINFO[playerTeam].ab}が交渉権を獲得しました。`

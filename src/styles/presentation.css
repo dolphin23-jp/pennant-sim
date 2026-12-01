@@ -1,0 +1,1176 @@
+/* ==========================================================================
+   Presentation & Dramatic Moments Suite (演出アップデート)
+   1. Draft Contested Lottery Ceremony & Hanko Seal Banner
+   2. Live Game Viewer Fireworks, Home-Run Trot, Jumbotron & Tension Strip
+   3. Pennant Clinch Banner & Scoreboard LED Magic Number
+   4. Historic Milestone Commemorative Plaque
+   5. Offseason Press Conference & Awakening Aura
+   6. Year-End Trophy Showcase
+   ========================================================================== */
+
+.ceremony-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgb(4 8 6 / 82%);
+  backdrop-filter: blur(6px);
+  overflow-y: auto;
+}
+
+/*Ceremony surfaces keep night-game contrast in both dark and light themes.*/
+.draft-ceremony,
+.milestone-plaque,
+.press-conf {
+  --color-bg: #070c09;
+  --color-surface: #121d16;
+  --color-surface-raised: #1a2920;
+  --color-surface-muted: #24372b;
+  --color-border: #334a3b;
+  --color-border-strong: #51705b;
+  --color-text: #f4f7f1;
+  --color-text-muted: #a6baa9;
+  --color-text-faint: #8aa390;
+  color: var(--color-text);
+}
+
+/* --------------------------------------------------------------------------
+   1. Draft First-Round Contested Lottery Stage (競合抽選ステージ)
+   -------------------------------------------------------------------------- */
+.draft-ceremony {
+  width: min(640px, 100%);
+  padding: clamp(16px, 3.5vw, 26px);
+  border: 1px solid color-mix(in srgb, var(--color-gold) 45%, var(--color-border-strong));
+  border-top: 4px solid var(--team-color, var(--color-gold));
+  border-radius: var(--radius-lg);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgb(255 209 102 / 14%), transparent 62%),
+    linear-gradient(180deg, rgb(14 23 18 / 86%) 0%, rgb(10 17 13 / 94%) 100%),
+    url('../assets/draft-lottery-box.webp');
+  background-position:
+    center,
+    center,
+    center 42%;
+  background-size: cover, cover, cover;
+  box-shadow:
+    0 24px 60px rgb(0 0 0 / 72%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+  display: grid;
+  gap: 16px;
+}
+
+.draft-ceremony--won {
+  border-color: color-mix(in srgb, var(--team-color) 65%, var(--color-gold));
+  background-image:
+    radial-gradient(
+      circle at 50% 0%,
+      color-mix(in srgb, var(--team-color) 28%, transparent),
+      transparent 68%
+    ),
+    linear-gradient(180deg, rgb(16 28 21 / 84%) 0%, rgb(10 17 13 / 94%) 100%),
+    url('../assets/draft-lottery-box.webp');
+}
+
+.draft-ceremony__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.draft-ceremony__eyebrow {
+  margin: 0;
+  color: var(--color-gold);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.draft-ceremony__title {
+  margin: 2px 0 0;
+  font-size: clamp(1.35rem, 4vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.draft-ceremony__skip {
+  padding: 5px 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.draft-ceremony__skip:hover {
+  color: var(--color-text);
+  border-color: var(--color-text-muted);
+}
+
+.draft-ceremony__prospect {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgb(7 12 9 / 55%);
+}
+
+.draft-ceremony__prospect-main {
+  display: grid;
+  gap: 2px;
+}
+
+.draft-ceremony__prospect-tag {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.draft-ceremony__prospect-name {
+  font-size: clamp(1.25rem, 3.8vw, 1.65rem);
+  font-weight: 900;
+}
+
+.draft-ceremony__prospect-meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.draft-ceremony__bidders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.draft-ceremony__club {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--club-color) 50%, var(--color-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--club-color) 14%, var(--color-surface));
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.draft-ceremony__club small {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 14%);
+  color: var(--color-text);
+  font-size: 10px;
+}
+
+.draft-ceremony__club--winner {
+  border-color: var(--color-gold);
+  box-shadow: 0 0 12px rgb(255 209 102 / 40%);
+}
+
+.draft-ceremony__box-area {
+  display: grid;
+  gap: 12px;
+}
+
+.draft-ceremony__prompt {
+  margin: 0;
+  text-align: center;
+  color: #ffe39c;
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.draft-ceremony__box {
+  position: relative;
+  padding: 20px 14px 16px;
+  border: 2px solid color-mix(in srgb, var(--color-gold) 52%, #5d4a22);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgb(255 255 255 / 6%) 0%, rgb(10 18 14 / 82%) 100%);
+  box-shadow: inset 0 8px 22px rgb(0 0 0 / 55%);
+}
+
+.draft-ceremony__box-rim {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 65%, #5d4a22);
+  border-radius: 999px;
+  background: #1a241d;
+  color: var(--color-gold);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
+.draft-ceremony__envelopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 10px;
+}
+
+.draft-envelope {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 104px;
+  padding: 22px 8px 10px;
+  border: 1px solid #d5c8a8;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fbf7ec 0%, #ede3cb 100%);
+  color: #1f2421;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgb(0 0 0 / 42%);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms ease,
+    border-color 160ms ease;
+}
+
+.draft-envelope:hover,
+.draft-envelope:focus-visible {
+  transform: translateY(-7px);
+  border-color: var(--color-gold);
+  box-shadow:
+    0 14px 24px rgb(0 0 0 / 55%),
+    0 0 0 2px var(--color-gold);
+}
+
+.draft-envelope__flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  background: #dfd2b3;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.draft-envelope__seal {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #b91c1c;
+  color: #fff8eb;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
+}
+
+.draft-envelope__num {
+  font-size: var(--text-xs);
+  font-weight: 900;
+  color: #2b302c;
+}
+
+.draft-envelope__cta {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #1d2d23;
+  color: #f8f4e8;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Opening & Verdict Slip */
+.draft-ceremony__stage {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 8px 0 2px;
+}
+
+.draft-slip-stage {
+  position: relative;
+  width: min(280px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.draft-slip-stage__envelope {
+  position: relative;
+  width: 150px;
+  height: 36px;
+  border: 1px solid #d5c8a8;
+  border-radius: 6px 6px 2px 2px;
+  background: #e6dac0;
+  display: grid;
+  place-items: center;
+  color: #3f382a;
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.draft-slip {
+  width: 100%;
+  min-height: 118px;
+  padding: 16px;
+  border: 1px solid #dcd3be;
+  border-radius: 8px;
+  background: #fffdf7;
+  color: #1c1f1d;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 50%);
+}
+
+.draft-slip-stage--opening .draft-slip {
+  animation: slip-rise 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes slip-rise {
+  0% {
+    opacity: 0.35;
+    transform: translateY(20px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.draft-slip__suspense {
+  color: #5c5749;
+  font-size: var(--text-lg);
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  animation: suspense-pulse 450ms ease-in-out infinite alternate;
+}
+
+@keyframes suspense-pulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.draft-slip__stamp {
+  display: grid;
+  justify-items: center;
+  padding: 8px 18px;
+  border: 4px double #c81e1e;
+  border-radius: 6px;
+  color: #c81e1e;
+  transform: rotate(-4deg);
+  animation: hanko-slam 360ms cubic-bezier(0.18, 1.35, 0.4, 1) both;
+}
+
+.draft-slip__stamp-sub {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.draft-slip__stamp-main {
+  font-size: clamp(1.45rem, 5vw, 1.9rem);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+@keyframes hanko-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.75) rotate(-10deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+  }
+}
+
+.draft-slip__blank {
+  padding: 10px 18px;
+  border: 1px dashed #b8b2a2;
+  border-radius: 4px;
+  color: #7c776b;
+}
+
+.draft-slip__blank-mark {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: 0.24em;
+}
+
+.draft-ceremony__verdict {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.draft-ceremony__verdict-headline {
+  font-size: clamp(1.1rem, 3.4vw, 1.35rem);
+  font-weight: 900;
+  color: #fff;
+}
+
+.draft-ceremony--won .draft-ceremony__verdict-headline {
+  color: #ffe39c;
+}
+
+.draft-ceremony__verdict-detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.draft-ceremony__others {
+  margin: 2px 0 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.draft-ceremony__actions {
+  margin-top: 6px;
+}
+
+/* Enhanced persistent LotteryBanner */
+.draft-lottery__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.draft-lottery__seal {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 2px solid #d62828;
+  border-radius: 4px;
+  background: rgb(214 40 40 / 14%);
+  color: #ff6b6b;
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+:root[data-theme='light'] .draft-lottery__seal {
+  color: #b91c1c;
+}
+
+.draft-lottery__seal--lost {
+  border-color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  color: var(--color-warning);
+}
+
+.draft-lottery__bidders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+}
+
+.draft-lottery__bidders-label {
+  color: var(--color-text-faint);
+}
+
+.draft-lottery__club {
+  font-weight: 800;
+}
+
+.draft-lottery__club--winner {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   2. Live Game Viewer — Tension Strip, Fireworks, HR Trot & Jumbotron
+   -------------------------------------------------------------------------- */
+.live__tension {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+}
+
+.live__tension--chance {
+  border: 1px solid rgb(255 186 73 / 55%);
+  background: linear-gradient(90deg, transparent, rgb(255 167 51 / 22%), transparent);
+  color: #ffe39c;
+}
+
+.live__tension--pinch {
+  border: 1px solid rgb(255 107 118 / 55%);
+  background: linear-gradient(90deg, transparent, rgb(255 107 118 / 20%), transparent);
+  color: #ffb8be;
+}
+
+.live__tension-badge {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.live__tension-detail {
+  opacity: 0.9;
+}
+
+.live__firework {
+  opacity: 0;
+  animation: live-firework-pop 1.35s var(--fw-delay, 0ms) ease-out forwards;
+}
+
+.live__firework-ray {
+  stroke-width: 0.65;
+  stroke-linecap: round;
+  stroke-dasharray: 10;
+  stroke-dashoffset: 10;
+  animation: live-firework-ray 1.35s var(--fw-delay, 0ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.live__firework-ray--gold {
+  stroke: #ffe39c;
+  filter: drop-shadow(0 0 2px #ffa733);
+}
+
+.live__firework-ray--club {
+  stroke: var(--live-bat, #4fb0ff);
+  filter: drop-shadow(0 0 2px #fff);
+}
+
+@keyframes live-firework-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes live-firework-ray {
+  0% {
+    stroke-dashoffset: 10;
+  }
+  60%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.live__hr-runner {
+  fill: #ffd166;
+  stroke: #fff;
+  stroke-width: 0.55;
+  filter: drop-shadow(0 0 3px #ffa733);
+}
+
+.live__banner-inner {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 6px 16px;
+}
+
+.live__banner-sub {
+  font-family: var(--font-display);
+  font-size: clamp(0.85rem, 2.8vw, 1.25rem);
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #fff;
+  opacity: 0.92;
+}
+
+.live__banner-main {
+  line-height: 1.05;
+}
+
+.live__banner--walkoff {
+  color: #fff3b0;
+}
+
+.live__banner--out {
+  color: #b8e1ff;
+  text-shadow:
+    0 0 14px rgb(79 176 255 / 80%),
+    0 4px 0 rgb(6 14 24 / 92%);
+}
+
+/* --------------------------------------------------------------------------
+   3. Pennant Clinch Banner & Scoreboard LED Magic Number
+   -------------------------------------------------------------------------- */
+.pennant-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 5px 22px 5px 14px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--team-color) 85%, #000),
+    color-mix(in srgb, var(--team-color) 55%, #b8860b)
+  );
+  border: 1px solid var(--color-gold);
+  clip-path: polygon(0 0, 93% 0, 100% 50%, 93% 100%, 0 100%);
+  color: #fff;
+  font-family: var(--font-display);
+  letter-spacing: 0.12em;
+}
+
+.pennant-banner__year {
+  color: var(--color-gold);
+  font-weight: 900;
+}
+
+.pennant-banner__text {
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.pennant-celebration__sub {
+  margin: -4px 0 12px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.race-magic-board {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  border: 1px solid var(--lamp-border);
+  border-radius: 6px;
+  background: var(--lamp-bg);
+  box-shadow: inset 0 1px 4px rgb(0 0 0 / 70%);
+}
+
+.race-magic-board__lamp {
+  color: var(--color-signature);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.race-magic-board__digits {
+  color: #ffe39c;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 0 10px rgb(255 167 51 / 75%);
+}
+
+.race-magic-board__digits--clincher {
+  color: #ff7b7b;
+  text-shadow: 0 0 12px rgb(255 107 118 / 85%);
+}
+
+.race-magic-board__ote {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #c81e1e;
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.race-pennant-ribbon {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.race-pennant-ribbon__crown {
+  padding: 2px 8px;
+  border: 1px solid var(--color-gold);
+  border-radius: 4px;
+  background: rgb(255 209 102 / 18%);
+  color: var(--color-leader);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+/* --------------------------------------------------------------------------
+   4. Historic Milestone Commemorative Plaque (メモリアル記念ボード)
+   -------------------------------------------------------------------------- */
+.milestone-plaque {
+  width: min(500px, 100%);
+  padding: 6px;
+  border: 2px solid #d8a648;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(160deg, #1b2a21 0%, #0b130e 100%);
+  box-shadow: 0 24px 56px rgb(0 0 0 / 75%);
+}
+
+.milestone-plaque__frame {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: clamp(16px, 4vw, 26px);
+  border: 1px solid rgb(216 166 72 / 45%);
+  border-radius: calc(var(--radius-lg) - 4px);
+  background-image:
+    radial-gradient(
+      circle at 50% 0%,
+      color-mix(in srgb, var(--team-color) 24%, transparent),
+      transparent 65%
+    ),
+    linear-gradient(180deg, rgb(12 18 14 / 80%) 0%, rgb(10 15 12 / 92%) 100%),
+    url('../assets/hall-of-fame-trophy.webp');
+  background-position:
+    center,
+    center,
+    center 45%;
+  background-size: cover, cover, cover;
+}
+
+.milestone-plaque__crest {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.milestone-plaque__kind {
+  padding: 2px 10px;
+  border: 1px solid #d8a648;
+  border-radius: 999px;
+  background: rgb(216 166 72 / 16%);
+  color: #ffe39c;
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.milestone-plaque__date {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.milestone-plaque__figure {
+  margin: 4px 0 0;
+  color: #ffe39c;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 8vw, 3.1rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 18px rgb(255 209 102 / 45%);
+}
+
+.milestone-plaque__headline {
+  margin: 0;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  font-weight: 900;
+}
+
+.milestone-plaque__player {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.milestone-plaque__club {
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.milestone-plaque__name {
+  font-size: var(--text-xl);
+  font-weight: 900;
+}
+
+.milestone-plaque__record-prev,
+.milestone-plaque__more {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.milestone-plaque__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* --------------------------------------------------------------------------
+   5. Offseason Press Conference (入団会見) & Awakening Aura (覚醒)
+   -------------------------------------------------------------------------- */
+.press-conf {
+  position: relative;
+  overflow: hidden;
+  width: min(520px, 100%);
+  border: 1px solid color-mix(in srgb, var(--team-color) 55%, var(--color-border-strong));
+  border-top: 5px solid var(--team-color);
+  border-radius: var(--radius-lg);
+  background: #101914;
+  box-shadow: 0 24px 56px rgb(0 0 0 / 72%);
+}
+
+.press-conf__backdrop {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  min-height: 112px;
+  align-content: start;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--team-color) 26%, rgb(8 14 18 / 60%)) 0%,
+      rgb(16 25 20 / 88%) 100%
+    ),
+    url('../assets/press-conference.webp');
+  background-position:
+    center,
+    center 46%;
+  background-size: cover, cover;
+  text-align: center;
+  user-select: none;
+}
+
+.press-conf__logo {
+  padding: 3px 4px;
+  border-radius: 4px;
+  background: rgb(6 10 14 / 44%);
+  color: rgb(255 255 255 / 62%);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.press-conf__flashes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 30% 25%, rgb(255 255 255 / 55%), transparent 55%);
+  opacity: 0;
+  animation: camera-flashes 900ms ease-out forwards;
+}
+
+@keyframes camera-flashes {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.85;
+  }
+  18% {
+    opacity: 0.05;
+  }
+  32% {
+    opacity: 0.65;
+  }
+  45% {
+    opacity: 0.05;
+  }
+  62% {
+    opacity: 0.5;
+  }
+}
+
+.press-conf__content {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: clamp(16px, 4vw, 24px);
+}
+
+.press-conf__eyebrow {
+  margin: 0;
+  color: var(--color-gold);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.press-conf__headline {
+  margin: -4px 0 0;
+  font-size: clamp(1.3rem, 4vw, 1.7rem);
+  font-weight: 900;
+}
+
+.press-conf__card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--team-color);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.press-conf__club-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.press-conf__club {
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.press-conf__player-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.press-conf__name {
+  font-size: var(--text-xl);
+  font-weight: 900;
+}
+
+.press-conf__ovr {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-gold);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 900;
+}
+
+.press-conf__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.press-conf__comp {
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface));
+  color: var(--color-text);
+  font-size: var(--text-xs);
+}
+
+.press-conf__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Awakening & Growth OVR Jump */
+.awakening-card {
+  border-color: color-mix(in srgb, var(--color-gold) 50%, var(--color-border));
+}
+
+.offseason-notice__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.awakening-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--color-gold);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-gold) 18%, transparent);
+  color: var(--color-leader);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+}
+
+.offseason-ovr-jump {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.offseason-ovr-jump--up strong {
+  color: var(--color-success);
+}
+
+.offseason-ovr-jump--down strong {
+  color: var(--color-danger);
+}
+
+/* --------------------------------------------------------------------------
+   6. Year-End Trophy Showcase (特別表彰ショーケース)
+   -------------------------------------------------------------------------- */
+.card.honor-showcase {
+  border-color: rgb(216 166 72 / 46%);
+  background-image:
+    linear-gradient(
+      108deg,
+      rgb(10 14 11 / 92%) 0%,
+      rgb(10 14 11 / 78%) 58%,
+      rgb(10 14 11 / 56%) 100%
+    ),
+    url('../assets/hall-of-fame-trophy.webp');
+  background-position:
+    center,
+    center 44%;
+  background-size: cover, cover;
+}
+
+.honor-showcase__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.trophy-plaque {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--team-color, var(--color-leader));
+  border-radius: var(--radius-md);
+  background: rgb(18 28 22 / 86%);
+  backdrop-filter: blur(4px);
+}
+
+.trophy-plaque--gold {
+  border-color: color-mix(in srgb, var(--color-gold) 45%, var(--color-border));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-gold) 14%, rgb(18 28 22 / 90%)),
+    rgb(18 28 22 / 88%)
+  );
+}
+
+.trophy-plaque--own {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--team-color) 45%, var(--color-gold));
+}
+
+.trophy-plaque__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.trophy-plaque__league {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+
+.trophy-plaque__own {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-leader) 20%, transparent);
+  color: var(--color-leader);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.trophy-plaque__award {
+  color: var(--color-leader);
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.trophy-plaque__winner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--text-md);
+  font-weight: 900;
+}
+
+.trophy-plaque__stat {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 440px) {
+  .honor-showcase__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .draft-ceremony__envelopes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .offseason-ovr-jump {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draft-envelope,
+  .draft-slip-stage--opening .draft-slip,
+  .draft-slip__suspense,
+  .draft-slip__stamp,
+  .live__firework,
+  .live__firework-ray,
+  .press-conf__flashes {
+    animation: none;
+    transition: none;
+  }
+}
+
+:root[data-effects='reduced'] .draft-envelope,
+:root[data-effects='reduced'] .draft-slip-stage--opening .draft-slip,
+:root[data-effects='reduced'] .draft-slip__suspense,
+:root[data-effects='reduced'] .draft-slip__stamp,
+:root[data-effects='reduced'] .live__firework,
+:root[data-effects='reduced'] .live__firework-ray,
+:root[data-effects='reduced'] .press-conf__flashes {
+  animation: none;
+  transition: none;
+}
