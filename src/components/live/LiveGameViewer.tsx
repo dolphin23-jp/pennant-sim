@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { sound } from '../../audio/sound';
-import { TINFO } from '../../data';
+import { ballparkFor, TINFO } from '../../data';
 import type { GamePlayLog, Player, TeamKey } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { useFocusTrap } from '../widgets/useFocusTrap';
+import { ballparkImageSrc } from './ballparkImages';
 import { LiveEndPanel } from './LiveEndPanel';
 import { matchupText } from './liveEndSummary';
 import { readSkipLineups, storeSkipLineups } from './liveLineups';
@@ -408,12 +409,19 @@ export function LiveGameViewer({
     fieldView &&
     (shownFrame.result === 'HR' || shownFrame.moments.includes('walkoff')),
   );
+  const park = ballparkFor(game.homeKey);
+  const parkBackdrop = ballparkImageSrc(park.archetype);
 
   return (
     <div className="live-backdrop" role="presentation">
       <div
         ref={dialogRef}
-        className={['live', reduceEffects && 'live--calm', endOpen && 'live--ended']
+        className={[
+          'live',
+          `live--park-${park.archetype}`,
+          reduceEffects && 'live--calm',
+          endOpen && 'live--ended',
+        ]
           .filter(Boolean)
           .join(' ')}
         role="dialog"
@@ -424,6 +432,12 @@ export function LiveGameViewer({
           {
             '--live-bat': TINFO[battingKey].c,
             '--live-field': TINFO[fieldingKey].c,
+            '--park-grass': park.grassColor,
+            '--park-dirt': park.dirtColor,
+            '--park-dirt-stroke': park.dirtStroke,
+            '--park-fence': park.fenceColor,
+            '--park-fence-width': String(park.fenceWidth),
+            '--park-backdrop': `url("${parkBackdrop}")`,
           } as CSSProperties
         }
       >
@@ -535,9 +549,9 @@ export function LiveGameViewer({
                   ))}
                 </g>
               )}
-              <path d="M 50 92 L 0 8 Q 50 -22 100 8 Z" className="live__grass" />
-              <path d="M 50 92 L 0 8 Q 50 -22 100 8 Z" fill="url(#live-mow)" />
-              <path d="M 0 8 Q 50 -22 100 8" className="live__fence" />
+              <path d={park.fairPath} className="live__grass" />
+              <path d={park.fairPath} fill="url(#live-mow)" />
+              <path d={park.fencePath} className="live__fence" />
               <polygon points="50,88 74,65 50,49 26,65" className="live__dirt" />
               <circle cx="50" cy="71" r="4" className="live__dirt" />
               <line x1="50" y1="88" x2="0" y2="4" className="live__chalk" />
@@ -647,6 +661,9 @@ export function LiveGameViewer({
         <div className="live__telop" aria-live="polite">
           <div className="live__telop-meta">
             <span className="live__half">{halfLabel(shownFrame)}</span>
+            <span className="live__park-tag">
+              {park.name}・{park.surfaceLabel}
+            </span>
             {shownFrame && (
               <span>
                 {isRunningPlay(shownFrame.result) ? '走者' : '打者'}{' '}

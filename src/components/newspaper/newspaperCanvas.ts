@@ -177,28 +177,64 @@ export async function drawNewspaper(
   const photoRight = left - 28;
   const photoHeight = Math.min(bannerHeight, 520);
   if (photoRight - photoLeft > 160) {
+    const boxWidth = photoRight - photoLeft;
     if (image) {
-      const ratio = Math.max((photoRight - photoLeft) / image.width, photoHeight / image.height);
+      const ratio = Math.max(boxWidth / image.width, photoHeight / image.height);
       const width = image.width * ratio;
       const height = image.height * ratio;
       context.save();
       context.beginPath();
-      context.rect(photoLeft, top, photoRight - photoLeft, photoHeight);
+      context.rect(photoLeft, top, boxWidth, photoHeight);
       context.clip();
+      context.filter = 'grayscale(72%) sepia(28%) contrast(124%) brightness(103%)';
       context.drawImage(
         image,
-        photoLeft + (photoRight - photoLeft - width) / 2,
+        photoLeft + (boxWidth - width) / 2,
         top + (photoHeight - height) / 2,
         width,
         height,
       );
+      context.filter = 'none';
+      // Newsprint halftone dot screen + ink vignette
+      if (typeof document !== 'undefined') {
+        const dotTile = document.createElement('canvas');
+        dotTile.width = 6;
+        dotTile.height = 6;
+        const dotCtx = dotTile.getContext('2d');
+        if (dotCtx) {
+          dotCtx.fillStyle = 'rgba(27, 23, 18, 0.20)';
+          dotCtx.beginPath();
+          dotCtx.arc(1.5, 1.5, 1.05, 0, Math.PI * 2);
+          dotCtx.arc(4.5, 4.5, 0.95, 0, Math.PI * 2);
+          dotCtx.fill();
+          const pattern = context.createPattern(dotTile, 'repeat');
+          if (pattern) {
+            context.globalCompositeOperation = 'multiply';
+            context.fillStyle = pattern;
+            context.fillRect(photoLeft, top, boxWidth, photoHeight);
+            context.globalCompositeOperation = 'source-over';
+          }
+        }
+      }
+      const vignette = context.createRadialGradient(
+        photoLeft + boxWidth / 2,
+        top + photoHeight / 2,
+        Math.min(boxWidth, photoHeight) * 0.25,
+        photoLeft + boxWidth / 2,
+        top + photoHeight / 2,
+        Math.max(boxWidth, photoHeight) * 0.72,
+      );
+      vignette.addColorStop(0, 'rgba(27,23,18,0)');
+      vignette.addColorStop(1, 'rgba(27,23,18,0.28)');
+      context.fillStyle = vignette;
+      context.fillRect(photoLeft, top, boxWidth, photoHeight);
       context.restore();
     } else {
       const plate = context.createLinearGradient(photoLeft, top, photoRight, top + photoHeight);
       plate.addColorStop(0, front.teamColor);
       plate.addColorStop(1, INK);
       context.fillStyle = plate;
-      context.fillRect(photoLeft, top, photoRight - photoLeft, photoHeight);
+      context.fillRect(photoLeft, top, boxWidth, photoHeight);
       if (front.teamName) {
         context.fillStyle = 'rgba(255,255,255,0.9)';
         context.textAlign = 'center';
@@ -207,8 +243,10 @@ export async function drawNewspaper(
       }
     }
     context.strokeStyle = INK;
-    context.lineWidth = 2;
-    context.strokeRect(photoLeft, top, photoRight - photoLeft, photoHeight);
+    context.lineWidth = 2.5;
+    context.strokeRect(photoLeft, top, boxWidth, photoHeight);
+    context.lineWidth = 1;
+    context.strokeRect(photoLeft + 4, top + 4, boxWidth - 8, photoHeight - 8);
   }
 
   // Body: vertical columns under everything, right to left, in rows of columns.

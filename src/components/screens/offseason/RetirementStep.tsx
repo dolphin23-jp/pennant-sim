@@ -162,10 +162,13 @@ export function RetirementStep({
   return (
     <div className="offseason-step">
       <Card ariaLabel="引退管理">
-        <SectionTitle>引退管理</SectionTitle>
-        <p className="offseason-step__note">
-          チェックした選手は今オフで引退します。35歳以上の選手から、衰えの大きい順に最大10人を表示しています。
-        </p>
+        <div className="offseason-scene-banner offseason-scene-banner--negotiation">
+          <p className="offseason-scene-banner__eyebrow">CONTRACT &amp; ROSTER REVIEW</p>
+          <SectionTitle>引退管理</SectionTitle>
+          <p className="offseason-step__note">
+            チェックした選手は今オフで引退します。35歳以上の選手から、衰えの大きい順に最大10人を表示しています。
+          </p>
+        </div>
         {!candidates.length ? (
           <EmptyState>引退を検討する選手はいません。</EmptyState>
         ) : (

@@ -96,10 +96,13 @@ export function GrowthStep({
   return (
     <div className="offseason-step">
       <Card>
-        <SectionTitle>主な成長</SectionTitle>
-        <p className="offseason-step__note">
-          OVRが3以上変動した選手を最大10名表示します。この内容は翌季の通知にも保存されます。
-        </p>
+        <div className="offseason-scene-banner offseason-scene-banner--camp">
+          <p className="offseason-scene-banner__eyebrow">OFFSEASON WORKOUT &amp; SPRING CAMP</p>
+          <SectionTitle>主な成長</SectionTitle>
+          <p className="offseason-step__note">
+            OVRが3以上変動した選手を最大10名表示します。この内容は翌季の通知にも保存されます。
+          </p>
+        </div>
         {growth.length ? (
           <NoticeList
             notices={growth}

@@ -32,16 +32,18 @@ import { isHeadlineAchievement } from './state/milestoneSpotlight';
 import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
 
-/** The picture behind the season screens: spring through May, night games after, and the
- * scoreboard once the regular season is over. */
+/** The picture behind the season screens: spring camp before Opening Day, spring through
+ * May, interleague clash in June, summer/autumn night games, and winter once over. */
 function sceneFor(
   screen: string,
-  schedule: Array<{ date: string; played: boolean }>,
-): 'spring' | 'night' | 'winter' | null {
+  schedule: Array<{ date: string; played: boolean; isInterleague?: boolean }>,
+): 'camp' | 'spring' | 'interleague' | 'night' | 'winter' | null {
   if (screen === 'postseason' || screen === 'offseason') return 'winter';
   if (screen !== 'season') return null;
   const next = schedule.find((game) => !game.played);
   if (!next) return 'winter';
+  if (schedule.every((game) => !game.played)) return 'camp';
+  if (next.isInterleague) return 'interleague';
   return Number(next.date.slice(5, 7)) <= 5 ? 'spring' : 'night';
 }
 

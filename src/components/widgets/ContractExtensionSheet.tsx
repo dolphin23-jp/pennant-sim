@@ -15,6 +15,7 @@ import {
 import type { ExtensionResponse, Player, Team } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { Button, SegmentedControl } from '../ui';
+import { PlayerPortrait } from './PlayerPortrait';
 import {
   agreedExtensionText,
   budgetAllowanceText,
@@ -235,25 +236,29 @@ export function ContractExtensionSheet({ player, onClose }: { player: Player; on
         aria-labelledby="contract-sheet-title"
         tabIndex={-1}
       >
-        <header className="player-modal__header">
-          <div>
-            <h1 className="player-modal__title" id="contract-sheet-title">
-              契約延長の提示
-            </h1>
-            <div className="player-modal__meta">
-              <button
-                type="button"
-                className="roster-player-button"
-                onClick={() => {
-                  onClose();
-                  game.selectPlayer(current);
-                }}
-              >
-                {current.name}
-              </button>
-              <span className="contract-sheet__meta">
-                {current.age}歳・{current.isP ? current.role : current.pos}
-              </span>
+        <header className="player-modal__header contract-sheet__header">
+          <div className="player-modal__identity">
+            <PlayerPortrait player={current} teamKey={game.playerTeam} size={56} />
+            <div>
+              <p className="contract-sheet__eyebrow">CONTRACT EXTENSION · 契約交渉テーブル</p>
+              <h1 className="player-modal__title" id="contract-sheet-title">
+                契約延長の提示
+              </h1>
+              <div className="player-modal__meta">
+                <button
+                  type="button"
+                  className="roster-player-button"
+                  onClick={() => {
+                    onClose();
+                    game.selectPlayer(current);
+                  }}
+                >
+                  {current.name}
+                </button>
+                <span className="contract-sheet__meta">
+                  {current.age}歳・{current.isP ? current.role : current.pos}
+                </span>
+              </div>
             </div>
           </div>
           <Button

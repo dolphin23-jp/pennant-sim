@@ -8,6 +8,7 @@ import { playerOverall, roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
+import { PlayerPortrait } from '../../widgets/PlayerPortrait';
 import { TeamCrest } from '../../widgets/TeamCrest';
 import { useFocusTrap } from '../../widgets/useFocusTrap';
 
@@ -152,15 +153,19 @@ export function DraftLotteryModal({
         </header>
 
         <div className="draft-ceremony__prospect">
-          <div className="draft-ceremony__prospect-main">
-            <span className="draft-ceremony__prospect-tag">選択希望選手</span>
-            <strong className="draft-ceremony__prospect-name">{prospectName}</strong>
-            {prospect && (
-              <span className="draft-ceremony__prospect-meta">
-                {roleLabel(prospect)} ・ {prospect.age}歳 ・ {prospect.draftOrigin ?? 'アマチュア'}{' '}
-                ・ 総合 {playerOverall(prospect)} ／ 潜在 {potentialOverall(prospect)}
-              </span>
-            )}
+          <div className="draft-ceremony__prospect-head">
+            {prospect && <PlayerPortrait player={prospect} teamKey={playerTeam} size={62} />}
+            <div className="draft-ceremony__prospect-main">
+              <span className="draft-ceremony__prospect-tag">選択希望選手</span>
+              <strong className="draft-ceremony__prospect-name">{prospectName}</strong>
+              {prospect && (
+                <span className="draft-ceremony__prospect-meta">
+                  {roleLabel(prospect)} ・ {prospect.age}歳 ・{' '}
+                  {prospect.draftOrigin ?? 'アマチュア'} ・ 総合 {playerOverall(prospect)} ／ 潜在{' '}
+                  {potentialOverall(prospect)}
+                </span>
+              )}
+            </div>
           </div>
           <div className="draft-ceremony__bidders" aria-label="競合球団">
             {bidders.map((teamKey) => {

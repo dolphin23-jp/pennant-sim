@@ -1,7 +1,7 @@
 import { ExtraBanner } from '../../newspaper/ExtraBanner';
 import { useMemo, useState, type CSSProperties } from 'react';
 
-import { CENTRAL, PACIFIC, TINFO } from '../../../data';
+import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
 import { earnedRunAverage, probableStarter, recommendedLineup } from '../../../engine';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
@@ -109,10 +109,29 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
       </Card>
     );
   }
+  const park = ballparkFor(nextGame.homeKey);
+  const preOpening = game.season.schedule.every((scheduled) => !scheduled.played);
+  const heroVariant = nextGame.isInterleague
+    ? ' matchup-hero--interleague'
+    : preOpening
+      ? ' matchup-hero--opening'
+      : '';
   return (
-    <Card ariaLabel="次の試合" className="matchup-hero">
+    <Card ariaLabel="次の試合" className={`matchup-hero${heroVariant}`}>
       <div className="matchup-hero__header">
-        <SectionTitle>次の試合</SectionTitle>
+        <div className="matchup-hero__title-group">
+          <SectionTitle>次の試合</SectionTitle>
+          {nextGame.isInterleague && (
+            <span className="matchup-hero__scene-pill matchup-hero__scene-pill--interleague">
+              セ・パ交流戦
+            </span>
+          )}
+          {preOpening && !nextGame.isInterleague && (
+            <span className="matchup-hero__scene-pill matchup-hero__scene-pill--camp">
+              春季キャンプ完了・開幕戦
+            </span>
+          )}
+        </div>
         <span className="matchup-hero__date">
           {shortDate(nextGame.date)}
           {nextGame.isInterleague ? ' ・ 交流戦' : ''}
@@ -127,7 +146,7 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
         <MatchupSide teamKey={nextGame.homeKey} starter={starters?.home ?? null} side="home" />
       </div>
       <div className="matchup-hero__park">
-        {TINFO[nextGame.homeKey].n}の本拠地
+        {park.name}（{TINFO[nextGame.homeKey].ab}本拠地 ・ {park.surfaceLabel}）
         {nextGame.postponedFrom ? ` ・ 雨天順延（当初 ${shortDate(nextGame.postponedFrom)}）` : ''}
       </div>
     </Card>

@@ -6,6 +6,7 @@ import type { Player, TeamKey } from '../../../engine';
 import { askText, playerOverall, roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
+import { PlayerPortrait } from '../../widgets/PlayerPortrait';
 import { TeamCrest } from '../../widgets/TeamCrest';
 import { useFocusTrap } from '../../widgets/useFocusTrap';
 
@@ -94,22 +95,25 @@ export function PressConferenceModal({
             {resigned ? `${player.name} 残留合意！` : `${player.name} 入団決定！`}
           </h2>
 
-          <div className="press-conf__card">
-            <div className="press-conf__club-row">
-              <TeamCrest teamKey={playerTeam} size={32} />
-              <div className="press-conf__club" style={{ color: teamTextColor(info.c) }}>
-                {info.n}
+          <div className="press-conf__card press-conf__card--portrait">
+            <PlayerPortrait player={player} teamKey={playerTeam} size={68} />
+            <div className="press-conf__card-body">
+              <div className="press-conf__club-row">
+                <TeamCrest teamKey={playerTeam} size={28} />
+                <div className="press-conf__club" style={{ color: teamTextColor(info.c) }}>
+                  {info.n}
+                </div>
               </div>
-            </div>
-            <div className="press-conf__player-row">
-              <strong className="press-conf__name">{player.name}</strong>
-              <span className="press-conf__ovr">OVR {ovr}</span>
-            </div>
-            <div className="press-conf__meta">
-              <span>{roleLabel(player)}</span>
-              <span>{player.age}歳</span>
-              {former && <span>旧所属：{former.ab}</span>}
-              {terms && <strong>契約条件：{terms}</strong>}
+              <div className="press-conf__player-row">
+                <strong className="press-conf__name">{player.name}</strong>
+                <span className="press-conf__ovr">OVR {ovr}</span>
+              </div>
+              <div className="press-conf__meta">
+                <span>{roleLabel(player)}</span>
+                <span>{player.age}歳</span>
+                {former && <span>旧所属：{former.ab}</span>}
+                {terms && <strong>契約条件：{terms}</strong>}
+              </div>
             </div>
           </div>
 
