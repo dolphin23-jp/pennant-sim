@@ -1,7 +1,20 @@
 import { useState, type ReactNode } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../../data';
-import { ops, popularityLabel, popularityOf, qualifiesForRate } from '../../../engine';
+import {
+  batterWar,
+  fieldingContextFromPlayer,
+  fip,
+  formatSignedRuns,
+  formatWar,
+  ops,
+  pitcherWar,
+  popularityLabel,
+  popularityOf,
+  qualifiesForRate,
+  uzr,
+  wrcPlus,
+} from '../../../engine';
 import type { Player, PlayerStats, TeamKey, Teams } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import {
@@ -40,7 +53,7 @@ interface RankingDefinition {
   kind: 'bat' | 'pit';
   rate: boolean;
   direction: 'asc' | 'desc';
-  value(stats: PlayerStats): number | null;
+  value(stats: PlayerStats, player: Player): number | null;
   format(value: number): string;
 }
 
@@ -55,6 +68,18 @@ const rateText = (value: number): string => value.toFixed(3).replace(/^0/, '');
 const eraText = (value: number): string => value.toFixed(2);
 
 const BATTER_RANKINGS: RankingDefinition[] = [
+  {
+    id: 'batter-war',
+    label: 'WAR（野手総合）',
+    kind: 'bat',
+    rate: false,
+    direction: 'desc',
+    value: (stats, player) =>
+      stats.type === 'bat' && (stats.pa > 0 || stats.g > 0)
+        ? batterWar(stats, fieldingContextFromPlayer(player))
+        : null,
+    format: (v) => formatWar(v),
+  },
   {
     id: 'average',
     label: '打率',
@@ -100,9 +125,37 @@ const BATTER_RANKINGS: RankingDefinition[] = [
     value: (stats) => (stats.type === 'bat' ? ops(stats) : null),
     format: rateText,
   },
+  {
+    id: 'wrc-plus',
+    label: 'wRC+',
+    kind: 'bat',
+    rate: true,
+    direction: 'desc',
+    value: (stats) => (stats.type === 'bat' ? wrcPlus(stats) : null),
+    format: integerText,
+  },
+  {
+    id: 'uzr',
+    label: 'UZR（守備貢献）',
+    kind: 'bat',
+    rate: false,
+    direction: 'desc',
+    value: (stats, player) =>
+      stats.type === 'bat' && stats.g > 0 ? uzr(stats, fieldingContextFromPlayer(player)) : null,
+    format: (v) => formatSignedRuns(v),
+  },
 ];
 
 const PITCHER_RANKINGS: RankingDefinition[] = [
+  {
+    id: 'pitcher-war',
+    label: 'WAR（投手総合）',
+    kind: 'pit',
+    rate: false,
+    direction: 'desc',
+    value: (stats) => (stats.type === 'pit' && stats.ip3 > 0 ? pitcherWar(stats) : null),
+    format: (v) => formatWar(v),
+  },
   {
     id: 'era',
     label: '防御率',
@@ -110,6 +163,15 @@ const PITCHER_RANKINGS: RankingDefinition[] = [
     rate: true,
     direction: 'asc',
     value: (stats) => (stats.type === 'pit' && stats.ip3 > 0 ? (stats.er * 27) / stats.ip3 : null),
+    format: eraText,
+  },
+  {
+    id: 'fip',
+    label: 'FIP',
+    kind: 'pit',
+    rate: true,
+    direction: 'asc',
+    value: (stats) => (stats.type === 'pit' ? fip(stats) : null),
     format: eraText,
   },
   {
@@ -180,7 +242,7 @@ function RankingCard({
       const teamKey = teamKeyFor(player);
       if (!stats || !teamKey || stats.type !== definition.kind) return null;
       if (definition.rate && !qualifiesForRate(stats, gamesByTeam[teamKey])) return null;
-      const value = definition.value(stats);
+      const value = definition.value(stats, player);
       return value === null ? null : { player, teamKey, value };
     })
     .filter((entry): entry is RankingEntry => entry !== null)

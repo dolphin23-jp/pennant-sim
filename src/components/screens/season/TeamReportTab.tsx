@@ -45,6 +45,7 @@ import { nextGameDate } from '../../widgets/playerLines';
 import { useGameState } from '../../../state/gameState';
 import { Card, LampFigure, SectionTitle, StatChip, teamTextColor } from '../../ui';
 import { TeamFormationOverview } from '../../widgets/TeamFormationOverview';
+import { TeamStrengthAnalysis } from '../../widgets/TeamStrengthAnalysis';
 import { TeamSwitcher } from '../../widgets/TeamSwitcher';
 
 function leagueLabel(teamKey: TeamKey): string {
@@ -255,6 +256,13 @@ export function TeamReportTab() {
           </div>
         </div>
       </Card>
+
+      <TeamStrengthAnalysis
+        teams={teams}
+        teamKey={viewedKey}
+        statsSource={statsSource}
+        onSelectPlayer={game.selectPlayer}
+      />
 
       <ClubFinances
         team={viewedTeam}

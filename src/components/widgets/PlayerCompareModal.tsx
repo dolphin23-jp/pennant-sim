@@ -5,7 +5,14 @@ import {
   displayOVR,
   displayOVRBreakdown,
   effectiveOVR,
+  fieldingContextFromPlayer,
+  fip,
+  formatSignedRuns,
+  formatWar,
   ops,
+  playerCeilingOVR,
+  playerWar,
+  uzr,
   velocityKmhText,
 } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
@@ -86,6 +93,12 @@ const basicMetrics: CompareMetric[] = [
     id: 'display-ovr',
     label: '特殊込み総合値',
     value: (player) => displayOVR(player, player._assignedPos ?? player.pos),
+    format: integerText,
+  },
+  {
+    id: 'ceiling-ovr',
+    label: '潜在上限OVR',
+    value: (player) => playerCeilingOVR(player),
     format: integerText,
   },
 ];
@@ -183,6 +196,12 @@ function currentMetrics(accumulated: AccumulatedStats): CompareMetric[] {
       format: integerText,
     },
     {
+      id: 'war',
+      label: '今季WAR',
+      value: (player) => playerWar(accumulated[player.id], fieldingContextFromPlayer(player)),
+      format: (value) => formatWar(value),
+    },
+    {
       id: 'average',
       label: '今季打率',
       value: (player) => {
@@ -219,11 +238,30 @@ function currentMetrics(accumulated: AccumulatedStats): CompareMetric[] {
       format: rateText,
     },
     {
+      id: 'uzr',
+      label: '今季UZR',
+      value: (player) => {
+        const stats = accumulated[player.id];
+        return stats?.type === 'bat' ? uzr(stats, fieldingContextFromPlayer(player)) : null;
+      },
+      format: (value) => formatSignedRuns(value),
+    },
+    {
       id: 'era',
       label: '今季防御率',
       value: (player) => {
         const stats = accumulated[player.id];
         return stats?.type === 'pit' && stats.ip3 > 0 ? (stats.er * 27) / stats.ip3 : null;
+      },
+      format: decimalText,
+      highlight: 'min',
+    },
+    {
+      id: 'fip',
+      label: '今季FIP',
+      value: (player) => {
+        const stats = accumulated[player.id];
+        return stats?.type === 'pit' ? fip(stats) : null;
       },
       format: decimalText,
       highlight: 'min',

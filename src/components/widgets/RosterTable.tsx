@@ -1,24 +1,42 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { FIELD_POSITIONS, SPECIAL_INDEX } from '../../data';
+import { CENTRAL, FIELD_POSITIONS, PACIFIC, SPECIAL_INDEX, TINFO } from '../../data';
 import {
   averageText,
   calcOVR,
   displayOVR,
   earnedRunAverage,
   effectiveOVR,
+  fieldingContextFromPlayer,
+  fip,
+  formatManYen,
+  formatSignedRuns,
+  formatWar,
   inningsText,
+  isForeignPlayer,
   ops,
+  playerCeilingOVR,
+  playerWar,
+  uzr,
   whip,
+  yearsUntilFreeAgency,
 } from '../../engine';
-import type { AccumulatedStats, Player, Team } from '../../engine';
-import { Button, Card, EmptyState, GoldStar, SectionTitle, TermTooltip } from '../ui';
+import type { AccumulatedStats, PitcherRole, Player, Team, TeamKey, Teams } from '../../engine';
+import {
+  Button,
+  Card,
+  EmptyState,
+  GoldStar,
+  SectionTitle,
+  TermTooltip,
+  teamTextColor,
+} from '../ui';
 import { CompactPlayerRow, ShowMoreRows } from './CompactPlayerRow';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { PlayerCompareModal } from './PlayerCompareModal';
 import { availabilityDetail, availabilityFor } from './playerLines';
 import { getPlayerStatuses, PlayerStatusBadges } from './PlayerStatusBadges';
-import { PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
+import { PHONE_PAGE_SIZE, PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
 import {
   matchesAge,
   matchesPositionFilter,
@@ -28,18 +46,46 @@ import {
 import { hasGoldSpecial } from './specialDisplay';
 import { BatterStatLine, PitcherStatLine } from './StatLine';
 
-type SortKey = 'name' | 'age' | 'ovr' | 'effective' | 'display' | 'status';
+type SortKey =
+  | 'name'
+  | 'team'
+  | 'age'
+  | 'ovr'
+  | 'effective'
+  | 'display'
+  | 'potential'
+  | 'war'
+  | 'uzr'
+  | 'fip'
+  | 'salary'
+  | 'status';
 type SortDirection = 'asc' | 'desc';
 type KindFilter = 'all' | 'fielder' | 'pitcher';
+type ClubScopeFilter = 'all' | 'central' | 'pacific' | TeamKey;
+type RoleFilter = 'all' | PitcherRole;
+type TraitFilter = 'all' | 'u25prospect' | 'faSoon' | 'foreign' | 'farm';
 
-const rosterSortOptions: Array<{ key: SortKey; label: string }> = [
+const ALL_TEAM_KEYS: TeamKey[] = [...CENTRAL, ...PACIFIC];
+const TEAM_KEY_SET = new Set<string>(ALL_TEAM_KEYS);
+
+const BASE_SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
   { key: 'display', label: '特殊込みOVR' },
+  { key: 'potential', label: '潜在上限OVR' },
+  { key: 'war', label: '今季WAR' },
+  { key: 'uzr', label: '今季UZR（野手）' },
+  { key: 'fip', label: '今季FIP（投手）' },
+  { key: 'salary', label: '年俸' },
   { key: 'effective', label: '基本OVR' },
   { key: 'ovr', label: '能力値OVR' },
   { key: 'name', label: '選手名' },
   { key: 'age', label: '年齢' },
   { key: 'status', label: '状態' },
 ];
+
+interface RosterEntry {
+  player: Player;
+  teamKey: TeamKey;
+}
 
 function playerOVR(player: Player): number {
   return calcOVR(player);
@@ -51,6 +97,11 @@ function playerEffectiveOVR(player: Player): number {
 
 function playerDisplayOVR(player: Player): number {
   return displayOVR(player, player._assignedPos ?? player.pos);
+}
+
+function resolveClubKey(player: Player, fallback: TeamKey): TeamKey {
+  const candidate = String(player.tk ?? '');
+  return TEAM_KEY_SET.has(candidate) ? (candidate as TeamKey) : fallback;
 }
 
 /** Injured first (longest out first), then the most tired pitchers for the next game. */
@@ -66,12 +117,38 @@ function statusText(player: Player, restDate: string | null): string {
   return availability ? availabilityDetail(availability) : '特記事項なし';
 }
 
-function sortValue(player: Player, key: SortKey, restDate: string | null): number | string {
+function sortValue(
+  entry: RosterEntry,
+  key: SortKey,
+  accumulated: AccumulatedStats,
+  restDate: string | null,
+  direction: SortDirection,
+): number | string {
+  const { player, teamKey } = entry;
   if (key === 'name') return player.name;
+  if (key === 'team') return TINFO[teamKey].ab;
   if (key === 'age') return player.age;
   if (key === 'ovr') return playerOVR(player);
   if (key === 'effective') return playerEffectiveOVR(player);
   if (key === 'display') return playerDisplayOVR(player);
+  if (key === 'potential') return playerCeilingOVR(player);
+  if (key === 'salary') return player.salary ?? 0;
+  if (key === 'war') {
+    const val = playerWar(accumulated[player.id], fieldingContextFromPlayer(player));
+    return val ?? (direction === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+  }
+  if (key === 'uzr') {
+    const stats = accumulated[player.id];
+    if (!stats || stats.type !== 'bat') {
+      return direction === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+    }
+    return uzr(stats, fieldingContextFromPlayer(player));
+  }
+  if (key === 'fip') {
+    const stats = accumulated[player.id];
+    const val = stats && stats.type === 'pit' ? fip(stats) : null;
+    return val ?? (direction === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+  }
   return statusScore(player, restDate);
 }
 
@@ -114,6 +191,19 @@ function pitcherValues(player: Player, accumulated: AccumulatedStats) {
     innings: inningsText(stats.ip3),
     whip: walksHitsPerInning === null ? '-.--' : walksHitsPerInning.toFixed(2),
   };
+}
+
+function matchesTrait(player: Player, trait: TraitFilter): boolean {
+  if (trait === 'all') return true;
+  if (trait === 'u25prospect') return player.age <= 25 && playerCeilingOVR(player) >= 72;
+  if (trait === 'faSoon') {
+    if (isForeignPlayer(player) || player.serviceYears == null) return false;
+    const yearsLeft = yearsUntilFreeAgency(player);
+    return yearsLeft !== null && yearsLeft <= 1;
+  }
+  if (trait === 'foreign') return isForeignPlayer(player);
+  if (trait === 'farm') return player.squad === 'farm';
+  return true;
 }
 
 function SpecialSummary({ player }: { player: Player }) {
@@ -176,9 +266,46 @@ function SortHeader({
   );
 }
 
+function compactFigure(
+  player: Player,
+  sortKey: SortKey,
+  accumulated: AccumulatedStats,
+): { label: string; value: string | number } {
+  if (sortKey === 'potential') {
+    return { label: '潜在', value: playerCeilingOVR(player) };
+  }
+  if (sortKey === 'war') {
+    return {
+      label: 'WAR',
+      value: formatWar(playerWar(accumulated[player.id], fieldingContextFromPlayer(player))),
+    };
+  }
+  if (sortKey === 'uzr' && !player.isP) {
+    const stats = accumulated[player.id];
+    return {
+      label: 'UZR',
+      value:
+        stats && stats.type === 'bat'
+          ? formatSignedRuns(uzr(stats, fieldingContextFromPlayer(player)))
+          : '-.-',
+    };
+  }
+  if (sortKey === 'fip' && player.isP) {
+    const stats = accumulated[player.id];
+    const val = stats && stats.type === 'pit' ? fip(stats) : null;
+    return { label: 'FIP', value: val === null ? '-.--' : val.toFixed(2) };
+  }
+  if (sortKey === 'salary') {
+    return { label: '年俸', value: player.salary != null ? formatManYen(player.salary) : '—' };
+  }
+  return { label: 'OVR', value: playerDisplayOVR(player) };
+}
+
 /** A player in two lines on phones; the full detail (OVRs, specials) is one tap away. */
 function RosterCompactRow({
-  player,
+  entry,
+  isAllClubs,
+  sortKey,
   accumulated,
   restDate,
   selected,
@@ -186,7 +313,9 @@ function RosterCompactRow({
   onToggleCompare,
   onSelect,
 }: {
-  player: Player;
+  entry: RosterEntry;
+  isAllClubs: boolean;
+  sortKey: SortKey;
   accumulated: AccumulatedStats;
   restDate: string | null;
   selected: boolean;
@@ -194,21 +323,25 @@ function RosterCompactRow({
   onToggleCompare(): void;
   onSelect(): void;
 }) {
+  const { player, teamKey } = entry;
   const batting = batterValues(player, accumulated);
   const pitching = pitcherValues(player, accumulated);
+  const warVal = playerWar(accumulated[player.id], fieldingContextFromPlayer(player));
+  const clubPrefix = isAllClubs ? `${TINFO[teamKey].ab} ・ ` : '';
+  const fig = compactFigure(player, sortKey, accumulated);
   return (
     <CompactPlayerRow
       name={player.name}
       gold={hasGoldSpecial(player)}
-      meta={`${player.isP ? player.role : (player._assignedPos ?? player.pos)} ・ ${player.age}歳`}
+      meta={`${clubPrefix}${player.isP ? player.role : (player._assignedPos ?? player.pos)} ・ ${player.age}歳 ・ 潜在${playerCeilingOVR(player)}`}
       stats={
         player.isP
-          ? `防${pitching.era} ・ ${pitching.record} ・ WHIP ${pitching.whip}`
-          : `${batting.average} ・ ${batting.homeRuns}本 ・ OPS ${batting.ops}`
+          ? `防${pitching.era} ・ ${pitching.record} ・ WAR ${formatWar(warVal)}`
+          : `${batting.average} ・ ${batting.homeRuns}本 ・ OPS ${batting.ops} ・ WAR ${formatWar(warVal)}`
       }
       badges={<PlayerStatusBadges player={player} iconsOnly restDate={restDate} />}
-      figureLabel="OVR"
-      figure={playerDisplayOVR(player)}
+      figureLabel={fig.label}
+      figure={fig.value}
       leading={
         <label className="compact-row__check">
           <input
@@ -227,67 +360,152 @@ function RosterCompactRow({
 
 export function RosterTable({
   team,
+  teams,
+  playerTeam = null,
   accumulated,
   restDate = null,
   onSelect,
 }: {
-  team: Team;
+  team?: Team;
+  teams?: Teams;
+  playerTeam?: TeamKey | null;
   accumulated: AccumulatedStats;
-  /** The club's next game, for how rested each 一軍 pitcher is. */
+  /** The club's next game, for how rested each 一軍 pitcher is (single-club mode). */
   restDate?: string | null;
   onSelect(player: Player): void;
 }) {
+  const isAllClubs = Boolean(teams);
   const phone = useMediaQuery(PHONE_TABLE_QUERY);
   const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({
     key: 'display',
     direction: 'desc',
   });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [clubFilter, setClubFilter] = useState<ClubScopeFilter>('all');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [positionFilter, setPositionFilter] = useState<PositionFilter>('all');
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [ageFilter, setAgeFilter] = useState<AgeFilter>('all');
+  const [traitFilter, setTraitFilter] = useState<TraitFilter>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
-  const players = useMemo(() => [...team.fielders, ...team.pitchers], [team]);
+
+  const entries = useMemo<RosterEntry[]>(() => {
+    if (teams) {
+      const list: RosterEntry[] = [];
+      for (const key of ALL_TEAM_KEYS) {
+        const club = teams[key];
+        if (!club) continue;
+        for (const player of [...club.fielders, ...club.pitchers]) {
+          list.push({ player, teamKey: resolveClubKey(player, key) });
+        }
+      }
+      return list;
+    }
+    if (!team) return [];
+    return [...team.fielders, ...team.pitchers].map((player) => ({
+      player,
+      teamKey: resolveClubKey(player, team.key),
+    }));
+  }, [team, teams]);
+
+  const scopeResetKey = isAllClubs ? 'all-clubs' : (team?.key ?? 'none');
 
   useEffect(() => {
     setSelectedIds([]);
     setCompareOpen(false);
-  }, [team.key]);
+  }, [scopeResetKey]);
 
-  const filteredPlayers = useMemo(
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredEntries = useMemo(
     () =>
-      players
-        .filter((player) => {
+      entries
+        .filter(({ player, teamKey }) => {
+          if (normalizedQuery && !player.name.toLowerCase().includes(normalizedQuery)) {
+            return false;
+          }
+          if (isAllClubs && clubFilter !== 'all') {
+            if (clubFilter === 'central' && !CENTRAL.includes(teamKey)) return false;
+            if (clubFilter === 'pacific' && !PACIFIC.includes(teamKey)) return false;
+            if (clubFilter !== 'central' && clubFilter !== 'pacific' && teamKey !== clubFilter) {
+              return false;
+            }
+          }
           if (kindFilter === 'fielder' && player.isP) return false;
           if (kindFilter === 'pitcher' && !player.isP) return false;
           if (!matchesPositionFilter(player, positionFilter)) return false;
-          return matchesAge(player, ageFilter);
+          if (roleFilter !== 'all' && (!player.isP || player.role !== roleFilter)) return false;
+          if (!matchesAge(player, ageFilter)) return false;
+          return matchesTrait(player, traitFilter);
         })
         .sort((first, second) => {
           const comparison = compareValues(
-            sortValue(first, sort.key, restDate),
-            sortValue(second, sort.key, restDate),
+            sortValue(first, sort.key, accumulated, restDate, sort.direction),
+            sortValue(second, sort.key, accumulated, restDate, sort.direction),
             sort.direction,
           );
-          return comparison || first.name.localeCompare(second.name, 'ja');
+          return comparison || first.player.name.localeCompare(second.player.name, 'ja');
         }),
-    [ageFilter, kindFilter, players, positionFilter, restDate, sort.direction, sort.key],
-  );
-  const paged = usePaged(
-    filteredPlayers,
-    [team.key, kindFilter, positionFilter, ageFilter, sort.key, sort.direction].join('|'),
+    [
+      accumulated,
+      ageFilter,
+      clubFilter,
+      entries,
+      isAllClubs,
+      kindFilter,
+      normalizedQuery,
+      positionFilter,
+      restDate,
+      roleFilter,
+      sort.direction,
+      sort.key,
+      traitFilter,
+    ],
   );
 
+  const pageSize = phone ? PHONE_PAGE_SIZE : 80;
+  const paged = usePaged(
+    filteredEntries,
+    [
+      scopeResetKey,
+      normalizedQuery,
+      clubFilter,
+      kindFilter,
+      positionFilter,
+      roleFilter,
+      ageFilter,
+      traitFilter,
+      sort.key,
+      sort.direction,
+      pageSize,
+    ].join('|'),
+    pageSize,
+  );
+
+  const desktopRows = isAllClubs ? paged.shown : filteredEntries;
+
   const comparePlayers = selectedIds
-    .map((id) => players.find((player) => player.id === id))
+    .map((id) => entries.find((entry) => entry.player.id === id)?.player)
     .filter((player): player is Player => Boolean(player));
+
+  const sortOptions = useMemo(() => {
+    const opts = isAllClubs
+      ? [
+          { key: 'team' as SortKey, label: '球団' },
+          ...BASE_SORT_OPTIONS.filter((o) => o.key !== 'status'),
+        ]
+      : BASE_SORT_OPTIONS;
+    return opts;
+  }, [isAllClubs]);
 
   const handleSort = (key: SortKey) => {
     setSort((current) => {
       if (current.key === key) {
         return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
       }
-      return { key, direction: key === 'name' ? 'asc' : 'desc' };
+      const ascByDefault = key === 'name' || key === 'team' || key === 'fip';
+      return { key, direction: ascByDefault ? 'asc' : 'desc' };
     });
   };
 
@@ -298,13 +516,47 @@ export function RosterTable({
     });
   };
 
-  if (!players.length) return <EmptyState>登録選手がいません。</EmptyState>;
+  if (!entries.length) return <EmptyState>登録選手がいません。</EmptyState>;
+
+  const titleLabel = isAllClubs ? '全球団 選手名鑑（12球団横断）' : `${team?.n ?? ''}のロスター`;
 
   return (
     <>
-      <Card ariaLabel={`${team.n}のロスター`}>
-        <SectionTitle>選手一覧</SectionTitle>
+      <Card ariaLabel={titleLabel}>
+        <SectionTitle>{isAllClubs ? '全球団 選手一覧（12球団横断）' : '選手一覧'}</SectionTitle>
         <div className="roster-filters">
+          <label className="roster-filters__field roster-filters__field--search">
+            選手名検索
+            <input
+              type="search"
+              aria-label="選手名で検索"
+              placeholder="名前の一部を入力"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              className="roster-filters__search"
+            />
+          </label>
+          {isAllClubs && (
+            <label className="roster-filters__field">
+              球団・リーグ
+              <select
+                aria-label="球団・リーグで絞り込む"
+                value={clubFilter}
+                onChange={(event) => setClubFilter(event.target.value as ClubScopeFilter)}
+                className="roster-filters__select"
+              >
+                <option value="all">全球団（12球団）</option>
+                <option value="central">セ・リーグ（6球団）</option>
+                <option value="pacific">パ・リーグ（6球団）</option>
+                {ALL_TEAM_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {TINFO[key].n}
+                    {key === playerTeam ? '（自球団）' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="roster-filters__field">
             投打
             <select
@@ -314,6 +566,7 @@ export function RosterTable({
                 const next = event.target.value as KindFilter;
                 setKindFilter(next);
                 if (next === 'pitcher') setPositionFilter('all');
+                if (next === 'fielder') setRoleFilter('all');
               }}
               className="roster-filters__select"
             >
@@ -322,26 +575,54 @@ export function RosterTable({
               <option value="pitcher">投手</option>
             </select>
           </label>
-          <label className="roster-filters__field">
-            守備位置
-            <select
-              aria-label="守備位置で絞り込む"
-              value={positionFilter}
-              onChange={(event) => {
-                const next = event.target.value as PositionFilter;
-                setPositionFilter(next);
-                if (next !== 'all') setKindFilter('fielder');
-              }}
-              className="roster-filters__select"
-            >
-              <option value="all">すべて</option>
-              {FIELD_POSITIONS.map((position) => (
-                <option key={position} value={position}>
-                  {position}
-                </option>
-              ))}
-            </select>
-          </label>
+          {kindFilter !== 'pitcher' && (
+            <label className="roster-filters__field">
+              守備位置
+              <select
+                aria-label="守備位置で絞り込む"
+                value={positionFilter}
+                onChange={(event) => {
+                  const next = event.target.value as PositionFilter;
+                  setPositionFilter(next);
+                  if (next !== 'all') {
+                    setKindFilter('fielder');
+                    setRoleFilter('all');
+                  }
+                }}
+                className="roster-filters__select"
+              >
+                <option value="all">すべて</option>
+                {FIELD_POSITIONS.map((position) => (
+                  <option key={position} value={position}>
+                    {position}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {kindFilter !== 'fielder' && (
+            <label className="roster-filters__field">
+              投手起用
+              <select
+                aria-label="投手の起用法で絞り込む"
+                value={roleFilter}
+                onChange={(event) => {
+                  const next = event.target.value as RoleFilter;
+                  setRoleFilter(next);
+                  if (next !== 'all') {
+                    setKindFilter('pitcher');
+                    setPositionFilter('all');
+                  }
+                }}
+                className="roster-filters__select"
+              >
+                <option value="all">すべて</option>
+                <option value="先発">先発</option>
+                <option value="リリーフ">リリーフ</option>
+                <option value="クローザー">クローザー</option>
+              </select>
+            </label>
+          )}
           <label className="roster-filters__field">
             年齢帯
             <select
@@ -356,12 +637,27 @@ export function RosterTable({
               <option value="over30">30歳以上</option>
             </select>
           </label>
+          <label className="roster-filters__field">
+            特徴・条件
+            <select
+              aria-label="特徴・契約条件で絞り込む"
+              value={traitFilter}
+              onChange={(event) => setTraitFilter(event.target.value as TraitFilter)}
+              className="roster-filters__select"
+            >
+              <option value="all">すべて</option>
+              <option value="u25prospect">若手有望株（25歳以下・潜在72+）</option>
+              <option value="faSoon">FA間近・保有（残り1年以内）</option>
+              <option value="foreign">外国人選手</option>
+              <option value="farm">二軍登録</option>
+            </select>
+          </label>
           <span className="roster-filters__count">
-            {filteredPlayers.length} / {players.length}名
+            {filteredEntries.length} / {entries.length}名
           </span>
         </div>
 
-        {!filteredPlayers.length ? (
+        {!filteredEntries.length ? (
           <EmptyState>条件に一致する選手がいません。</EmptyState>
         ) : (
           <>
@@ -373,10 +669,11 @@ export function RosterTable({
                   value={sort.key}
                   onChange={(event) => {
                     const key = event.target.value as SortKey;
-                    setSort({ key, direction: key === 'name' ? 'asc' : 'desc' });
+                    const ascByDefault = key === 'name' || key === 'team' || key === 'fip';
+                    setSort({ key, direction: ascByDefault ? 'asc' : 'desc' });
                   }}
                 >
-                  {rosterSortOptions.map((option) => (
+                  {sortOptions.map((option) => (
                     <option key={option.key} value={option.key}>
                       {option.label}
                     </option>
@@ -401,20 +698,22 @@ export function RosterTable({
               <div
                 className="compact-list"
                 role="list"
-                aria-label={`${team.n}の選手一覧（タップで詳細）`}
+                aria-label={`${isAllClubs ? '全球団' : (team?.n ?? '')}の選手一覧（タップで詳細）`}
               >
-                {paged.shown.map((player) => {
-                  const selected = selectedIds.includes(player.id);
+                {paged.shown.map((entry) => {
+                  const selected = selectedIds.includes(entry.player.id);
                   return (
-                    <div role="listitem" key={player.id}>
+                    <div role="listitem" key={entry.player.id}>
                       <RosterCompactRow
-                        player={player}
+                        entry={entry}
+                        isAllClubs={isAllClubs}
+                        sortKey={sort.key}
                         accumulated={accumulated}
-                        restDate={restDate}
+                        restDate={isAllClubs ? null : restDate}
                         selected={selected}
                         selectionDisabled={selectedIds.length >= 3 && !selected}
-                        onToggleCompare={() => toggleCompare(player.id)}
-                        onSelect={() => onSelect(player)}
+                        onToggleCompare={() => toggleCompare(entry.player.id)}
+                        onSelect={() => onSelect(entry.player)}
                       />
                     </div>
                   );
@@ -423,13 +722,27 @@ export function RosterTable({
               </div>
             ) : (
               <div className="roster-table-wrap desktop-table-view">
-                <table className="roster-table" aria-label={`${team.n}の選手一覧`}>
+                <table
+                  className="roster-table"
+                  aria-label={`${isAllClubs ? '全球団' : (team?.n ?? '')}の選手一覧`}
+                >
                   <caption>
-                    選手名を選択すると詳細を表示します。基本総合値から特殊込み総合値への変化を表示します。
+                    選手名を選択すると詳細を表示します。チェックボックスで球団をまたいで最大3人まで能力・WAR・潜在OVRを比較できます。
                   </caption>
                   <thead>
                     <tr>
                       <th scope="col">比較</th>
+                      {isAllClubs && (
+                        <th scope="col">
+                          <SortHeader
+                            sortKey="team"
+                            label="球団"
+                            activeKey={sort.key}
+                            direction={sort.direction}
+                            onSort={handleSort}
+                          />
+                        </th>
+                      )}
                       <th scope="col" className="roster-cell--left">
                         <SortHeader
                           sortKey="name"
@@ -449,19 +762,21 @@ export function RosterTable({
                         />
                       </th>
                       <th scope="col">役割</th>
-                      <th scope="col">
-                        <TermTooltip
-                          term="能力値OVR"
-                          description="守備位置適性と特殊能力を含めない能力値ベースのOVRです。"
-                        />{' '}
-                        <SortHeader
-                          sortKey="ovr"
-                          label="並替"
-                          activeKey={sort.key}
-                          direction={sort.direction}
-                          onSort={handleSort}
-                        />
-                      </th>
+                      {!isAllClubs && (
+                        <th scope="col">
+                          <TermTooltip
+                            term="能力値OVR"
+                            description="守備位置適性と特殊能力を含めない能力値ベースのOVRです。"
+                          />{' '}
+                          <SortHeader
+                            sortKey="ovr"
+                            label="並替"
+                            activeKey={sort.key}
+                            direction={sort.direction}
+                            onSort={handleSort}
+                          />
+                        </th>
+                      )}
                       <th scope="col">
                         <TermTooltip
                           term="基本 → 特殊込み"
@@ -476,14 +791,52 @@ export function RosterTable({
                         />
                       </th>
                       <th scope="col">
+                        <TermTooltip
+                          term="潜在"
+                          description="年齢・成長タイプ・潜在能力（pot）から算出した将来到達しうる最高OVRの目安です。"
+                        />{' '}
                         <SortHeader
-                          sortKey="status"
-                          label="状態"
+                          sortKey="potential"
+                          label="並替"
                           activeKey={sort.key}
                           direction={sort.direction}
                           onSort={handleSort}
                         />
                       </th>
+                      <th scope="col">
+                        <TermTooltip
+                          term="WAR"
+                          description="今季の打撃・走塁・UZR守備・投球FIPを統合した総合勝利貢献度です。"
+                        />{' '}
+                        <SortHeader
+                          sortKey="war"
+                          label="並替"
+                          activeKey={sort.key}
+                          direction={sort.direction}
+                          onSort={handleSort}
+                        />
+                      </th>
+                      {isAllClubs ? (
+                        <th scope="col">
+                          <SortHeader
+                            sortKey="salary"
+                            label="年俸"
+                            activeKey={sort.key}
+                            direction={sort.direction}
+                            onSort={handleSort}
+                          />
+                        </th>
+                      ) : (
+                        <th scope="col">
+                          <SortHeader
+                            sortKey="status"
+                            label="状態"
+                            activeKey={sort.key}
+                            direction={sort.direction}
+                            onSort={handleSort}
+                          />
+                        </th>
+                      )}
                       <th scope="col">特殊</th>
                       <th scope="col" className="roster-cell--left">
                         今季
@@ -491,10 +844,17 @@ export function RosterTable({
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredPlayers.map((player) => {
+                    {desktopRows.map(({ player, teamKey }) => {
                       const overall = playerOVR(player);
+                      const dispOvr = playerDisplayOVR(player);
+                      const ceiling = playerCeilingOVR(player);
+                      const warVal = playerWar(
+                        accumulated[player.id],
+                        fieldingContextFromPlayer(player),
+                      );
                       const selected = selectedIds.includes(player.id);
                       const selectionDisabled = selectedIds.length >= 3 && !selected;
+                      const club = TINFO[teamKey];
                       return (
                         <tr key={player.id}>
                           <td className="roster-cell--center">
@@ -506,6 +866,16 @@ export function RosterTable({
                               onChange={() => toggleCompare(player.id)}
                             />
                           </td>
+                          {isAllClubs && (
+                            <td className="roster-cell--center">
+                              <span
+                                className="roster-club-chip"
+                                style={{ color: teamTextColor(club.c) }}
+                              >
+                                {club.ab}
+                              </span>
+                            </td>
+                          )}
                           <td>
                             <span className="stats-name-cell">
                               <button
@@ -523,11 +893,13 @@ export function RosterTable({
                           <td className="roster-cell--center roster-cell--muted">
                             {player.isP ? player.role : (player._assignedPos ?? player.pos)}
                           </td>
-                          <td
-                            className={`roster-cell--center roster-cell--strong${overall >= 80 ? ' metric-highlight' : ''}`}
-                          >
-                            {overall}
-                          </td>
+                          {!isAllClubs && (
+                            <td
+                              className={`roster-cell--center roster-cell--strong${overall >= 80 ? ' metric-highlight' : ''}`}
+                            >
+                              {overall}
+                            </td>
+                          )}
                           <td className="roster-cell--center">
                             <DisplayOVRValue
                               player={player}
@@ -537,15 +909,34 @@ export function RosterTable({
                               compact
                             />
                           </td>
-                          <td className="roster-cell--center" title={statusText(player, restDate)}>
-                            {getPlayerStatuses(player, restDate).length ? (
-                              <PlayerStatusBadges player={player} compact restDate={restDate} />
-                            ) : (
-                              <span className="roster-status-normal" aria-label="特記事項なし">
-                                —
-                              </span>
-                            )}
+                          <td
+                            className={`roster-cell--center roster-cell--strong${ceiling >= 80 ? ' metric-highlight' : ceiling - dispOvr >= 6 ? ' roster-cell--upside' : ''}`}
+                          >
+                            {ceiling}
                           </td>
+                          <td
+                            className={`roster-cell--center${warVal !== null && warVal >= 3 ? ' metric-highlight' : ' roster-cell--muted'}`}
+                          >
+                            {formatWar(warVal)}
+                          </td>
+                          {isAllClubs ? (
+                            <td className="roster-cell--center roster-cell--muted">
+                              {player.salary != null ? formatManYen(player.salary) : '—'}
+                            </td>
+                          ) : (
+                            <td
+                              className="roster-cell--center"
+                              title={statusText(player, restDate)}
+                            >
+                              {getPlayerStatuses(player, restDate).length ? (
+                                <PlayerStatusBadges player={player} compact restDate={restDate} />
+                              ) : (
+                                <span className="roster-status-normal" aria-label="特記事項なし">
+                                  —
+                                </span>
+                              )}
+                            </td>
+                          )}
                           <td className="roster-cell--center">
                             <SpecialSummary player={player} />
                           </td>
@@ -561,6 +952,7 @@ export function RosterTable({
                     })}
                   </tbody>
                 </table>
+                {isAllClubs && <ShowMoreRows remaining={paged.remaining} onMore={paged.showMore} />}
               </div>
             )}
           </>

@@ -2,14 +2,24 @@ import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
 import {
-  STATS_QUALIFICATION,
-  averageText,
+  batterWar,
+  fieldingContextFromPlayer,
+  fip,
+  formatSignedRuns,
+  formatWar,
   inningsText,
+  kMinusBbPct,
   ops,
+  pitcherWar,
   qualifiesForRate,
+  STATS_QUALIFICATION,
   strikeoutsPerNine,
+  uzr,
   whip,
+  woba,
+  wrcPlus,
   yearlyRows,
+  averageText,
 } from '../../engine';
 import type { AccumulatedStats, Player, PlayerStats, TeamKey } from '../../engine';
 import { ownTeamRowProps } from '../tableRows';
@@ -36,13 +46,19 @@ type SortKey =
   | 'k'
   | 'sb'
   | 'ops'
+  | 'woba'
+  | 'wrcPlus'
+  | 'uzr'
+  | 'war'
   | 'gs'
   | 'w'
   | 'l'
   | 'era'
+  | 'fip'
   | 'ip3'
   | 'whip'
   | 'k9'
+  | 'kbb'
   | 'sv'
   | 'hld';
 
@@ -71,15 +87,16 @@ const batterColumns: Column[] = [
   { key: 'team', label: '球団' },
   { key: 'g', label: '試合' },
   { key: 'pa', label: '打席' },
-  { key: 'ab', label: '打数' },
   { key: 'average', label: '打率' },
   { key: 'h', label: '安打' },
   { key: 'hr', label: '本塁打' },
   { key: 'rbi', label: '打点' },
-  { key: 'bb', label: '四球' },
-  { key: 'k', label: '三振' },
   { key: 'sb', label: '盗塁' },
   { key: 'ops', label: 'OPS', description: '出塁率と長打率を足した指標' },
+  { key: 'woba', label: 'wOBA', description: '各打撃結果の得点価値による加重出塁率' },
+  { key: 'wrcPlus', label: 'wRC+', description: '平均を100とした打席あたり得点創出能力' },
+  { key: 'uzr', label: 'UZR', description: '守備範囲・肩・失策抑止による守備貢献点' },
+  { key: 'war', label: 'WAR', description: '打撃・走塁・守備・守備位置を統合した勝利貢献度' },
 ];
 
 const pitcherColumns: Column[] = [
@@ -89,17 +106,29 @@ const pitcherColumns: Column[] = [
   { key: 'gs', label: '先発' },
   { key: 'w', label: '勝' },
   { key: 'l', label: '敗' },
-  { key: 'era', label: '防御率' },
+  { key: 'sv', label: 'S' },
+  { key: 'hld', label: 'H' },
   { key: 'ip3', label: '投球回' },
-  { key: 'k', label: '奪三振' },
+  { key: 'era', label: '防御率' },
+  { key: 'fip', label: 'FIP', description: '守備の影響を除いた疑似防御率指標' },
   { key: 'whip', label: 'WHIP', description: '1投球回あたりの被安打と与四球' },
   { key: 'k9', label: 'K/9', description: '9投球回あたりの奪三振数' },
-  { key: 'sv', label: 'セーブ' },
-  { key: 'hld', label: 'ホールド' },
+  { key: 'kbb', label: 'K-BB%', description: '奪三振率と与四球率の差' },
+  { key: 'war', label: 'WAR', description: '代替投手に対する勝利貢献度' },
 ];
 
 /** Columns whose leaders mean little before a player qualifies (規定打席・規定投球回). */
-const RATE_SORT_KEYS = new Set<SortKey>(['average', 'ops', 'era', 'whip', 'k9']);
+const RATE_SORT_KEYS = new Set<SortKey>([
+  'average',
+  'ops',
+  'woba',
+  'wrcPlus',
+  'era',
+  'fip',
+  'whip',
+  'k9',
+  'kbb',
+]);
 
 const teamKeySet = new Set<string>(Object.keys(TINFO));
 
@@ -131,6 +160,7 @@ function sortValue(row: StatsRow, key: SortKey): number | string | null {
   if (key === 'bb') return stats.bb;
 
   if (stats.type === 'bat') {
+    const ctx = fieldingContextFromPlayer(row.player);
     if (key === 'pa') return stats.pa;
     if (key === 'ab') return stats.ab;
     if (key === 'average') return stats.ab > 0 ? stats.h / stats.ab : null;
@@ -138,6 +168,10 @@ function sortValue(row: StatsRow, key: SortKey): number | string | null {
     if (key === 'rbi') return stats.rbi;
     if (key === 'sb') return stats.sb;
     if (key === 'ops') return ops(stats);
+    if (key === 'woba') return woba(stats);
+    if (key === 'wrcPlus') return wrcPlus(stats);
+    if (key === 'uzr') return uzr(stats, ctx);
+    if (key === 'war') return batterWar(stats, ctx);
     return null;
   }
 
@@ -145,11 +179,14 @@ function sortValue(row: StatsRow, key: SortKey): number | string | null {
   if (key === 'w') return stats.w;
   if (key === 'l') return stats.l;
   if (key === 'era') return stats.ip3 > 0 ? (stats.er * 27) / stats.ip3 : null;
+  if (key === 'fip') return fip(stats);
   if (key === 'ip3') return stats.ip3;
   if (key === 'whip') return whip(stats);
   if (key === 'k9') return strikeoutsPerNine(stats);
+  if (key === 'kbb') return kMinusBbPct(stats);
   if (key === 'sv') return stats.sv;
   if (key === 'hld') return stats.hld;
+  if (key === 'war') return pitcherWar(stats);
   return null;
 }
 
@@ -163,6 +200,7 @@ function formattedValue(row: StatsRow, key: SortKey): string {
   if (key === 'bb') return String(stats.bb);
 
   if (stats.type === 'bat') {
+    const ctx = fieldingContextFromPlayer(row.player);
     if (key === 'pa') return String(stats.pa);
     if (key === 'ab') return String(stats.ab);
     if (key === 'average') return averageText(stats.h, stats.ab);
@@ -173,6 +211,16 @@ function formattedValue(row: StatsRow, key: SortKey): string {
       const value = ops(stats);
       return value === null ? '.---' : value.toFixed(3).replace(/^0/, '');
     }
+    if (key === 'woba') {
+      const value = woba(stats);
+      return value === null ? '.---' : value.toFixed(3).replace(/^0/, '');
+    }
+    if (key === 'wrcPlus') {
+      const value = wrcPlus(stats);
+      return value === null ? '---' : String(value);
+    }
+    if (key === 'uzr') return formatSignedRuns(uzr(stats, ctx));
+    if (key === 'war') return formatWar(batterWar(stats, ctx));
     return '-';
   }
 
@@ -180,6 +228,10 @@ function formattedValue(row: StatsRow, key: SortKey): string {
   if (key === 'w') return String(stats.w);
   if (key === 'l') return String(stats.l);
   if (key === 'era') return stats.ip3 > 0 ? ((stats.er * 27) / stats.ip3).toFixed(2) : '-.--';
+  if (key === 'fip') {
+    const value = fip(stats);
+    return value === null ? '-.--' : value.toFixed(2);
+  }
   if (key === 'ip3') return inningsText(stats.ip3);
   if (key === 'whip') {
     const value = whip(stats);
@@ -189,8 +241,13 @@ function formattedValue(row: StatsRow, key: SortKey): string {
     const value = strikeoutsPerNine(stats);
     return value === null ? '-.--' : value.toFixed(2);
   }
+  if (key === 'kbb') {
+    const value = kMinusBbPct(stats);
+    return value === null ? '-.-%' : `${value.toFixed(1)}%`;
+  }
   if (key === 'sv') return String(stats.sv);
   if (key === 'hld') return String(stats.hld);
+  if (key === 'war') return formatWar(pitcherWar(stats));
   return '-';
 }
 
@@ -214,7 +271,12 @@ function highlightedValue(row: StatsRow, key: SortKey): boolean {
   return (
     (key === 'average' && typeof value === 'number' && value >= 0.3) ||
     (key === 'ops' && typeof value === 'number' && value >= 0.8) ||
+    (key === 'woba' && typeof value === 'number' && value >= 0.36) ||
+    (key === 'wrcPlus' && typeof value === 'number' && value >= 130) ||
+    (key === 'uzr' && typeof value === 'number' && value >= 8) ||
+    (key === 'war' && typeof value === 'number' && value >= 4.0) ||
     (key === 'era' && typeof value === 'number' && value < 3) ||
+    (key === 'fip' && typeof value === 'number' && value < 3) ||
     (key === 'w' && typeof value === 'number' && value >= 10)
   );
 }
@@ -386,7 +448,7 @@ export function SortableStatsTable({
         return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
       }
       const direction: SortDirection =
-        key === 'name' || key === 'team' || key === 'era' ? 'asc' : 'desc';
+        key === 'name' || key === 'team' || key === 'era' || key === 'fip' ? 'asc' : 'desc';
       return { key, direction };
     });
   };
@@ -470,7 +532,10 @@ export function SortableStatsTable({
                   setQualifiedChoice(null);
                   setSort({
                     key,
-                    direction: key === 'name' || key === 'team' || key === 'era' ? 'asc' : 'desc',
+                    direction:
+                      key === 'name' || key === 'team' || key === 'era' || key === 'fip'
+                        ? 'asc'
+                        : 'desc',
                   });
                 }}
               >

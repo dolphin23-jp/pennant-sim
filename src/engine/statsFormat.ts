@@ -1,3 +1,16 @@
+import {
+  batterWar,
+  fip,
+  formatSignedRuns,
+  formatWar,
+  isolatedPower,
+  kMinusBbPct,
+  pitcherWar,
+  uzr,
+  woba,
+  wrcPlus,
+  type FieldingContext,
+} from './sabermetrics';
 import type { BatterStats, PitcherStats, PlayerStats, TeamKey } from './types';
 
 export interface StatItem {
@@ -14,6 +27,7 @@ export interface YearlyRow {
   teamKey?: TeamKey;
   teamName?: string;
   teamAbbreviation?: string;
+  context?: FieldingContext;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -70,12 +84,15 @@ export const strikeoutsPerNine = (stats: PitcherStats): number | null =>
   stats.ip3 > 0 ? (stats.k * 27) / stats.ip3 : null;
 
 // QS率は登板ごとの投球回と自責点が必要だが、現行PitcherStatsはシーズン累計のみのため算出しない。
-export function statItems(stats: PlayerStats | undefined): StatItem[] {
+export function statItems(stats: PlayerStats | undefined, context?: FieldingContext): StatItem[] {
   if (!stats) return [];
   if (stats.type === 'pit') {
     const era = earnedRunAverage(stats);
     const calculatedWhip = whip(stats);
     const k9 = strikeoutsPerNine(stats);
+    const calculatedFip = fip(stats);
+    const kBb = kMinusBbPct(stats);
+    const war = pitcherWar(stats);
     return [
       { label: '登板', value: String(stats.g) },
       { label: '先発', value: String(stats.gs) },
@@ -87,6 +104,26 @@ export function statItems(stats: PlayerStats | undefined): StatItem[] {
       },
       { label: '投球回', value: inningsText(stats.ip3) },
       { label: '奪三振', value: String(stats.k), elite: stats.k >= 100 },
+      {
+        label: 'WAR',
+        description:
+          '代替可能選手に比べて何勝分の価値を上積みしたかを表す総合指標（簡易FIP/失点ベース）です。',
+        value: formatWar(war),
+        elite: war >= 3.5,
+      },
+      {
+        label: 'FIP',
+        description:
+          '被本塁打・与四死球・奪三振のみから算出する、守備の影響を除いた防御率指標です。',
+        value: calculatedFip === null ? '-.--' : calculatedFip.toFixed(2),
+        elite: calculatedFip !== null && calculatedFip < 3.0,
+      },
+      {
+        label: 'K-BB%',
+        description: '奪三振率から与四球率を引いた、投手の支配力を示す指標です（15%以上で優秀）。',
+        value: kBb === null ? '-. -%' : `${kBb.toFixed(1)}%`,
+        elite: kBb !== null && kBb >= 16,
+      },
       {
         label: 'WHIP',
         description: '1投球回あたりに許した安打と四球の合計です。',
@@ -111,6 +148,11 @@ export function statItems(stats: PlayerStats | undefined): StatItem[] {
   const average = stats.ab > 0 ? stats.h / stats.ab : null;
   const calculatedBabip = babip(stats);
   const calculatedOps = ops(stats);
+  const calculatedWoba = woba(stats);
+  const calculatedWrcPlus = wrcPlus(stats);
+  const calculatedIso = isolatedPower(stats);
+  const calculatedUzr = uzr(stats, context);
+  const war = batterWar(stats, context);
   return [
     { label: '試合', value: String(stats.g) },
     { label: '打席', value: String(stats.pa) },
@@ -133,10 +175,43 @@ export function statItems(stats: PlayerStats | undefined): StatItem[] {
     { label: '併殺打', value: String(stats.gdp) },
     { label: '失策', value: String(stats.e) },
     {
+      label: 'WAR',
+      description:
+        '打撃・走塁・守備(UZR)・守備位置補正を統合し、代替選手より何勝上積みしたかを表す総合指標です。',
+      value: formatWar(war),
+      elite: war >= 4.0,
+    },
+    {
       label: 'OPS',
       description: '出塁率と長打率を足した指標です。',
       value: calculatedOps === null ? '.---' : calculatedOps.toFixed(3).replace(/^0/, ''),
       elite: calculatedOps !== null && calculatedOps >= 0.8,
+    },
+    {
+      label: 'wOBA',
+      description:
+        '四死球・単打・長打それぞれの得点価値で重み付けした1打席あたりの貢献率です（平均.315前後）。',
+      value: calculatedWoba === null ? '.---' : calculatedWoba.toFixed(3).replace(/^0/, ''),
+      elite: calculatedWoba !== null && calculatedWoba >= 0.36,
+    },
+    {
+      label: 'wRC+',
+      description: 'リーグ平均を100とした打席あたりの得点創出能力です（130以上で主力級）。',
+      value: calculatedWrcPlus === null ? '---' : String(calculatedWrcPlus),
+      elite: calculatedWrcPlus !== null && calculatedWrcPlus >= 130,
+    },
+    {
+      label: 'UZR',
+      description:
+        '同守備位置の平均的な野手に比べ、守備範囲・肩・失策抑止で何点防いだかの推計値です。',
+      value: formatSignedRuns(calculatedUzr),
+      elite: calculatedUzr >= 8.0,
+    },
+    {
+      label: 'ISO',
+      description: '長打率から打率を引いた、純粋な長打力を示す指標です（.200以上で長距離砲）。',
+      value: calculatedIso === null ? '.---' : calculatedIso.toFixed(3).replace(/^0/, ''),
+      power: calculatedIso !== null && calculatedIso >= 0.2,
     },
     {
       label: 'BABIP',
@@ -149,12 +224,23 @@ export function statItems(stats: PlayerStats | undefined): StatItem[] {
 
 function teamInfoFrom(
   record: Record<string, unknown>,
-): Pick<YearlyRow, 'teamKey' | 'teamName' | 'teamAbbreviation'> {
+): Pick<YearlyRow, 'teamKey' | 'teamName' | 'teamAbbreviation' | 'context'> {
+  const position =
+    typeof record.position === 'string'
+      ? (record.position as FieldingContext['position'])
+      : undefined;
+  let params: FieldingContext['params'];
+  if (isRecord(record.params)) {
+    const df = typeof record.params.df === 'number' ? record.params.df : undefined;
+    const arm = typeof record.params.arm === 'number' ? record.params.arm : undefined;
+    if (df !== undefined || arm !== undefined) params = { df, arm };
+  }
   return {
     teamKey: typeof record.teamKey === 'string' ? (record.teamKey as TeamKey) : undefined,
     teamName: typeof record.teamName === 'string' ? record.teamName : undefined,
     teamAbbreviation:
       typeof record.teamAbbreviation === 'string' ? record.teamAbbreviation : undefined,
+    context: position || params ? { position, params } : undefined,
   };
 }
 
@@ -164,7 +250,7 @@ export function yearlyRows(yearlyStats: Record<string, unknown[]>, playerId: str
     for (const entry of entries) {
       if (!isRecord(entry)) continue;
       let candidate: unknown;
-      let teamInfo: Pick<YearlyRow, 'teamKey' | 'teamName' | 'teamAbbreviation'> = {};
+      let teamInfo: Pick<YearlyRow, 'teamKey' | 'teamName' | 'teamAbbreviation' | 'context'> = {};
       if (entry.playerId === playerId || entry.id === playerId || entry.pid === playerId) {
         candidate = entry.stats ?? entry;
         teamInfo = teamInfoFrom(entry);
