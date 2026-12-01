@@ -47,6 +47,7 @@ import {
   remainingTradeOffers,
   type TradeOffer,
 } from '../../state/offseason';
+import { useSettings } from '../../state/settings';
 import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
@@ -54,6 +55,10 @@ import { TradeScreen } from './TradeScreen';
 import { GrowthStep } from './offseason/GrowthStep';
 import { OffseasonHero, type OffseasonPhase } from './offseason/OffseasonHero';
 import { usePublishOffseasonWorkspace } from './offseason/offseasonWorkspace';
+import {
+  PressConferenceModal,
+  type PressConferenceSigning,
+} from './offseason/PressConferenceModal';
 import { RetirementStep } from './offseason/RetirementStep';
 import { SigningToast, type SigningToastMessage } from './offseason/SigningToast';
 
@@ -299,6 +304,9 @@ function OffseasonContent({
     setPhase('fa');
   };
 
+  const { reduceEffects } = useSettings();
+  const [pressConf, setPressConf] = useState<PressConferenceSigning | null>(null);
+
   const unaffordable = (player: Player): string | null =>
     canAffordSalary(workTeams[playerTeam], player.ask ?? 0) ? null : '予算が足りません';
   const foreignFull =
@@ -313,6 +321,9 @@ function OffseasonContent({
     setFaMarket((market) => market.filter((candidate) => candidate.id !== player.id));
     setSigned((current) => ({ ...current, fa: [...current.fa, player] }));
     setToast(signingMessage(player, playerTeam, lost));
+    if (!reduceEffects) {
+      setPressConf({ player, kind: 'fa', compensationLost: lost[0] ?? null });
+    }
   };
   const signForeignPlayer = (player: Player) => {
     if (foreignFull || unaffordable(player)) return;
@@ -322,6 +333,9 @@ function OffseasonContent({
     setForeignMarket((market) => market.filter((candidate) => candidate.id !== player.id));
     setSigned((current) => ({ ...current, foreign: [...current.foreign, player] }));
     setToast(signingMessage(player, playerTeam, []));
+    if (!reduceEffects) {
+      setPressConf({ player, kind: 'foreign', compensationLost: null });
+    }
   };
   const ownForeignPlayers = [
     ...workTeams[playerTeam].pitchers,
@@ -385,6 +399,7 @@ function OffseasonContent({
           growth={growthSummary}
           awakenings={awakeningSummary}
           players={ownPlayers}
+          previous={beforeWinter}
           onSelectPlayer={game.selectPlayer}
           onNext={() => setPhase('retire')}
           accent={teamInfo.c}
@@ -566,6 +581,14 @@ function OffseasonContent({
               overseas,
             );
           }}
+        />
+      )}
+      {pressConf && (
+        <PressConferenceModal
+          key={pressConf.player.id}
+          signing={pressConf}
+          playerTeam={playerTeam}
+          onClose={() => setPressConf(null)}
         />
       )}
       <SigningToast message={toast} onDismiss={() => setToast(null)} />

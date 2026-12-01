@@ -141,6 +141,8 @@ export function RaceCard({
         }
       : null;
 
+  const isMagic = !status.clinchedPennant && magicLit(status);
+
   return (
     <Card ariaLabel="ペナントレース" className="race-card">
       <div className="race-card__header">
@@ -148,7 +150,26 @@ export function RaceCard({
         <span className="race-card__remaining">残り{status.remaining}試合</span>
       </div>
       <div className={`race-card__headline race-card__headline--${tone}`} role="status">
-        {headline}
+        {status.clinchedPennant ? (
+          <span className="race-pennant-ribbon">
+            <span className="race-pennant-ribbon__crown" aria-hidden="true">
+              CHAMPIONS
+            </span>
+            <span>{headline}</span>
+          </span>
+        ) : isMagic ? (
+          <span className="race-magic-board">
+            <span className="race-magic-board__lamp">MAGIC</span>
+            <strong
+              className={`race-magic-board__digits${status.magic === 1 ? ' race-magic-board__digits--clincher' : ''}`}
+            >
+              {status.magic}
+            </strong>
+            {status.magic === 1 && <span className="race-magic-board__ote">王手！</span>}
+          </span>
+        ) : (
+          headline
+        )}
       </div>
       {manager?.expectation && (
         <div className="race-card__goal">

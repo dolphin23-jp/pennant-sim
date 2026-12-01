@@ -45,18 +45,39 @@ const MOMENT_TEXT: Record<Exclude<LiveMoment, 'final'>, string> = {
   grandSlam: '満塁ホームラン！',
 };
 
-function bannerFor(frame: LiveFrame): string | null {
-  if (frame.moments.includes('walkoff')) return 'サヨナラ！';
-  if (frame.moments.includes('grandSlam')) return MOMENT_TEXT.grandSlam;
-  if (frame.result === 'HR') return 'ホームラン！';
-  if (frame.moments.includes('leadChange')) return MOMENT_TEXT.leadChange;
-  if (frame.moments.includes('goAhead')) return MOMENT_TEXT.goAhead;
-  if (frame.moments.includes('tie')) return MOMENT_TEXT.tie;
-  if (frame.moments.includes('final')) return 'ゲームセット';
-  if (frame.result === 'DP') return 'ゲッツー';
-  if (frame.result === 'K' && frame.outs >= 3) return '三振！チェンジ';
+interface LiveBannerInfo {
+  text: string;
+  sub: string;
+  tone: 'hr' | 'walkoff' | 'clutch' | 'out' | 'final';
+}
+
+function bannerFor(frame: LiveFrame): LiveBannerInfo | null {
+  if (frame.moments.includes('walkoff'))
+    return { text: 'サヨナラ！', sub: 'SAYONARA', tone: 'walkoff' };
+  if (frame.moments.includes('grandSlam'))
+    return { text: MOMENT_TEXT.grandSlam, sub: 'GRAND SLAM', tone: 'hr' };
+  if (frame.result === 'HR') return { text: 'ホームラン！', sub: 'HOME RUN', tone: 'hr' };
+  if (frame.moments.includes('leadChange'))
+    return { text: MOMENT_TEXT.leadChange, sub: 'TURNAROUND', tone: 'clutch' };
+  if (frame.moments.includes('goAhead'))
+    return { text: MOMENT_TEXT.goAhead, sub: 'GO AHEAD', tone: 'clutch' };
+  if (frame.moments.includes('tie'))
+    return { text: MOMENT_TEXT.tie, sub: 'TIE GAME', tone: 'clutch' };
+  if (frame.moments.includes('final'))
+    return { text: 'ゲームセット', sub: 'BALLGAME', tone: 'final' };
+  if (frame.result === 'DP') return { text: 'ゲッツー', sub: 'DOUBLE PLAY', tone: 'out' };
+  if (frame.result === 'K' && frame.outs >= 3)
+    return { text: '三振！チェンジ', sub: 'STRIKEOUT', tone: 'out' };
   return null;
 }
+
+const HOME_RUN_TROT_PATH = `M ${HOME_PLATE.x} ${HOME_PLATE.y} L ${BASE_POINTS[0].x} ${BASE_POINTS[0].y} L ${BASE_POINTS[1].x} ${BASE_POINTS[1].y} L ${BASE_POINTS[2].x} ${BASE_POINTS[2].y} L ${HOME_PLATE.x} ${HOME_PLATE.y}`;
+
+const FIREWORK_BURSTS = [
+  { cx: 24, cy: -3, delay: '120ms', radius: 7.5 },
+  { cx: 50, cy: -6, delay: '320ms', radius: 9.5 },
+  { cx: 76, cy: -2.5, delay: '520ms', radius: 7.5 },
+] as const;
 
 function flightMs(frame: LiveFrame): number {
   if (!frame.ball) return 0;
@@ -353,6 +374,41 @@ export function LiveGameViewer({
       ? { matchup: matchupText(record.nextGame, ownTeam), watch: autoLiveWatch }
       : null;
 
+  const tension = useMemo(() => {
+    if (!shownFrame || stage.resolved || finished || endOpen || lineupsOpen) return null;
+    const [b1, b2, b3] = shownFrame.basesBefore;
+    const loaded = b1 && b2 && b3;
+    const scoringPos = b2 || b3;
+    const closeLate = shownFrame.inning >= 6 && Math.abs(board.runs.home - board.runs.away) <= 3;
+    if (!loaded && !(scoringPos && closeLate)) return null;
+    const ownBatting = !ownTeam || shownFrame.battingTeam === ownTeam;
+    if (loaded) {
+      return ownBatting
+        ? { label: '満塁 CHANCE!', detail: '一打大量点の好機', kind: 'chance' as const }
+        : { label: '満塁 PINCH', detail: '満塁の正念場', kind: 'pinch' as const };
+    }
+    return ownBatting
+      ? { label: 'CHANCE!', detail: '得点圏に走者', kind: 'chance' as const }
+      : { label: 'PINCH', detail: '得点圏のピンチ', kind: 'pinch' as const };
+  }, [
+    shownFrame,
+    stage.resolved,
+    finished,
+    endOpen,
+    lineupsOpen,
+    board.runs.home,
+    board.runs.away,
+    ownTeam,
+  ]);
+
+  const showFireworks = Boolean(
+    !reduceEffects &&
+    shownFrame &&
+    stage.resolved &&
+    fieldView &&
+    (shownFrame.result === 'HR' || shownFrame.moments.includes('walkoff')),
+  );
+
   return (
     <div className="live-backdrop" role="presentation">
       <div
@@ -385,6 +441,13 @@ export function LiveGameViewer({
               : undefined
           }
         />
+
+        {tension && (
+          <div className={`live__tension live__tension--${tension.kind}`} aria-live="polite">
+            <strong className="live__tension-badge">{tension.label}</strong>
+            <span className="live__tension-detail">{tension.detail}</span>
+          </div>
+        )}
 
         {endOpen && (
           <LiveEndPanel
@@ -440,6 +503,38 @@ export function LiveGameViewer({
                   />
                 ))}
               </g>
+              {showFireworks && (
+                <g key={`fw-${stage.frame}`} className="live__fireworks">
+                  {FIREWORK_BURSTS.map((burst, burstIdx) => (
+                    <g
+                      key={burstIdx}
+                      transform={`translate(${burst.cx} ${burst.cy})`}
+                      className="live__firework"
+                      style={{ '--fw-delay': burst.delay } as CSSProperties}
+                    >
+                      {Array.from({ length: 12 }, (_, ray) => {
+                        const angle = (ray * Math.PI * 2) / 12;
+                        const x2 = Math.cos(angle) * burst.radius;
+                        const y2 = Math.sin(angle) * burst.radius;
+                        return (
+                          <line
+                            key={ray}
+                            x1={0}
+                            y1={0}
+                            x2={x2}
+                            y2={y2}
+                            className={
+                              ray % 2 === 0
+                                ? 'live__firework-ray live__firework-ray--gold'
+                                : 'live__firework-ray live__firework-ray--club'
+                            }
+                          />
+                        );
+                      })}
+                    </g>
+                  ))}
+                </g>
+              )}
               <path d="M 50 92 L 0 8 Q 50 -22 100 8 Z" className="live__grass" />
               <path d="M 50 92 L 0 8 Q 50 -22 100 8 Z" fill="url(#live-mow)" />
               <path d="M 0 8 Q 50 -22 100 8" className="live__fence" />
@@ -481,6 +576,16 @@ export function LiveGameViewer({
                       />
                     </circle>
                   )}
+                  {shownFrame.result === 'HR' && !reduceEffects && (
+                    <circle r="2.1" className="live__hr-runner">
+                      <animateMotion
+                        begin={`${Math.round((flightMs(shownFrame) * 0.55) / speed)}ms`}
+                        dur={`${Math.round(1650 / speed)}ms`}
+                        fill="freeze"
+                        path={HOME_RUN_TROT_PATH}
+                      />
+                    </circle>
+                  )}
                 </g>
               )}
             </svg>
@@ -498,8 +603,15 @@ export function LiveGameViewer({
             </div>
           )}
           {banner && !lineupsOpen && (
-            <div key={`banner-${stage.frame}`} className="live__banner" role="status">
-              {banner}
+            <div
+              key={`banner-${stage.frame}`}
+              className={`live__banner live__banner--${banner.tone}`}
+              role="status"
+            >
+              <div className="live__banner-inner">
+                <span className="live__banner-sub">{banner.sub}</span>
+                <span className="live__banner-main">{banner.text}</span>
+              </div>
             </div>
           )}
           {confetti && (

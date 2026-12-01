@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TINFO } from '../../../data';
 import {
@@ -247,6 +247,90 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
       )}
 
       {managerSeason && <ManagerSeasonCard season={managerSeason} />}
+
+      {(() => {
+        const majorIds = new Set([
+          'tripleCrown',
+          'pitchingTripleCrown',
+          'mvp',
+          'sawamura',
+          'rookieOfYear',
+        ]);
+        const majorHonors = review.honors.filter((honor) => majorIds.has(honor.honorId));
+        if (!majorHonors.length && !review.japanSeriesMvp) return null;
+        return (
+          <Card ariaLabel={`${year}年 特別表彰ショーケース`} className="honor-showcase">
+            <SectionTitle>特別表彰ショーケース</SectionTitle>
+            <div className="honor-showcase__grid">
+              {review.japanSeriesMvp && (
+                <div
+                  className={`trophy-plaque trophy-plaque--gold${review.japanSeriesMvp.teamKey === playerTeam ? ' trophy-plaque--own' : ''}`}
+                  style={
+                    { '--team-color': TINFO[review.japanSeriesMvp.teamKey].c } as CSSProperties
+                  }
+                >
+                  <div className="trophy-plaque__top">
+                    <span className="trophy-plaque__league">日本シリーズ</span>
+                    {review.japanSeriesMvp.teamKey === playerTeam && (
+                      <span className="trophy-plaque__own">自球団</span>
+                    )}
+                  </div>
+                  <div className="trophy-plaque__award">日本シリーズMVP</div>
+                  <div className="trophy-plaque__winner">
+                    <PlayerLink
+                      playerId={review.japanSeriesMvp.playerId}
+                      name={review.japanSeriesMvp.playerName}
+                      onSelect={selectPlayer}
+                    />
+                    <TeamName teamKey={review.japanSeriesMvp.teamKey} short />
+                  </div>
+                  <div className="trophy-plaque__stat">{review.japanSeriesMvp.summary}</div>
+                </div>
+              )}
+              {majorHonors.map((honor) => {
+                const isCrown =
+                  honor.honorId === 'tripleCrown' || honor.honorId === 'pitchingTripleCrown';
+                const leagueLabel =
+                  honor.honorId === 'sawamura'
+                    ? 'NPB選考'
+                    : honor.league === 'central'
+                      ? 'セ・リーグ'
+                      : 'パ・リーグ';
+                return (
+                  <div
+                    key={`plaque:${honor.honorId}:${honor.league}:${honor.playerId}`}
+                    className={[
+                      'trophy-plaque',
+                      isCrown && 'trophy-plaque--gold',
+                      honor.teamKey === playerTeam && 'trophy-plaque--own',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={{ '--team-color': TINFO[honor.teamKey].c } as CSSProperties}
+                  >
+                    <div className="trophy-plaque__top">
+                      <span className="trophy-plaque__league">{leagueLabel}</span>
+                      {honor.teamKey === playerTeam && (
+                        <span className="trophy-plaque__own">自球団</span>
+                      )}
+                    </div>
+                    <div className="trophy-plaque__award">{SEASON_HONOR_LABEL[honor.honorId]}</div>
+                    <div className="trophy-plaque__winner">
+                      <PlayerLink
+                        playerId={honor.playerId}
+                        name={honor.playerName}
+                        onSelect={selectPlayer}
+                      />
+                      <TeamName teamKey={honor.teamKey} short />
+                    </div>
+                    <div className="trophy-plaque__stat">{honor.summary}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        );
+      })()}
 
       <StandingsSection review={review} playerTeam={playerTeam} />
 
