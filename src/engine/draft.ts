@@ -4,7 +4,7 @@ import { generateBatter, generatePitcher } from './players';
 import { clamp, gaussian, hashSeed, random, randomChoice, randomInt } from './random';
 import { bestLineup, calcOVR, effectiveOVR, topStarters } from './ratings';
 import { buildDraftProspectSnapshotMap, type DraftProspectSnapshot } from './draftEvaluation';
-import { teamNeedsScore } from './market';
+import { potentialUpside, teamNeedsScore } from './market';
 import { relativeDraftNeedScores, type AnalysisSlotId } from './teamAnalysis';
 import type {
   DraftOrigin,
@@ -318,12 +318,12 @@ export function resolveFirstRoundWave(
 
 function clubDraftPolicyFit(team: Team, prospect: Player): number {
   const pol = team.pol;
-  const pitBias = (pol.pitF - 5.5) * (prospect.isP ? 0.85 : -0.45);
-  const pwrBias = !prospect.isP ? ((prospect.p.pw ?? 55) - 58) * (pol.pwrF - 5.5) * 0.04 : 0;
+  const pitBias = (pol.pitF - 5.92) * (prospect.isP ? 0.75 : -0.45);
+  const pwrBias = !prospect.isP ? ((prospect.p.pw ?? 55) - 58) * (pol.pwrF - 6.0) * 0.04 : 0;
   const devBias =
     (prospect.draftOrigin === '高卒' ? 1 : prospect.draftOrigin === '社会人' ? -0.6 : -0.2) *
-    (pol.dev - 5.5) *
-    0.75;
+    (pol.dev - 6.25) *
+    0.7;
   return pitBias + pwrBias + devBias;
 }
 
@@ -331,6 +331,21 @@ function clubDraftPolicyFit(team: Team, prospect: Player): number {
 function scoutOpinionJitter(teamKey: TeamKey, prospectId: string): number {
   const h = hashSeed(`${teamKey}:scout-v1:${prospectId}`);
   return ((h % 2001) / 1000 - 1) * 4.2;
+}
+
+const prospectBaseScoreCache = new WeakMap<Player, number>();
+function cachedProspectBasePlusFuture(prospect: Player): number {
+  const cached = prospectBaseScoreCache.get(prospect);
+  if (cached !== undefined) return cached;
+  const sluggerUpside = !prospect.isP
+    ? Math.max(0, Math.max(prospect.p.pw ?? 0, prospect.pot?.pw ?? 0) - 82) * 0.09
+    : 0;
+  const baseAbility = prospect.isP
+    ? calcOVR(prospect) * 0.59 + potentialUpside(prospect)
+    : effectiveOVR(prospect, prospect.pos) * 0.72 + potentialUpside(prospect) + sluggerUpside;
+  const total = baseAbility + prospectFutureBonus(prospect);
+  prospectBaseScoreCache.set(prospect, total);
+  return total;
 }
 
 export function cpuDraftPick(
@@ -341,11 +356,8 @@ export function cpuDraftPick(
   const pitcherDeficit = Math.max(0, 28 - team.pitchers.length);
   const fielderDeficit = Math.max(0, 35 - team.fielders.length);
   const round = context?.round ?? 2;
-  // In Round 1 with full 12-club context, clubs consider both pitchers and fielders unless
-  // severely depleted (>= 4 deficit gap), preventing forced pitcher-only piling; in Rounds 2+
-  // (or standalone 2-arg calls), roster-count deficits steer the pool.
   const strictCountFilter =
-    !context?.teams || round >= 2 || Math.abs(pitcherDeficit - fielderDeficit) >= 4;
+    !context?.teams || round >= 2 || Math.abs(pitcherDeficit - fielderDeficit) >= 2;
   const positionPool =
     strictCountFilter && pitcherDeficit > fielderDeficit
       ? prospects.filter((player) => player.isP)
@@ -362,13 +374,10 @@ export function cpuDraftPick(
   for (const prospect of positionPool.length ? positionPool : prospects) {
     let score: number;
     if (relativeNeeds) {
-      const baseAbility = prospect.isP
-        ? calcOVR(prospect) * 0.64
-        : effectiveOVR(prospect, prospect.pos) * 0.68;
       const slot: AnalysisSlotId = prospect.isP
         ? (prospect.role ?? 'リリーフ')
         : ((prospect.pos ?? '一塁手') as AnalysisSlotId);
-      const needBonus = clamp((relativeNeeds[slot] ?? 0) * 1.15, -8, 15);
+      const needBonus = clamp((relativeNeeds[slot] ?? 0) * 1.1, -8, 14);
       let depthGuard = 0;
       if (round >= 2) {
         if (prospect.isP) {
@@ -383,8 +392,7 @@ export function cpuDraftPick(
         }
       }
       score =
-        baseAbility +
-        prospectFutureBonus(prospect) +
+        cachedProspectBasePlusFuture(prospect) +
         needBonus +
         depthGuard +
         clubDraftPolicyFit(team, prospect) +

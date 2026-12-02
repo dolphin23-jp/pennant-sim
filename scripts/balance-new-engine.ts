@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import {
   accumulateStatsAll,
   manageActiveRosters,
@@ -327,17 +329,61 @@ async function simulateSeason(seasonIndex: number, baseSeed: number) {
     ...rosterMetrics(teams),
   };
 }
+type SimulatedSeasonResult = Awaited<ReturnType<typeof simulateSeason>>;
+interface WorkerRange {
+  start: number;
+  end: number;
+  seed: number;
+}
 async function main(): Promise<void> {
-  const options = parseArguments(process.argv.slice(2)),
+  if (!isMainThread) {
+    const { start, end, seed } = workerData as WorkerRange;
+    const chunk: SimulatedSeasonResult[] = [];
+    for (let seasonIndex = start; seasonIndex < end; seasonIndex += 1) {
+      chunk.push(await simulateSeason(seasonIndex, seed));
+    }
+    parentPort!.postMessage(chunk);
+    return;
+  }
+  const options = parseArguments(process.argv.slice(2));
+  const workerCount = Math.min(options.seasons, Math.max(1, availableParallelism()));
+  let seasonStats: SimulatedSeasonResult[];
+  if (workerCount <= 1) {
     seasonStats = [];
-  for (let seasonIndex = 0; seasonIndex < options.seasons; seasonIndex += 1) {
-    const stats = await simulateSeason(seasonIndex, options.seed);
-    seasonStats.push(stats);
-    console.log(
-      `Season ${seasonIndex + 1}/${options.seasons}: AVG ${stats.battingAverage.toFixed(3)}, ` +
-        `ERA ${stats.era.toFixed(2)}, HR ${stats.homeRuns} (leader ${stats.homeRunLeader}), ` +
-        `RBI leader ${stats.runsBattedInLeader}`,
-    );
+    for (let seasonIndex = 0; seasonIndex < options.seasons; seasonIndex += 1) {
+      const stats = await simulateSeason(seasonIndex, options.seed);
+      seasonStats.push(stats);
+      console.log(
+        `Season ${seasonIndex + 1}/${options.seasons}: AVG ${stats.battingAverage.toFixed(3)}, ` +
+          `ERA ${stats.era.toFixed(2)}, HR ${stats.homeRuns} (leader ${stats.homeRunLeader}), ` +
+          `RBI leader ${stats.runsBattedInLeader}`,
+      );
+    }
+  } else {
+    const chunks = Array.from({ length: workerCount }, (_, idx) => {
+      const start = Math.floor((idx * options.seasons) / workerCount);
+      const end = Math.floor(((idx + 1) * options.seasons) / workerCount);
+      return new Promise<SimulatedSeasonResult[]>((resolveChunk, rejectChunk) => {
+        const worker = new Worker(new URL(import.meta.url), {
+          execArgv: process.execArgv,
+          workerData: { start, end, seed: options.seed } satisfies WorkerRange,
+        });
+        worker.on('message', resolveChunk);
+        worker.on('error', rejectChunk);
+        worker.on('exit', (code) => {
+          if (code !== 0) rejectChunk(new Error(`Balance worker exited with code ${code}`));
+        });
+      });
+    });
+    const parts = await Promise.all(chunks);
+    seasonStats = parts.flat();
+    seasonStats.forEach((stats, seasonIndex) => {
+      console.log(
+        `Season ${seasonIndex + 1}/${options.seasons}: AVG ${stats.battingAverage.toFixed(3)}, ` +
+          `ERA ${stats.era.toFixed(2)}, HR ${stats.homeRuns} (leader ${stats.homeRunLeader}), ` +
+          `RBI leader ${stats.runsBattedInLeader}`,
+      );
+    });
   }
   const summary = {
       battingAverage: roundSummary(summarize(seasonStats.map((stats) => stats.battingAverage)), 6),
