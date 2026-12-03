@@ -138,11 +138,18 @@ export function playingTimeGrowthMultiplier(player: Player, stats?: PlayerStats)
   return 1;
 }
 
+export function ceilingBreakthroughMaxAge(maturity: Maturity): number {
+  if (maturity === '超晩成') return 31;
+  if (maturity === '晩成') return 29;
+  return 26;
+}
+
 /**
- * 叩き上げ (Ceiling Breakthrough):
- * Young players (<= 26) who log real 一軍 playing time gradually push 2-3 ability ceilings (`pot`)
- * higher, allowing late-round / development-squad sleepers who earn playing time to blossom into
- * genuine regulars or stars without consuming draws from the main game RNG stream.
+ * 叩き上げ・遅咲き開花 (Ceiling Breakthrough):
+ * Young players (<= 26, or <= 29/31 for 晩成/超晩成 late bloomers) who log real 一軍 playing
+ * time gradually push 2-3 ability ceilings (`pot`) higher, allowing late-round / late-blooming
+ * sleepers who earn playing time to blossom into genuine regulars or stars without consuming
+ * draws from the main game RNG stream.
  */
 function expandCeilingFromExperience(
   player: Player,
@@ -150,7 +157,8 @@ function expandCeilingFromExperience(
   parameterNames: ReadonlyArray<keyof PlayerParams>,
   stats?: PlayerStats,
 ): Player['pot'] {
-  if (!stats || player.age > 26 || !parameterNames.length) return potential;
+  const maxAge = ceilingBreakthroughMaxAge(player.mat);
+  if (!stats || player.age > maxAge || !parameterNames.length) return potential;
   const share =
     !player.isP && stats.type === 'bat'
       ? stats.pa / 360
@@ -160,7 +168,10 @@ function expandCeilingFromExperience(
   if (share < 0.32) return potential;
 
   const rng = seededRandom(hashSeed(`${player.id}:exp-pot:${player.age}:${stats.g}`));
-  const isLateSleeper = (player.draftRound ?? 1) >= 4 || Boolean(player.isDev);
+  const isLateSleeper =
+    (player.draftRound ?? 1) >= 4 ||
+    Boolean(player.isDev) ||
+    ((player.mat === '晩成' || player.mat === '超晩成') && player.age >= 26);
   const count = share >= 0.85 || isLateSleeper ? 3 : 2;
   const maxCeiling = PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.elite;
   const nextPot: Player['pot'] = { ...potential };
@@ -214,6 +225,8 @@ export function growPlayer(player: Player, stats?: PlayerStats): Player {
       if (parameter === 'vel' || parameter === 'sp') adjustedAgeEffect *= 1.35;
       else if (parameter === 'ctrl' || parameter === 'dc' || parameter === 'ld')
         adjustedAgeEffect *= 0.62;
+      else if (stats !== undefined && (parameter === 'cb' || parameter === 'fld'))
+        adjustedAgeEffect *= 0.72;
     }
     const annualVariation = 0.55 + random() * 0.9,
       developmentGrowth =
@@ -599,8 +612,12 @@ export function applyMidSeasonDevelopment(
             };
             return labels[k] ?? String(k);
           };
-          if (player.age <= 27 && activeEnough && random() < (player.age <= 23 ? 0.34 : 0.22)) {
-            const count = random() < 0.4 ? 2 : 1;
+          const isLateBloomer = player.mat === '晩成' || player.mat === '超晩成';
+          const midMaxAge = player.mat === '超晩成' ? 32 : player.mat === '晩成' ? 30 : 27;
+          const midChance =
+            player.age <= 23 ? 0.34 : isLateBloomer && player.age >= 27 ? 0.28 : 0.22;
+          if (player.age <= midMaxAge && activeEnough && random() < midChance) {
+            const count = random() < (isLateBloomer && player.age >= 27 ? 0.52 : 0.4) ? 2 : 1;
             const pool = [...candidates];
             const labels: string[] = [];
             for (let i = 0; i < count && pool.length > 0; i += 1) {
@@ -623,13 +640,14 @@ export function applyMidSeasonDevelopment(
               const delta =
                 calcOVR(updated, updated.isP ? undefined : updated.pos) -
                 calcOVR(player, player.isP ? undefined : player.pos);
+              const kindLabel = isLateBloomer && player.age >= 27 ? '遅咲き開花' : '実戦成長';
               shifts.push({
                 teamKey,
                 playerId: player.id,
                 playerName: player.name,
                 age: player.age,
                 deltaOvr: delta,
-                summary: `実戦成長（${labels.join('・')}）`,
+                summary: `${kindLabel}（${labels.join('・')}）`,
               });
               return updated;
             }

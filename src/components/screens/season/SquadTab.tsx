@@ -62,6 +62,8 @@ export function SquadTab() {
       <SquadBoard
         team={teams[playerTeam]}
         statsSource={game.accumulated}
+        year={game.season.year}
+        teamGamesPlayed={game.standings[playerTeam]?.g ?? 0}
         restDate={nextGameDate(game.season.schedule, playerTeam)}
         onSelectPlayer={game.selectPlayer}
         onSwap={(promoted, demoted) =>

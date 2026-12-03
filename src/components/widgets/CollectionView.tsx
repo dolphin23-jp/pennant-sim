@@ -1,7 +1,13 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { buildDreamNineCaption, formatWar, type Player, type TeamKey } from '../../engine';
+import {
+  buildDreamNineCaption,
+  buildRetiredNumberPlaque,
+  formatWar,
+  type Player,
+  type TeamKey,
+} from '../../engine';
 import {
   BADGE_CATEGORY_LABEL,
   buildCollectionBadges,
@@ -10,7 +16,7 @@ import {
 } from '../../state/collection';
 import { useGameState } from '../../state/gameState';
 import type { HistorySource } from '../../state/history';
-import { Card, PageIntro, SectionTitle, SegmentedControl, teamTextColor } from '../ui';
+import { Card, EmptyState, PageIntro, SectionTitle, SegmentedControl, teamTextColor } from '../ui';
 import { PlayerPortrait } from './PlayerPortrait';
 import { TeamCrest } from './TeamCrest';
 
@@ -111,13 +117,20 @@ export function CollectionView({ source }: { source: HistorySource }) {
   );
 
   const dreamClub = TINFO[dreamTeamKey];
+  const clubRetiredJerseys = useMemo(
+    () =>
+      game.retiredNumbers
+        .filter((r) => r.teamKey === dreamTeamKey)
+        .sort((a, b) => a.number - b.number),
+    [game.retiredNumbers, dreamTeamKey],
+  );
 
   return (
     <section aria-label="コレクション・歴代ベストナイン" className="history-view stack">
       <PageIntro
         className="page-intro--hall-of-fame"
         title="コレクション・勲章図鑑"
-        lead={`監督就任以降の球団栄誉・大記録・WAR/UZRハイライト・育成実績の勲章コレクションと、球団別の歴代通算WARドリームナインです。`}
+        lead={`監督就任以降の球団栄誉・大記録・WAR/UZRハイライト・育成実績の勲章コレクションと、球団別の歴代通算WARドリームナイン・永久欠番レリーフです。`}
       >
         <div className="collection-progress" aria-label="勲章コンプリート率">
           <div className="collection-progress__head">
@@ -257,6 +270,45 @@ export function CollectionView({ source }: { source: HistorySource }) {
             );
           })}
         </div>
+      </Card>
+
+      {/* 3. Retired Jersey Numbers Relief Plaque Gallery (#9) */}
+      <Card ariaLabel={`${dreamClub.n} 永久欠番レリーフ`}>
+        <SectionTitle>{dreamClub.n} 永久欠番レリーフ棚</SectionTitle>
+        {clubRetiredJerseys.length > 0 ? (
+          <div className="retired-jerseys-grid">
+            {clubRetiredJerseys.map((rec) => {
+              const pObj = playerLookup.get(rec.playerId);
+              return (
+                <div key={`${rec.teamKey}:${rec.number}`} className="retired-jersey-plaque">
+                  <div className="retired-jersey-plaque__num">#{rec.number}</div>
+                  <div className="retired-jersey-plaque__info">
+                    {pObj ? (
+                      <button
+                        type="button"
+                        className="roster-player-button"
+                        onClick={() => game.selectPlayer(pObj)}
+                      >
+                        {rec.playerName}
+                      </button>
+                    ) : (
+                      <strong>{rec.playerName}</strong>
+                    )}
+                    <span className="retired-jersey-plaque__meta">
+                      {rec.honoredYear}年制定 ・ {rec.reason}
+                    </span>
+                    <p className="retired-jersey-plaque__prose">{buildRetiredNumberPlaque(rec)}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState>
+            {dreamClub.n}
+            にはまだ永久欠番が制定されていません。球団情報タブやオフの引退管理から功労者（2000安打・400本塁打・180勝・250S・通算WAR35以上など）の背番号を顕彰できます。
+          </EmptyState>
+        )}
       </Card>
     </section>
   );

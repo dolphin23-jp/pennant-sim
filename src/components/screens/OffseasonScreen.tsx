@@ -5,16 +5,23 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { FOREIGN_PLAYER_BALANCE, TINFO } from '../../data';
 import {
+  applyMentorshipPair,
+  applySkillLabChallenge,
+  assignPlayerJerseyNumber,
   calcInterleagueStandings,
   canAffordSalary,
   countForeignPlayers,
   cpuAutoSignMarketRounds,
   cpuAutoTradeBetweenTeams,
+  describeMentorshipStory,
+  describeSkillLabStory,
   draftOrderFromStandings,
   effectiveBudget,
   finalizeCpuRosters,
   financeOf,
   isForeignPlayer,
+  MAX_MENTORSHIP_PAIRS_PER_OFFSEASON,
+  MAX_SKILL_LAB_USES_PER_OFFSEASON,
   renewContracts,
   settleFreeAgency,
   signFreeAgent,
@@ -27,7 +34,9 @@ import { createFreeAgencyNotices } from '../../state/notices';
 import {
   openOffseasonProgress,
   type DraftProgressSnapshot,
+  type MentorshipSessionLog,
   type OffseasonProgress,
+  type SkillLabSessionLog,
 } from '../../state/offseasonProgress';
 import {
   askText,
@@ -119,12 +128,21 @@ function OffseasonContent({
         outcome,
         playerTeam,
         overseas: game.overseasPlayers,
+        coachingStaff: game.coachingStaff,
+        retiredNumbers: game.retiredNumbers,
       }),
   );
   const { opening } = initial;
   const [phase, setPhase] = useState<OffseasonPhase>(initial.phase);
   const [pendingEvents, setPendingEvents] = useState<NarrativeEvent[]>(initial.events);
   const [retired, setRetired] = useState<Player[]>(initial.retired);
+  const [mentorshipLogs, setMentorshipLogs] = useState<MentorshipSessionLog[]>(
+    initial.mentorshipLogs ?? [],
+  );
+  const [skillLabLogs, setSkillLabLogs] = useState<SkillLabSessionLog[]>(
+    initial.skillLabLogs ?? [],
+  );
+  const coachingNotes = useMemo(() => initial.coachingNotes ?? [], [initial.coachingNotes]);
   // Collect facts alongside the staged roster; publish only at offseason completion.
   const capture = <T,>(operation: (context: NarrativeEventContext) => T, scope?: string): T => {
     const events: NarrativeEvent[] = [];
@@ -178,6 +196,9 @@ function OffseasonContent({
       trades,
       released,
       draft,
+      mentorshipLogs,
+      skillLabLogs,
+      coachingNotes,
     });
   }, [
     saveOffseasonProgress,
@@ -194,6 +215,9 @@ function OffseasonContent({
     trades,
     released,
     draft,
+    mentorshipLogs,
+    skillLabLogs,
+    coachingNotes,
   ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
@@ -391,6 +415,78 @@ function OffseasonContent({
     trades.accepted.length,
   );
 
+  const handleApplyMentorship = (mentorId: string, apprenticeId: string) => {
+    if (mentorshipLogs.length >= MAX_MENTORSHIP_PAIRS_PER_OFFSEASON) return;
+    const club = workTeams[playerTeam];
+    const all = [...club.fielders, ...club.pitchers];
+    const mentor = all.find((p) => p.id === mentorId);
+    const apprentice = all.find((p) => p.id === apprenticeId);
+    if (!mentor || !apprentice) return;
+    const result = applyMentorshipPair(mentor, apprentice, year);
+    const prose = describeMentorshipStory(mentor.name, apprentice.name, result.entry);
+    updateWorkPlayer(result.apprentice);
+    setMentorshipLogs((cur) => [
+      ...cur,
+      {
+        mentorId: mentor.id,
+        mentorName: mentor.name,
+        apprenticeId: apprentice.id,
+        apprenticeName: apprentice.name,
+        summary: result.entry.summary,
+        prose,
+      },
+    ]);
+    setToast({
+      id: `mentor:${mentor.id}:${apprentice.id}`,
+      text: `${mentor.name}×${apprentice.name}の師弟自主トレ完了！（${result.entry.summary}）`,
+    });
+  };
+
+  const handleApplySkillLab = (playerId: string, optionId: string) => {
+    if (skillLabLogs.length >= MAX_SKILL_LAB_USES_PER_OFFSEASON) return;
+    const club = workTeams[playerTeam];
+    const target = [...club.fielders, ...club.pitchers].find((p) => p.id === playerId);
+    if (!target) return;
+    const result = applySkillLabChallenge(target, optionId, year);
+    const prose = describeSkillLabStory(result.player, result.entry);
+    updateWorkPlayer(result.player);
+    setSkillLabLogs((cur) => [
+      ...cur,
+      {
+        playerId: target.id,
+        playerName: target.name,
+        label: result.entry.label,
+        summary: result.entry.summary,
+        prose,
+      },
+    ]);
+    setToast({
+      id: `lab:${target.id}:${optionId}`,
+      text: `${target.name}が「${result.entry.label}」完了！（${result.entry.summary}）`,
+    });
+  };
+
+  const handleAcceptJerseyInheritance = (playerId: string, newNumber: number) => {
+    setWorkTeams((cur) => ({
+      ...cur,
+      [playerTeam]: assignPlayerJerseyNumber(
+        cur[playerTeam],
+        playerId,
+        newNumber,
+        game.retiredNumbers,
+      ),
+    }));
+    const target = [...workTeams[playerTeam].fielders, ...workTeams[playerTeam].pitchers].find(
+      (p) => p.id === playerId,
+    );
+    if (target) {
+      setToast({
+        id: `jersey:${playerId}:${newNumber}`,
+        text: `${target.name}が背番号「${newNumber}」を継承しました！`,
+      });
+    }
+  };
+
   return (
     <PageShell>
       <div className="offseason-banner">
@@ -410,6 +506,15 @@ function OffseasonContent({
           awakenings={awakeningSummary}
           players={ownPlayers}
           previous={beforeWinter}
+          year={year}
+          team={workTeams[playerTeam]}
+          retiredNumbers={game.retiredNumbers}
+          mentorshipLogs={mentorshipLogs}
+          skillLabLogs={skillLabLogs}
+          coachingNotes={coachingNotes}
+          onApplyMentorship={handleApplyMentorship}
+          onApplySkillLab={handleApplySkillLab}
+          onAcceptJerseyInheritance={handleAcceptJerseyInheritance}
           onSelectPlayer={game.selectPlayer}
           onNext={() => setPhase('retire')}
           accent={teamInfo.c}
@@ -421,6 +526,14 @@ function OffseasonContent({
           candidates={candidates}
           previous={beforeWinter}
           accumulated={game.leagueAccumulated}
+          careerAccumulated={game.leagueCareerAccumulated}
+          awardHistory={game.awardHistory}
+          year={year}
+          playerTeam={playerTeam}
+          coachingStaff={game.coachingStaff}
+          retiredNumbers={game.retiredNumbers}
+          onAppointCoach={game.appointCoach}
+          onRetireJersey={game.retireJerseyNumber}
           selectedIds={retireIds}
           onToggle={(playerId) =>
             setRetireIds((current) =>

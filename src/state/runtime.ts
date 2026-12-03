@@ -48,11 +48,16 @@ import {
   GRADE_LABEL,
   INITIAL_TRUST,
   allStarHonorees,
+  applyClubCoachingBonus,
+  applyFirstCareerMarksToTeams,
   applyInSeasonPopularity,
   applyMidSeasonDevelopment,
   applyOwnerBudget,
+  describeCoachingImpactNote,
   describeMidSeasonShiftReason,
+  ensureAllTeamsJerseyNumbers,
   evaluateSeason,
+  FIRST_CAREER_MARK_LABELS,
   seasonExpectation,
   trustLabel,
   updateSeasonPopularity,
@@ -66,12 +71,14 @@ import type {
   AccumulatedStats,
   AchievementEvent,
   AllStarRecord,
+  ClubCoachingStaff,
   GameBoxScore,
   GamePlayLog,
   GameState,
   GameSummary,
   Player,
   PlayerStats,
+  RetiredJerseyRecord,
   SeasonHonorRecord,
   SeasonOutcome,
   SeasonTitleRecord,
@@ -164,6 +171,10 @@ export interface RuntimeState {
   manager: ManagerRecord;
   /** Players the user follows (推し選手), by id; they may move clubs or retire. */
   favorites: string[];
+  /** User's club coaching staff appointed from retired alumni (#10). */
+  coachingStaff: ClubCoachingStaff;
+  /** Retired jersey numbers honored across clubs (#9). */
+  retiredNumbers: RetiredJerseyRecord[];
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
   selectedGameId: string | null;
@@ -214,6 +225,8 @@ export const initialState: RuntimeState = {
   recentPlayLogs: {},
   manager: { trust: INITIAL_TRUST, expectation: null, history: [] },
   favorites: [],
+  coachingStaff: {},
+  retiredNumbers: [],
   selectedGameId: null,
   postseason: null,
   offseason: null,
@@ -389,6 +402,27 @@ export function applySkip(
     recorded.added,
   );
 
+  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ) from played box scores (#6).
+  const firstMarkResult = applyFirstCareerMarksToTeams(
+    evolvedTeams,
+    Object.values(result.gameBoxScores),
+    current.leagueCareerAccumulated,
+  );
+  evolvedTeams = firstMarkResult.teams;
+  const firstCareerNotices: Notice[] = firstMarkResult.newMarks
+    .filter((m) => m.teamKey === current.playerTeam || current.favorites.includes(m.playerId))
+    .slice(0, 6)
+    .map((m) => ({
+      id: `firstmark:${m.playerId}:${m.mark.kind}`,
+      kind: 'achievement',
+      title: `祝・${m.playerName}が${FIRST_CAREER_MARK_LABELS[m.mark.kind]}！`,
+      body: m.mark.detail,
+      tone: 'good',
+      date: m.mark.date,
+      playerId: m.playerId,
+      teamKey: m.teamKey,
+    }));
+
   // Twice-yearly mid-season development & veteran wear checkpoints (interleague end & Aug 31).
   const ilBefore = current.season.schedule.filter((g) => g.isInterleague);
   const ilAfter = result.sched.filter((g) => g.isInterleague);
@@ -435,7 +469,7 @@ export function applySkip(
   if (crossedAugust) runCheckpoint('august', '夏場・8月末');
 
   const finalRepaired =
-    crossedInterleague || crossedAugust
+    crossedInterleague || crossedAugust || firstMarkResult.newMarks.length > 0
       ? repairLineup(evolvedTeams[current.playerTeam], repaired.lineup)
       : repaired;
 
@@ -503,7 +537,7 @@ export function applySkip(
             current.favorites,
           ),
         ],
-        achievements: [...achievementNotices, ...paceNotices],
+        achievements: [...firstCareerNotices, ...achievementNotices, ...paceNotices],
         interleague: interleagueNotice,
         allStar: allStarRecord
           ? createAllStarNotices(allStarRecord, current.playerTeam, current.favorites)
@@ -743,7 +777,7 @@ export function applyOffseasonCompletion(
     champion: current.championHistory.find((record) => record.year === completedYear)?.champion,
     allStar: allStarHonorees(current.allStarHistory ?? [], completedYear),
   });
-  const nextTeams = popularity.teams;
+  const nextTeams = ensureAllTeamsJerseyNumbers(popularity.teams, current.retiredNumbers);
   const year = completedYear + 1;
   const nextExpectation = seasonExpectation(nextTeams, current.playerTeam, year);
   const schedule = generateSchedule(year);
@@ -1058,6 +1092,20 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
+  const coached = applyClubCoachingBonus(offseason.teams[playerTeam], state.coachingStaff, year);
+  const finalTeams: Teams =
+    coached.team === offseason.teams[playerTeam]
+      ? offseason.teams
+      : { ...offseason.teams, [playerTeam]: coached.team };
+  const coachingNotices: Notice[] = coached.summaries.map((s, idx) => ({
+    id: `coach-bonus:${year}:${playerTeam}:${idx}`,
+    kind: 'growth',
+    title: 'コーチ陣の冬季特別指導成果',
+    body: describeCoachingImpactNote(s, year),
+    tone: 'good',
+    date: `${year}年オフ`,
+    teamKey: playerTeam,
+  }));
   const developmentNotices = [
     ...createOffseasonDevelopmentNotices(
       offseason.foreignReview.teams[playerTeam],
@@ -1066,13 +1114,14 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
       playerTeam,
       year,
     ),
+    ...coachingNotices,
     ...createForeignLifecycleNotices(offseason.foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
     clubPlanNotice(state.teams?.[playerTeam], seasonOutcome(state), year),
   ].filter((notice): notice is Notice => notice !== null);
   return applyOffseasonCompletion(
     state,
-    offseason.teams,
+    finalTeams,
     developmentNotices,
     events,
     offseason.exits.map((exit) => exit.player),

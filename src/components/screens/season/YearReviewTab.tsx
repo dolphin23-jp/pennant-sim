@@ -4,8 +4,10 @@ import { TINFO } from '../../../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
   achievementValueText,
+  describeCareerHighBreakout,
   SAWAMURA_RULE_TEXT,
   SEASON_HONOR_LABEL,
+  selectTeamCareerHighBreakouts,
   type TeamKey,
 } from '../../../engine';
 import { AllStarReviewSection } from '../../widgets/AllStarHistory';
@@ -247,6 +249,46 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
       )}
 
       {managerSeason && <ManagerSeasonCard season={managerSeason} />}
+
+      {(() => {
+        const breakouts = selectTeamCareerHighBreakouts(
+          year,
+          playerTeam,
+          game.yearlyStats,
+          game.leagueAccumulated,
+          game.teams,
+        );
+        if (!breakouts.length) return null;
+        return (
+          <Section title={`${TINFO[playerTeam].ab} キャリアハイ更新＆遅咲きブレイク特集`}>
+            <div className="breakout-spotlight-list">
+              {breakouts.map((item) => (
+                <div key={item.playerId} className="breakout-spotlight-card">
+                  <div className="breakout-spotlight-card__head">
+                    <span
+                      className={`career-high-badge${item.isLateBloomer ? ' career-high-badge--fresh' : ''}`}
+                    >
+                      {item.badge}
+                    </span>
+                    <PlayerLink
+                      playerId={item.playerId}
+                      name={item.playerName}
+                      onSelect={selectPlayer}
+                    />
+                    <span className="year-review-muted">
+                      （{item.age}歳・WAR {item.prevBestWar.toFixed(1)} →{' '}
+                      <strong>{item.war.toFixed(1)}</strong>）
+                    </span>
+                  </div>
+                  <p className="breakout-spotlight-card__prose">
+                    {describeCareerHighBreakout(item, year)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Section>
+        );
+      })()}
 
       {(() => {
         const majorIds = new Set([

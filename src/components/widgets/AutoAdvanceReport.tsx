@@ -114,6 +114,31 @@ function YearRow({
           </div>
         )}
       </dl>
+      {year.watchedPlayers && year.watchedPlayers.length > 0 && (
+        <div className="auto-report__prospects" aria-label="推し選手・注目若手の成長トラッカー">
+          <div className="auto-report__prospects-title">注目若手・推し選手 成長トラッカー</div>
+          <div className="auto-report__prospects-grid">
+            {year.watchedPlayers.map((wp) => (
+              <div key={wp.playerId} className="auto-prospect-card">
+                <div className="auto-prospect-card__head">
+                  {wp.isFavorite && <span aria-hidden="true">★</span>}
+                  <strong>{wp.name}</strong>
+                  <span className="auto-prospect-card__age">
+                    （{wp.age}歳・{wp.isPitcher ? '投' : '野'}）
+                  </span>
+                  <span
+                    className={`auto-prospect-card__ovr${wp.deltaOvr > 0 ? ' auto-prospect-card__ovr--up' : ''}`}
+                  >
+                    OVR {wp.ovrBefore}→{wp.ovrAfter}
+                    {wp.deltaOvr !== 0 ? `（${wp.deltaOvr > 0 ? '+' : ''}${wp.deltaOvr}）` : ''}
+                  </span>
+                </div>
+                <p className="auto-prospect-card__prose">{wp.prose}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {extras.length > 0 && (
         <div className="auto-report__extras">
           {extras.map((article) => (

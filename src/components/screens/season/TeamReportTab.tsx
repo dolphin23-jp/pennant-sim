@@ -41,6 +41,7 @@ const PHILOSOPHY_LABEL: Record<TeamPhilosophy, string> = {
   veteran: 'ベテラン重用',
 };
 
+import { ClubCoachingStaffCard } from '../../widgets/ClubCoachingStaffCard';
 import { ExtensionCandidateList } from '../../widgets/ExtensionCandidateList';
 import { LeagueStrengthComparison } from '../../widgets/LeagueStrengthComparison';
 import { ManagerHistoryCard } from '../../widgets/ManagerReport';
@@ -313,6 +314,12 @@ export function TeamReportTab() {
             schedule={game.season.schedule}
             onSelect={game.selectPlayer}
             isOwnTeam={isOwnTeam}
+          />
+
+          <ClubCoachingStaffCard
+            teamKey={viewedKey}
+            isOwnTeam={isOwnTeam}
+            onSelectPlayer={game.selectPlayer}
           />
 
           <TeamFormationOverview
