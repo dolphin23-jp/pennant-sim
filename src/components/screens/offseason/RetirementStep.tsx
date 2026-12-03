@@ -1,7 +1,20 @@
 import { useState } from 'react';
 
-import type { AccumulatedStats, Player, TeamKey } from '../../../engine';
-import { buildRetirementSpeech, formatManYen } from '../../../engine';
+import type {
+  AccumulatedStats,
+  ClubCoachingStaff,
+  CoachRole,
+  Player,
+  RetiredJerseyRecord,
+  SeasonTitleRecord,
+  TeamKey,
+} from '../../../engine';
+import {
+  buildRetirementSpeech,
+  COACH_ROLE_LABELS,
+  evaluateRetiredNumberEligibility,
+  formatManYen,
+} from '../../../engine';
 import {
   contractStatus,
   playerOverall,
@@ -49,6 +62,9 @@ function RetirementRow({
         </label>
       </td>
       <td className="retire-table__player">
+        {player.jerseyNumber !== undefined && (
+          <span className="jersey-pill">#{player.jerseyNumber}</span>
+        )}
         <button
           type="button"
           className="roster-player-button"
@@ -99,6 +115,14 @@ export function RetirementStep({
   candidates,
   previous,
   accumulated,
+  careerAccumulated = {},
+  awardHistory = [],
+  year = 2026,
+  playerTeam,
+  coachingStaff = {},
+  retiredNumbers = [],
+  onAppointCoach,
+  onRetireJersey,
   selectedIds,
   onToggle,
   releasePool = [],
@@ -114,6 +138,14 @@ export function RetirementStep({
   /** Players as they were before this winter's growth, by id. */
   previous: Map<string, Player>;
   accumulated: AccumulatedStats;
+  careerAccumulated?: AccumulatedStats;
+  awardHistory?: readonly SeasonTitleRecord[];
+  year?: number;
+  playerTeam?: TeamKey;
+  coachingStaff?: ClubCoachingStaff;
+  retiredNumbers?: readonly RetiredJerseyRecord[];
+  onAppointCoach?(role: CoachRole, player: Player): void;
+  onRetireJersey?(record: RetiredJerseyRecord): void;
   selectedIds: readonly string[];
   onToggle(playerId: string): void;
   releasePool?: Player[];
@@ -166,7 +198,7 @@ export function RetirementStep({
           <p className="offseason-scene-banner__eyebrow">CONTRACT &amp; ROSTER REVIEW</p>
           <SectionTitle>引退管理</SectionTitle>
           <p className="offseason-step__note">
-            チェックした選手は今オフで引退します。35歳以上の選手から、衰えの大きい順に最大10人を表示しています。
+            チェックした選手は今オフで引退します。35歳以上の選手から、衰えの大きい順に最大10人を表示しています。引退選手のコーチ招聘や功労者の永久欠番制定も行えます。
           </p>
         </div>
         {!candidates.length ? (
@@ -203,7 +235,7 @@ export function RetirementStep({
           </table>
         )}
         {selectedRetire.length > 0 && (
-          <div className="prose-retire-speeches" aria-label="引退予定選手の惜別コメント">
+          <div className="prose-retire-speeches" aria-label="引退予定選手の惜別コメントと処遇">
             {selectedRetire.map((player) => {
               const tk = typeof player.tk === 'string' ? (player.tk as TeamKey) : null;
               const speech = buildRetirementSpeech({
@@ -212,12 +244,79 @@ export function RetirementStep({
                 isPitcher: player.isP,
                 seasons: Math.max(1, player.serviceYears ?? Math.max(1, player.age - 20)),
                 clubs: tk ? [tk] : [],
-                honorsCount: 0,
+                honorsCount: awardHistory.filter((a) => a.playerId === player.id).length,
               });
+              const primaryCoachRole: CoachRole = player.isP ? 'pitching' : 'batting';
+              const alreadyCoach = Object.values(coachingStaff).some(
+                (c) => c?.playerId === player.id,
+              );
+              const jerseyNum = player.jerseyNumber ?? 18;
+              const alreadyRetiredNum =
+                playerTeam != null &&
+                retiredNumbers.some((r) => r.teamKey === playerTeam && r.number === jerseyNum);
+              const eligibility = evaluateRetiredNumberEligibility(
+                player,
+                careerAccumulated[player.id],
+                awardHistory,
+              );
               return (
-                <div key={player.id} className="prose-mini-quote">
-                  <strong>引退コメント・{player.name}</strong>
+                <div key={player.id} className="prose-mini-quote retire-honor-box">
+                  <strong>
+                    引退コメント・
+                    {player.jerseyNumber !== undefined ? `#${player.jerseyNumber} ` : ''}
+                    {player.name}
+                  </strong>
                   <span>{speech.quote}</span>
+                  {(onAppointCoach || (onRetireJersey && eligibility.eligible)) && (
+                    <div className="retire-honor-actions">
+                      {onAppointCoach && !alreadyCoach && (
+                        <>
+                          <Button
+                            color="var(--color-surface-muted)"
+                            onClick={() => onAppointCoach(primaryCoachRole, player)}
+                            ariaLabel={`${player.name}を${COACH_ROLE_LABELS[primaryCoachRole]}に招聘`}
+                          >
+                            {COACH_ROLE_LABELS[primaryCoachRole]}に招聘
+                          </Button>
+                          <Button
+                            color="var(--color-surface-muted)"
+                            onClick={() => onAppointCoach('farm', player)}
+                            ariaLabel={`${player.name}を二軍育成チーフコーチに招聘`}
+                          >
+                            二軍育成コーチに招聘
+                          </Button>
+                        </>
+                      )}
+                      {alreadyCoach && (
+                        <span className="exp-gauge-chip exp-gauge-chip--cleared">
+                          ✓ コーチ就任内定済
+                        </span>
+                      )}
+                      {onRetireJersey &&
+                        playerTeam &&
+                        eligibility.eligible &&
+                        !alreadyRetiredNum && (
+                          <Button
+                            color={accent}
+                            onClick={() =>
+                              onRetireJersey({
+                                teamKey: playerTeam,
+                                number: jerseyNum,
+                                playerId: player.id,
+                                playerName: player.name,
+                                isPitcher: player.isP,
+                                honoredYear: year,
+                                careerLine: eligibility.careerLine,
+                                reason: eligibility.reason,
+                              })
+                            }
+                            ariaLabel={`${player.name}の背番号${jerseyNum}を永久欠番に制定`}
+                          >
+                            🏆 背番号#{jerseyNum}を永久欠番に制定（{eligibility.reason}）
+                          </Button>
+                        )}
+                    </div>
+                  )}
                 </div>
               );
             })}

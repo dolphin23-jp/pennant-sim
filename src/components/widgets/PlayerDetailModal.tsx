@@ -20,9 +20,18 @@ import {
   aptitudeRank,
   calcOVR,
   cancelPositionConversion,
+  computeExperienceGauge,
+  computeFarmPlayerLine,
+  deriveCareerHighSummary,
+  describeExperienceGaugeAdvice,
+  describeFarmPlayerAppeal,
+  describeFirstMarkMemorial,
+  describeMentorshipStory,
+  describeSkillLabStory,
   displayOVRBreakdown,
   effectiveOVR,
   fieldingContextFromPlayer,
+  FIRST_CAREER_MARK_LABELS,
   formatManYen,
   SEASON_HONOR_LABEL,
   isForeignPlayer,
@@ -45,6 +54,7 @@ import type {
   FieldingContext,
   FieldPosition,
   Player,
+  PlayerSeasonRecord,
   PlayerStats,
   SeasonHonorRecord,
   SeasonTitleRecord,
@@ -62,8 +72,10 @@ import {
 import { TitleIcon } from '../icons';
 import { AbilityRadarChart, type AbilityRadarItem } from './AbilityRadarChart';
 import { AptitudeFieldMap } from './AptitudeFieldMap';
+import { CareerDualChart } from './CareerDualChart';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { CareerRetrospective } from './CareerRetrospective';
+import { PeerComparisonCard } from './PeerComparisonCard';
 import { PlayerEditTab } from './PlayerEditTab';
 import { PlayerPortrait } from './PlayerPortrait';
 import { PlayerRoleSilhouette } from './PlayerRoleSilhouette';
@@ -311,10 +323,20 @@ function ConversionControls({
 function BasicTab({
   player,
   overall,
+  seasonStats,
+  seasonYear,
+  canChangeJersey,
+  retiredJerseySet,
+  onAssignJersey,
   onUpdatePlayer,
 }: {
   player: Player;
   overall: number;
+  seasonStats?: PlayerStats;
+  seasonYear: number;
+  canChangeJersey?: boolean;
+  retiredJerseySet?: ReadonlySet<number>;
+  onAssignJersey?(playerId: string, newNumber: number): void;
   onUpdatePlayer?(player: Player): void;
 }) {
   const abilities: AbilityRadarItem[] = player.isP
@@ -345,12 +367,44 @@ function BasicTab({
     : player.pos
       ? [{ pos: player.pos, apt: 100 }]
       : [];
+  const expGauge = useMemo(
+    () => computeExperienceGauge(player, seasonStats),
+    [player, seasonStats],
+  );
+  const expAdvice = useMemo(
+    () => describeExperienceGaugeAdvice(player, expGauge, seasonYear),
+    [player, expGauge, seasonYear],
+  );
 
   return (
     <div className="detail-grid basic-layout">
       <Card className="detail-card" ariaLabel="選手基本情報">
         <SectionTitle>プロフィール</SectionTitle>
         <dl className="identity-list">
+          {player.jerseyNumber !== undefined && (
+            <div>
+              <dt>背番号</dt>
+              <dd className="jersey-select-row">
+                <strong>#{player.jerseyNumber}</strong>
+                {canChangeJersey && onAssignJersey && (
+                  <select
+                    aria-label={`${player.name}の背番号を変更`}
+                    className="ui-select jersey-inline-select"
+                    value={player.jerseyNumber}
+                    onChange={(e) => onAssignJersey(player.id, Number(e.target.value))}
+                  >
+                    {Array.from({ length: 100 }, (_, n) => n)
+                      .filter((n) => n === player.jerseyNumber || !retiredJerseySet?.has(n))
+                      .map((n) => (
+                        <option key={n} value={n}>
+                          #{n}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>年齢</dt>
             <dd>{player.age}歳</dd>
@@ -363,7 +417,7 @@ function BasicTab({
             <dt>
               <TermTooltip
                 term="成長タイプ"
-                description="能力が伸びやすい時期と、衰え始める時期の目安です。ピーク後の低下は年数とともに強くなります。"
+                description="能力が伸びやすい時期と、衰え始める時期の目安です。晩成・超晩成は20代後半〜30歳前後でも遅咲きブレイクを起こしやすくなります。"
               />
             </dt>
             <dd>
@@ -474,6 +528,76 @@ function BasicTab({
           </div>
         </div>
       </Card>
+      {!inMlb && (expGauge.isYouthEligible || player.age <= 27) && (
+        <Card className="detail-card detail-card--wide" ariaLabel="一軍実戦経験ゲージ">
+          <div className="exp-gauge-card__head">
+            <SectionTitle>一軍実戦経験ゲージ（来春成長＆潜在上限突破）</SectionTitle>
+            <span
+              className={`exp-gauge-chip${expGauge.hasClearedBreakthrough ? ' exp-gauge-chip--cleared' : ''}`}
+            >
+              {expGauge.tierBadge}（今季 {expGauge.currentVolumeLabel}）
+            </span>
+          </div>
+          <div className="exp-gauge-bars">
+            <div className="exp-gauge-row">
+              <div className="exp-gauge-row__label">
+                <span>来春成長速度ブースト</span>
+                <strong>+{expGauge.growthBoostPct}% / 最大+35%</strong>
+              </div>
+              <div className="exp-gauge-track" aria-hidden="true">
+                <div
+                  className="exp-gauge-track__fill"
+                  style={{ width: `${expGauge.growthProgressPct}%` }}
+                />
+              </div>
+            </div>
+            {expGauge.isYouthEligible && (
+              <div className="exp-gauge-row">
+                <div className="exp-gauge-row__label">
+                  <span>叩き上げ潜在上限突破（{expGauge.breakthroughMaxAge}歳まで対象）</span>
+                  <strong>
+                    {expGauge.hasClearedFullBreakout
+                      ? '3枠拡張到達！'
+                      : expGauge.hasClearedBreakthrough
+                        ? '突破ライン達成済！'
+                        : `${expGauge.ceilingProgressPct}%`}
+                  </strong>
+                </div>
+                <div className="exp-gauge-track" aria-hidden="true">
+                  <div
+                    className="exp-gauge-track__fill exp-gauge-track__fill--gold"
+                    style={{ width: `${expGauge.ceilingProgressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+          <p className="prose-exp-advice">{expAdvice}</p>
+        </Card>
+      )}
+      {((player.mentorHistory?.length ?? 0) > 0 || (player.skillLabHistory?.length ?? 0) > 0) && (
+        <Card className="detail-card detail-card--wide" ariaLabel="自主トレ師弟・オフ改造履歴">
+          <SectionTitle>師弟自主トレ・特別改造の軌跡</SectionTitle>
+          <div className="dev-history-list">
+            {(player.mentorHistory ?? []).map((entry, idx) => (
+              <div key={`mentor-${entry.year}-${idx}`} className="dev-history-item">
+                <span className="dev-history-badge dev-history-badge--mentor">
+                  {entry.year}オフ 師弟自主トレ（師匠：{entry.mentorName}）
+                </span>
+                <p>{describeMentorshipStory(entry.mentorName, player.name, entry)}</p>
+              </div>
+            ))}
+            {(player.skillLabHistory ?? []).map((entry, idx) => (
+              <div key={`lab-${entry.year}-${idx}`} className="dev-history-item">
+                <span className="dev-history-badge dev-history-badge--lab">
+                  {entry.year}オフ {entry.label}
+                </span>
+                <p>{describeSkillLabStory(player, entry)}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       {!player.isP && (
         <Card className="detail-card detail-card--wide" ariaLabel="ポジション適性">
           <SectionTitle>守備適性</SectionTitle>
@@ -639,6 +763,24 @@ export function PlayerDetailModal({
   const current = accumulated[player.id];
   const career = careerAccumulated[player.id];
   const history = yearlyRows(yearlyStats, player.id);
+  const playerRecords: PlayerSeasonRecord[] = Object.values(yearlyStats)
+    .flatMap((entries) => entries as PlayerSeasonRecord[])
+    .filter((rec) => rec && typeof rec === 'object' && rec.playerId === player.id);
+  const careerHighSummary = deriveCareerHighSummary(playerRecords, player.isP);
+  const clubGamesPlayed = clubKey ? (game.standings[clubKey]?.g ?? 0) : 0;
+  const onAnyClubRoster = Boolean(
+    club && [...club.pitchers, ...club.fielders].some((candidate) => candidate.id === player.id),
+  );
+  const farmLine =
+    onAnyClubRoster && clubGamesPlayed > 0
+      ? computeFarmPlayerLine(player, game.season.year, clubGamesPlayed, current)
+      : null;
+  const canChangeJersey = Boolean(isOwnTeam && onAnyClubRoster && clubKey === game.playerTeam);
+  const retiredJerseySet = new Set(
+    game.retiredNumbers
+      .filter((r) => r.teamKey === (clubKey ?? game.playerTeam))
+      .map((r) => r.number),
+  );
   const titles = awardHistory
     .filter((record) => record.playerId === player.id)
     .sort((first, second) => second.year - first.year);
@@ -728,6 +870,9 @@ export function PlayerDetailModal({
               <div className="player-modal__title-row">
                 {clubKey && (
                   <TeamCrest teamKey={clubKey} size={32} className="player-modal__crest" />
+                )}
+                {player.jerseyNumber !== undefined && (
+                  <span className="player-modal__jersey">#{player.jerseyNumber}</span>
                 )}
                 <h1 className="player-modal__title" id="player-modal-title">
                   {player.name}
@@ -831,6 +976,11 @@ export function PlayerDetailModal({
               <BasicTab
                 player={player}
                 overall={baseOverall}
+                seasonStats={current}
+                seasonYear={game.season.year}
+                canChangeJersey={canChangeJersey}
+                retiredJerseySet={retiredJerseySet}
+                onAssignJersey={game.assignJerseyNumber}
                 onUpdatePlayer={isOwnTeam ? onUpdatePlayer : undefined}
               />
             )}
@@ -841,13 +991,134 @@ export function PlayerDetailModal({
               </div>
             )}
             {activeTab === 'season' && (
-              <Card className="detail-card" ariaLabel="今季成績">
-                <SectionTitle>今季成績</SectionTitle>
-                <StatGrid stats={current} context={fieldingContextFromPlayer(player)} />
-              </Card>
+              <div className="detail-grid">
+                <Card className="detail-card detail-card--wide" ariaLabel="今季成績">
+                  <SectionTitle>今季一軍成績</SectionTitle>
+                  <StatGrid stats={current} context={fieldingContextFromPlayer(player)} />
+                </Card>
+                {farmLine && (
+                  <Card className="detail-card detail-card--wide" ariaLabel="今季二軍成績">
+                    <div className="farm-modal-card__head">
+                      <SectionTitle>今季二軍（ファーム）公式戦成績</SectionTitle>
+                      {farmLine.isHotAppeal && farmLine.appealLabel && (
+                        <span className="farm-appeal-chip">🔥 {farmLine.appealLabel}</span>
+                      )}
+                    </div>
+                    <dl className="stat-grid">
+                      <div>
+                        <dt>二軍出場</dt>
+                        <dd>{farmLine.g}試合</dd>
+                      </div>
+                      {farmLine.kind === 'bat' ? (
+                        <>
+                          <div>
+                            <dt>打席</dt>
+                            <dd>{farmLine.pa}</dd>
+                          </div>
+                          <div>
+                            <dt>打率</dt>
+                            <dd>{farmLine.avg.toFixed(3).replace(/^0/, '')}</dd>
+                          </div>
+                          <div>
+                            <dt>本塁打</dt>
+                            <dd>{farmLine.hr}</dd>
+                          </div>
+                          <div>
+                            <dt>打点</dt>
+                            <dd>{farmLine.rbi}</dd>
+                          </div>
+                          <div>
+                            <dt>盗塁</dt>
+                            <dd>{farmLine.sb}</dd>
+                          </div>
+                          <div>
+                            <dt>OPS</dt>
+                            <dd>{farmLine.ops.toFixed(3).replace(/^0/, '')}</dd>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <dt>投球回</dt>
+                            <dd>{farmLine.ipDisplay}</dd>
+                          </div>
+                          <div>
+                            <dt>勝敗S</dt>
+                            <dd>
+                              {farmLine.w}勝{farmLine.l}敗{farmLine.sv > 0 ? `${farmLine.sv}S` : ''}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>防御率</dt>
+                            <dd>{farmLine.era.toFixed(2)}</dd>
+                          </div>
+                          <div>
+                            <dt>奪三振</dt>
+                            <dd>{farmLine.k}</dd>
+                          </div>
+                          <div>
+                            <dt>与四球</dt>
+                            <dd>{farmLine.bb}</dd>
+                          </div>
+                          <div>
+                            <dt>WHIP</dt>
+                            <dd>{farmLine.whip.toFixed(2)}</dd>
+                          </div>
+                        </>
+                      )}
+                    </dl>
+                    <p className="prose-farm-appeal">
+                      {describeFarmPlayerAppeal(player, farmLine, game.season.year)}
+                    </p>
+                  </Card>
+                )}
+              </div>
             )}
             {activeTab === 'career' && (
               <div className="detail-grid">
+                <CareerDualChart player={player} records={playerRecords} />
+                {((player.firstCareerMarks?.length ?? 0) > 0 || careerHighSummary) && (
+                  <Card
+                    className="detail-card detail-card--wide"
+                    ariaLabel="プロ初記録メモリアル・キャリアハイ"
+                  >
+                    <SectionTitle>プロ初記録刻印 ＆ キャリアハイ</SectionTitle>
+                    {careerHighSummary && careerHighSummary.peakWarYear !== null && (
+                      <div className="career-high-box">
+                        <div className="career-high-box__headline">
+                          <span className="career-high-badge">★ Career High</span>
+                          <strong>
+                            {careerHighSummary.peakWarYear}年（{careerHighSummary.peakWarAge}歳）
+                            WAR {careerHighSummary.peakWar.toFixed(1)}
+                          </strong>
+                          {careerHighSummary.latestIsCareerHigh && (
+                            <span className="career-high-badge career-high-badge--fresh">
+                              直近自己ベスト更新！
+                            </span>
+                          )}
+                        </div>
+                        {careerHighSummary.bestSingleSeasonMarks.length > 0 && (
+                          <div className="career-high-box__marks">
+                            {careerHighSummary.bestSingleSeasonMarks.join(' ／ ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {(player.firstCareerMarks?.length ?? 0) > 0 && (
+                      <div className="first-marks-list">
+                        {(player.firstCareerMarks ?? []).map((mark) => (
+                          <div key={`${mark.kind}:${mark.date}`} className="first-mark-plaque">
+                            <span className="first-mark-plaque__tag">
+                              記念球・{FIRST_CAREER_MARK_LABELS[mark.kind]}
+                            </span>
+                            <p>{describeFirstMarkMemorial(player.id, mark)}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                )}
+                <PeerComparisonCard player={player} onSelectPlayer={onSelect} />
                 <Card className="detail-card detail-card--wide" ariaLabel="獲得タイトル">
                   <SectionTitle>タイトル</SectionTitle>
                   {honors.length > 0 && (
@@ -896,35 +1167,43 @@ export function PlayerDetailModal({
                   <SectionTitle>年度別成績</SectionTitle>
                   {history.length ? (
                     <div className="detail-grid">
-                      {history.map((row, index) => (
-                        <Card
-                          className="detail-card"
-                          key={`${row.year}-${index}`}
-                          ariaLabel={`${row.year}年成績${row.teamAbbreviation ? `、${row.teamAbbreviation}` : ''}`}
-                        >
-                          <div className="year-card__head">
-                            <SectionTitle>{row.year}年</SectionTitle>
-                            {row.teamAbbreviation && (
-                              <span
-                                className="year-card__team"
-                                style={
-                                  row.teamKey
-                                    ? ({
-                                        '--team-text': teamTextColor(TINFO[row.teamKey].c),
-                                      } as CSSProperties)
-                                    : undefined
-                                }
-                              >
-                                {row.teamAbbreviation}
-                              </span>
-                            )}
-                          </div>
-                          <StatGrid
-                            stats={row.stats}
-                            context={row.context ?? fieldingContextFromPlayer(player)}
-                          />
-                        </Card>
-                      ))}
+                      {history.map((row, index) => {
+                        const isPeakYear =
+                          careerHighSummary?.peakWarYear === Number(row.year) &&
+                          history.length >= 2;
+                        return (
+                          <Card
+                            className={`detail-card${isPeakYear ? ' detail-card--career-high' : ''}`}
+                            key={`${row.year}-${index}`}
+                            ariaLabel={`${row.year}年成績${row.teamAbbreviation ? `、${row.teamAbbreviation}` : ''}`}
+                          >
+                            <div className="year-card__head">
+                              <SectionTitle>{row.year}年</SectionTitle>
+                              {isPeakYear && (
+                                <span className="career-high-badge">Career High!</span>
+                              )}
+                              {row.teamAbbreviation && (
+                                <span
+                                  className="year-card__team"
+                                  style={
+                                    row.teamKey
+                                      ? ({
+                                          '--team-text': teamTextColor(TINFO[row.teamKey].c),
+                                        } as CSSProperties)
+                                      : undefined
+                                  }
+                                >
+                                  {row.teamAbbreviation}
+                                </span>
+                              )}
+                            </div>
+                            <StatGrid
+                              stats={row.stats}
+                              context={row.context ?? fieldingContextFromPlayer(player)}
+                            />
+                          </Card>
+                        );
+                      })}
                     </div>
                   ) : (
                     <EmptyState>年度別成績はまだ保存されていません。</EmptyState>

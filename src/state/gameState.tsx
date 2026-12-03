@@ -24,10 +24,14 @@ import {
   generateSchedule,
   assignActiveRoster,
   assignAllActiveRosters,
+  assignPlayerJerseyNumber,
+  buildCoachAppointment,
+  COACH_ROLE_LABELS,
+  ensureAllTeamsJerseyNumbers,
   initSettledWorld,
   registerExistingNames,
 } from '../engine';
-import type { Player, Team, TeamKey, Teams } from '../engine';
+import type { CoachRole, Player, RetiredJerseyRecord, Team, TeamKey, Teams } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
 import { mergeNotices } from './notices';
@@ -145,6 +149,14 @@ interface GameContextValue extends RuntimeState {
   /** Overwrite one player wherever they sit in `teams`, keeping `lineup` and `selectedPlayer`
    * in sync so open cards and detail modals reflect the edit immediately. */
   updatePlayer(player: Player): void;
+  /** Assign a uniform jersey number to a player on the user's club (#9). */
+  assignJerseyNumber(playerId: string, newNumber: number): void;
+  /** Permanently retire a legend's uniform number on a club (#9). */
+  retireJerseyNumber(record: RetiredJerseyRecord): void;
+  /** Appoint a retired player to the user's club coaching staff (#10). */
+  appointCoach(role: CoachRole, player: Player): void;
+  /** Dismiss a coach from the user's club coaching staff (#10). */
+  dismissCoach(role: CoachRole): void;
   /** Execute an accepted in-season trade before July 31, syncing active rosters and lineups. */
   executeInSeasonTrade(offer: TradeOffer): boolean;
   toggleDebugMode(): void;
@@ -196,6 +208,8 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     recentPlayLogs: state.recentPlayLogs,
     manager: state.manager,
     favorites: state.favorites,
+    ...(Object.keys(state.coachingStaff).length ? { coachingStaff: state.coachingStaff } : {}),
+    ...(state.retiredNumbers.length ? { retiredNumbers: state.retiredNumbers } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
@@ -336,6 +350,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
           allStarHistory: saved.allStarHistory ?? [],
           recentPlayLogs: saved.recentPlayLogs ?? {},
           favorites: saved.favorites ?? [],
+          coachingStaff: saved.coachingStaff ?? {},
+          retiredNumbers: saved.retiredNumbers ?? [],
           tactics: saved.tactics ?? { ...DEFAULT_TEAM_TACTICS },
           // Saves from before owner goals start with this season's goal already set.
           manager:
@@ -384,7 +400,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       worldId: crypto.randomUUID(),
       loading: false,
       screen: 'teamSelect',
-      teams: world.teams,
+      teams: ensureAllTeamsJerseyNumbers(world.teams, []),
       overseasPlayers: world.overseas,
       // Keep the current sequence until a team is actually chosen, so backing out to the
       // title screen never writes a half-initialized save.
@@ -407,7 +423,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         legendsPerTeam: 2,
       });
       registerExistingNames(history.teams);
-      const openingTeams = assignAllActiveRosters(history.teams);
+      const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
       const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026);
       const schedule = generateSchedule(2026);
       const rotations = createEmptyRotations();
@@ -516,6 +532,125 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const assignJerseyNumber = useCallback((playerId: string, newNumber: number) => {
+    setState((current) => {
+      if (!current.teams || !current.playerTeam) return current;
+      const updatedTeam = assignPlayerJerseyNumber(
+        current.teams[current.playerTeam],
+        playerId,
+        newNumber,
+        current.retiredNumbers,
+      );
+      if (updatedTeam === current.teams[current.playerTeam]) return current;
+      const teams: Teams = { ...current.teams, [current.playerTeam]: updatedTeam };
+      const refreshedSelected = current.selectedPlayer
+        ? ([...updatedTeam.fielders, ...updatedTeam.pitchers].find(
+            (p) => p.id === current.selectedPlayer?.id,
+          ) ?? current.selectedPlayer)
+        : null;
+      const offseason =
+        current.offseason && current.offseason.teams[current.playerTeam]
+          ? {
+              ...current.offseason,
+              teams: {
+                ...current.offseason.teams,
+                [current.playerTeam]: assignPlayerJerseyNumber(
+                  current.offseason.teams[current.playerTeam],
+                  playerId,
+                  newNumber,
+                  current.retiredNumbers,
+                ),
+              },
+            }
+          : current.offseason;
+      return {
+        ...current,
+        teams,
+        lineup: syncLineupWithTeam(updatedTeam, current.lineup),
+        selectedPlayer: refreshedSelected,
+        offseason,
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
+  const retireJerseyNumber = useCallback((record: RetiredJerseyRecord) => {
+    setState((current) => {
+      if (
+        current.retiredNumbers.some(
+          (r) => r.teamKey === record.teamKey && r.number === record.number,
+        )
+      ) {
+        return current;
+      }
+      const retiredNumbers = [...current.retiredNumbers, record];
+      const teams = current.teams
+        ? ensureAllTeamsJerseyNumbers(current.teams, retiredNumbers)
+        : null;
+      const offseason = current.offseason
+        ? {
+            ...current.offseason,
+            teams: ensureAllTeamsJerseyNumbers(current.offseason.teams, retiredNumbers),
+          }
+        : null;
+      const notice: Notice = {
+        id: `retired-num:${record.teamKey}:${record.number}:${record.playerId}`,
+        kind: 'achievement',
+        title: `背番号「${record.number}」を永久欠番に制定`,
+        body: `${record.playerName}（${record.reason}）の功績を讃え、${TINFO[record.teamKey].ab}の背番号${record.number}が永久欠番となりました。`,
+        tone: 'good',
+        date: `${record.honoredYear}年`,
+        playerId: record.playerId,
+        teamKey: record.teamKey,
+      };
+      return {
+        ...current,
+        retiredNumbers,
+        ...(teams ? { teams } : {}),
+        ...(offseason ? { offseason } : {}),
+        notices: mergeNotices(current.notices, [notice]),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
+  const appointCoach = useCallback((role: CoachRole, player: Player) => {
+    setState((current) => {
+      if (!current.playerTeam) return current;
+      const appointment = buildCoachAppointment(player, role, current.season.year);
+      const coachingStaff = { ...current.coachingStaff, [role]: appointment };
+      const notice: Notice = {
+        id: `coach-appoint:${current.season.year}:${role}:${player.id}`,
+        kind: 'system',
+        title: `${player.name}が${COACH_ROLE_LABELS[role]}に就任`,
+        body: `指導分野「${appointment.specialtyLabel}」。オフシーズンごとに${TINFO[current.playerTeam].ab}の選手育成を後押しします。`,
+        tone: 'good',
+        date: `${current.season.year}年`,
+        playerId: player.id,
+        teamKey: current.playerTeam,
+      };
+      return {
+        ...current,
+        coachingStaff,
+        notices: mergeNotices(current.notices, [notice]),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
+  const dismissCoach = useCallback((role: CoachRole) => {
+    setState((current) => {
+      if (!current.coachingStaff[role]) return current;
+      const nextStaff = { ...current.coachingStaff };
+      delete nextStaff[role];
+      return {
+        ...current,
+        coachingStaff: nextStaff,
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
   const executeInSeasonTrade = useCallback((offer: TradeOffer): boolean => {
     const before = latest.current;
     if (!before.teams || !before.playerTeam) return false;
@@ -544,14 +679,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       const nextUserTeam = assignActiveRoster(traded[current.playerTeam]);
       const nextPartnerTeam = assignActiveRoster(traded[offer.fromTeam]);
-      const nextTeams: Teams = {
-        ...traded,
-        [current.playerTeam]: nextUserTeam,
-        [offer.fromTeam]: nextPartnerTeam,
-      };
-      const repaired = repairLineup(nextUserTeam, current.lineup);
-      const syncedLineup = syncLineupWithTeam(nextUserTeam, repaired.lineup);
-      const validPitcherIds = new Set(nextUserTeam.pitchers.map((p) => p.id));
+      const nextTeams: Teams = ensureAllTeamsJerseyNumbers(
+        {
+          ...traded,
+          [current.playerTeam]: nextUserTeam,
+          [offer.fromTeam]: nextPartnerTeam,
+        },
+        current.retiredNumbers,
+      );
+      const repaired = repairLineup(nextTeams[current.playerTeam], current.lineup);
+      const syncedLineup = syncLineupWithTeam(nextTeams[current.playerTeam], repaired.lineup);
+      const validPitcherIds = new Set(nextTeams[current.playerTeam].pitchers.map((p) => p.id));
       const nextPitcherPlan: PitcherPlan = {
         rotationOrder: current.pitcherPlan.rotationOrder.filter((id) => validPitcherIds.has(id)),
         closerPriority: current.pitcherPlan.closerPriority.filter((id) => validPitcherIds.has(id)),
@@ -663,6 +801,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // 「この年で止める」 lets the year in progress finish; an error stops at once.
       for (let done = 0; done < years && !advanceCancelled.current; done += 1) {
         const year = latest.current.season.year;
+        const beforeYearSnapshot = {
+          teams: latest.current.teams,
+          favorites: latest.current.favorites,
+        };
         let afterPostseason: RuntimeState | null = null;
         // A year runs in three parts (advanceOneYear's own), with a paint between them so
         // the progress moves; the parts draw exactly what advanceOneYear would.
@@ -719,7 +861,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const closed = latest.current.season.year > year;
         const summary =
           closed && afterPostseason
-            ? summarizeAutoYear(afterPostseason, latest.current, year)
+            ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
             : null;
         if (summary) report.push(summary);
         if (!closed) break;
@@ -831,6 +973,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
           };
         }),
       updatePlayer,
+      assignJerseyNumber,
+      retireJerseyNumber,
+      appointCoach,
+      dismissCoach,
       executeInSeasonTrade,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,
@@ -855,6 +1001,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       resumeFromTitle,
       saveCurrent,
       updatePlayer,
+      assignJerseyNumber,
+      retireJerseyNumber,
+      appointCoach,
+      dismissCoach,
       executeInSeasonTrade,
       completeOffseason,
     ],

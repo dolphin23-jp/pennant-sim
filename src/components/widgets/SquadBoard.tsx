@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 
 import { ACTIVE_ROSTER_BALANCE } from '../../data';
-import { calcOVR, effectiveOVR } from '../../engine';
+import {
+  buildFarmManagerReport,
+  calcOVR,
+  computeExperienceGauge,
+  computeFarmPlayerLine,
+  describeFarmPlayerAppeal,
+  effectiveOVR,
+  selectFarmPromotionCandidates,
+} from '../../engine';
 import type { AccumulatedStats, Player, Team } from '../../engine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 import { compactSeasonText } from './playerLines';
@@ -24,6 +32,8 @@ type RowAction =
 function SquadRow({
   player,
   statsSource,
+  year,
+  teamGamesPlayed,
   restDate,
   action,
   dimmed,
@@ -33,6 +43,8 @@ function SquadRow({
 }: {
   player: Player;
   statsSource: AccumulatedStats;
+  year: number;
+  teamGamesPlayed: number;
   restDate: string | null;
   action: RowAction;
   dimmed: boolean;
@@ -41,6 +53,14 @@ function SquadRow({
   onAction(player: Player): void;
 }) {
   const active = player.activeRoster !== false;
+  const firstTeamSt = statsSource[player.id];
+  const farmLine =
+    !active && !injured(player) && teamGamesPlayed > 0
+      ? computeFarmPlayerLine(player, year, teamGamesPlayed, firstTeamSt)
+      : null;
+  const expGauge =
+    active && teamGamesPlayed > 0 ? computeExperienceGauge(player, firstTeamSt) : null;
+
   const label =
     action.kind === 'blocked'
       ? action.reason
@@ -66,14 +86,19 @@ function SquadRow({
       className={`squad-row${dimmed ? ' squad-row--dimmed' : ''}${selected ? ' squad-row--selected' : ''}`}
     >
       <div className="squad-row__main">
-        <button
-          type="button"
-          className="roster-player-button squad-row__name"
-          aria-label={`${player.name}の詳細を表示`}
-          onClick={() => onSelectPlayer(player)}
-        >
-          {player.name}
-        </button>
+        <div className="squad-row__title-line">
+          {player.jerseyNumber !== undefined && (
+            <span className="jersey-pill">#{player.jerseyNumber}</span>
+          )}
+          <button
+            type="button"
+            className="roster-player-button squad-row__name"
+            aria-label={`${player.name}の詳細を表示`}
+            onClick={() => onSelectPlayer(player)}
+          >
+            {player.name}
+          </button>
+        </div>
         <div className="squad-row__sub">
           {player.isP ? player.role : (player._assignedPos ?? player.pos)} ・ {player.age}歳 ・ OVR{' '}
           {playerOverall(player)}
@@ -81,9 +106,30 @@ function SquadRow({
         <div className="squad-row__stats">
           {injured(player)
             ? `故障 復帰まで${player.injuryDays}日`
-            : compactSeasonText(player, statsSource)}
+            : farmLine
+              ? `${farmLine.compactLine}${(firstTeamSt?.g ?? 0) > 0 ? ` ／ 一軍 ${compactSeasonText(player, statsSource)}` : ''}`
+              : compactSeasonText(player, statsSource)}
         </div>
         <div className="squad-row__badges">
+          {farmLine?.isHotAppeal && farmLine.appealLabel && (
+            <span
+              className="farm-appeal-chip"
+              title={describeFarmPlayerAppeal(player, farmLine, year)}
+            >
+              🔥 {farmLine.appealLabel}
+            </span>
+          )}
+          {expGauge &&
+            expGauge.isYouthEligible &&
+            (expGauge.growthBoostPct > 0 || expGauge.hasClearedBreakthrough) && (
+              <span
+                className={`exp-gauge-chip${expGauge.hasClearedBreakthrough ? ' exp-gauge-chip--cleared' : ''}`}
+                title={expGauge.nextMilestoneLabel}
+              >
+                実戦成長+{expGauge.growthBoostPct}%
+                {expGauge.hasClearedBreakthrough ? '・上限突破済' : ''}
+              </span>
+            )}
           <PlayerStatusBadges player={player} compact restDate={restDate} />
         </div>
       </div>
@@ -108,6 +154,8 @@ function SquadColumn({
   emptyText,
   rowState,
   statsSource,
+  year,
+  teamGamesPlayed,
   restDate,
   onSelectPlayer,
   onAction,
@@ -118,6 +166,8 @@ function SquadColumn({
   emptyText: string;
   rowState(player: Player): { action: RowAction; dimmed: boolean; selected: boolean };
   statsSource: AccumulatedStats;
+  year: number;
+  teamGamesPlayed: number;
   restDate: string | null;
   onSelectPlayer(player: Player): void;
   onAction(player: Player): void;
@@ -137,6 +187,8 @@ function SquadColumn({
               key={player.id}
               player={player}
               statsSource={statsSource}
+              year={year}
+              teamGamesPlayed={teamGamesPlayed}
               restDate={restDate}
               {...rowState(player)}
               onSelectPlayer={onSelectPlayer}
@@ -152,6 +204,8 @@ function SquadColumn({
 export function SquadBoard({
   team,
   statsSource,
+  year = 2026,
+  teamGamesPlayed = 0,
   restDate,
   onSelectPlayer,
   onToggleActive,
@@ -161,6 +215,8 @@ export function SquadBoard({
   team: Team;
   /** This season's stats for the line under each name. */
   statsSource: AccumulatedStats;
+  year?: number;
+  teamGamesPlayed?: number;
   /** The next game's date, for how rested each 一軍 pitcher is. */
   restDate: string | null;
   onSelectPlayer(player: Player): void;
@@ -250,6 +306,15 @@ export function SquadBoard({
     }
   };
 
+  const farmRecommendations = useMemo(
+    () => selectFarmPromotionCandidates(team, year, teamGamesPlayed, statsSource, 3),
+    [team, year, teamGamesPlayed, statsSource],
+  );
+  const farmManagerNote = useMemo(
+    () => buildFarmManagerReport(farmRecommendations, year, teamGamesPlayed),
+    [farmRecommendations, year, teamGamesPlayed],
+  );
+
   const columns = (group: 'fielders' | 'pitchers', label: string) => (
     <div>
       <div className="squad-board__group-title">{label}</div>
@@ -261,6 +326,8 @@ export function SquadBoard({
           emptyText={`一軍登録の${label}がいません。`}
           rowState={rowState}
           statsSource={statsSource}
+          year={year}
+          teamGamesPlayed={teamGamesPlayed}
           restDate={restDate}
           onSelectPlayer={onSelectPlayer}
           onAction={handleAction}
@@ -271,6 +338,8 @@ export function SquadBoard({
           emptyText={`二軍登録の${label}はいません。`}
           rowState={rowState}
           statsSource={statsSource}
+          year={year}
+          teamGamesPlayed={teamGamesPlayed}
           restDate={restDate}
           onSelectPlayer={onSelectPlayer}
           onAction={handleAction}
@@ -288,6 +357,26 @@ export function SquadBoard({
         人・野手{ACTIVE_ROSTER_BALANCE.limit - ACTIVE_ROSTER_BALANCE.pitchers}
         人を自動で登録します。CPU球団は毎週、故障者の抹消と入れ替えを行います。
       </div>
+      {farmManagerNote && farmRecommendations.length > 0 && (
+        <div className="farm-report-banner" aria-label="二軍監督・昇格推薦レポート">
+          <div className="farm-report-banner__text">{farmManagerNote}</div>
+          <div className="farm-report-banner__chips">
+            {farmRecommendations.map(({ player, line }) => (
+              <button
+                key={player.id}
+                type="button"
+                className="farm-report-banner__chip"
+                onClick={() => onSelectPlayer(player)}
+              >
+                {player.jerseyNumber !== undefined && <span>#{player.jerseyNumber} </span>}
+                <strong>{player.name}</strong>
+                <span>（{line.compactLine}）</span>
+                {line.isHotAppeal && <span className="farm-appeal-dot">🔥好調</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div
         aria-live="polite"
         className={`squad-board__count${full ? ' squad-board__count--full' : ''}`}

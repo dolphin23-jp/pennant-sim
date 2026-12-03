@@ -199,7 +199,64 @@ export interface Player {
   temperament?: Temperament;
   /** Consecutive games started at catcher; resets to 0 on any game he does not start behind the plate. */
   catcherStreak?: number;
+  /** Uniform jersey number (0-99). Backfilled deterministically when missing. */
+  jerseyNumber?: number;
+  /** Offseason veteran-apprentice joint training history (#2). */
+  mentorHistory?: MentorHistoryEntry[];
+  /** Offseason new-pitch / batting-form remodel history (#3). */
+  skillLabHistory?: SkillLabHistoryEntry[];
+  /** Career first milestones recorded in live box scores (#6). */
+  firstCareerMarks?: FirstCareerMark[];
   [key: string]: unknown;
+}
+export type FirstCareerMarkKind = 'firstHit' | 'firstHr' | 'firstWin' | 'firstSave';
+export interface FirstCareerMark {
+  kind: FirstCareerMarkKind;
+  year: number;
+  date: string;
+  opponentKey: TeamKey;
+  venueKey: TeamKey;
+  counterpartName?: string;
+  detail: string;
+}
+export interface MentorHistoryEntry {
+  year: number;
+  mentorId: string;
+  mentorName: string;
+  boostedParams: string[];
+  inheritedSpecial?: string | null;
+  summary: string;
+}
+export type SkillLabKind =
+  'newPitch' | 'sharpenPitch' | 'powerRemodel' | 'contactRemodel' | 'eyeRemodel';
+export interface SkillLabHistoryEntry {
+  year: number;
+  kind: SkillLabKind;
+  label: string;
+  summary: string;
+}
+export type CoachRole = 'batting' | 'pitching' | 'farm';
+export interface CoachAppointment {
+  role: CoachRole;
+  playerId: string;
+  name: string;
+  appointedYear: number;
+  formerJerseyNumber?: number;
+  specialtyLabel: string;
+  focusParams: Array<keyof PlayerParams>;
+  boostLevel: 1 | 2 | 3;
+  description: string;
+}
+export type ClubCoachingStaff = Partial<Record<CoachRole, CoachAppointment>>;
+export interface RetiredJerseyRecord {
+  teamKey: TeamKey;
+  number: number;
+  playerId: string;
+  playerName: string;
+  isPitcher: boolean;
+  honoredYear: number;
+  careerLine: string;
+  reason: string;
 }
 /** 人的補償 ranks: A and B bring the former club a player (or cash); C brings nothing. */
 export type FreeAgentRank = 'A' | 'B' | 'C';

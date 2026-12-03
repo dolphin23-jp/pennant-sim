@@ -1,11 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { sound } from '../../../audio/sound';
 import {
+  availableSkillLabOptions,
   buildContractRenewalNote,
+  calcOVR,
   describeCoachTrainingComment,
+  describeJerseyInheritancePress,
+  eligibleApprentices,
+  eligibleMentors,
+  MAX_MENTORSHIP_PAIRS_PER_OFFSEASON,
+  MAX_SKILL_LAB_USES_PER_OFFSEASON,
+  previewMentorshipPair,
+  suggestJerseyInheritance,
   type Player,
+  type RetiredJerseyRecord,
+  type Team,
 } from '../../../engine';
+import type { MentorshipSessionLog, SkillLabSessionLog } from '../../../state/offseasonProgress';
 import { playerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
@@ -88,12 +100,21 @@ function NoticeList({
   );
 }
 
-/** 成長: the winter's big rating changes and awakenings on the user's club. */
+/** 成長: the winter's big rating changes, awakenings, mentorship, skill lab & jersey inheritance. */
 export function GrowthStep({
   growth,
   awakenings,
   players,
   previous,
+  year = 2026,
+  team,
+  retiredNumbers = [],
+  mentorshipLogs = [],
+  skillLabLogs = [],
+  coachingNotes = [],
+  onApplyMentorship,
+  onApplySkillLab,
+  onAcceptJerseyInheritance,
   onSelectPlayer,
   onNext,
   accent,
@@ -102,6 +123,15 @@ export function GrowthStep({
   awakenings: Notice[];
   players: Map<string, Player>;
   previous?: Map<string, Player>;
+  year?: number;
+  team?: Team;
+  retiredNumbers?: readonly RetiredJerseyRecord[];
+  mentorshipLogs?: readonly MentorshipSessionLog[];
+  skillLabLogs?: readonly SkillLabSessionLog[];
+  coachingNotes?: readonly string[];
+  onApplyMentorship?(mentorId: string, apprenticeId: string): void;
+  onApplySkillLab?(playerId: string, optionId: string): void;
+  onAcceptJerseyInheritance?(playerId: string, newNumber: number): void;
   onSelectPlayer(player: Player): void;
   onNext(): void;
   accent: string;
@@ -111,6 +141,75 @@ export function GrowthStep({
       sound.play('chime');
     }
   }, [awakenings.length]);
+
+  // #2 Mentorship state
+  const mentors = useMemo(() => (team ? eligibleMentors(team) : []), [team]);
+  const [selectedMentorId, setSelectedMentorId] = useState<string>('');
+  const activeMentor = useMemo(
+    () => mentors.find((m) => m.id === selectedMentorId) ?? mentors[0] ?? null,
+    [mentors, selectedMentorId],
+  );
+  const usedApprenticeIds = useMemo(
+    () => new Set(mentorshipLogs.map((l) => l.apprenticeId)),
+    [mentorshipLogs],
+  );
+  const apprentices = useMemo(
+    () =>
+      team && activeMentor
+        ? eligibleApprentices(team, activeMentor).filter((p) => !usedApprenticeIds.has(p.id))
+        : [],
+    [team, activeMentor, usedApprenticeIds],
+  );
+  const [selectedApprenticeId, setSelectedApprenticeId] = useState<string>('');
+  const activeApprentice = useMemo(
+    () => apprentices.find((a) => a.id === selectedApprenticeId) ?? apprentices[0] ?? null,
+    [apprentices, selectedApprenticeId],
+  );
+  const mentorPreview = useMemo(
+    () =>
+      activeMentor && activeApprentice
+        ? previewMentorshipPair(activeMentor, activeApprentice)
+        : null,
+    [activeMentor, activeApprentice],
+  );
+
+  // #3 Skill Lab state
+  const usedSkillLabIds = useMemo(
+    () => new Set(skillLabLogs.map((l) => l.playerId)),
+    [skillLabLogs],
+  );
+  const labCandidates = useMemo(
+    () =>
+      team
+        ? [...team.fielders, ...team.pitchers]
+            .filter((p) => !usedSkillLabIds.has(p.id))
+            .sort(
+              (a, b) =>
+                calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos),
+            )
+        : [],
+    [team, usedSkillLabIds],
+  );
+  const [selectedLabPlayerId, setSelectedLabPlayerId] = useState<string>('');
+  const activeLabPlayer = useMemo(
+    () => labCandidates.find((p) => p.id === selectedLabPlayerId) ?? labCandidates[0] ?? null,
+    [labCandidates, selectedLabPlayerId],
+  );
+  const labOptions = useMemo(
+    () => (activeLabPlayer ? availableSkillLabOptions(activeLabPlayer) : []),
+    [activeLabPlayer],
+  );
+  const [selectedLabOptionId, setSelectedLabOptionId] = useState<string>('');
+  const activeLabOption = useMemo(
+    () => labOptions.find((o) => o.id === selectedLabOptionId) ?? labOptions[0] ?? null,
+    [labOptions, selectedLabOptionId],
+  );
+
+  // #9 Jersey Inheritance suggestions
+  const jerseySuggestions = useMemo(
+    () => (team ? suggestJerseyInheritance(team, retiredNumbers, 3) : []),
+    [team, retiredNumbers],
+  );
 
   return (
     <div className="offseason-step">
@@ -122,6 +221,15 @@ export function GrowthStep({
             OVRが3以上変動した選手を最大10名表示します。この内容は翌季の通知にも保存されます。
           </p>
         </div>
+        {coachingNotes.length > 0 && (
+          <div className="offseason-coaching-notes" aria-label="コーチ陣の冬季特別指導成果">
+            {coachingNotes.map((note, idx) => (
+              <div key={idx} className="prose-coach-comment">
+                ⚾ {note}
+              </div>
+            ))}
+          </div>
+        )}
         {growth.length ? (
           <NoticeList
             notices={growth}
@@ -133,6 +241,7 @@ export function GrowthStep({
           <EmptyState>大きな能力変動はありません。</EmptyState>
         )}
       </Card>
+
       <Card className={awakenings.length ? 'awakening-card' : undefined}>
         <SectionTitle>覚醒イベント</SectionTitle>
         {awakenings.length ? (
@@ -147,6 +256,202 @@ export function GrowthStep({
           <EmptyState>覚醒イベントはありません。</EmptyState>
         )}
       </Card>
+
+      {team && onApplyMentorship && (
+        <Card ariaLabel="ベテラン×若手の師弟自主トレ">
+          <SectionTitle>
+            自主トレ師弟システム（残り
+            {Math.max(0, MAX_MENTORSHIP_PAIRS_PER_OFFSEASON - mentorshipLogs.length)} /{' '}
+            {MAX_MENTORSHIP_PAIRS_PER_OFFSEASON}組）
+          </SectionTitle>
+          <p className="offseason-step__note">
+            30歳以上の主力ベテランに25歳以下の若手を同行させ、得意能力の引き上げや特殊能力の伝授を狙えます。
+          </p>
+          {mentorshipLogs.length < MAX_MENTORSHIP_PAIRS_PER_OFFSEASON &&
+          activeMentor &&
+          activeApprentice ? (
+            <div className="offseason-lab-panel">
+              <div className="offseason-lab-controls">
+                <label className="ui-field">
+                  師匠（30歳以上ベテラン）
+                  <select
+                    aria-label="自主トレの師匠を選択"
+                    className="ui-select"
+                    value={activeMentor.id}
+                    onChange={(e) => setSelectedMentorId(e.target.value)}
+                  >
+                    {mentors.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}（{m.age}歳・{m.isP ? '投手' : m.pos}・OVR {playerOverall(m)}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ui-field">
+                  弟子入りする若手（25歳以下）
+                  <select
+                    aria-label="自主トレに同行する若手を選択"
+                    className="ui-select"
+                    value={activeApprentice.id}
+                    onChange={(e) => setSelectedApprenticeId(e.target.value)}
+                  >
+                    {apprentices.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}（{a.age}歳・{a.isP ? '投手' : a.pos}・OVR {playerOverall(a)}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  color={accent}
+                  onClick={() => onApplyMentorship(activeMentor.id, activeApprentice.id)}
+                  ariaLabel={`${activeMentor.name}と${activeApprentice.name}で師弟自主トレを実施`}
+                >
+                  師弟自主トレを実施
+                </Button>
+              </div>
+              {mentorPreview && (
+                <div className="offseason-lab-preview">
+                  <span>重点指導分野：{mentorPreview.strengths.join('・')}</span>
+                  {mentorPreview.transferableSpecialName && (
+                    <span> ／ 特殊伝授候補：「{mentorPreview.transferableSpecialName}」</span>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : mentorshipLogs.length >= MAX_MENTORSHIP_PAIRS_PER_OFFSEASON ? (
+            <p className="offseason-step__note">今オフの師弟自主トレ枠を使い切りました。</p>
+          ) : (
+            <EmptyState>条件を満たす師匠（30歳以上）または若手（25歳以下）がいません。</EmptyState>
+          )}
+          {mentorshipLogs.length > 0 && (
+            <div className="dev-history-list">
+              {mentorshipLogs.map((log, idx) => (
+                <div
+                  key={`${log.mentorId}-${log.apprenticeId}-${idx}`}
+                  className="dev-history-item"
+                >
+                  <span className="dev-history-badge dev-history-badge--mentor">
+                    {log.mentorName} × {log.apprenticeName}（{log.summary}）
+                  </span>
+                  <p>{log.prose}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {team && onApplySkillLab && (
+        <Card ariaLabel="オフ特別改造・新球種チャレンジ">
+          <SectionTitle>
+            新球種習得 ＆ 打撃フォーム改造（残り
+            {Math.max(0, MAX_SKILL_LAB_USES_PER_OFFSEASON - skillLabLogs.length)} /{' '}
+            {MAX_SKILL_LAB_USES_PER_OFFSEASON}名）
+          </SectionTitle>
+          <p className="offseason-step__note">
+            投手の持ち球追加・決め球研磨や、野手の長打型／アジャスト型／選球型へのスタイル改造を行えます。
+          </p>
+          {skillLabLogs.length < MAX_SKILL_LAB_USES_PER_OFFSEASON &&
+          activeLabPlayer &&
+          activeLabOption ? (
+            <div className="offseason-lab-panel">
+              <div className="offseason-lab-controls">
+                <label className="ui-field">
+                  対象選手
+                  <select
+                    aria-label="特別改造を行う選手を選択"
+                    className="ui-select"
+                    value={activeLabPlayer.id}
+                    onChange={(e) => setSelectedLabPlayerId(e.target.value)}
+                  >
+                    {labCandidates.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}（{p.age}歳・{p.isP ? '投手' : p.pos}・OVR {playerOverall(p)}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ui-field">
+                  特別メニュー
+                  <select
+                    aria-label="特別改造メニューを選択"
+                    className="ui-select"
+                    value={activeLabOption.id}
+                    onChange={(e) => setSelectedLabOptionId(e.target.value)}
+                  >
+                    {labOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  color={accent}
+                  onClick={() => onApplySkillLab(activeLabPlayer.id, activeLabOption.id)}
+                  ariaLabel={`${activeLabPlayer.name}に${activeLabOption.label}を実施`}
+                >
+                  特別改造を実施
+                </Button>
+              </div>
+              <div className="offseason-lab-preview">{activeLabOption.preview}</div>
+            </div>
+          ) : skillLabLogs.length >= MAX_SKILL_LAB_USES_PER_OFFSEASON ? (
+            <p className="offseason-step__note">今オフの特別改造枠を使い切りました。</p>
+          ) : null}
+          {skillLabLogs.length > 0 && (
+            <div className="dev-history-list">
+              {skillLabLogs.map((log, idx) => (
+                <div key={`${log.playerId}-${idx}`} className="dev-history-item">
+                  <span className="dev-history-badge dev-history-badge--lab">
+                    {log.playerName} — {log.label}（{log.summary}）
+                  </span>
+                  <p>{log.prose}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {team && onAcceptJerseyInheritance && jerseySuggestions.length > 0 && (
+        <Card ariaLabel="エースナンバー・看板背番号の継承提案">
+          <SectionTitle>看板背番号・エースナンバー継承提案</SectionTitle>
+          <div className="jersey-inherit-list">
+            {jerseySuggestions.map((s) => (
+              <div key={s.player.id} className="jersey-inherit-item">
+                <div className="jersey-inherit-item__main">
+                  <div className="jersey-inherit-item__head">
+                    <span className="career-high-badge">{s.badgeLabel}</span>
+                    <button
+                      type="button"
+                      className="roster-player-button"
+                      onClick={() => onSelectPlayer(s.player)}
+                    >
+                      {s.player.name}
+                    </button>
+                    <strong>
+                      #{s.currentNumber} → #{s.suggestedNumber}
+                    </strong>
+                  </div>
+                  <p className="jersey-inherit-item__prose">
+                    {describeJerseyInheritancePress(s, year)}
+                  </p>
+                </div>
+                <Button
+                  color={accent}
+                  onClick={() => onAcceptJerseyInheritance(s.player.id, s.suggestedNumber)}
+                  ariaLabel={`${s.player.name}に背番号${s.suggestedNumber}を継承させる`}
+                >
+                  #{s.suggestedNumber}を託す
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <div className="offseason-step__nav">
         <Button onClick={onNext} color={accent}>
           引退管理へ

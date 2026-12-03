@@ -11,6 +11,7 @@ import {
   createBatterStats,
   createPitcherStats,
   dedupeAchievements,
+  ensureAllTeamsJerseyNumbers,
   ensureCatcherAttributes,
   estimatedRuns,
   estimatedRunsAllowed,
@@ -25,6 +26,9 @@ import type {
   AccumulatedStats,
   AchievementEvent,
   AllStarRecord,
+  ClubCoachingStaff,
+  CoachAppointment,
+  CoachRole,
   GameBoxScore,
   GamePlayLog,
   GameSummary,
@@ -33,6 +37,7 @@ import type {
   PostseasonSeries,
   PostseasonSeriesId,
   PostseasonState,
+  RetiredJerseyRecord,
   ScheduleGame,
   SeasonHonorId,
   SeasonHonorRecord,
@@ -177,6 +182,10 @@ export interface GameSaveData {
   manager?: ManagerRecord;
   /** Missing on saves before 推し選手. */
   favorites?: string[];
+  /** User's club coaching staff appointed from retired alumni (#10). */
+  coachingStaff?: ClubCoachingStaff;
+  /** Retired jersey numbers honored across clubs (#9). */
+  retiredNumbers?: RetiredJerseyRecord[];
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
@@ -940,6 +949,32 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
     trades: migrateTrades(value.trades),
     released: migratePlayerArray(value.released),
     draft: value.draft ? migrateDraftSnapshot(value.draft) : null,
+    mentorshipLogs: Array.isArray(value.mentorshipLogs)
+      ? (value.mentorshipLogs.filter(
+          (m: unknown) =>
+            isRecord(m) &&
+            typeof m.mentorId === 'string' &&
+            typeof m.mentorName === 'string' &&
+            typeof m.apprenticeId === 'string' &&
+            typeof m.apprenticeName === 'string' &&
+            typeof m.summary === 'string' &&
+            typeof m.prose === 'string',
+        ) as OffseasonProgress['mentorshipLogs'])
+      : [],
+    skillLabLogs: Array.isArray(value.skillLabLogs)
+      ? (value.skillLabLogs.filter(
+          (s: unknown) =>
+            isRecord(s) &&
+            typeof s.playerId === 'string' &&
+            typeof s.playerName === 'string' &&
+            typeof s.label === 'string' &&
+            typeof s.summary === 'string' &&
+            typeof s.prose === 'string',
+        ) as OffseasonProgress['skillLabLogs'])
+      : [],
+    coachingNotes: Array.isArray(value.coachingNotes)
+      ? value.coachingNotes.filter((c: unknown): c is string => typeof c === 'string')
+      : [],
   };
 }
 
@@ -1254,11 +1289,81 @@ function migrateAnnouncedPace(value: unknown, notices: unknown, year: number): A
   return { year, ids: [...new Set(ids)] };
 }
 
+const VALID_COACH_ROLES = new Set<CoachRole>(['batting', 'pitching', 'farm']);
+
+function migrateCoachingStaff(value: unknown): ClubCoachingStaff | undefined {
+  if (!isRecord(value)) return undefined;
+  const out: ClubCoachingStaff = {};
+  for (const role of ['batting', 'pitching', 'farm'] as CoachRole[]) {
+    const raw = value[role];
+    if (!isRecord(raw)) continue;
+    if (
+      VALID_COACH_ROLES.has(raw.role as CoachRole) &&
+      typeof raw.playerId === 'string' &&
+      typeof raw.name === 'string' &&
+      typeof raw.appointedYear === 'number' &&
+      typeof raw.specialtyLabel === 'string' &&
+      Array.isArray(raw.focusParams) &&
+      typeof raw.description === 'string'
+    ) {
+      out[role] = {
+        role,
+        playerId: raw.playerId,
+        name: raw.name,
+        appointedYear: raw.appointedYear,
+        ...(typeof raw.formerJerseyNumber === 'number'
+          ? { formerJerseyNumber: raw.formerJerseyNumber }
+          : {}),
+        specialtyLabel: raw.specialtyLabel,
+        focusParams: raw.focusParams as CoachAppointment['focusParams'],
+        boostLevel:
+          raw.boostLevel === 3 || raw.boostLevel === 2 || raw.boostLevel === 1 ? raw.boostLevel : 2,
+        description: raw.description,
+      };
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function migrateRetiredNumbers(value: unknown): RetiredJerseyRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const records = value.flatMap((candidate): RetiredJerseyRecord[] => {
+    if (!isRecord(candidate)) return [];
+    if (
+      !isValidTeamKey(candidate.teamKey) ||
+      typeof candidate.number !== 'number' ||
+      typeof candidate.playerId !== 'string' ||
+      typeof candidate.playerName !== 'string' ||
+      typeof candidate.honoredYear !== 'number' ||
+      typeof candidate.careerLine !== 'string' ||
+      typeof candidate.reason !== 'string'
+    ) {
+      return [];
+    }
+    return [
+      {
+        teamKey: candidate.teamKey,
+        number: candidate.number,
+        playerId: candidate.playerId,
+        playerName: candidate.playerName,
+        isPitcher: Boolean(candidate.isPitcher),
+        honoredYear: candidate.honoredYear,
+        careerLine: candidate.careerLine,
+        reason: candidate.reason,
+      },
+    ];
+  });
+  return records.length ? records : undefined;
+}
+
 export function migrateSaveData(raw: unknown): GameSaveData | null {
   if (!raw || typeof raw !== 'object') return null;
   const legacy = raw as Partial<GameSaveData>;
-  const teams = migrateTeamsSpecialSchema(legacy.teams);
-  if (!teams) return null;
+  const migratedTeams = migrateTeamsSpecialSchema(legacy.teams);
+  if (!migratedTeams) return null;
+  const retiredNumbers = migrateRetiredNumbers(legacy.retiredNumbers);
+  const coachingStaff = migrateCoachingStaff(legacy.coachingStaff);
+  const teams = ensureAllTeamsJerseyNumbers(migratedTeams, retiredNumbers ?? []);
   const narrative = migrateNarrativeEventsLenient(legacy.narrativeEvents);
   const narrativeQuarantine = mergeQuarantine(legacy.narrativeQuarantine, narrative.rejected);
 
@@ -1304,6 +1409,8 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     favorites: Array.isArray(legacy.favorites)
       ? legacy.favorites.filter((id): id is string => typeof id === 'string')
       : [],
+    ...(coachingStaff ? { coachingStaff } : {}),
+    ...(retiredNumbers ? { retiredNumbers } : {}),
     announcedPace: migrateAnnouncedPace(legacy.announcedPace, legacy.notices, season.year),
     narrativeEvents: narrative.ledger,
     ...(narrativeQuarantine ? { narrativeQuarantine } : {}),

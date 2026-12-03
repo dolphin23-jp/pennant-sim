@@ -1,5 +1,20 @@
-import { genForeignMarket, openOffseason } from '../engine';
-import type { AccumulatedStats, DraftPick, Player, SeasonOutcome, TeamKey, Teams } from '../engine';
+import {
+  applyClubCoachingBonus,
+  describeCoachingImpactNote,
+  ensureAllTeamsJerseyNumbers,
+  genForeignMarket,
+  openOffseason,
+} from '../engine';
+import type {
+  AccumulatedStats,
+  ClubCoachingStaff,
+  DraftPick,
+  Player,
+  RetiredJerseyRecord,
+  SeasonOutcome,
+  TeamKey,
+  Teams,
+} from '../engine';
 import type { NarrativeEvent } from '../narrative/types';
 import type { FirstRoundBid, LotteryOutcome } from './draftBoard';
 import {
@@ -50,6 +65,23 @@ export interface OffseasonOpening {
   exits: Player[];
 }
 
+export interface MentorshipSessionLog {
+  mentorId: string;
+  mentorName: string;
+  apprenticeId: string;
+  apprenticeName: string;
+  summary: string;
+  prose: string;
+}
+
+export interface SkillLabSessionLog {
+  playerId: string;
+  playerName: string;
+  label: string;
+  summary: string;
+  prose: string;
+}
+
 /**
  * The interactive offseason as far as it has gone: the step, the working rosters and
  * markets, and every decision already made. It replaces the season's rosters only when
@@ -75,6 +107,12 @@ export interface OffseasonProgress {
   /** Foreign players the user let go (自由契約) on the foreign step. */
   released: Player[];
   draft: DraftProgressSnapshot | null;
+  /** Offseason veteran-apprentice joint training sessions executed this winter (#2). */
+  mentorshipLogs?: MentorshipSessionLog[];
+  /** Offseason new-pitch / batting-form remodel sessions executed this winter (#3). */
+  skillLabLogs?: SkillLabSessionLog[];
+  /** Coaching staff winter boost notes (#10). */
+  coachingNotes?: string[];
 }
 
 /**
@@ -90,16 +128,40 @@ export function openOffseasonProgress(input: {
   outcome: SeasonOutcome;
   playerTeam: TeamKey;
   overseas: Player[];
+  coachingStaff?: ClubCoachingStaff;
+  retiredNumbers?: readonly RetiredJerseyRecord[];
 }): OffseasonProgress {
-  const { teams, year, seasonStats, outcome, playerTeam, overseas } = input;
+  const { teams, year, seasonStats, outcome, playerTeam, overseas, coachingStaff, retiredNumbers } =
+    input;
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
     teams,
     { year, seasonStats, outcome, userTeam: playerTeam, overseas },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
+  const foreignMarket = genForeignMarket(year + 1);
   const { foreignReview, growth } = opened;
-  const grown = growth.teams[playerTeam];
+
+  // Apply coaching staff winter training bonus on the user's club using isolated hash RNG (#10).
+  const coachedGrown = applyClubCoachingBonus(growth.teams[playerTeam], coachingStaff, year);
+  const coachedPrepared = applyClubCoachingBonus(opened.teams[playerTeam], coachingStaff, year);
+  const coachingNotes = coachedPrepared.summaries.map((s) => describeCoachingImpactNote(s, year));
+  const coachedTeams = ensureAllTeamsJerseyNumbers(
+    { ...opened.teams, [playerTeam]: coachedPrepared.team },
+    retiredNumbers ?? [],
+  );
+
+  const grown = coachedGrown.team;
+  const coachingNotices: Notice[] = coachingNotes.map((note, idx) => ({
+    id: `coach-bonus:${year}:${playerTeam}:${idx}`,
+    kind: 'growth',
+    title: 'コーチ陣の冬季特別指導成果',
+    body: note,
+    tone: 'good',
+    date: `${year}年オフ`,
+    teamKey: playerTeam,
+  }));
+
   const developmentNotices = [
     ...createOffseasonDevelopmentNotices(
       foreignReview.teams[playerTeam],
@@ -108,10 +170,10 @@ export function openOffseasonProgress(input: {
       playerTeam,
       year,
     ),
+    ...coachingNotices,
     ...createForeignLifecycleNotices(foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
   ];
-  const foreignMarket = genForeignMarket(year + 1);
   return {
     year,
     phase: 'growth',
@@ -123,7 +185,7 @@ export function openOffseasonProgress(input: {
         (exit) => exit.player,
       ),
     },
-    teams: opened.teams,
+    teams: coachedTeams,
     faMarket: opened.freeAgentMarket,
     foreignMarket,
     overseas: opened.overseas,
@@ -134,5 +196,8 @@ export function openOffseasonProgress(input: {
     trades: { open: [], accepted: [], withdrawn: [] },
     released: [],
     draft: null,
+    mentorshipLogs: [],
+    skillLabLogs: [],
+    coachingNotes,
   };
 }

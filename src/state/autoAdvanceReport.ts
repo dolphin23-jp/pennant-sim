@@ -1,9 +1,16 @@
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
+  batterWar,
+  calcOVR,
+  describeAutoAdvanceProspectArc,
+  fieldingContextFromRecord,
   GRADE_LABEL,
+  pitcherWar,
   SEASON_HONOR_LABEL,
   seasonResultLabel,
   type ManagerGrade,
+  type Player,
+  type PlayerSeasonRecord,
   type TeamKey,
 } from '../engine';
 import type { NarrativeEvent } from '../narrative/types';
@@ -13,6 +20,21 @@ import { postseasonReach, type RuntimeState } from './runtime';
 export interface AutoAdvanceMove {
   label: string;
   names: string[];
+}
+
+/** One followed favorite or young club prospect tracked across an auto-advanced year (#8). */
+export interface AutoAdvanceWatchedPlayer {
+  playerId: string;
+  name: string;
+  age: number;
+  isPitcher: boolean;
+  isFavorite: boolean;
+  ovrBefore: number;
+  ovrAfter: number;
+  deltaOvr: number;
+  war: number;
+  seasonLine: string;
+  prose: string;
 }
 
 /** What a year of おまかせ進行 meant for the user's club. */
@@ -33,6 +55,8 @@ export interface AutoAdvanceYear {
   /** Titles and honors the club's players won, e.g. 「首位打者 佐藤 輝明（.312）」. */
   honors: string[];
   moves: AutoAdvanceMove[];
+  /** Tracked 推し選手 & U24 club prospects (#8). */
+  watchedPlayers?: AutoAdvanceWatchedPlayer[];
 }
 
 type YearState = Pick<
@@ -46,7 +70,8 @@ type YearState = Pick<
   | 'awardHistory'
   | 'honorHistory'
   | 'narrativeEvents'
->;
+> &
+  Partial<Pick<RuntimeState, 'teams' | 'yearlyStats' | 'favorites'>>;
 
 const MOVE_ORDER = [
   'FA加入',
@@ -112,6 +137,114 @@ export function clubMoves(events: readonly NarrativeEvent[], team: TeamKey): Aut
   }));
 }
 
+function buildWatchedPlayers(
+  team: TeamKey,
+  year: number,
+  afterYear: YearState,
+  beforeYear?: { teams?: RuntimeState['teams']; favorites?: readonly string[] },
+): AutoAdvanceWatchedPlayer[] {
+  if (!afterYear.teams) return [];
+  const favSet = new Set(afterYear.favorites ?? beforeYear?.favorites ?? []);
+  const beforeMap = new Map<string, Player>();
+  if (beforeYear?.teams) {
+    for (const t of Object.values(beforeYear.teams)) {
+      for (const p of [...t.pitchers, ...t.fielders]) beforeMap.set(p.id, p);
+    }
+  }
+  const afterMap = new Map<string, Player>();
+  for (const t of Object.values(afterYear.teams)) {
+    for (const p of [...t.pitchers, ...t.fielders]) afterMap.set(p.id, p);
+  }
+  const recMap = new Map<string, PlayerSeasonRecord>();
+  for (const rec of afterYear.yearlyStats?.[String(year)] ?? []) {
+    recMap.set(rec.playerId, rec);
+  }
+
+  const candidates: Player[] = [];
+  const seen = new Set<string>();
+  for (const favId of favSet) {
+    const p = afterMap.get(favId);
+    if (p && !seen.has(p.id)) {
+      seen.add(p.id);
+      candidates.push(p);
+    }
+  }
+  const club = afterYear.teams[team];
+  if (club) {
+    const young = [...club.fielders, ...club.pitchers]
+      .filter((p) => !seen.has(p.id) && p.age <= 25)
+      .sort((a, b) => {
+        const bPrev = beforeMap.get(b.id);
+        const aPrev = beforeMap.get(a.id);
+        const bDelta = bPrev
+          ? calcOVR(b, b.isP ? undefined : b.pos) -
+            calcOVR(bPrev, bPrev.isP ? undefined : bPrev.pos)
+          : 0;
+        const aDelta = aPrev
+          ? calcOVR(a, a.isP ? undefined : a.pos) -
+            calcOVR(aPrev, aPrev.isP ? undefined : aPrev.pos)
+          : 0;
+        return (
+          bDelta - aDelta ||
+          calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos)
+        );
+      });
+    for (const p of young.slice(0, Math.max(0, 5 - candidates.length))) {
+      seen.add(p.id);
+      candidates.push(p);
+    }
+  }
+
+  return candidates.slice(0, 5).map((afterP) => {
+    const beforeP = beforeMap.get(afterP.id);
+    const rec = recMap.get(afterP.id);
+    const ovrAfter = calcOVR(afterP, afterP.isP ? undefined : afterP.pos);
+    const ovrBefore = beforeP
+      ? calcOVR(beforeP, beforeP.isP ? undefined : beforeP.pos)
+      : rec
+        ? rec.ovr
+        : ovrAfter;
+    const deltaOvr = ovrAfter - ovrBefore;
+
+    let war = 0;
+    let seasonLine = '一軍出場なし（二軍鍛錬）';
+    if (rec) {
+      if (!rec.isPitcher && rec.stats.type === 'bat' && rec.stats.g > 0) {
+        war = batterWar(rec.stats, fieldingContextFromRecord(rec));
+        const avg =
+          rec.stats.ab > 0 ? (rec.stats.h / rec.stats.ab).toFixed(3).replace(/^0/, '') : '.000';
+        seasonLine = `${rec.stats.g}試 ${avg} ${rec.stats.hr}本 ${rec.stats.rbi}点 WAR ${war.toFixed(1)}`;
+      } else if (rec.isPitcher && rec.stats.type === 'pit' && rec.stats.g > 0) {
+        war = pitcherWar(rec.stats);
+        const era = rec.stats.ip3 > 0 ? ((rec.stats.er * 27) / rec.stats.ip3).toFixed(2) : '0.00';
+        seasonLine = `${rec.stats.g}登 ${rec.stats.w}勝${rec.stats.l}敗${rec.stats.sv > 0 ? ` ${rec.stats.sv}S` : ''} 防${era} WAR ${war.toFixed(1)}`;
+      }
+    }
+    const displayAge = rec?.age ?? Math.max(18, afterP.age - 1);
+    const prose = describeAutoAdvanceProspectArc({
+      playerId: afterP.id,
+      year,
+      age: displayAge,
+      ovrBefore,
+      ovrAfter,
+      seasonLine,
+    });
+    return {
+      playerId: afterP.id,
+      name: afterP.name,
+      age: displayAge,
+      isPitcher: afterP.isP,
+      isFavorite: favSet.has(afterP.id),
+      ovrBefore,
+      ovrAfter,
+      deltaOvr,
+      war,
+      seasonLine,
+      prose,
+    };
+  });
+}
+
 /**
  * A finished year from the user's side: where the club finished, how far October went,
  * the owner's grade, its players' titles and the winter's moves. `afterPostseason` is the
@@ -122,6 +255,7 @@ export function summarizeAutoYear(
   afterPostseason: YearState,
   afterYear: YearState,
   year: number,
+  beforeYear?: { teams?: RuntimeState['teams']; favorites?: readonly string[] },
 ): AutoAdvanceYear | null {
   const team = afterPostseason.playerTeam;
   if (!team) return null;
@@ -148,6 +282,7 @@ export function summarizeAutoYear(
       ),
   ];
   const standings = afterPostseason.standings;
+  const watchedPlayers = buildWatchedPlayers(team, year, afterYear, beforeYear);
   return {
     year,
     team,
@@ -163,5 +298,6 @@ export function summarizeAutoYear(
     grade: evaluation ? { grade: evaluation.grade, label: GRADE_LABEL[evaluation.grade] } : null,
     honors,
     moves: clubMoves(afterYear.narrativeEvents[String(year)] ?? [], team),
+    ...(watchedPlayers.length > 0 ? { watchedPlayers } : {}),
   };
 }
