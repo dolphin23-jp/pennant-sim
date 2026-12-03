@@ -18,7 +18,7 @@ import {
   type Team,
 } from '../../../engine';
 import type { MentorshipSessionLog, SkillLabSessionLog } from '../../../state/offseasonProgress';
-import { playerOverall, signedNumber } from '../../../state/offseasonView';
+import { uiPlayerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
 
@@ -40,8 +40,8 @@ function NoticeList({
       {notices.map((notice) => {
         const player = notice.playerId ? players.get(notice.playerId) : null;
         const before = notice.playerId ? previous?.get(notice.playerId) : undefined;
-        const ovrNow = player ? playerOverall(player) : null;
-        const ovrBefore = before ? playerOverall(before) : null;
+        const ovrNow = player ? uiPlayerOverall(player) : null;
+        const ovrBefore = before ? uiPlayerOverall(before) : null;
         const delta = ovrNow !== null && ovrBefore !== null ? ovrNow - ovrBefore : null;
         const coachComment =
           variant !== 'awakening' && player
@@ -282,7 +282,7 @@ export function GrowthStep({
                   >
                     {mentors.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name}（{m.age}歳・{m.isP ? '投手' : m.pos}・OVR {playerOverall(m)}）
+                        {m.name}（{m.age}歳・{m.isP ? '投手' : m.pos}・OVR {uiPlayerOverall(m)}）
                       </option>
                     ))}
                   </select>
@@ -297,7 +297,7 @@ export function GrowthStep({
                   >
                     {apprentices.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.name}（{a.age}歳・{a.isP ? '投手' : a.pos}・OVR {playerOverall(a)}）
+                        {a.name}（{a.age}歳・{a.isP ? '投手' : a.pos}・OVR {uiPlayerOverall(a)}）
                       </option>
                     ))}
                   </select>
@@ -367,7 +367,7 @@ export function GrowthStep({
                   >
                     {labCandidates.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}（{p.age}歳・{p.isP ? '投手' : p.pos}・OVR {playerOverall(p)}）
+                        {p.name}（{p.age}歳・{p.isP ? '投手' : p.pos}・OVR {uiPlayerOverall(p)}）
                       </option>
                     ))}
                   </select>

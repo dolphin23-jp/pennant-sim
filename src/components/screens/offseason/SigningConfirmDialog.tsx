@@ -5,7 +5,7 @@ import { formatManYen } from '../../../engine';
 import type { Player } from '../../../engine';
 import {
   askText,
-  playerOverall,
+  uiPlayerOverall,
   roleLabel,
   roomText,
   type SigningPreview,
@@ -84,7 +84,7 @@ export function SigningConfirmDialog({
               <span className="signing-confirm__label">移籍する選手</span>
               <strong>{lost.name}</strong>
               <span>
-                {roleLabel(lost)}・{lost.age}歳・OVR {playerOverall(lost)}
+                {roleLabel(lost)}・{lost.age}歳・OVR {uiPlayerOverall(lost)}
                 {lost.salary != null ? `・年俸${formatManYen(lost.salary)}` : ''}
               </span>
             </div>

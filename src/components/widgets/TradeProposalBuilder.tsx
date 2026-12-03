@@ -15,7 +15,7 @@ import {
   type Teams,
 } from '../../engine';
 import type { TradeOffer } from '../../state/offseason';
-import { playerOverall, roleLabel } from '../../state/offseasonView';
+import { uiPlayerOverall, roleLabel } from '../../state/offseasonView';
 import {
   evaluateUserTradeProposal,
   MAX_USER_TRADES_PER_YEAR,
@@ -45,7 +45,7 @@ function PlayerPickList({
     () =>
       players
         .filter((p) => (filter === 'all' ? true : filter === 'pit' ? p.isP : !p.isP))
-        .sort((a, b) => playerOverall(b) - playerOverall(a)),
+        .sort((a, b) => uiPlayerOverall(b) - uiPlayerOverall(a)),
     [players, filter],
   );
 
@@ -96,7 +96,7 @@ function PlayerPickList({
                 <div className="trade-builder__row-meta">
                   <span>{roleLabel(player)}</span>
                   <span>{player.age}歳</span>
-                  <span>OVR {playerOverall(player)}</span>
+                  <span>OVR {uiPlayerOverall(player)}</span>
                   {player.age <= 25 && <span>潜在 {playerCeilingOVR(player)}</span>}
                   <span>{formatManYen(salaryOf(player))}</span>
                 </div>

@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   CLIMAX_SERIES_SPOTS,
+  deriveTeamForm,
+  describeRaceCardCommentary,
   lossesUntilOut,
   MAGIC_SHOWN_FROM_REMAINING,
   magicLit,
@@ -67,6 +69,7 @@ export function RaceCard({
   const league = CENTRAL.includes(team) ? CENTRAL : PACIFIC;
   const race = useMemo(() => pennantRace(schedule, league), [schedule, league]);
   const timeline = useMemo(() => raceTimeline(schedule, league), [schedule, league]);
+  const form = useMemo(() => deriveTeamForm(schedule, team), [schedule, team]);
   const status = race[team];
   const record = standings[team];
   const ordered = [...league].sort(
@@ -78,6 +81,7 @@ export function RaceCard({
 
   let headline: string;
   let tone: 'gold' | 'hot' | 'cold' | 'plain' = 'plain';
+  const secondGapNum = gamesBehind(record, standings[secondKey]);
   if (status.clinchedPennant) {
     headline = 'リーグ優勝';
     tone = 'gold';
@@ -85,8 +89,7 @@ export function RaceCard({
     headline = `マジック ${status.magic}`;
     tone = 'hot';
   } else if (rank === 1) {
-    const lead = gamesBehind(record, standings[secondKey]);
-    headline = lead > 0 ? `首位 ${lead.toFixed(1)}差リード` : '首位タイ';
+    headline = secondGapNum > 0 ? `首位 ${secondGapNum.toFixed(1)}差リード` : '首位タイ';
     tone = 'hot';
   } else if (status.eliminatedPennant) {
     headline = status.eliminatedClimax ? 'CS進出の可能性消滅' : '優勝の可能性消滅';
@@ -142,6 +145,18 @@ export function RaceCard({
       : null;
 
   const isMagic = !status.clinchedPennant && magicLit(status);
+  const seasonYear = Number(schedule[0]?.date.slice(0, 4) || 2026);
+  const raceCommentary = describeRaceCardCommentary({
+    team,
+    rank,
+    record,
+    status,
+    leaderKey,
+    leaderStatus,
+    secondGapNum,
+    streak: form.streak,
+    year: seasonYear,
+  });
 
   return (
     <Card ariaLabel="ペナントレース" className="race-card">
@@ -171,6 +186,7 @@ export function RaceCard({
           headline
         )}
       </div>
+      <p className="prose-race-card-commentary">{raceCommentary}</p>
       {manager?.expectation && (
         <div className="race-card__goal">
           <span className="race-card__goal-label">オーナーの目標</span>

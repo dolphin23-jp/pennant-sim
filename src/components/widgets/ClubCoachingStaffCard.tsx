@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 
 import {
   buildRetiredNumberPlaque,
-  calcOVR,
+  displayOVR,
   COACH_ROLE_LABELS,
   describeCoachAppointmentQuote,
   evaluateRetiredNumberEligibility,
@@ -34,7 +34,10 @@ export function ClubCoachingStaffCard({
     const clubRetired = game.retiredPlayers.filter((p) => p.tk === teamKey);
     const pool = clubRetired.length >= 3 ? clubRetired : game.retiredPlayers;
     return [...pool]
-      .sort((a, b) => calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos))
+      .sort(
+        (a, b) =>
+          displayOVR(b, b.isP ? undefined : b.pos) - displayOVR(a, a.isP ? undefined : a.pos),
+      )
       .slice(0, 30);
   }, [game.retiredPlayers, teamKey]);
 

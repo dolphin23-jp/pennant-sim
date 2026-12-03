@@ -1,11 +1,28 @@
 import { SPECIAL_INDEX, TINFO } from '../../data';
+import type { BreakthroughEventRecord } from '../awakeningBreakthrough';
 import type { GameSummary } from '../boxScore';
+import {
+  DEPARTMENT_SHORT_LABELS,
+  effectiveScoutingPower,
+  scoutingRankLabel,
+} from '../clubFacilities';
+import type { ClubProspectScoutView } from '../draftScouting';
 import type { PostseasonSeries, PostseasonState } from '../postseason';
 import { displayOVR, velocityToKmh } from '../ratings';
+import { formatWar } from '../sabermetrics';
 import { specialLevel } from '../specials';
+import { formatRate } from '../statsFormat';
 import { playerCeilingOVR } from '../teamAnalysis';
-import type { AccumulatedStats, Player, Team, TeamKey } from '../types';
-import { pickTemplate, pickVariant } from './templateEngine';
+import type {
+  AccumulatedStats,
+  ClubFacilities,
+  MonthlyMvpRecord,
+  Player,
+  PlayerStats,
+  Team,
+  TeamKey,
+} from '../types';
+import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /**
  * Immersive deterministic prose expansion (#46–#55).
@@ -735,31 +752,52 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
   const won = ownScore > oppScore;
   if (won) {
     if (summary.walkoff) {
-      return pickTemplate(
+      return pickCombo2(
         `${key}:woW`,
         [
-          `本拠地が揺れた劇的サヨナラ勝利！{oppAb}を土壇場で振り切り、チームのムードは最高潮だ。`,
-          `最後の最後に執念が結実！{oppAb}との死闘をサヨナラで制し、勢いづく大きな1勝！`,
+          `本拠地が揺れた劇的サヨナラ勝利！`,
+          `最後の最後に執念が結実したサヨナラ劇！`,
+          `土壇場で試合をひっくり返す歓喜のフィナーレ！`,
+          `ベンチ総出で歓喜の輪が広がるサヨナラ決着！`,
+        ],
+        [
+          `{oppAb}を土壇場で振り切り、チームのムードは最高潮だ。`,
+          `{oppAb}との死闘を制し、勢いに乗る大きな1勝をもぎ取った！`,
+          `スタンドの熱狂とともに連勝への追い風が吹き始める！`,
         ],
         { oppAb },
       );
     }
     if (summary.shutoutTeam === playerTeam) {
-      return pickTemplate(
+      return pickCombo2(
         `${key}:soW`,
         [
-          `{pitNote}{oppAb}打線を完璧に封じ込める零封勝利！投守のリズムが抜群に噛み合った。`,
-          `スコアボードにゼロを並べる会心の完封劇！{oppAb}に付け入る隙を与えず快勝を収めた。`,
+          `{pitNote}{oppAb}打線を完璧に封じ込める零封勝利！`,
+          `スコアボードにゼロを並べ続ける会心の完封リレー！`,
+          `{pitNote}二塁すら踏ませぬ快投で{oppAb}をシャットアウト！`,
+          `投手陣の制球と守備の集中力が冴え渡った完封勝ち！`,
+        ],
+        [
+          `投守のリズムが抜群に噛み合った理想的な白星だ。`,
+          `{oppAb}に付け入る隙を一切与えず快勝を収めた。`,
+          `ブルペンの消耗も抑えつつカードの流れを引き寄せた。`,
         ],
         { oppAb, pitNote: winPit ? `${winPit}らの好投で` : '' },
       );
     }
     if (margin === 1) {
-      return pickTemplate(
+      return pickCombo2(
         `${key}:1rW`,
         [
-          `痺れる1点差ゲームをモノにした！{svNote}{oppAb}の反撃を断ち切る価値ある白星。`,
-          `接戦での強さを発揮し{own}―{opp}で逃げ切り勝利！{svNote}守備と継投が光った。`,
+          `痺れる1点差ゲームをモノにした！`,
+          `接戦での強さを発揮し{own}―{opp}で逃げ切り勝利！`,
+          `終盤の息詰まる攻防を制して{own}対{opp}の辛勝！`,
+          `虎の子のリードを守り抜く執念の1点差白星！`,
+        ],
+        [
+          `{svNote}{oppAb}の反撃を断ち切る価値ある1勝。`,
+          `{svNote}守備と継投の勝利と呼ぶにふさわしい試合運び。`,
+          `接戦を拾えたことでチーム全体に大きな自信が宿る。`,
         ],
         {
           oppAb,
@@ -770,13 +808,33 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
       );
     }
     if (margin >= 6) {
-      return `打線が爆発し${ownScore}得点の快勝！${oppAb}を圧倒し、投打ともに文句なしの試合運びを見せた。`;
+      return pickCombo2(
+        `${key}:bigW`,
+        [
+          `打線が爆発し{own}得点の圧勝劇！`,
+          `序盤から主導権を握り続け{own}―{opp}の大勝！`,
+          `つながる打線が止まらず{oppAb}投手陣を粉砕（{own}得点）！`,
+        ],
+        [
+          `{oppAb}を圧倒し、投打ともに文句なしの試合運びを見せた。`,
+          `ベンチの雰囲気も最高潮のまま次のカードへ乗り込める。`,
+          `主力から控えまで快音が響き、得点力を存分に見せつけた。`,
+        ],
+        { oppAb, own: ownScore, opp: oppScore },
+      );
     }
-    return pickTemplate(
+    return pickCombo2(
       `${key}:stdW`,
       [
-        `{pitNote}手堅い加点で{oppAb}に{own}―{opp}で快勝！良い流れのまま次の試合へ臨める。`,
-        `先発と打線がしっかり噛み合い、{oppAb}を下して着実に白星を積み上げた。`,
+        `{pitNote}手堅い加点で{oppAb}に{own}―{opp}で快勝！`,
+        `先発と打線がしっかり噛み合い{own}対{opp}で白星！`,
+        `要所を締める落ち着いた試合運びで{oppAb}を撃破！`,
+        `効果的に中押し・ダメ押しを奪い{own}―{opp}で勝利！`,
+      ],
+      [
+        `良い流れのまま次の試合へ臨める充実の内容だ。`,
+        `投打のバランスが取れた理想的な勝ちパターンを描けた。`,
+        `着実に貯金を積み上げる大きな1勝となった。`,
       ],
       {
         oppAb,
@@ -789,16 +847,294 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
 
   // Loss
   if (summary.walkoff) {
-    return `敵地で痛恨のサヨナラ負け（${ownScore}―${oppScore}）。悔しい幕切れとなったが、引きずらずに切り替えたい。`;
+    return pickCombo2(
+      `${key}:woL`,
+      [
+        `敵地で痛恨のサヨナラ負け（{own}―{opp}）。`,
+        `最終回に捕まり{oppAb}に悔しいサヨナラ決着（{own}対{opp}）。`,
+      ],
+      [
+        `悔しい幕切れとなったが、引きずらずに明日の試合へ切り替えたい。`,
+        `終盤の1球の怖さを糧に、ブルペン陣の再整備を図りたい。`,
+      ],
+      { oppAb, own: ownScore, opp: oppScore },
+    );
   }
   if (oppScore > 0 && ownScore === 0) {
-    return `${oppAb}投手陣の前に無得点と打線が沈黙。打順の組み替えや積極策で湿った空気を打破したい。`;
+    return pickCombo2(
+      `${key}:soL`,
+      [
+        `{oppAb}投手陣の前に無得点と打線が沈黙（0―{opp}）。`,
+        `散発に封じ込められ{oppAb}に悔しい完封負け。`,
+      ],
+      [
+        `打順の組み替えや積極策で湿った空気を打破したい。`,
+        `相手投手の配球データを洗い直し、次戦の序盤から仕掛けたい。`,
+      ],
+      { oppAb, opp: oppScore },
+    );
   }
   if (margin === 1) {
-    return `${oppAb}にあと一本が出ず${ownScore}―${oppScore}の惜敗。紙一重の勝負だけに、次戦での雪辱を期す。`;
+    return pickCombo2(
+      `${key}:1rL`,
+      [
+        `{oppAb}にあと一本が出ず{own}―{opp}の惜敗。`,
+        `終盤まで食い下がったが1点届かず敗戦（{own}対{opp}）。`,
+        `走者を出しながらも決定打を欠き{own}―{opp}で競り負けた。`,
+      ],
+      [
+        `紙一重の勝負だけに、次戦での雪辱を期す。`,
+        `内容は悪くないだけに、好機での1球の集中力を高めたい。`,
+        `最小失点で踏ん張った投手陣に明日はバットで応えたい。`,
+      ],
+      { oppAb, own: ownScore, opp: oppScore },
+    );
   }
   if (margin >= 6) {
-    return `${oppAb}打線の猛攻を浴びて${ownScore}―${oppScore}の苦しい敗戦。投手陣の立て直しを図りたい。`;
+    return pickCombo2(
+      `${key}:bigL`,
+      [
+        `{oppAb}打線の猛攻を浴びて{own}―{opp}の苦しい大敗。`,
+        `序盤の失点が響き{oppAb}に{own}対{opp}で押し切られた。`,
+      ],
+      [
+        `大量失点の試合こそ翌日に尾を引かない切り替えが肝心だ。`,
+        `バッテリーの配球と守備位置を再確認して立て直しを図りたい。`,
+      ],
+      { oppAb, own: ownScore, opp: oppScore },
+    );
   }
-  return `${oppAb}に主導権を握られ${ownScore}―${oppScore}で敗戦。課題を整理して次の試合で巻き返したい。`;
+  return pickCombo2(
+    `${key}:stdL`,
+    [
+      `{oppAb}に主導権を握られ{own}―{opp}で敗戦。`,
+      `中盤の失点が重くのしかかり{oppAb}に{own}対{opp}で屈した。`,
+      `反撃及ばず{oppAb}に星を落とす結果（{own}―{opp}）。`,
+    ],
+    [
+      `課題を整理して次の試合でしっかり巻き返したい。`,
+      `連敗にしないことがペナントを戦い抜く鉄則だ。`,
+      `先制点を奪う攻撃の形を取り戻して流れを変えたい。`,
+    ],
+    { oppAb, own: ownScore, opp: oppScore },
+  );
+}
+
+// ── #56 月間MVP選出コメント・祝賀記事 ────────────────────────────────────────────────
+
+export function describeMonthlyMvpBlurb(record: MonthlyMvpRecord): string {
+  const club = TINFO[record.teamKey].n;
+  const lgLabel = record.league === 'central' ? 'セ・リーグ' : 'パ・リーグ';
+  const kindLabel = record.kind === 'bat' ? '打者部門' : '投手部門';
+  const key = `mmvp:${record.year}:${record.period}:${record.league}:${record.kind}:${record.playerId}`;
+  return pickCombo2(
+    key,
+    [
+      `【{period} 月間MVP】{lgLabel}{kindLabel}は{club}・{name}が受賞！`,
+      `{period}の主役は文句なしでこの男！{club}・{name}が{lgLabel}{kindLabel}月間MVPに輝く！`,
+      `圧巻の月間スタッツを記録した{club}・{name}が{period}の{lgLabel}{kindLabel}MVPを受賞！`,
+    ],
+    [
+      `期間成績「{summary}」という驚異的な働きでチームの勝利を牽引した。`,
+      `「{summary}」と他を寄せ付けぬ数字を叩き出し、選考委員からも満場一致級の評価を集めた。`,
+      `好調を維持して「{summary}」をマーク、スタンドのファンを連日熱狂させた勲章だ。`,
+    ],
+    {
+      period: record.period,
+      lgLabel,
+      kindLabel,
+      club,
+      name: record.playerName,
+      summary: record.summary,
+    },
+  );
+}
+
+// ── #57 若手・中堅の「大覚醒（ブレイクスルー）」ドキュメンタリー寸評 ────────────────
+
+export function describeBreakthroughAwakeningProse(record: BreakthroughEventRecord): string {
+  const club = TINFO[record.teamKey].ab;
+  const key = `brk-prose:${record.playerId}:${record.age}:${record.newCeilingOvr}`;
+  return pickCombo2(
+    key,
+    [
+      `【覚醒ドキュメント】地道な鍛錬を続けてきた{club}・{name}（{age}歳）が劇的な変貌を遂げた！`,
+      `【ブレイクスルー】一軍・二軍で泥にまみれてきた{club}・{name}（{age}歳）の才能が一気に開花！`,
+      `【急成長レポート】「まるで別人のようだ」と首脳陣も目を丸くする{club}・{name}（{age}歳）の大覚醒！`,
+    ],
+    [
+      `フォームの噛み合わせと実戦感覚がピタリと一致し、潜在上限が{oldPot}から{newPot}へ急上昇。一気にチームの主力候補へと躍り出た。`,
+      `これまでの壁を突き破る手応えを掴み、将来上限は{oldPot}→{newPot}へ大幅にスケールアップ！シンデレラストーリーが始まる。`,
+    ],
+    {
+      club,
+      name: record.playerName,
+      age: record.age,
+      oldPot: record.oldCeilingOvr,
+      newPot: record.newCeilingOvr,
+    },
+  );
+}
+
+// ── #58 球団インフラ・フロント投資診断コメント ───────────────────────────────────────
+
+export function describeFacilityStatusProse(
+  team: Team,
+  facilities: ClubFacilities,
+  year: number,
+): string {
+  const scoutPow = effectiveScoutingPower(team, facilities);
+  const scoutRank = scoutingRankLabel(scoutPow);
+  const entries = (['scouting', 'farm', 'medical'] as const).map((k) => ({
+    key: k,
+    lv: facilities[k],
+    label: DEPARTMENT_SHORT_LABELS[k],
+  }));
+  const best = [...entries].sort((a, b) => b.lv - a.lv)[0]!;
+  const totalLv = facilities.scouting + facilities.farm + facilities.medical;
+  const key = `fac-prose:${year}:${team.key}:${facilities.scouting}:${facilities.farm}:${facilities.medical}`;
+
+  if (totalLv >= 12) {
+    return `球団経営統括レポート：「${best.label}（Lv${best.lv}）をはじめ全設備が12球団屈指の水準（スカウト力 ${scoutPow}・${scoutRank.rank}評価）に達しています。発掘・育成・コンディショニングの好循環が常勝軍団の礎を支えています」`;
+  }
+  return pickTemplate(
+    key,
+    [
+      `フロント編成部メモ：「現在の当球団スカウト力は{scoutPow}（{rank}ランク：{rankLabel}）。繰越留保金や余剰予算を『スカウト網』『二軍施設』『メディカル』へ計画投資することで、数年先まで効き続ける球団基盤を築けます」`,
+      `球団インフラ診断：「設備投資の筆頭は{bestLabel}（Lv{bestLv}）、スカウト調査力は{scoutPow}（{rank}評価）です。常勝と世代交代を両立させるには、黒字年の留保金を設備アップグレードへ回すのが効果的です」`,
+    ],
+    {
+      scoutPow,
+      rank: scoutRank.rank,
+      rankLabel: scoutRank.label,
+      bestLabel: best.label,
+      bestLv: best.lv,
+    },
+  );
+}
+
+// ── #59 選手成績スプリット（対左右・得点圏）アナリスト短評 ──────────────────────────
+
+export function describePlayerSplitsDiagnostic(player: Player, stats: PlayerStats): string | null {
+  const vsRAb = stats.vsRAb ?? 0;
+  const vsLAb = stats.vsLAb ?? 0;
+  const rispAb = stats.rispAb ?? 0;
+  if (vsRAb + vsLAb < 15) return null;
+
+  const vsRAvg = vsRAb > 0 ? (stats.vsRH ?? 0) / vsRAb : 0;
+  const vsLAvg = vsLAb > 0 ? (stats.vsLH ?? 0) / vsLAb : 0;
+  const rispAvg = rispAb > 0 ? (stats.rispH ?? 0) / rispAb : null;
+  const key = `split-diag:${player.id}:${vsRAb}:${vsLAb}:${rispAb}`;
+
+  if (stats.type === 'bat') {
+    const baseAvg = stats.ab > 0 ? stats.h / stats.ab : 0;
+    if (rispAb >= 12 && rispAvg !== null && rispAvg - baseAvg >= 0.045) {
+      return pickVariant(`${key}:clutchBat`, [
+        `アナリスト分析：走者を二・三塁に置いた場面で打率${formatRate(rispAvg)}と抜群の勝負強さを発揮！好機でギアが上がる頼れるクラッチヒッターだ。`,
+        `データ班メモ：通常時以上に得点圏（${formatRate(rispAvg)}）で無類の集中力を誇る。中軸・勝負所の代打で最も怖い存在。`,
+      ]);
+    }
+    if (vsLAb >= 10 && vsRAb >= 10 && Math.abs(vsLAvg - vsRAvg) >= 0.055) {
+      const strongSide = vsLAvg > vsRAvg ? '左投手' : '右投手';
+      const strongRate = formatRate(Math.max(vsLAvg, vsRAvg));
+      return `アナリスト分析：対${strongSide}で打率${strongRate}と顕著な好相性を記録。相手先発の左右に合わせた打順・プラトーン起用でさらに真価を発揮する。`;
+    }
+    return `アナリスト分析：左右の投手どちらに対しても大きな苦を作らず（対右${formatRate(vsRAvg)}／対左${formatRate(vsLAvg)}）、年間を通して計算しやすい打撃内容だ。`;
+  }
+
+  // Pitcher splits
+  if (rispAb >= 10 && rispAvg !== null && rispAvg <= 0.215) {
+    return `アナリスト分析：得点圏での被打率${formatRate(rispAvg)}と驚異の粘り腰！走者を背負ってから一段ギアを上げられるピンチに強い投球が光る。`;
+  }
+  if (vsLAb >= 10 && vsRAb >= 10 && Math.abs(vsLAvg - vsRAvg) >= 0.055) {
+    const toughSide = vsLAvg < vsRAvg ? '左打者' : '右打者';
+    const toughRate = formatRate(Math.min(vsLAvg, vsRAvg));
+    return `アナリスト分析：対${toughSide}を被打率${toughRate}に封じ込めており、終盤のワンポイントや相手主砲にぶつける継投でも頼りになる。`;
+  }
+  return `アナリスト分析：対右（被打率${formatRate(vsRAvg)}）・対左（被打率${formatRate(vsLAvg)}）ともに偏りの少ない安定した配球を組み立てられている。`;
+}
+
+// ── #60 ドラフト候補スカウト調査・確度コメント ───────────────────────────────────────
+
+export function describeScoutUncertaintyNote(
+  view: ClubProspectScoutView,
+  prospect: Player,
+): string {
+  const key = `scout-unc:${view.teamKey}:${prospect.id}:${view.confidenceTier}`;
+  if (view.confidenceTier === 'S') {
+    return pickVariant(`${key}:S`, [
+      '担当スカウト報告：「全国舞台での実戦映像と計測データが豊富に揃っており、現在の実力・伸びしろともに極めて高い確度で裏付けが取れています」',
+      '調査部コメント：「大舞台での実績十分。アマ球界トップクラスの評価に疑いの余地はなく、計算できる指名候補です」',
+    ]);
+  }
+  if (view.confidenceTier === 'A') {
+    return pickVariant(`${key}:A`, [
+      '担当スカウト報告：「複数回の密着視察で長所と課題をしっかり把握できています。大きな見立て違いのリスクは低い候補です」',
+      '調査部コメント：「トラックマン計測値と実戦内容が一致しており、プロ入り後の青写真を描きやすい有望株です」',
+    ]);
+  }
+  if (view.confidenceTier === 'B') {
+    return pickVariant(`${key}:B`, [
+      '担当スカウト報告：「光る素材は間違いありませんが、対戦レベルや金属バット補正の分だけプロ適応後に上下の振れ幅が残ります」',
+      '調査部コメント：「球団ごとに将来性の見立てが割れやすいタイプ。育成環境次第で化ける余地も課題も同居しています」',
+    ]);
+  }
+  return pickVariant(`${key}:C`, [
+    '担当スカウト報告：「全国大会でのサンプルが少なく未知数の原石です。大化けのロマンを秘める一方、見立て誤差も大きいハイリスク・ハイリターン枠です」',
+    '調査部コメント：「視察機会が限られており評価レンジは広めです。スカウト網を強化すればこうした隠し玉の真贋をより正確に見抜けます」',
+  ]);
+}
+
+// ── #61 功労者の「引退メモリアルカード」献辞 ─────────────────────────────────────────
+
+export function describeLegendRetirementMemorial(input: {
+  player: Player;
+  teamKey: TeamKey;
+  seasons: number;
+  careerWar: number;
+  careerLine: string;
+  titles: readonly string[];
+  careerHighLine?: string | null;
+  year: number;
+}): { badge: string; headline: string; body: string } {
+  const club = TINFO[input.teamKey].n;
+  const jersey =
+    input.player.jerseyNumber !== undefined ? `背番号${input.player.jerseyNumber}・` : '';
+  const warText = formatWar(input.careerWar);
+  const titleNote = input.titles.length
+    ? `主要タイトル（${input.titles.slice(0, 3).join('・')}）にも輝き、`
+    : '';
+  const highNote = input.careerHighLine ? `絶頂期の${input.careerHighLine}をはじめ、` : '';
+  const key = `memorial:${input.year}:${input.player.id}:${input.seasons}`;
+
+  const badge =
+    input.careerWar >= 35 || input.titles.length >= 3
+      ? '球団史に刻まれる不世出のレジェンド'
+      : input.seasons >= 14
+        ? '一時代を支えたフランチャイズの象徴'
+        : '記憶と記録に残る功労者';
+
+  const headline = pickTemplate(
+    `${key}:head`,
+    [
+      `ありがとう{jersey}{name}――実働{seasons}年、{club}を彩った誇り高き野球人生に幕`,
+      `惜別の最終章：{jersey}{name}（実働{seasons}季・通算WAR {war}）がユニフォームを脱ぐ`,
+      `スタンド総立ちの花道――{club}を支え抜いた功労者・{jersey}{name}が現役引退`,
+    ],
+    { jersey, name: input.player.name, seasons: input.seasons, club, war: warText },
+  );
+
+  const body = pickCombo2(
+    `${key}:body`,
+    [
+      `実働${input.seasons}シーズンにわたり積み上げた記録は「${input.careerLine}」（通算WAR ${warText}）。`,
+      `苦しい時代も歓喜の瞬間もグラウンドに立ち続け、通算「${input.careerLine}」（WAR ${warText}）の金字塔を打ち立てた。`,
+    ],
+    [
+      `${highNote}${titleNote}その背中は若手たちの確かな道標となって次の世代へ受け継がれていく。`,
+      `${highNote}${titleNote}本拠地に響いた万雷の拍手とコールは、これからもファンの胸に生き続けるだろう。`,
+    ],
+  );
+
+  return { badge, headline, body };
 }

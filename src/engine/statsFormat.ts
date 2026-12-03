@@ -36,8 +36,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isPlayerStats = (value: unknown): value is PlayerStats =>
   isRecord(value) && (value.type === 'bat' || value.type === 'pit');
 
+export const formatRate = (rate: number): string =>
+  Number.isFinite(rate) ? rate.toFixed(3).replace(/^0/, '') : '.---';
+
 export const averageText = (hits: number, atBats: number): string =>
-  atBats > 0 ? (hits / atBats).toFixed(3).replace(/^0/, '') : '.---';
+  atBats > 0 ? formatRate(hits / atBats) : '.---';
 
 // Batting average and earned run average were each open-coded in a dozen places, which
 // made them impossible to change in one step. Both now live here.
@@ -83,6 +86,21 @@ export const whip = (stats: PitcherStats): number | null =>
 export const strikeoutsPerNine = (stats: PitcherStats): number | null =>
   stats.ip3 > 0 ? (stats.k * 27) / stats.ip3 : null;
 
+/**
+ * NPB official Hold Points (HP = ホールド H + 救援勝利 救援W).
+ * Falls back gracefully for legacy lines without `rw`: pure relievers (`gs === 0`) count all
+ * `w` as relief wins, while starter/swingman legacy lines use `hld`.
+ */
+export function holdPoints(stats: Pick<PitcherStats, 'hld' | 'rw' | 'w' | 'gs'>): number {
+  if (typeof stats.rw === 'number' && stats.rw > 0) {
+    return stats.hld + stats.rw;
+  }
+  if (stats.rw === undefined && stats.gs === 0 && stats.w > 0) {
+    return stats.hld + stats.w;
+  }
+  return stats.hld + (stats.rw ?? 0);
+}
+
 // QS率は登板ごとの投球回と自責点が必要だが、現行PitcherStatsはシーズン累計のみのため算出しない。
 export function statItems(stats: PlayerStats | undefined, context?: FieldingContext): StatItem[] {
   if (!stats) return [];
@@ -93,6 +111,7 @@ export function statItems(stats: PlayerStats | undefined, context?: FieldingCont
     const calculatedFip = fip(stats);
     const kBb = kMinusBbPct(stats);
     const war = pitcherWar(stats);
+    const hp = holdPoints(stats);
     return [
       { label: '登板', value: String(stats.g) },
       { label: '先発', value: String(stats.gs) },
@@ -141,7 +160,14 @@ export function statItems(stats: PlayerStats | undefined, context?: FieldingCont
       { label: '被本塁打', value: String(stats.hr) },
       { label: '与四球', value: String(stats.bb) },
       { label: 'セーブ', value: String(stats.sv), elite: stats.sv >= 30 },
-      { label: 'ホールド', value: String(stats.hld), elite: stats.hld >= 30 },
+      {
+        label: 'HP',
+        description:
+          'ホールドポイント（ホールド＋救援勝利）。NPB「最優秀中継ぎ投手」の選考基準です。',
+        value: String(hp),
+        elite: hp >= 30,
+      },
+      { label: 'ホールド', value: String(stats.hld), elite: stats.hld >= 25 },
       { label: 'ブロウンセーブ', value: String(stats.bs) },
     ];
   }

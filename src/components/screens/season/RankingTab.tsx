@@ -7,6 +7,7 @@ import {
   fip,
   formatSignedRuns,
   formatWar,
+  holdPoints,
   ops,
   pitcherWar,
   popularityLabel,
@@ -203,11 +204,11 @@ const PITCHER_RANKINGS: RankingDefinition[] = [
   },
   {
     id: 'holds',
-    label: 'ホールド',
+    label: 'ホールドポイント (HP)',
     kind: 'pit',
     rate: false,
     direction: 'desc',
-    value: (stats) => (stats.type === 'pit' ? stats.hld : null),
+    value: (stats) => (stats.type === 'pit' ? holdPoints(stats) : null),
     format: integerText,
   },
 ];

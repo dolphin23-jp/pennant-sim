@@ -4,6 +4,7 @@ import { generateBatter, generatePitcher } from './players';
 import { clamp, gaussian, hashSeed, random, randomChoice, randomInt } from './random';
 import { bestLineup, calcOVR, effectiveOVR, topStarters } from './ratings';
 import { buildDraftProspectSnapshotMap, type DraftProspectSnapshot } from './draftEvaluation';
+import { scoutProspectForClub } from './draftScouting';
 import { potentialUpside, teamNeedsScore } from './market';
 import { relativeDraftNeedScores, type AnalysisSlotId } from './teamAnalysis';
 import type {
@@ -278,6 +279,7 @@ export function resolveFirstRoundWave(
   biddingTeams: readonly TeamKey[],
   playerTeam: TeamKey | null = null,
   userChoice: Player | null = null,
+  options?: { scoutingByTeam?: Partial<Record<TeamKey, number>>; year?: number },
 ): FirstRoundWaveResult {
   const bidsByProspect = new Map<string, TeamKey[]>();
   const unresolvedWithoutBid: TeamKey[] = [];
@@ -287,7 +289,12 @@ export function resolveFirstRoundWave(
         ? userChoice && prospects.some((prospect) => prospect.id === userChoice.id)
           ? userChoice
           : undefined
-        : cpuDraftPick(teams[teamKey], prospects, { teams, round: 1 });
+        : cpuDraftPick(teams[teamKey], prospects, {
+            teams,
+            round: 1,
+            scoutingPower: options?.scoutingByTeam?.[teamKey],
+            year: options?.year,
+          });
     if (!selected) {
       unresolvedWithoutBid.push(teamKey);
       continue;
@@ -351,7 +358,7 @@ function cachedProspectBasePlusFuture(prospect: Player): number {
 export function cpuDraftPick(
   team: Team,
   prospects: Player[],
-  context?: { teams?: Teams; round?: number },
+  context?: { teams?: Teams; round?: number; scoutingPower?: number; year?: number },
 ): Player | undefined {
   const pitcherDeficit = Math.max(0, 28 - team.pitchers.length);
   const fielderDeficit = Math.max(0, 35 - team.fielders.length);
@@ -368,6 +375,8 @@ export function cpuDraftPick(
   const relativeNeeds = context?.teams ? relativeDraftNeedScores(context.teams, team.key) : null;
   const starterCount = team.pitchers.filter((p) => p.role === '先発').length;
   const relieverCount = team.pitchers.filter((p) => p.role !== '先発').length;
+  const scoutingPower = context?.scoutingPower;
+  const scoutYear = context?.year ?? 2026;
 
   let best: Player | undefined;
   let bestScore = -Infinity;
@@ -391,12 +400,32 @@ export function cpuDraftPick(
           if (posCount < 3) depthGuard = (3 - posCount) * 6;
         }
       }
+      if (scoutingPower !== undefined) {
+        score =
+          scoutProspectForClub(prospect, team.key, scoutingPower, scoutYear).perceivedDraftScore +
+          needBonus +
+          depthGuard +
+          clubDraftPolicyFit(team, prospect) +
+          scoutOpinionJitter(team.key, prospect.id) * 0.45;
+      } else {
+        score =
+          cachedProspectBasePlusFuture(prospect) +
+          needBonus +
+          depthGuard +
+          clubDraftPolicyFit(team, prospect) +
+          scoutOpinionJitter(team.key, prospect.id);
+      }
+    } else if (scoutingPower !== undefined) {
+      const perceived = scoutProspectForClub(
+        prospect,
+        team.key,
+        scoutingPower,
+        scoutYear,
+      ).perceivedDraftScore;
       score =
-        cachedProspectBasePlusFuture(prospect) +
-        needBonus +
-        depthGuard +
+        perceived +
         clubDraftPolicyFit(team, prospect) +
-        scoutOpinionJitter(team.key, prospect.id);
+        scoutOpinionJitter(team.key, prospect.id) * 0.5;
     } else {
       score = teamNeedsScore(team, prospect) + prospectFutureBonus(prospect);
     }

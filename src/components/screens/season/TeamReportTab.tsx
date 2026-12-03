@@ -4,12 +4,12 @@ import { CENTRAL, TINFO } from '../../../data';
 import {
   aggregateTeamStats,
   bestLineup,
-  calcOVR,
   CLOSER_SLOT_COUNT,
   CLUB_PLAN_LABEL,
   clubPlanFor,
   deriveTeamForm,
   describeClubFinanceNarrative,
+  displayOVR,
   effectiveBudget,
   financeOf,
   formatManYen,
@@ -43,6 +43,7 @@ const PHILOSOPHY_LABEL: Record<TeamPhilosophy, string> = {
 };
 
 import { ClubCoachingStaffCard } from '../../widgets/ClubCoachingStaffCard';
+import { ClubFacilitiesCard } from '../../widgets/ClubFacilitiesCard';
 import { ExtensionCandidateList } from '../../widgets/ExtensionCandidateList';
 import { LeagueStrengthComparison } from '../../widgets/LeagueStrengthComparison';
 import { ManagerHistoryCard } from '../../widgets/ManagerReport';
@@ -142,9 +143,11 @@ function ClubFinances({
         !isForeignPlayer(player) &&
         (yearsUntilFreeAgency(player) ?? 99) <= 1 &&
         (player.contractYears ?? 0) <= 1 &&
-        calcOVR(player, player.isP ? undefined : player.pos) >= 55,
+        displayOVR(player, player.isP ? undefined : player.pos) >= 55,
     )
-    .sort((a, b) => calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos))
+    .sort(
+      (a, b) => displayOVR(b, b.isP ? undefined : b.pos) - displayOVR(a, a.isP ? undefined : a.pos),
+    )
     .slice(0, 8);
   return (
     <Card ariaLabel={`${team.n}の球団経営`}>
@@ -186,7 +189,7 @@ function ClubFinances({
         ) : (
           <PlayerChips
             players={freeAgencyWatch}
-            detail={(player) => `OVR ${calcOVR(player, player.isP ? undefined : player.pos)}`}
+            detail={(player) => `OVR ${displayOVR(player, player.isP ? undefined : player.pos)}`}
             onSelect={onSelect}
           />
         )
@@ -234,7 +237,7 @@ export function TeamReportTab() {
   const bullpenClosers = bullpenOrder.slice(0, CLOSER_SLOT_COUNT);
   const bullpenRelievers = bullpenOrder
     .slice(CLOSER_SLOT_COUNT)
-    .sort((first, second) => calcOVR(second) - calcOVR(first));
+    .sort((first, second) => displayOVR(second) - displayOVR(first));
 
   return (
     <div className="stack">
@@ -331,6 +334,8 @@ export function TeamReportTab() {
             onSelect={game.selectPlayer}
             isOwnTeam={isOwnTeam}
           />
+
+          <ClubFacilitiesCard team={viewedTeam} teamKey={viewedKey} isOwnTeam={isOwnTeam} />
 
           <ClubCoachingStaffCard
             teamKey={viewedKey}

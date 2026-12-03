@@ -1,4 +1,5 @@
 import { CENTRAL, PACIFIC } from '../data';
+import { holdPoints } from './statsFormat';
 import { qualifiesForRate } from './statsQualification';
 import type { AccumulatedStats, Player, PlayerStats, TeamKey, Teams } from './types';
 
@@ -129,7 +130,7 @@ export const SEASON_TITLE_DEFINITIONS: readonly TitleDefinition[] = [
     kind: 'pit',
     direction: 'desc',
     requiresQualification: false,
-    value: (stats) => (stats.type === 'pit' ? stats.hld : null),
+    value: (stats) => (stats.type === 'pit' ? holdPoints(stats) : null),
     format: integerText,
   },
 ];

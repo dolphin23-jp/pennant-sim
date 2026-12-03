@@ -1,4 +1,4 @@
-import { calcOVR } from '../../engine';
+import { displayOVR, holdPoints } from '../../engine';
 import type { AccumulatedStats, BatterStats, PitcherStats, Player } from '../../engine';
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { availabilityDetail, availabilityFor } from './playerLines';
@@ -22,7 +22,9 @@ function seasonStatLine(player: Player, statsSource: AccumulatedStats): string {
   if (stats.type === 'bat') {
     return `${stats.g}試合 ${battingAverage(stats)} ${stats.hr}本 ${stats.rbi}打点 ${stats.sb}盗塁`;
   }
-  return `${stats.g}登板 ${stats.w}勝${stats.l}敗 防${earnedRunAverage(stats)} ${inningsPitched(stats.ip3)}回 ${stats.k}奪三振`;
+  const hp = holdPoints(stats);
+  const relTag = stats.sv > 0 ? ` ${stats.sv}S` : hp > 0 ? ` ${hp}HP` : '';
+  return `${stats.g}登板 ${stats.w}勝${stats.l}敗${relTag} 防${earnedRunAverage(stats)} ${inningsPitched(stats.ip3)}回 ${stats.k}奪三振`;
 }
 
 /** 「故障 復帰まで12日」, or for a pitcher whether he can go in the next game. Fielders
@@ -49,6 +51,7 @@ function FormationRow({
   onSelectPlayer(player: Player): void;
 }) {
   const workload = workloadLabel(player, restDate);
+  const ovr = displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos));
   return (
     <li className="formation-row">
       <strong aria-hidden="true" className="formation-row__index">
@@ -79,7 +82,7 @@ function FormationRow({
       </div>
       <div className="formation-row__ovr">
         <div className="formation-row__ovr-label">OVR</div>
-        <strong className="formation-row__ovr-value">{calcOVR(player)}</strong>
+        <strong className="formation-row__ovr-value">{ovr}</strong>
       </div>
     </li>
   );

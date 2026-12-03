@@ -27,11 +27,23 @@ import {
   assignPlayerJerseyNumber,
   buildCoachAppointment,
   COACH_ROLE_LABELS,
+  DEPARTMENT_LABELS,
   ensureAllTeamsJerseyNumbers,
+  initAllClubFacilities,
   initSettledWorld,
+  normalizeClubFacilitiesMap,
   registerExistingNames,
+  upgradeClubFacility,
 } from '../engine';
-import type { CoachRole, Player, RetiredJerseyRecord, Team, TeamKey, Teams } from '../engine';
+import type {
+  CoachRole,
+  FacilityDepartment,
+  Player,
+  RetiredJerseyRecord,
+  Team,
+  TeamKey,
+  Teams,
+} from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
 import { mergeNotices } from './notices';
@@ -157,6 +169,8 @@ interface GameContextValue extends RuntimeState {
   appointCoach(role: CoachRole, player: Player): void;
   /** Dismiss a coach from the user's club coaching staff (#10). */
   dismissCoach(role: CoachRole): void;
+  /** Invest club reserve/budget into scouting, farm, or medical facilities. */
+  upgradeFacility(dept: FacilityDepartment): boolean;
   /** Execute an accepted in-season trade before July 31, syncing active rosters and lineups. */
   executeInSeasonTrade(offer: TradeOffer): boolean;
   toggleDebugMode(): void;
@@ -210,6 +224,8 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     favorites: state.favorites,
     ...(Object.keys(state.coachingStaff).length ? { coachingStaff: state.coachingStaff } : {}),
     ...(state.retiredNumbers.length ? { retiredNumbers: state.retiredNumbers } : {}),
+    ...(Object.keys(state.clubFacilities).length ? { clubFacilities: state.clubFacilities } : {}),
+    ...(state.monthlyMvpHistory.length ? { monthlyMvpHistory: state.monthlyMvpHistory } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
@@ -352,6 +368,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
           favorites: saved.favorites ?? [],
           coachingStaff: saved.coachingStaff ?? {},
           retiredNumbers: saved.retiredNumbers ?? [],
+          clubFacilities: normalizeClubFacilitiesMap(saved.clubFacilities, saved.teams),
+          monthlyMvpHistory: saved.monthlyMvpHistory ?? [],
           tactics: saved.tactics ?? { ...DEFAULT_TEAM_TACTICS },
           // Saves from before owner goals start with this season's goal already set.
           manager:
@@ -447,6 +465,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         retiredPlayers: history.retiredPlayers,
         overseasPlayers: world.overseas,
         championHistory: history.championHistory,
+        clubFacilities: initAllClubFacilities(openingTeams),
+        monthlyMvpHistory: [],
         manager: { trust: INITIAL_TRUST, expectation: openingExpectation, history: [] },
         notices: [
           expectationNotice(openingExpectation, teamKey, INITIAL_TRUST),
@@ -649,6 +669,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
         autosaveSeq: nextAutosaveSeq(),
       };
     });
+  }, []);
+
+  const upgradeFacility = useCallback((dept: FacilityDepartment): boolean => {
+    let upgradedOk = false;
+    setState((current) => {
+      if (!current.teams || !current.playerTeam) return current;
+      const teamKey = current.playerTeam;
+      const normalized = normalizeClubFacilitiesMap(current.clubFacilities, current.teams);
+      const currentFac = normalized[teamKey];
+      const res = upgradeClubFacility(current.teams[teamKey], currentFac, dept);
+      if (!res) return current;
+      upgradedOk = true;
+      const nextTeams: Teams = { ...current.teams, [teamKey]: res.team };
+      const nextFacMap = { ...normalized, [teamKey]: res.facilities };
+      const notice: Notice = {
+        id: `facility-up:${current.season.year}:${teamKey}:${dept}:lv${res.facilities[dept]}`,
+        kind: 'system',
+        title: `${DEPARTMENT_LABELS[dept]}をLv${res.facilities[dept]}へ増強！`,
+        body: `${res.cost.toLocaleString()}万円を投資し、${TINFO[teamKey].n}の球団インフラを強化しました。`,
+        tone: 'good',
+        date: `${current.season.year}年`,
+        teamKey,
+      };
+      return {
+        ...current,
+        teams: nextTeams,
+        clubFacilities: nextFacMap,
+        notices: mergeNotices(current.notices, [notice]),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+    return upgradedOk;
   }, []);
 
   const executeInSeasonTrade = useCallback((offer: TradeOffer): boolean => {
@@ -977,6 +1029,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       retireJerseyNumber,
       appointCoach,
       dismissCoach,
+      upgradeFacility,
       executeInSeasonTrade,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,
@@ -1005,6 +1058,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       retireJerseyNumber,
       appointCoach,
       dismissCoach,
+      upgradeFacility,
       executeInSeasonTrade,
       completeOffseason,
     ],

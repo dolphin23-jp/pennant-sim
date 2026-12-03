@@ -1,0 +1,313 @@
+import { CENTRAL, PACIFIC } from '../data';
+import { holdPoints } from './statsFormat';
+import type { AccumulatedStats, Player, PlayerStats, TeamKey, Teams } from './types';
+
+export interface IntermediateMilestoneDef {
+  id: string;
+  kind: 'bat' | 'pit';
+  unit: string;
+  thresholds: readonly number[];
+  countdownWindow: number;
+  read: (stats: PlayerStats) => number;
+  formatLabel: (threshold: number) => string;
+}
+
+export interface CrossedIntermediateMilestone {
+  id: string;
+  playerId: string;
+  playerName: string;
+  teamKey: TeamKey;
+  threshold: number;
+  label: string;
+  valueAfter: number;
+  year: number;
+  date: string;
+}
+
+export interface UpcomingMilestoneCountdown {
+  id: string;
+  playerId: string;
+  playerName: string;
+  teamKey: TeamKey;
+  target: number;
+  current: number;
+  remaining: number;
+  label: string;
+  unit: string;
+}
+
+/**
+ * Intermediate career landmarks that complement `MILESTONE_DEFINITIONS` in `achievements.ts`
+ * without altering canonical Hall-of-Fame / Meikyukai achievement thresholds.
+ */
+export const INTERMEDIATE_MILESTONE_DEFS: readonly IntermediateMilestoneDef[] = [
+  {
+    id: 'career-hits-mid',
+    kind: 'bat',
+    unit: '安打',
+    thresholds: [1000, 1500],
+    countdownWindow: 25,
+    read: (s) => (s.type === 'bat' ? s.h : 0),
+    formatLabel: (n) => `通算${n}安打`,
+  },
+  {
+    id: 'career-hr-mid',
+    kind: 'bat',
+    unit: '本',
+    thresholds: [100, 150, 200, 250, 300, 350],
+    countdownWindow: 8,
+    read: (s) => (s.type === 'bat' ? s.hr : 0),
+    formatLabel: (n) => `通算${n}本塁打`,
+  },
+  {
+    id: 'career-rbi-mid',
+    kind: 'bat',
+    unit: '打点',
+    thresholds: [500, 1000],
+    countdownWindow: 20,
+    read: (s) => (s.type === 'bat' ? s.rbi : 0),
+    formatLabel: (n) => `通算${n}打点`,
+  },
+  {
+    id: 'career-sb-mid',
+    kind: 'bat',
+    unit: '盗塁',
+    thresholds: [100, 200, 250],
+    countdownWindow: 8,
+    read: (s) => (s.type === 'bat' ? s.sb : 0),
+    formatLabel: (n) => `通算${n}盗塁`,
+  },
+  {
+    id: 'career-games-bat',
+    kind: 'bat',
+    unit: '試合',
+    thresholds: [1000, 1500, 2000],
+    countdownWindow: 15,
+    read: (s) => (s.type === 'bat' ? s.g : 0),
+    formatLabel: (n) => `通算${n}試合出場`,
+  },
+  {
+    id: 'career-wins-mid',
+    kind: 'pit',
+    unit: '勝',
+    thresholds: [100, 150],
+    countdownWindow: 4,
+    read: (s) => (s.type === 'pit' ? s.w : 0),
+    formatLabel: (n) => `通算${n}勝`,
+  },
+  {
+    id: 'career-hp-mid',
+    kind: 'pit',
+    unit: 'HP',
+    thresholds: [100, 150, 200],
+    countdownWindow: 6,
+    read: (s) => (s.type === 'pit' ? holdPoints(s) : 0),
+    formatLabel: (n) => `通算${n}HP`,
+  },
+  {
+    id: 'career-saves-mid',
+    kind: 'pit',
+    unit: 'S',
+    thresholds: [100, 150, 200],
+    countdownWindow: 6,
+    read: (s) => (s.type === 'pit' ? s.sv : 0),
+    formatLabel: (n) => `通算${n}セーブ`,
+  },
+  {
+    id: 'career-k-mid',
+    kind: 'pit',
+    unit: '奪三振',
+    thresholds: [1000, 1500, 2000],
+    countdownWindow: 30,
+    read: (s) => (s.type === 'pit' ? s.k : 0),
+    formatLabel: (n) => `通算${n}奪三振`,
+  },
+  {
+    id: 'career-games-pit',
+    kind: 'pit',
+    unit: '登板',
+    thresholds: [500, 700],
+    countdownWindow: 12,
+    read: (s) => (s.type === 'pit' ? s.g : 0),
+    formatLabel: (n) => `通算${n}試合登板`,
+  },
+];
+
+function buildPlayerLookup(teams: Teams): Map<string, { player: Player; teamKey: TeamKey }> {
+  const map = new Map<string, { player: Player; teamKey: TeamKey }>();
+  for (const key of [...CENTRAL, ...PACIFIC]) {
+    const team = teams[key];
+    for (const p of [...team.pitchers, ...team.fielders]) {
+      map.set(p.id, { player: p, teamKey: key });
+    }
+  }
+  return map;
+}
+
+export function detectCrossedIntermediateMilestones(
+  beforeTotal: AccumulatedStats,
+  afterTotal: AccumulatedStats,
+  teams: Teams,
+  year: number,
+  date: string,
+): CrossedIntermediateMilestone[] {
+  const lookup = buildPlayerLookup(teams);
+  const results: CrossedIntermediateMilestone[] = [];
+
+  for (const [playerId, afterLine] of Object.entries(afterTotal)) {
+    const found = lookup.get(playerId);
+    if (!found) continue;
+    const beforeLine = beforeTotal[playerId];
+    for (const def of INTERMEDIATE_MILESTONE_DEFS) {
+      if (def.kind !== afterLine.type) continue;
+      const prevVal = beforeLine ? def.read(beforeLine) : 0;
+      const nextVal = def.read(afterLine);
+      if (nextVal <= prevVal) continue;
+      for (const threshold of def.thresholds) {
+        if (prevVal < threshold && nextVal >= threshold) {
+          results.push({
+            id: `${def.id}:${playerId}:${threshold}`,
+            playerId,
+            playerName: found.player.name,
+            teamKey: found.teamKey,
+            threshold,
+            label: def.formatLabel(threshold),
+            valueAfter: nextVal,
+            year,
+            date,
+          });
+        }
+      }
+    }
+  }
+
+  return results;
+}
+
+export function buildUpcomingCareerMilestoneWatch(
+  teams: Teams,
+  careerTotal: AccumulatedStats,
+  playerTeam: TeamKey,
+  favorites?: ReadonlySet<string>,
+): UpcomingMilestoneCountdown[] {
+  const watch: UpcomingMilestoneCountdown[] = [];
+  const targetPlayers: Array<{ player: Player; teamKey: TeamKey }> = [];
+  for (const key of [...CENTRAL, ...PACIFIC]) {
+    const team = teams[key];
+    for (const p of [...team.pitchers, ...team.fielders]) {
+      if (key === playerTeam || favorites?.has(p.id)) {
+        targetPlayers.push({ player: p, teamKey: key });
+      }
+    }
+  }
+
+  for (const { player, teamKey } of targetPlayers) {
+    const stats = careerTotal[player.id];
+    if (!stats) continue;
+    for (const def of INTERMEDIATE_MILESTONE_DEFS) {
+      if (def.kind !== stats.type) continue;
+      const current = def.read(stats);
+      const nextThreshold = def.thresholds.find((t) => t > current);
+      if (!nextThreshold) continue;
+      const remaining = nextThreshold - current;
+      if (remaining > 0 && remaining <= def.countdownWindow) {
+        watch.push({
+          id: `${def.id}:${player.id}:${nextThreshold}`,
+          playerId: player.id,
+          playerName: player.name,
+          teamKey,
+          target: nextThreshold,
+          current,
+          remaining,
+          label: def.formatLabel(nextThreshold),
+          unit: def.unit,
+        });
+      }
+    }
+  }
+
+  return watch.sort((a, b) => a.remaining - b.remaining || b.target - a.target).slice(0, 4);
+}
+
+/**
+ * Badges of all highest reached intermediate or major career milestones for a player's career card.
+ */
+export function playerReachedMilestoneBadges(stats: PlayerStats | undefined): string[] {
+  if (!stats) return [];
+  const badges: string[] = [];
+  const allDefs: Array<{
+    kind: 'bat' | 'pit';
+    thresholds: readonly number[];
+    read: (s: PlayerStats) => number;
+    formatLabel: (n: number) => string;
+  }> = [
+    {
+      kind: 'bat',
+      thresholds: [1000, 1500, 2000, 2500, 3000],
+      read: (s) => (s.type === 'bat' ? s.h : 0),
+      formatLabel: (n) => `${n}安打`,
+    },
+    {
+      kind: 'bat',
+      thresholds: [100, 150, 200, 250, 300, 400, 500],
+      read: (s) => (s.type === 'bat' ? s.hr : 0),
+      formatLabel: (n) => `${n}本塁打`,
+    },
+    {
+      kind: 'bat',
+      thresholds: [500, 1000, 1500],
+      read: (s) => (s.type === 'bat' ? s.rbi : 0),
+      formatLabel: (n) => `${n}打点`,
+    },
+    {
+      kind: 'bat',
+      thresholds: [100, 200, 300],
+      read: (s) => (s.type === 'bat' ? s.sb : 0),
+      formatLabel: (n) => `${n}盗塁`,
+    },
+    {
+      kind: 'bat',
+      thresholds: [1000, 1500, 2000],
+      read: (s) => (s.type === 'bat' ? s.g : 0),
+      formatLabel: (n) => `${n}試合出場`,
+    },
+    {
+      kind: 'pit',
+      thresholds: [100, 150, 200],
+      read: (s) => (s.type === 'pit' ? s.w : 0),
+      formatLabel: (n) => `${n}勝`,
+    },
+    {
+      kind: 'pit',
+      thresholds: [100, 150, 200, 250],
+      read: (s) => (s.type === 'pit' ? holdPoints(s) : 0),
+      formatLabel: (n) => `${n}HP`,
+    },
+    {
+      kind: 'pit',
+      thresholds: [100, 150, 200, 250],
+      read: (s) => (s.type === 'pit' ? s.sv : 0),
+      formatLabel: (n) => `${n}セーブ`,
+    },
+    {
+      kind: 'pit',
+      thresholds: [1000, 1500, 2000],
+      read: (s) => (s.type === 'pit' ? s.k : 0),
+      formatLabel: (n) => `${n}奪三振`,
+    },
+    {
+      kind: 'pit',
+      thresholds: [500, 700],
+      read: (s) => (s.type === 'pit' ? s.g : 0),
+      formatLabel: (n) => `${n}登板`,
+    },
+  ];
+
+  for (const def of allDefs) {
+    if (def.kind !== stats.type) continue;
+    const val = def.read(stats);
+    const highest = [...def.thresholds].reverse().find((t) => val >= t);
+    if (highest) badges.push(`通算${def.formatLabel(highest)}達成`);
+  }
+  return badges;
+}

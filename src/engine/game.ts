@@ -978,6 +978,8 @@ export function simHalf(
       battedBall,
       errorFielderId,
       basesBefore,
+      pHand: pitcher.hand?.th,
+      bHand: batter.hand?.bat,
       outsBefore,
       ...(fieldingSlot ? { fieldingSlot } : {}),
       ...(spray ? { spray } : {}),

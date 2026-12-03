@@ -12,6 +12,7 @@ import {
   formatManYen,
   formatSignedRuns,
   formatWar,
+  holdPoints,
   inningsText,
   isForeignPlayer,
   ops,
@@ -69,14 +70,12 @@ const ALL_TEAM_KEYS: TeamKey[] = [...CENTRAL, ...PACIFIC];
 const TEAM_KEY_SET = new Set<string>(ALL_TEAM_KEYS);
 
 const BASE_SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
-  { key: 'display', label: '特殊込みOVR' },
+  { key: 'display', label: 'OVR' },
   { key: 'potential', label: '潜在上限OVR' },
   { key: 'war', label: '今季WAR' },
   { key: 'uzr', label: '今季UZR（野手）' },
   { key: 'fip', label: '今季FIP（投手）' },
   { key: 'salary', label: '年俸' },
-  { key: 'effective', label: '基本OVR' },
-  { key: 'ovr', label: '能力値OVR' },
   { key: 'name', label: '選手名' },
   { key: 'age', label: '年齢' },
   { key: 'status', label: '状態' },
@@ -96,7 +95,7 @@ function playerEffectiveOVR(player: Player): number {
 }
 
 function playerDisplayOVR(player: Player): number {
-  return displayOVR(player, player._assignedPos ?? player.pos);
+  return displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos));
 }
 
 function resolveClubKey(player: Player, fallback: TeamKey): TeamKey {
@@ -185,9 +184,10 @@ function pitcherValues(player: Player, accumulated: AccumulatedStats) {
   }
   const era = earnedRunAverage(stats);
   const walksHitsPerInning = whip(stats);
+  const hp = holdPoints(stats);
   return {
     era: era === null ? '-.--' : era.toFixed(2),
-    record: `${stats.w}-${stats.l}${stats.sv > 0 ? ` ${stats.sv}S` : ''}`,
+    record: `${stats.w}-${stats.l}${stats.sv > 0 ? ` ${stats.sv}S` : ''}${hp > 0 ? ` ${hp}HP` : ''}`,
     innings: inningsText(stats.ip3),
     whip: walksHitsPerInning === null ? '-.--' : walksHitsPerInning.toFixed(2),
   };
@@ -762,25 +762,10 @@ export function RosterTable({
                         />
                       </th>
                       <th scope="col">役割</th>
-                      {!isAllClubs && (
-                        <th scope="col">
-                          <TermTooltip
-                            term="能力値OVR"
-                            description="守備位置適性と特殊能力を含めない能力値ベースのOVRです。"
-                          />{' '}
-                          <SortHeader
-                            sortKey="ovr"
-                            label="並替"
-                            activeKey={sort.key}
-                            direction={sort.direction}
-                            onSort={handleSort}
-                          />
-                        </th>
-                      )}
                       <th scope="col">
                         <TermTooltip
-                          term="基本 → 特殊込み"
-                          description="従来の実効OVRから、特殊能力を表示上だけ加減した総合値への変化です。"
+                          term="OVR"
+                          description="基礎能力・守備適性・特殊能力を統合した選手の総合評価です。"
                         />{' '}
                         <SortHeader
                           sortKey="display"
@@ -845,7 +830,6 @@ export function RosterTable({
                   </thead>
                   <tbody>
                     {desktopRows.map(({ player, teamKey }) => {
-                      const overall = playerOVR(player);
                       const dispOvr = playerDisplayOVR(player);
                       const ceiling = playerCeilingOVR(player);
                       const warVal = playerWar(
@@ -893,14 +877,7 @@ export function RosterTable({
                           <td className="roster-cell--center roster-cell--muted">
                             {player.isP ? player.role : (player._assignedPos ?? player.pos)}
                           </td>
-                          {!isAllClubs && (
-                            <td
-                              className={`roster-cell--center roster-cell--strong${overall >= 80 ? ' metric-highlight' : ''}`}
-                            >
-                              {overall}
-                            </td>
-                          )}
-                          <td className="roster-cell--center">
+                          <td className="roster-cell--center roster-cell--strong">
                             <DisplayOVRValue
                               player={player}
                               position={
