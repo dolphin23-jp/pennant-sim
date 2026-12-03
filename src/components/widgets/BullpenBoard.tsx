@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 
-import { calcOVR } from '../../engine';
+import { displayOVR } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { AgePositionFilterBar } from './AgePositionFilterBar';
@@ -62,7 +62,7 @@ function PitcherSlot({
             <PlayerStatusBadges player={pitcher} compact />
           </div>
           <div className="pitcher-line__meta">
-            OVR {calcOVR(pitcher)}
+            OVR {displayOVR(pitcher)}
             {fatigueText(pitcher, restDate)}
           </div>
           <div className="pitcher-line__stats">{relieverSeasonText(pitcher, statsSource)}</div>
@@ -170,7 +170,7 @@ export function BullpenBoard({
                   <AvailabilityBadge availability={availabilityFor(pitcher, restDate)} />
                 </span>
                 <span className="pitcher-line__meta">
-                  {pitcher.role} ・ {pitcher.age}歳 ・ OVR {calcOVR(pitcher)}
+                  {pitcher.role} ・ {pitcher.age}歳 ・ OVR {displayOVR(pitcher)}
                   {fatigueText(pitcher, restDate)}
                 </span>
                 <span className="pitcher-line__stats">

@@ -2,14 +2,19 @@ import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/type
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { sound } from '../../audio/sound';
-import { TINFO } from '../../data';
+import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   applyDraftPicks,
+  applyProEntryAdaptation,
   cpuDraftPick,
   describeDraftPoolOverview,
   draftRoundOrder,
+  effectiveScoutingPower,
   generateDraftProspects,
+  normalizeClubFacilitiesMap,
   resolveFirstRoundWave,
+  scoutingRankLabel,
+  type ClubFacilitiesMap,
   type DraftPick,
   type Player,
   type TeamKey,
@@ -40,18 +45,30 @@ interface DraftProgress {
   picks: DraftPick[];
 }
 
-/** CPU clubs pick by their needs; the user's club, when it hands its picks over
- * (以降を自動指名), by the board's 総合 and 潜在 (userAutoDraftPick). */
+/** CPU clubs pick by their own scouted perception & needs; the user's club, when it hands its picks
+ * over (以降を自動指名), uses its own scouting perception. */
 function automaticPick(
   teams: Teams,
   teamKey: TeamKey,
   prospects: Player[],
   autoUser: TeamKey | null,
   round = 1,
+  scoutingByTeam?: Partial<Record<TeamKey, number>>,
+  year = 2026,
 ): Player | undefined {
   return teamKey === autoUser
-    ? userAutoDraftPick(teams[teamKey], prospects)
-    : cpuDraftPick(teams[teamKey], prospects, { teams, round });
+    ? (cpuDraftPick(teams[teamKey], prospects, {
+        teams,
+        round,
+        scoutingPower: scoutingByTeam?.[teamKey],
+        year,
+      }) ?? userAutoDraftPick(teams[teamKey], prospects))
+    : cpuDraftPick(teams[teamKey], prospects, {
+        teams,
+        round,
+        scoutingPower: scoutingByTeam?.[teamKey],
+        year,
+      });
 }
 
 function runSequentialCpuPicks(
@@ -59,12 +76,22 @@ function runSequentialCpuPicks(
   teamKeys: readonly TeamKey[],
   round: number,
   autoUser: TeamKey | null = null,
+  scoutingByTeam?: Partial<Record<TeamKey, number>>,
+  year = 2026,
 ): DraftProgress {
   let nextTeams = progress.teams;
   let remaining = [...progress.prospects];
   const nextPicks = [...progress.picks];
   for (const teamKey of teamKeys) {
-    const selected = automaticPick(nextTeams, teamKey, remaining, autoUser, round);
+    const selected = automaticPick(
+      nextTeams,
+      teamKey,
+      remaining,
+      autoUser,
+      round,
+      scoutingByTeam,
+      year,
+    );
     if (!selected) continue;
     const pick: DraftPick = { ...selected, teamKey, round };
     nextPicks.push(pick);
@@ -79,11 +106,20 @@ function prepareUserTurn(
   order: TeamKey[],
   playerTeam: TeamKey,
   round: number,
+  scoutingByTeam?: Partial<Record<TeamKey, number>>,
+  year = 2026,
 ): DraftProgress {
   const roundOrder = draftRoundOrder(order, round);
   const userIndex = roundOrder.indexOf(playerTeam);
   if (userIndex < 0) return progress;
-  return runSequentialCpuPicks(progress, roundOrder.slice(0, userIndex), round);
+  return runSequentialCpuPicks(
+    progress,
+    roundOrder.slice(0, userIndex),
+    round,
+    null,
+    scoutingByTeam,
+    year,
+  );
 }
 
 /** The 指名済み and 指名一覧 panels beside the prospects: open on wide screens, folded
@@ -120,6 +156,7 @@ export function DraftScreen({
   onComplete,
   onSelectPlayer,
   narrativeYear,
+  clubFacilities,
   resume = null,
   onProgress,
 }: {
@@ -129,6 +166,7 @@ export function DraftScreen({
   onComplete(teams: Teams, picks: DraftPick[], events: NarrativeEvent[]): void;
   onSelectPlayer(player: Player): void;
   narrativeYear?: number;
+  clubFacilities?: ClubFacilitiesMap;
   /** The draft as saved after its last pick; it resumes there with the same class and
    * lotteries instead of drawing new ones. */
   resume?: DraftProgressSnapshot | null;
@@ -136,6 +174,17 @@ export function DraftScreen({
   onProgress?(snapshot: DraftProgressSnapshot): void;
 }) {
   const { reduceEffects } = useSettings();
+  const draftYear = narrativeYear ?? 2026;
+  const normalizedFacilities = normalizeClubFacilitiesMap(clubFacilities, teams);
+  const scoutingByTeam: Record<TeamKey, number> = Object.fromEntries(
+    ([...CENTRAL, ...PACIFIC] as TeamKey[]).map((tk) => [
+      tk,
+      effectiveScoutingPower(teams[tk], normalizedFacilities[tk]),
+    ]),
+  ) as Record<TeamKey, number>;
+  const userScoutingPower = scoutingByTeam[playerTeam];
+  const userScoutRank = scoutingRankLabel(userScoutingPower);
+
   const [round, setRound] = useState(resume?.round ?? 1);
   const [initialProspects] = useState<Player[]>(
     () => resume?.initialProspects ?? generateDraftProspects(),
@@ -204,7 +253,12 @@ export function DraftScreen({
             date: `${narrativeYear}年オフ`,
             emit: (event) => events.push(event),
           };
-    onComplete(applyDraftPicks(teams, finalPicks, context, initialProspects), finalPicks, events);
+    const adapted = applyProEntryAdaptation(finalPicks, draftYear);
+    onComplete(
+      applyDraftPicks(teams, adapted.picks, context, initialProspects),
+      adapted.picks,
+      events,
+    );
   };
 
   const finish = (progress: DraftProgress) => {
@@ -231,6 +285,7 @@ export function DraftScreen({
         pendingFirstRoundTeams,
         playerTeam,
         selected,
+        { scoutingByTeam, year: draftYear },
       );
       const nextBids = [...bids, ...firstRoundBids(result, wave)];
       const outcome = userLotteryOutcome(nextBids, playerTeam, wave);
@@ -265,7 +320,10 @@ export function DraftScreen({
       }
 
       while (pending.length) {
-        const cpuWave = resolveFirstRoundWave(draftTeams, remaining, pending);
+        const cpuWave = resolveFirstRoundWave(draftTeams, remaining, pending, null, null, {
+          scoutingByTeam,
+          year: draftYear,
+        });
         if (!cpuWave.picks.length) break;
         wave += 1;
         nextBids.push(...firstRoundBids(cpuWave, wave));
@@ -281,6 +339,8 @@ export function DraftScreen({
         order,
         playerTeam,
         2,
+        scoutingByTeam,
+        draftYear,
       );
       setProspects(prepared.prospects);
       setPicks(prepared.picks);
@@ -303,14 +363,21 @@ export function DraftScreen({
     };
     const roundOrder = draftRoundOrder(order, round);
     const userIndex = roundOrder.indexOf(playerTeam);
-    progress = runSequentialCpuPicks(progress, roundOrder.slice(userIndex + 1), round);
+    progress = runSequentialCpuPicks(
+      progress,
+      roundOrder.slice(userIndex + 1),
+      round,
+      null,
+      scoutingByTeam,
+      draftYear,
+    );
     setLottery(null);
     if (round >= DRAFT_ROUNDS) {
       finish(progress);
       return;
     }
     const nextRound = round + 1;
-    progress = prepareUserTurn(progress, order, playerTeam, nextRound);
+    progress = prepareUserTurn(progress, order, playerTeam, nextRound, scoutingByTeam, draftYear);
     setProspects(progress.prospects);
     setPicks(progress.picks);
     setSelectedId(null);
@@ -328,7 +395,15 @@ export function DraftScreen({
       let pending = [...pendingFirstRoundTeams];
       while (pending.length) {
         const userChoice = pending.includes(playerTeam)
-          ? (userAutoDraftPick(draftTeams[playerTeam], remaining) ?? null)
+          ? (automaticPick(
+              draftTeams,
+              playerTeam,
+              remaining,
+              playerTeam,
+              1,
+              scoutingByTeam,
+              draftYear,
+            ) ?? null)
           : null;
         const result = resolveFirstRoundWave(
           draftTeams,
@@ -336,6 +411,7 @@ export function DraftScreen({
           pending,
           playerTeam,
           userChoice,
+          { scoutingByTeam, year: draftYear },
         );
         if (!result.picks.length) break;
         wave += 1;
@@ -355,6 +431,8 @@ export function DraftScreen({
         roundOrder.slice(Math.max(0, userIndex)),
         currentRound,
         playerTeam,
+        scoutingByTeam,
+        draftYear,
       );
       draftTeams = current.teams;
       remaining = current.prospects;
@@ -364,7 +442,15 @@ export function DraftScreen({
     for (; currentRound <= DRAFT_ROUNDS; currentRound += 1) {
       for (const teamKey of draftRoundOrder(order, currentRound)) {
         if (!remaining.length) break;
-        const cpuSelected = automaticPick(draftTeams, teamKey, remaining, playerTeam);
+        const cpuSelected = automaticPick(
+          draftTeams,
+          teamKey,
+          remaining,
+          playerTeam,
+          currentRound,
+          scoutingByTeam,
+          draftYear,
+        );
         if (!cpuSelected) continue;
         const pick: DraftPick = { ...cpuSelected, teamKey, round: currentRound };
         nextPicks.push(pick);
@@ -387,7 +473,7 @@ export function DraftScreen({
   const shownRound = ceremony ? ceremony.beforeRound : round;
   const userPicks = shownPicks.filter((pick) => pick.teamKey === playerTeam);
   const accent = TINFO[playerTeam].c;
-  const poolOverview = describeDraftPoolOverview(initialProspects, narrativeYear ?? 2026);
+  const poolOverview = describeDraftPoolOverview(initialProspects, draftYear);
   const board = (
     <DraftBoard
       picks={shownPicks}
@@ -416,18 +502,28 @@ export function DraftScreen({
                 ? '第1巡 入札・競合抽選'
                 : `第${shownRound}巡指名`}
           </div>
+          <div className="draft-scout-power-banner">
+            <span
+              className={`scout-rank-badge scout-rank-badge--${userScoutRank.rank.toLowerCase()}`}
+            >
+              自球団スカウト力 {userScoutingPower}（{userScoutRank.rank}評価）
+            </span>
+            <span>
+              {userScoutRank.label}・各球団の調査力に応じて能力・将来性の見立てが分かれます
+            </span>
+          </div>
         </div>
         {!finished && (
           <div className="draft-hero__auto">
             <Button
               onClick={autoFinish}
               color="var(--color-surface-muted)"
-              ariaLabel="以降を自動指名（総合と潜在の平均が高い選手から指名）"
+              ariaLabel="以降を自動指名（自球団スカウト評価と補強ポイントから指名）"
             >
               以降を自動指名
             </Button>
             <span className="draft-hero__auto-note">
-              <span>総合と潜在の平均が高い選手から指名します。</span>
+              <span>自球団スカウトの推定評価と将来性から指名します。</span>
               <span>手薄な守備位置の選手は少し優先します。</span>
             </span>
           </div>
@@ -468,6 +564,8 @@ export function DraftScreen({
             pool={initialProspects}
             round={shownRound}
             narrativeYear={narrativeYear}
+            playerTeam={playerTeam}
+            scoutingPower={userScoutingPower}
             selectedId={selectedId}
             onSelect={setSelectedId}
             onPick={makePick}

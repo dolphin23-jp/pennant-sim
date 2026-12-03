@@ -8,7 +8,7 @@ import {
   type Player,
   type TeamKey,
 } from '../../../engine';
-import { askText, playerOverall, roleLabel } from '../../../state/offseasonView';
+import { askText, uiPlayerOverall, roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
 import { PlayerPortrait } from '../../widgets/PlayerPortrait';
@@ -42,7 +42,7 @@ export function PressConferenceModal({
   const resigned = kind === 'fa' && player.faFrom === playerTeam;
   const former = player.faFrom && player.faFrom !== playerTeam ? TINFO[player.faFrom] : null;
   const terms = askText(player);
-  const ovr = playerOverall(player);
+  const ovr = uiPlayerOverall(player);
   const pressQuote =
     kind === 'foreign'
       ? buildForeignArrivalQuote(player, playerTeam)

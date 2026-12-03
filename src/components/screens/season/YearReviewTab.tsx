@@ -451,6 +451,33 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
           </Section>
         )}
 
+        {game.monthlyMvpHistory.some((r) => r.year === year) && (
+          <Section title="月間MVP（セ・パ投打）">
+            <ul className="year-review-list">
+              {game.monthlyMvpHistory
+                .filter((r) => r.year === year)
+                .map((r) => (
+                  <li
+                    key={`${r.year}-${r.period}-${r.league}-${r.kind}`}
+                    className="year-review-row"
+                  >
+                    <span>
+                      <strong>{r.period}</strong>（{r.league === 'central' ? 'セ' : 'パ'}・
+                      {r.kind === 'bat' ? '打者' : '投手'}）{' '}
+                      <PlayerLink
+                        playerId={r.playerId}
+                        name={r.playerName}
+                        onSelect={selectPlayer}
+                      />{' '}
+                      <TeamName teamKey={r.teamKey} short />
+                    </span>
+                    <span className="year-review-muted">{r.summary}</span>
+                  </li>
+                ))}
+            </ul>
+          </Section>
+        )}
+
         {review.allStar && <AllStarReviewSection record={review.allStar} />}
 
         {review.leaders.length > 0 && (

@@ -8,7 +8,7 @@ import type { TradeOffer } from '../../state/offseason';
 import {
   contractStatus,
   payrollAfterTrade,
-  playerOverall,
+  uiPlayerOverall,
   roleLabel,
   roomText,
   signedManYen,
@@ -51,7 +51,7 @@ function TradeSidePanel({
             <div className="trade-side__meta">
               <span>{roleLabel(player)}</span>
               <span>{player.age}歳</span>
-              <span>OVR {playerOverall(player)}</span>
+              <span>OVR {uiPlayerOverall(player)}</span>
               {/* Clubs weigh a young player's room to grow, so show his ceiling too. */}
               {player.age <= YOUNG_AGE && <span>潜在 {potentialOverall(player)}</span>}
             </div>

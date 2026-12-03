@@ -1,5 +1,8 @@
 import {
   applyClubCoachingBonus,
+  applyFarmFacilityOffseasonBonus,
+  applyPlayingTimeBreakthroughs,
+  describeBreakthroughAwakeningProse,
   describeCoachingImpactNote,
   ensureAllTeamsJerseyNumbers,
   genForeignMarket,
@@ -8,6 +11,7 @@ import {
 import type {
   AccumulatedStats,
   ClubCoachingStaff,
+  ClubFacilitiesMap,
   DraftPick,
   Player,
   RetiredJerseyRecord,
@@ -130,9 +134,19 @@ export function openOffseasonProgress(input: {
   overseas: Player[];
   coachingStaff?: ClubCoachingStaff;
   retiredNumbers?: readonly RetiredJerseyRecord[];
+  clubFacilities?: ClubFacilitiesMap;
 }): OffseasonProgress {
-  const { teams, year, seasonStats, outcome, playerTeam, overseas, coachingStaff, retiredNumbers } =
-    input;
+  const {
+    teams,
+    year,
+    seasonStats,
+    outcome,
+    playerTeam,
+    overseas,
+    coachingStaff,
+    retiredNumbers,
+    clubFacilities,
+  } = input;
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
     teams,
@@ -146,12 +160,27 @@ export function openOffseasonProgress(input: {
   const coachedGrown = applyClubCoachingBonus(growth.teams[playerTeam], coachingStaff, year);
   const coachedPrepared = applyClubCoachingBonus(opened.teams[playerTeam], coachingStaff, year);
   const coachingNotes = coachedPrepared.summaries.map((s) => describeCoachingImpactNote(s, year));
-  const coachedTeams = ensureAllTeamsJerseyNumbers(
-    { ...opened.teams, [playerTeam]: coachedPrepared.team },
-    retiredNumbers ?? [],
-  );
 
-  const grown = coachedGrown.team;
+  let evolvedGrowthTeams: Teams = { ...growth.teams, [playerTeam]: coachedGrown.team };
+  let evolvedPreparedTeams: Teams = { ...opened.teams, [playerTeam]: coachedPrepared.team };
+
+  if (clubFacilities && Object.keys(clubFacilities).length > 0) {
+    evolvedGrowthTeams = applyFarmFacilityOffseasonBonus(evolvedGrowthTeams, clubFacilities, year);
+    evolvedPreparedTeams = applyFarmFacilityOffseasonBonus(
+      evolvedPreparedTeams,
+      clubFacilities,
+      year,
+    );
+  }
+
+  const brkGrowth = applyPlayingTimeBreakthroughs(evolvedGrowthTeams, seasonStats, year);
+  const brkPrepared = applyPlayingTimeBreakthroughs(evolvedPreparedTeams, seasonStats, year);
+  evolvedGrowthTeams = brkGrowth.teams;
+  evolvedPreparedTeams = brkPrepared.teams;
+
+  const coachedTeams = ensureAllTeamsJerseyNumbers(evolvedPreparedTeams, retiredNumbers ?? []);
+  const grown = evolvedGrowthTeams[playerTeam];
+
   const coachingNotices: Notice[] = coachingNotes.map((note, idx) => ({
     id: `coach-bonus:${year}:${playerTeam}:${idx}`,
     kind: 'growth',
@@ -162,7 +191,21 @@ export function openOffseasonProgress(input: {
     teamKey: playerTeam,
   }));
 
+  const breakthroughNotices: Notice[] = brkPrepared.breakthroughs
+    .filter((b) => b.teamKey === playerTeam)
+    .map((b) => ({
+      id: `breakthrough:${year}:${b.playerId}`,
+      kind: 'awakening',
+      title: `大覚醒！${b.playerName}がブレイクスルー！`,
+      body: `${b.summary} ${describeBreakthroughAwakeningProse(b)}`,
+      tone: 'good',
+      date: `${year}年オフ`,
+      playerId: b.playerId,
+      teamKey: b.teamKey,
+    }));
+
   const developmentNotices = [
+    ...breakthroughNotices,
     ...createOffseasonDevelopmentNotices(
       foreignReview.teams[playerTeam],
       grown,

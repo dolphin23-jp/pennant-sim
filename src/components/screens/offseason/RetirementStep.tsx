@@ -10,16 +10,22 @@ import type {
   TeamKey,
 } from '../../../engine';
 import {
+  averageText,
   buildRetirementSpeech,
   COACH_ROLE_LABELS,
+  describeLegendRetirementMemorial,
+  earnedRunAverage,
   evaluateRetiredNumberEligibility,
+  fieldingContextFromPlayer,
   formatManYen,
+  holdPoints,
+  playerWar,
 } from '../../../engine';
 import {
   contractStatus,
-  playerOverall,
   roleLabel,
   signedNumber,
+  uiPlayerOverall,
 } from '../../../state/offseasonView';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
 import { PlayerStatusBadges } from '../../widgets/PlayerStatusBadges';
@@ -45,8 +51,8 @@ function RetirementRow({
   onToggle(): void;
   onSelectPlayer(player: Player): void;
 }) {
-  const now = playerOverall(player);
-  const previous = before ? playerOverall(before) : null;
+  const now = uiPlayerOverall(player);
+  const previous = before ? uiPlayerOverall(before) : null;
   const change = previous === null ? null : now - previous;
   return (
     <tr className={`retire-table__row${selected ? ' retire-table__row--selected' : ''}`}>
@@ -238,13 +244,15 @@ export function RetirementStep({
           <div className="prose-retire-speeches" aria-label="引退予定選手の惜別コメントと処遇">
             {selectedRetire.map((player) => {
               const tk = typeof player.tk === 'string' ? (player.tk as TeamKey) : null;
+              const seasons = Math.max(1, player.serviceYears ?? Math.max(1, player.age - 20));
+              const playerTitles = awardHistory.filter((a) => a.playerId === player.id);
               const speech = buildRetirementSpeech({
                 playerId: player.id,
                 playerName: player.name,
                 isPitcher: player.isP,
-                seasons: Math.max(1, player.serviceYears ?? Math.max(1, player.age - 20)),
+                seasons,
                 clubs: tk ? [tk] : [],
-                honorsCount: awardHistory.filter((a) => a.playerId === player.id).length,
+                honorsCount: playerTitles.length,
               });
               const primaryCoachRole: CoachRole = player.isP ? 'pitching' : 'batting';
               const alreadyCoach = Object.values(coachingStaff).some(
@@ -254,13 +262,51 @@ export function RetirementStep({
               const alreadyRetiredNum =
                 playerTeam != null &&
                 retiredNumbers.some((r) => r.teamKey === playerTeam && r.number === jerseyNum);
+              const careerLineObj = careerAccumulated[player.id];
               const eligibility = evaluateRetiredNumberEligibility(
                 player,
-                careerAccumulated[player.id],
+                careerLineObj,
                 awardHistory,
               );
+              const careerWar = playerWar(careerLineObj, fieldingContextFromPlayer(player)) ?? 0;
+              const isLegendMemorial =
+                seasons >= 10 ||
+                playerTitles.length >= 1 ||
+                eligibility.eligible ||
+                careerWar >= 15;
+              const careerText = (() => {
+                if (!careerLineObj) return `${seasons}季在籍`;
+                if (careerLineObj.type === 'bat') {
+                  return `${careerLineObj.g}試合 打率${averageText(careerLineObj.h, careerLineObj.ab)} ${careerLineObj.h}安打 ${careerLineObj.hr}本 ${careerLineObj.rbi}打点`;
+                }
+                const era = earnedRunAverage(careerLineObj);
+                const hp = holdPoints(careerLineObj);
+                return `${careerLineObj.g}登板 ${careerLineObj.w}勝${careerLineObj.l}敗${careerLineObj.sv > 0 ? ` ${careerLineObj.sv}S` : ''}${hp > 0 ? ` ${hp}HP` : ''} 防御率${era !== null ? era.toFixed(2) : '-.--'} ${careerLineObj.k}奪三振`;
+              })();
+              const memorial =
+                isLegendMemorial && (tk ?? playerTeam)
+                  ? describeLegendRetirementMemorial({
+                      player,
+                      teamKey: (tk ?? playerTeam) as TeamKey,
+                      seasons,
+                      careerWar,
+                      careerLine: careerText,
+                      titles: [...new Set(playerTitles.map((t) => t.titleLabel))],
+                      year,
+                    })
+                  : null;
               return (
-                <div key={player.id} className="prose-mini-quote retire-honor-box">
+                <div
+                  key={player.id}
+                  className={`prose-mini-quote retire-honor-box${memorial ? ' retire-memorial-card' : ''}`}
+                >
+                  {memorial && (
+                    <div className="retire-memorial-card__banner">
+                      <span className="retire-memorial-card__badge">★ {memorial.badge}</span>
+                      <h4 className="retire-memorial-card__headline">{memorial.headline}</h4>
+                      <p className="retire-memorial-card__body">{memorial.body}</p>
+                    </div>
+                  )}
                   <strong>
                     引退コメント・
                     {player.jerseyNumber !== undefined ? `#${player.jerseyNumber} ` : ''}

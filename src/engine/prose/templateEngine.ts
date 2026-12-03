@@ -58,3 +58,36 @@ export function pickTemplate(
 ): string {
   return fillTemplate(pickVariant(key, templates), values);
 }
+
+/**
+ * Combinatorial 2-part deterministic prose builder (`leads.length * tails.length` unique outputs
+ * for the exact same situation, distinguished by `key` such as gameId/date/atBatIndex/playedCount).
+ */
+export function pickCombo2(
+  key: string,
+  leads: readonly string[],
+  tails: readonly string[],
+  values: Readonly<Record<string, string | number>> = {},
+  separator = '',
+): string {
+  const lead = fillTemplate(pickVariant(`${key}:c2L`, leads), values);
+  const tail = fillTemplate(pickVariant(`${key}:c2T`, tails), values);
+  return `${lead}${separator}${tail}`;
+}
+
+/**
+ * Combinatorial 3-part deterministic prose builder (`leads * mids * tails` unique outputs).
+ */
+export function pickCombo3(
+  key: string,
+  leads: readonly string[],
+  mids: readonly string[],
+  tails: readonly string[],
+  values: Readonly<Record<string, string | number>> = {},
+  separator = '',
+): string {
+  const lead = fillTemplate(pickVariant(`${key}:c3L`, leads), values);
+  const mid = fillTemplate(pickVariant(`${key}:c3M`, mids), values);
+  const tail = fillTemplate(pickVariant(`${key}:c3T`, tails), values);
+  return `${lead}${separator}${mid}${separator}${tail}`;
+}

@@ -11,7 +11,7 @@ import {
 import {
   askText,
   filterByPosition,
-  playerOverall,
+  uiPlayerOverall,
   positionGroupOf,
   POSITION_GROUP_LABEL,
   previewSigning,
@@ -49,7 +49,7 @@ function MarketCard({
   blocked: string | null;
   onToggle(): void;
 }) {
-  const overall = playerOverall(player);
+  const overall = uiPlayerOverall(player);
   const former = player.faFrom ? TINFO[player.faFrom] : null;
   const ownPlayer = player.faFrom != null && player.faFrom === playerTeam;
   const terms = askText(player);
@@ -138,7 +138,7 @@ function MarketActionBar({
             <span className="market-bar__name">
               {selected.name}
               <span className="market-bar__role">
-                （{roleLabel(selected)}・OVR {playerOverall(selected)}）
+                （{roleLabel(selected)}・OVR {uiPlayerOverall(selected)}）
               </span>
             </span>
             <span className="market-bar__terms">{askText(selected)}</span>

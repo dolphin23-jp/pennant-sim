@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { calcOVR } from '../../engine';
+import { displayOVR } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
 import { Button, EmptyState } from '../ui';
 import { availabilityFor, nextGameFatigueText, relieverSeasonText } from './playerLines';
@@ -82,7 +82,7 @@ export function BullpenPickerSheet({
                     key={pitcher.id}
                     type="button"
                     disabled={injured}
-                    aria-label={`${pitcher.name}を抑え第${targetIndex + 1}優先に設定、現在第${index + 1}優先、OVR${calcOVR(pitcher)}`}
+                    aria-label={`${pitcher.name}を抑え第${targetIndex + 1}優先に設定、現在第${index + 1}優先、OVR${displayOVR(pitcher)}`}
                     onClick={() => onSelect(pitcher)}
                     style={{
                       display: 'grid',
@@ -123,7 +123,7 @@ export function BullpenPickerSheet({
                         <PlayerStatusBadges player={pitcher} compact />
                       </span>
                       <span className="pitcher-line__meta">
-                        {pitcher.role} ・ {pitcher.age}歳 ・ OVR {calcOVR(pitcher)}
+                        {pitcher.role} ・ {pitcher.age}歳 ・ OVR {displayOVR(pitcher)}
                         {nextGameFatigueText(pitcher, restDate)}
                       </span>
                       <span className="pitcher-line__stats">

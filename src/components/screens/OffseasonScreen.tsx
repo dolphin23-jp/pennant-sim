@@ -130,6 +130,7 @@ function OffseasonContent({
         overseas: game.overseasPlayers,
         coachingStaff: game.coachingStaff,
         retiredNumbers: game.retiredNumbers,
+        clubFacilities: game.clubFacilities,
       }),
   );
   const { opening } = initial;
@@ -674,6 +675,7 @@ function OffseasonContent({
           playerTeam={playerTeam}
           order={draftOrder}
           narrativeYear={game.season.year}
+          clubFacilities={game.clubFacilities}
           onSelectPlayer={game.selectPlayer}
           resume={draft}
           onProgress={setDraft}

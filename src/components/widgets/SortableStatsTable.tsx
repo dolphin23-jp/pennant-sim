@@ -7,6 +7,7 @@ import {
   fip,
   formatSignedRuns,
   formatWar,
+  holdPoints,
   inningsText,
   kMinusBbPct,
   ops,
@@ -60,6 +61,7 @@ type SortKey =
   | 'k9'
   | 'kbb'
   | 'sv'
+  | 'hp'
   | 'hld';
 
 interface StatsRow {
@@ -107,6 +109,7 @@ const pitcherColumns: Column[] = [
   { key: 'w', label: '勝' },
   { key: 'l', label: '敗' },
   { key: 'sv', label: 'S' },
+  { key: 'hp', label: 'HP', description: 'ホールドポイント（ホールド＋救援勝利）' },
   { key: 'hld', label: 'H' },
   { key: 'ip3', label: '投球回' },
   { key: 'era', label: '防御率' },
@@ -185,6 +188,7 @@ function sortValue(row: StatsRow, key: SortKey): number | string | null {
   if (key === 'k9') return strikeoutsPerNine(stats);
   if (key === 'kbb') return kMinusBbPct(stats);
   if (key === 'sv') return stats.sv;
+  if (key === 'hp') return holdPoints(stats);
   if (key === 'hld') return stats.hld;
   if (key === 'war') return pitcherWar(stats);
   return null;
@@ -246,6 +250,7 @@ function formattedValue(row: StatsRow, key: SortKey): string {
     return value === null ? '-.-%' : `${value.toFixed(1)}%`;
   }
   if (key === 'sv') return String(stats.sv);
+  if (key === 'hp') return String(holdPoints(stats));
   if (key === 'hld') return String(stats.hld);
   if (key === 'war') return formatWar(pitcherWar(stats));
   return '-';

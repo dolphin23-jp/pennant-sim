@@ -18,7 +18,7 @@ import {
 } from '../../data';
 import {
   aptitudeRank,
-  calcOVR,
+  averageText,
   cancelPositionConversion,
   computeExperienceGauge,
   computeFarmPlayerLine,
@@ -27,16 +27,18 @@ import {
   describeFarmPlayerAppeal,
   describeFirstMarkMemorial,
   describeMentorshipStory,
+  describePlayerSplitsDiagnostic,
   describeSkillLabStory,
   describeSpecialAbilitySynergy,
   displayOVRBreakdown,
-  effectiveOVR,
   fieldingContextFromPlayer,
   FIRST_CAREER_MARK_LABELS,
   formatManYen,
   SEASON_HONOR_LABEL,
   isForeignPlayer,
   playerCeilingOVR,
+  playerMonthlyMvpRecords,
+  playerReachedMilestoneBadges,
   popularityLabel,
   popularityOf,
   TEMPERAMENT_DESCRIPTION,
@@ -494,8 +496,8 @@ function BasicTab({
           <div>
             <dt>
               <TermTooltip
-                term="総合値"
-                description="基本総合値は従来の実効OVR、特殊込みは特殊能力を表示上だけ加減した値です。"
+                term="OVR"
+                description="基礎能力・守備適性・特殊能力を統合した選手の総合評価です。"
               />
             </dt>
             <dd>
@@ -760,7 +762,6 @@ export function PlayerDetailModal({
   useFocusTrap(dialogRef, Boolean(player));
 
   if (!player) return null;
-  const baseOverall = player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
   const headline = displayOVRBreakdown(player, player.isP ? undefined : player.pos);
   const teamColor = teamColorFor(player);
   const current = accumulated[player.id];
@@ -830,12 +831,13 @@ export function PlayerDetailModal({
     const deltaY = touch.clientY - start.y;
     if (deltaY > 90 && Math.abs(deltaY) > Math.abs(deltaX)) {
       onClose();
-      return;
-    }
-    if (Math.abs(deltaX) > 75 && Math.abs(deltaX) > Math.abs(deltaY)) {
-      navigate(deltaX < 0 ? 1 : -1);
     }
   };
+
+  const monthlyMvps = playerMonthlyMvpRecords(game.monthlyMvpHistory, player.id);
+  const milestoneBadges = playerReachedMilestoneBadges(career);
+  const hasSplits = Boolean(current && (current.vsRAb ?? 0) + (current.vsLAb ?? 0) > 0);
+  const splitsDiagnostic = current ? describePlayerSplitsDiagnostic(player, current) : null;
 
   return (
     <div
@@ -913,11 +915,11 @@ export function PlayerDetailModal({
           </div>
           <div className="player-modal__actions">
             <LampFigure
-              label="特殊込みOVR"
+              label="OVR"
               value={headline.total}
               elite={headline.total >= 80}
               compact
-              ariaLabel={`特殊込みOVR ${headline.total}、基本総合値 ${headline.base}から算出`}
+              ariaLabel={`OVR ${headline.total}`}
             />
             {onToggleFavorite && (
               <button
@@ -978,7 +980,7 @@ export function PlayerDetailModal({
             {activeTab === 'basic' && (
               <BasicTab
                 player={player}
-                overall={baseOverall}
+                overall={headline.total}
                 seasonStats={current}
                 seasonYear={game.season.year}
                 canChangeJersey={canChangeJersey}
@@ -999,6 +1001,85 @@ export function PlayerDetailModal({
                   <SectionTitle>今季一軍成績</SectionTitle>
                   <StatGrid stats={current} context={fieldingContextFromPlayer(player)} />
                 </Card>
+                {hasSplits && current && (
+                  <Card
+                    className="detail-card detail-card--wide"
+                    ariaLabel="今季スプリット成績（対左右・得点圏）"
+                  >
+                    <SectionTitle>状況別スプリット（対右・対左・得点圏）</SectionTitle>
+                    <div className="splits-grid">
+                      {current.type === 'bat' ? (
+                        <>
+                          <div className="split-box">
+                            <span className="split-box__label">対右投手</span>
+                            <strong className="split-box__rate">
+                              {averageText(current.vsRH ?? 0, current.vsRAb ?? 0)}
+                            </strong>
+                            <span className="split-box__sub">
+                              {current.vsRAb ?? 0}打数{current.vsRH ?? 0}安打・{current.vsRHr ?? 0}
+                              本
+                            </span>
+                          </div>
+                          <div className="split-box">
+                            <span className="split-box__label">対左投手</span>
+                            <strong className="split-box__rate">
+                              {averageText(current.vsLH ?? 0, current.vsLAb ?? 0)}
+                            </strong>
+                            <span className="split-box__sub">
+                              {current.vsLAb ?? 0}打数{current.vsLH ?? 0}安打・{current.vsLHr ?? 0}
+                              本
+                            </span>
+                          </div>
+                          <div className="split-box split-box--risp">
+                            <span className="split-box__label">得点圏打率</span>
+                            <strong className="split-box__rate">
+                              {averageText(current.rispH ?? 0, current.rispAb ?? 0)}
+                            </strong>
+                            <span className="split-box__sub">
+                              {current.rispAb ?? 0}打数{current.rispH ?? 0}安打・
+                              {current.rispHr ?? 0}
+                              本・{current.rispRbi ?? 0}打点
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="split-box">
+                            <span className="split-box__label">対右打者被打率</span>
+                            <strong className="split-box__rate">
+                              {averageText(current.vsRH ?? 0, current.vsRAb ?? 0)}
+                            </strong>
+                            <span className="split-box__sub">
+                              被{current.vsRAb ?? 0}打数{current.vsRH ?? 0}安打・被本
+                              {current.vsRHr ?? 0}
+                            </span>
+                          </div>
+                          <div className="split-box">
+                            <span className="split-box__label">対左打者被打率</span>
+                            <strong className="split-box__rate">
+                              {averageText(current.vsLH ?? 0, current.vsLAb ?? 0)}
+                            </strong>
+                            <span className="split-box__sub">
+                              被{current.vsLAb ?? 0}打数{current.vsLH ?? 0}安打・被本
+                              {current.vsLHr ?? 0}
+                            </span>
+                          </div>
+                          <div className="split-box split-box--risp">
+                            <span className="split-box__label">得点圏被打率</span>
+                            <strong className="split-box__rate">
+                              {averageText(current.rispH ?? 0, current.rispAb ?? 0)}
+                            </strong>
+                            <span className="split-box__sub">
+                              被{current.rispAb ?? 0}打数{current.rispH ?? 0}安打・被本
+                              {current.rispHr ?? 0}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {splitsDiagnostic && <p className="prose-splits-diag">{splitsDiagnostic}</p>}
+                  </Card>
+                )}
                 {farmLine && (
                   <Card className="detail-card detail-card--wide" ariaLabel="今季二軍成績">
                     <div className="farm-modal-card__head">
@@ -1123,7 +1204,31 @@ export function PlayerDetailModal({
                 )}
                 <PeerComparisonCard player={player} onSelectPlayer={onSelect} />
                 <Card className="detail-card detail-card--wide" ariaLabel="獲得タイトル">
-                  <SectionTitle>タイトル</SectionTitle>
+                  <SectionTitle>タイトル・表彰・通算勲章</SectionTitle>
+                  {monthlyMvps.length > 0 && (
+                    <div aria-label="月間MVP受賞歴" className="player-honor-badges">
+                      <span className="special-badge special-badge--gold">
+                        🏅 月間MVP 通算{monthlyMvps.length}回
+                      </span>
+                      {monthlyMvps.slice(0, 6).map((m) => (
+                        <span
+                          className="special-badge"
+                          key={`mmvp-${m.year}-${m.period}-${m.kind}`}
+                        >
+                          {m.year} {m.period} 月間MVP
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {milestoneBadges.length > 0 && (
+                    <div aria-label="通算節目記録" className="player-honor-badges">
+                      {milestoneBadges.map((b) => (
+                        <span className="special-badge special-badge--gold" key={b}>
+                          ★ {b}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {honors.length > 0 && (
                     <div aria-label="表彰" className="player-honor-badges">
                       {honors.map((record) => (
@@ -1158,9 +1263,11 @@ export function PlayerDetailModal({
                         </span>
                       ))}
                     </div>
-                  ) : (
+                  ) : honors.length === 0 &&
+                    monthlyMvps.length === 0 &&
+                    milestoneBadges.length === 0 ? (
                     <EmptyState>獲得タイトルはまだありません。</EmptyState>
-                  )}
+                  ) : null}
                 </Card>
                 <Card className="detail-card detail-card--wide" ariaLabel="通算成績">
                   <SectionTitle>通算成績</SectionTitle>

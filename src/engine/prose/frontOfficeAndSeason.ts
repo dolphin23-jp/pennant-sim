@@ -3,7 +3,7 @@ import { ALL_STAR_SELECTION_LABEL, type AllStarSelection } from '../allStar';
 import type { ClubPlanMode } from '../clubPlan';
 import type { ForeignLifecycleEvent } from '../offseason';
 import type { ManagerGrade, ManagerSeason } from '../management';
-import { pennantRace } from '../pennantRace';
+import { magicLit, pennantRace, type RaceStatus } from '../pennantRace';
 import { displayOVR } from '../ratings';
 import { formatWar } from '../sabermetrics';
 import { qualifiesForRate } from '../statsQualification';
@@ -18,7 +18,7 @@ import type {
   Teams,
   TrainPolicyId,
 } from '../types';
-import { pickTemplate, pickVariant } from './templateEngine';
+import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /** #21: Rival GM direct trade negotiation dialogue for user proposals. */
 export function buildGmTradeDialogue(input: {
@@ -413,6 +413,110 @@ export function buildAllStarSelectionBlurb(
   );
 }
 
+function rankSituationDetail(
+  seedKey: string,
+  rank: number,
+  values: Readonly<Record<string, string | number>>,
+  phase: 'spring' | 'mayJune' | 'interleague' | 'summer' | 'stretch',
+): string {
+  const phaseTailPool: Record<typeof phase, readonly string[]> = {
+    spring: [
+      'まずはカード頭の先発でリズムを作り、春先の主導権を握りたい。',
+      '開幕直後の手探り期間だからこそ、守備のミスを減らして1点ずつ積み上げたい。',
+      '打順のつながりと中継ぎの役割分担を早めに見極めることが好循環を生む。',
+      '大型連休の連戦を見据え、先発ローテの谷間でも粘り強く白星を拾いたい。',
+      '序盤の勢いはチーム全体の自信に直結する。好調な打者を積極的に上位へ据えたい。',
+      'バッテリーの配球傾向を整理し、同リーグ対戦の一巡目で優位に立ちたいところだ。',
+    ],
+    mayJune: [
+      '一巡した対戦相手のデータが揃う時期。研究を上回る仕掛けが勝敗を分ける。',
+      '梅雨時の日程変更や連戦に備え、ブルペンの登板過多を未然にケアしたい。',
+      'セ・パ交流戦前後の切り替えが大きな山場。投打の噛み合わせを一段引き上げたい。',
+      '二軍で結果を残す若手の抜擢が、中盤戦の新たな起爆剤になり得る季節だ。',
+      '接戦をモノにする終盤7〜9回の継投パターンを盤石に固めておきたい。',
+      '得点圏でのあと一本を引き出す作戦面と走塁意識の徹底がカギを握る。',
+    ],
+    interleague: [
+      '普段対戦しない他リーグの剛腕・強打者とのカードが続く。データ班と現場の連携が生命線だ。',
+      'DH制の有無に応じた柔軟な野手起用がベンチワークの腕の見せ所となる。',
+      '交流戦での貯金・借金はそのまま夏場のペナント勢力図を大きく塗り替える。',
+      '初見の投手を早めに攻略できるよう、選球眼と球数稼ぎで突破口を開きたい。',
+      '短期決戦に近い独特の緊張感がある18試合。カード勝ち越しを一つずつ積み重ねたい。',
+      'パのパワーとセの緻密さが激突する名物カード。勢いに乗れば一気に連勝街道が見えてくる。',
+    ],
+    summer: [
+      '酷暑の長期連戦は総力戦。一軍・二軍の入れ替えと休養管理がペナントの生命線になる。',
+      '夏場を制する者がペナントを制す。疲れの見える投手陣を野手の援護で助けたい。',
+      '気温が上がり打球が伸びる季節。被本塁打を防ぎ、ビッグイニングを作らせない配球が重要だ。',
+      'オールスター前後の山場を越え、8月の勝負所で一気にギアを上げられるかが問われる。',
+      '中継ぎ陣の連投制限に目を配りつつ、フレッシュな戦力を思い切って投入したい。',
+      '蒸し暑いナイターが続く8月戦線。集中力を切らさず終盤の1点差勝負を制したい。',
+    ],
+    stretch: [
+      '残り試合が刻一刻と減る中、直接対決の1勝は2勝分の重みを持つ。',
+      'ベンチ入り全員を総動員する秋の陣。代打・代走の切り札投入タイミングが勝負を決める。',
+      '重圧のかかる9月・10月こそ、バッテリーの制球力と守備の堅さが最大の武器になる。',
+      '1球の失投、1つの進塁打が順位を揺るがすヒリつく毎日。悔いのない采配で挑みたい。',
+      '個人タイトル争いとチームの勝利が交錯する最終盤。ベテランの経験値が頼りになる。',
+      'スタンドの声援も一段と熱を帯びる秋。目の前の1試合にすべてを注ぎ込みたい。',
+    ],
+  };
+
+  const rankLeadPool: Record<number, readonly string[]> = {
+    1: [
+      '堂々の首位に立ちペナントレースを牽引中！追う球団からの包囲網をはね返している。',
+      '投打の歯車がガッチリと噛み合いリーグトップを快走！安定した試合運びが光る。',
+      '現在リーグ1位の座をキープ！追撃を受ける立場だが、受け身に回らず攻め続けたい。',
+      '勝ちパターンが確立され首位を走る充実ぶり。連敗しない粘り強さが最大の強みだ。',
+      '首位の景色を守りながら白星を先行させている。驕りなく目の前のカード勝ち越しを狙う。',
+      '先発とクリーンアップがしっかり機能しトップを疾走中！周囲のマークも厳しさを増している。',
+    ],
+    2: [
+      '首位・{leaderAb}の背中を{gb}差でピタリと捉える2位！射程圏内で虎視眈々と逆転を狙う。',
+      '好位置の2位につけ、トップ{leaderAb}（{gb}差）へプレッシャーをかけ続けている。',
+      'Aクラス2位から首位奪取を窺う展開！直接対決を制すれば一気に景色が変わる位置だ。',
+      '安定した戦いぶりで2位を確保（首位と{gb}差）。もう一段の連勝で頂点の座を引きずり下ろしたい。',
+      'トップ{leaderAb}を追走する2番手！下位からの突き上げもかわしつつ上だけを見て戦える好位置。',
+      '首位まで{gb}差の2位と視界良好。勝負所での取りこぼしをなくせば自然と首位が見えてくる。',
+    ],
+    3: [
+      'CS進出ラインのAクラス3位（首位と{gb}差）で奮闘中！上下どちらにも動ける重要な分岐点だ。',
+      '現在3位でAクラス圏内をキープ！4位以下の追撃を振り切りつつ上位2球団の背中を追いたい。',
+      'しぶとく3位の座を守る展開（首位{leaderAb}と{gb}差）。ここからの大型連勝で上位争いへ割って入りたい。',
+      'AクラスとBクラスの境界線・3位で踏ん張りを見せる。カード頭を取って貯金体質へ持ち込みたい。',
+      '現在リーグ3位。背後の足音を感じながらも、攻めの姿勢で2位浮上を狙えるポジションだ。',
+      '混戦の3位ラインを走行中！接戦での勝率を引き上げれば一気に上位を脅かせる。',
+    ],
+    4: [
+      'Aクラス3位背中を追う4位（首位と{gb}差）！連勝ひとつでCS圏内へ浮上できる射程圏だ。',
+      '現在4位と食らいつく展開。まずは勝率5割復帰と3位奪還を当面のターゲットに据えたい。',
+      'Bクラス4位ながら上位陣との差はまだ詰められる！投打の噛み合いを取り戻すきっかけが欲しい。',
+      'あと一歩でAクラスに届く4位の位置。接戦での取りこぼしを減らせば一気に浮上の目が出る。',
+      '中位4位でもどかしい星勘定が続くが、主力の一振りで空気は一変するはずだ。',
+      '現在4位。上位カードで勝ち越せれば一気にAクラス争いの主役へ躍り出られる。',
+    ],
+    5: [
+      '現在5位（首位と{gb}差）と苦しい星勘定だが、巻き返しの余地は十分に残されている。',
+      '投打の歯車がやや噛み合わず5位に沈む展開。まずは連敗を止めて借金を一つずつ返したい。',
+      '下位5位からの反撃を期す局面。打線の組み替えや先発再編でチームの空気を一新したい。',
+      '苦戦が続き現在5位。それでも好調な選手を軸に据え直せば、中位・Aクラスへの道は開ける。',
+      '我慢の戦いが続く5位。接戦を拾う粘りを取り戻し、反転攻勢の狼煙を上げたい。',
+      '現在5位と試練の時間帯。失点を抑えてロースコアの展開に持ち込み活路を見出したい。',
+    ],
+    6: [
+      '現在6位（首位と{gb}差）と試練の戦いが続くが、ここから這い上がるドラマを描きたい。',
+      '最下位に苦しむ現状を打破したい正念場。思い切った若手起用や打順変更で風穴を開けよう。',
+      '苦しい6位の位置だが下を向いている暇はない。まずは目の前のカードを勝ち越して勢いをつけたい。',
+      '投打に課題が重なり現在6位。1つの快勝がチームの雰囲気をガラリと変える良薬になる。',
+      '最下位脱出へ向けた総力戦。ベテランの意地と新戦力の台頭を融合させて反撃開始といきたい。',
+      '現在6位と我慢のシーズン模様。守備と四球から崩れる展開を防ぎ、着実に白星を拾いたい。',
+    ],
+  };
+
+  const leads = rankLeadPool[Math.min(6, Math.max(1, rank))] ?? rankLeadPool[3]!;
+  return pickCombo2(seedKey, leads, phaseTailPool[phase], values, '');
+}
+
 /** #30: Always-on Dashboard Pennant Race Live Narration banner. */
 export function buildPennantRaceNarration(input: {
   playerTeam: TeamKey;
@@ -436,8 +540,10 @@ export function buildPennantRaceNarration(input: {
   const leaderKey =
     [...leagueKeys].sort((a, b) => (standings[a]?.rank ?? 6) - (standings[b]?.rank ?? 6))[0] ??
     playerTeam;
+  const leaderAb = TINFO[leaderKey].ab;
   const leaderRace = raceMap?.[leaderKey];
-  const seedKey = `nar:${year}:${playerTeam}:${playedCount}:${rank}`;
+  const gb = st.gb && st.gb !== '-' ? `${st.gb}ゲーム` : '0.0ゲーム';
+  const seedKey = `nar:${year}:${playerTeam}:${playedCount}:${st.w}:${st.l}:${rank}`;
 
   if (playedCount === 0) {
     return {
@@ -448,14 +554,19 @@ export function buildPennantRaceNarration(input: {
           `いよいよ開幕！{club}の143試合の戦いが始まる`,
           `球春到来！{club}が悲願の頂点を目指す新シーズン開幕`,
           `準備万端！{club}の新たなペナント航海がいま幕を開ける`,
+          `スタンド満員の熱気！{year}年{club}の挑戦がいよいよプレイボール`,
+          `新戦力と主力が融合！{club}、{leagueLabel}制覇への号砲`,
+          `長いペナントの幕開け！{club}が開幕カードから全力発進`,
         ],
-        { club },
+        { club, year, leagueLabel },
       ),
       detail: pickTemplate(
         `${seedKey}:openD`,
         [
           `春季キャンプとオープン戦を経て準備完了。開幕ダッシュで{leagueLabel}の主導権を握りたい。`,
           `開幕カードの入り方が春先のリズムを左右する。ベストメンバーで{leagueLabel}の頂へ挑もう。`,
+          `開幕投手に託された初戦の重みは格別。投打の軸で快勝発進を飾りたい。`,
+          `143試合のドラマが今日から始まる。怪我なく主力を稼働させ、秋に歓喜の胴上げを目指そう。`,
         ],
         { leagueLabel },
       ),
@@ -465,11 +576,21 @@ export function buildPennantRaceNarration(input: {
   if (!nextGame) {
     return {
       tag: `${year}年 レギュラーシーズン終了`,
-      headline: `${club}は${st.w}勝${st.l}敗${st.d}分（${rank}位）で全日程を完走！`,
+      headline: pickTemplate(
+        `${seedKey}:endH`,
+        [
+          `{club}は{w}勝{l}敗{d}分（{rank}位）で143試合を完走！`,
+          `全日程終了！{club}のレギュラーシーズンは{rank}位（{w}勝{l}敗{d}分）で決着`,
+          `激闘のペナント閉幕――{club}は{w}勝{l}敗{d}分のリーグ{rank}位`,
+        ],
+        { club, w: st.w, l: st.l, d: st.d, rank },
+      ),
       detail:
-        rank <= 3
-          ? 'クライマックスシリーズ・日本一を懸けた短期決戦の舞台へ進む。'
-          : '1年間の戦いを糧に、来季の巻き返しへ向けたオフシーズン編成が始まる。',
+        rank === 1
+          ? '堂々のリーグ王者としてクライマックスシリーズ最終ステージ、そして日本シリーズ制覇へ挑む！'
+          : rank <= 3
+            ? 'Aクラス入りを達成！短期決戦のクライマックスシリーズから下克上・日本一を狙う。'
+            : '悔しさを胸にオフシーズンへ。ドラフト・FA・育成で戦力を鍛え直し、来季の逆襲を誓う。',
     };
   }
 
@@ -478,85 +599,400 @@ export function buildPennantRaceNarration(input: {
   if (myRace?.clinchedPennant) {
     return {
       tag: 'リーグ優勝決定！',
-      headline: `祝・ペナント制覇！${club}は残り${myRace.remaining}試合を消化しつつ短期決戦へ調整`,
-      detail: `現在${st.w}勝${st.l}敗。主力休養と個人タイトル争いの両立を図りながら10月の決戦に備えたい。`,
+      headline: pickTemplate(
+        `${seedKey}:clinchH`,
+        [
+          `祝・ペナント制覇！{club}は残り{rem}試合を戦い抜き短期決戦へ調整`,
+          `王者・{club}！リーグ優勝を決め、視線はクライマックス＆日本シリーズへ（残り{rem}試合）`,
+          `歓喜のV達成！{clubAb}が圧倒的な強さで頂点に立ち、残り{rem}試合で最終調整へ`,
+        ],
+        { club, clubAb, rem: myRace.remaining },
+      ),
+      detail: pickVariant(`${seedKey}:clinchD`, [
+        `現在${st.w}勝${st.l}敗。主力の疲労抜きと個人タイトル争いの後押しを両立しながら10月の決戦に備えたい。`,
+        `優勝決定後の消化試合こそ若手の絶好のテスト機会。層の厚さをさらに磨いてポストシーズンへ臨もう。`,
+        `本拠地のファンへ勝利を届けつつ、先発陣のローテーションを短期決戦仕様へ整えていく段階だ。`,
+      ]),
     };
   }
 
-  if (rank === 1 && myRace?.magic !== null && myRace?.magic !== undefined && myRace.magic > 0) {
+  // Strictly gate magic number announcement on NPB's magicLit (remaining <= 60 AND all rivals lost self-control)!
+  if (rank === 1 && magicLit(myRace) && myRace.magic > 0) {
     return {
       tag: `優勝マジック「${myRace.magic}」点灯中`,
-      headline: `首位快走の${clubAb}！歓喜のゴールテープまでマジック${myRace.magic}（残り${myRace.remaining}試合）`,
-      detail: pickVariant(`${seedKey}:magicD`, [
-        `1つ勝つごとにカウントダウンが進む終盤戦。プレッシャーをはねのけ一気に駆け抜けたい。`,
-        `スタンドも毎日マジックボードを見上げる熱狂ぶり。足元をすくわれぬよう1戦必勝で歓喜の瞬間へ！`,
-      ]),
+      headline: pickTemplate(
+        `${seedKey}:magicH`,
+        [
+          `首位快走の{clubAb}！歓喜のゴールテープまでマジック{m}（残り{rem}試合）`,
+          `優勝へのカウントダウン！{club}にマジック「{m}」が灯る終盤戦（残り{rem}試合）`,
+          `頂点は目前！マジック{m}の{clubAb}、1勝ごとに胴上げが近づく秋（残り{rem}試合）`,
+          `ペナント奪取へマジック{m}！首位・{clubAb}が他球団の自力Vを消滅させ独走態勢（残り{rem}試合）`,
+        ],
+        { club, clubAb, m: myRace.magic, rem: myRace.remaining },
+      ),
+      detail: pickCombo2(
+        `${seedKey}:magicD`,
+        [
+          'ライバル球団の自力優勝が消滅し、主導権は完全に手の中にある。',
+          'スタンドも毎日マジックボードの数字が減るたびに大歓声に包まれている。',
+          '1つ勝つごとに重圧が歓喜へと変わっていく充実の終盤戦。',
+          '投打ともに王者の風格が漂う戦いぶりだが、油断は禁物だ。',
+        ],
+        [
+          '足元をすくわれぬよう1戦必勝で一気にゴールテープを切りたい。',
+          '直接対決をきっちり制して、本拠地での華やかな胴上げを実現しよう！',
+          '主力とリリーフのコンディションを万全に保ちながら歓喜の瞬間へ突き進もう。',
+          '最後まで自分たちの野球を貫き、文句なしのペナント制覇を成し遂げたい。',
+        ],
+      ),
+    };
+  }
+
+  const values = { club, clubAb, leagueLabel, playedCount, rank, w: st.w, l: st.l, gb, leaderAb };
+
+  // Opening burst (first ~12 games): emphasize early sample size rather than overreacting
+  if (playedCount <= 12) {
+    return {
+      tag: '開幕序盤カード',
+      headline: pickTemplate(
+        `${seedKey}:earlyH`,
+        [
+          `開幕{playedCount}試合消化――{clubAb}は{w}勝{l}敗の{rank}位スタート`,
+          `ペナント最序盤（{playedCount}試合終了）、{club}は現在{rank}位（{w}勝{l}敗）`,
+          `立ち上がりの{playedCount}戦を終え{w}勝{l}敗！{clubAb}は{leagueLabel}{rank}位につける`,
+          `新シーズン序盤戦！{playedCount}試合を終えて{clubAb}は{w}勝{l}敗（現在{rank}位）`,
+        ],
+        values,
+      ),
+      detail: rankSituationDetail(`${seedKey}:earlyD`, rank, values, 'spring'),
     };
   }
 
   if (month <= 4) {
     return {
-      tag: '春の序盤戦レポート',
-      headline: `開幕${playedCount}試合消化、${clubAb}は現在${rank}位（${st.w}勝${st.l}敗）`,
-      detail:
-        rank <= 2
-          ? pickVariant(`${seedKey}:aprTop`, [
-              '投打が噛み合い好スタートに成功！この勢いのまま春先の貯金を積み上げたい。',
-              '先発陣の安定感が光る開幕ダッシュ！大型連休の連戦へ向けて良い流れを作れている。',
-            ])
-          : pickVariant(`${seedKey}:aprLow`, [
-              'まだ序盤戦、先発ローテと打線の組み替えで早めのリズム修正を図りたい時期だ。',
-              '探り合いの4月戦線。焦らず借金を最小限にとどめ、状態の良い選手を積極的に起用したい。',
-            ]),
+      tag: '春の序盤戦レポート（4月）',
+      headline: pickTemplate(
+        `${seedKey}:aprH`,
+        [
+          `春先の{playedCount}試合消化、{clubAb}は現在{rank}位（{w}勝{l}敗）`,
+          `4月戦線が白熱！{club}は{w}勝{l}敗で{leagueLabel}{rank}位を走行中`,
+          `序盤の勢力図が見え始める4月――{clubAb}は{rank}位（{w}勝{l}敗）`,
+          `春のペナント攻防、{playedCount}戦を終えた{clubAb}は現在{rank}位（{w}勝{l}敗）`,
+        ],
+        values,
+      ),
+      detail: rankSituationDetail(`${seedKey}:aprD`, rank, values, 'spring'),
     };
   }
 
-  if (nextGame.isInterleague || (month === 5 && playedCount >= 38)) {
+  if (nextGame.isInterleague) {
     return {
-      tag: '交流戦シーズン',
-      headline: `鬼門か飛躍か――セ・パ交流戦の真っ只中（現在${leagueLabel}${rank}位・${st.w}勝${st.l}敗）`,
-      detail: pickVariant(`${seedKey}:ilD`, [
-        '普段対戦しない他リーグの強打者・剛腕とのカードが続く。ここでの勝ち越しが夏場の順位を左右する。',
-        'DH制の有無に応じたオーダー編成が腕の見せ所。交流戦の流れに乗って一気に上位進出を狙いたい。',
-      ]),
+      tag: 'セ・パ交流戦',
+      headline: pickTemplate(
+        `${seedKey}:ilH`,
+        [
+          `鬼門か飛躍か――セ・パ交流戦の真っ只中（現在{leagueLabel}{rank}位・{w}勝{l}敗）`,
+          `他リーグとの真剣勝負！交流戦を戦う{clubAb}は現在{leagueLabel}{rank}位（{w}勝{l}敗）`,
+          `ペナントの風向きを変える交流戦シーズン！{club}は{rank}位（{w}勝{l}敗）で挑む`,
+          `セ・パ激突の交流戦カード！{leagueLabel}{rank}位（{w}勝{l}敗）の{clubAb}が勝負に出る`,
+        ],
+        values,
+      ),
+      detail: rankSituationDetail(`${seedKey}:ilD`, rank, values, 'interleague'),
+    };
+  }
+
+  if (month === 5 || month === 6) {
+    const tag = month === 5 ? '初夏のペナント攻防（5月）' : 'リーグ戦再開・前半戦終盤（6月）';
+    return {
+      tag,
+      headline: pickTemplate(
+        `${seedKey}:mjH`,
+        [
+          `{month}月戦線！{clubAb}は{w}勝{l}敗で{leagueLabel}{rank}位{gapNote}`,
+          `中盤へ差し掛かる{month}月の陣――{club}は現在{rank}位（{w}勝{l}敗{gapNote}）`,
+          `一進一退の{month}月ペナントレース、{clubAb}は{rank}位（{w}勝{l}敗）で推移`,
+          `前半戦の折り返しが見える{month}月！{clubAb}は現在{leagueLabel}{rank}位（{w}勝{l}敗）`,
+        ],
+        {
+          ...values,
+          month,
+          gapNote: rank === 1 ? '・首位堅持' : `（首位${leaderAb}と${gb}差）`,
+        },
+      ),
+      detail: rankSituationDetail(`${seedKey}:mjD`, rank, values, 'mayJune'),
     };
   }
 
   if (month === 7 || month === 8) {
-    const gbText = rank === 1 ? '首位をキープ' : `首位・${TINFO[leaderKey].ab}と${st.gb ?? '-'}差`;
+    const gbText = rank === 1 ? '首位をキープ' : `首位・${leaderAb}と${gb}差`;
     return {
-      tag: '真夏の総力戦・長期ロード',
-      headline: `酷暑の${month}月戦線！${clubAb}は${rank}位（${gbText}）で勝負の夏場へ`,
-      detail: pickVariant(`${seedKey}:sumD`, [
-        '先発・中継ぎともに疲労が溜まりやすい季節。一軍・二軍の入れ替えと休養管理がペナントの生命線になる。',
-        '夏場を制する者がペナントを制す。ファームで好調な若手の抜擢も含め、総力戦で大型連戦を乗り切りたい。',
-      ]),
+      tag: month === 7 ? '球宴前後の勝負所（7月）' : '真夏の総力戦・長期ロード（8月）',
+      headline: pickTemplate(
+        `${seedKey}:sumH`,
+        [
+          `酷暑の{month}月戦線！{clubAb}は{rank}位（{gbText}）で勝負の夏場へ`,
+          `サバイバルの{month}月連戦――{club}は{w}勝{l}敗の{rank}位（{gbText}）`,
+          `ペナント最大の山場・{month}月！{clubAb}は現在{rank}位（{gbText}）で奮闘中`,
+          `熱帯夜の激闘が続く{month}月、{clubAb}は{leagueLabel}{rank}位（{gbText}）`,
+        ],
+        { ...values, month, gbText },
+      ),
+      detail: rankSituationDetail(`${seedKey}:sumD`, rank, values, 'summer'),
     };
   }
 
   // September - October stretch run
+  const leaderMagicNote =
+    rank > 1 && magicLit(leaderRace) && !leaderRace.clinchedPennant
+      ? `首位・${leaderAb}にM${leaderRace.magic}が灯る中、`
+      : '';
+
   if (rank <= 3) {
-    const leaderMagicNote =
-      rank > 1 && leaderRace?.magic
-        ? `首位・${TINFO[leaderKey].ab}にM${leaderRace.magic}が灯る中、`
-        : '';
     return {
       tag: '秋の最終決戦（9・10月）',
-      headline: `${leaderMagicNote}${clubAb}は現在Aクラス${rank}位（残り${myRace?.remaining ?? 0}試合）！`,
-      detail:
-        rank === 1
-          ? '1敗も許されないヒリつく首位攻防！継投も代打も惜しみなく投入する勝負所だ。'
-          : '逆転Vへの望みとCS本拠地開催権を懸け、直接対決にすべてをぶつける終盤戦！',
+      headline: pickTemplate(
+        `${seedKey}:sepTopH`,
+        [
+          `{leaderMagicNote}{clubAb}は現在Aクラス{rank}位（残り{rem}試合）！`,
+          `ヒリつく秋の順位争い！{leaderMagicNote}{club}は{rank}位（残り{rem}試合）で最終盤へ`,
+          `1戦の重みが倍増する終盤戦――{leaderMagicNote}{clubAb}は現在{rank}位（残り{rem}試合）`,
+          `クライマックスへ向けた正念場！{leaderMagicNote}{clubAb}は{w}勝{l}敗の{rank}位（残り{rem}試合）`,
+        ],
+        { ...values, leaderMagicNote, rem: myRace?.remaining ?? 0 },
+      ),
+      detail: rankSituationDetail(`${seedKey}:sepTopD`, rank, values, 'stretch'),
     };
   }
 
   return {
-    tag: '終盤CS争いサバイバル',
-    headline: `${clubAb}は現在${rank}位（残り${myRace?.remaining ?? 0}試合）――意地の終盤戦`,
+    tag: myRace?.eliminatedClimax ? '終盤戦・来季への布石' : '終盤CS争いサバイバル',
+    headline: pickTemplate(
+      `${seedKey}:sepLowH`,
+      [
+        `{clubAb}は現在{rank}位（残り{rem}試合）――意地を見せる秋の終盤戦`,
+        `残り{rem}試合のサバイバル！{club}は現在{rank}位（{w}勝{l}敗）から反撃を狙う`,
+        `最後まで目の離せない秋――{clubAb}は{leagueLabel}{rank}位（残り{rem}試合）`,
+      ],
+      { ...values, rem: myRace?.remaining ?? 0 },
+    ),
     detail: myRace?.eliminatedClimax
-      ? 'CS進出の可能性は潰えたが、来季につながる若手の実戦抜擢と個人タイトル後押しに注力したい。'
-      : '3位Aクラス滑り込みへまだ望みは残っている！1戦必勝で連勝街道をつくりたい。',
+      ? pickVariant(`${seedKey}:elimCs`, [
+          'CS進出の可能性は潰えたが、来季につながる若手の実戦抜擢と個人タイトル後押しに注力したい。',
+          '上位球団の優勝・CS争いに一泡吹かせる意地の戦いと、次世代の芽吹きを両立させたい終盤戦だ。',
+          '悔しいシーズンとなった分、残り試合で来季の軸となる投打の収穫を一つでも多く持ち帰りたい。',
+        ])
+      : rankSituationDetail(`${seedKey}:sepLowD`, rank, values, 'stretch'),
   };
+}
+
+/**
+ * Rich deterministic standings / pennant-race commentary for `RaceCard` (`DashboardTab` & `StandingsTab`).
+ * Produces hundreds of varied lines for the exact same rank by combining lead situation + tactical tail.
+ */
+export function describeRaceCardCommentary(input: {
+  team: TeamKey;
+  rank: number;
+  record: StandingRecord;
+  status?: RaceStatus;
+  leaderKey: TeamKey;
+  leaderStatus?: RaceStatus;
+  secondGapNum?: number;
+  csMarginNum?: number;
+  streak?: string;
+  year: number;
+}): string {
+  const { team, rank, record, status, leaderKey, leaderStatus, year } = input;
+  const clubAb = TINFO[team].ab;
+  const leaderAb = TINFO[leaderKey].ab;
+  const played = record.g;
+  const diff = record.w - record.l;
+  const chokinText = diff > 0 ? `貯金${diff}` : diff < 0 ? `借金${Math.abs(diff)}` : '勝率5割';
+  const gbText = record.gb && record.gb !== '-' ? `${record.gb}差` : 'ゲーム差なし';
+  const leaderMagicPrefix =
+    rank > 1 && magicLit(leaderStatus) && !leaderStatus.clinchedPennant
+      ? `首位・${leaderAb}にM${leaderStatus.magic}が灯る中、`
+      : '';
+  const seedKey = `racecard:${year}:${team}:${played}:${record.w}:${record.l}:${rank}:${input.streak ?? ''}`;
+
+  if (played === 0) {
+    return pickVariant(`${seedKey}:zero`, [
+      `${clubAb}はいよいよ開幕戦を迎える。最初の3連戦で勝ち越し、勢いよく滑り出したい。`,
+      `横一線から始まる143試合のペナントレース。開幕ダッシュで上位の風をつかみたい。`,
+      `充実のキャンプを経ていざ開幕へ。投打の軸で初戦の白星をもぎ取りたい。`,
+    ]);
+  }
+
+  if (status?.clinchedPennant) {
+    return pickVariant(`${seedKey}:pennant`, [
+      `見事リーグ制覇を達成（${chokinText}）！万全のコンディション調整で短期決戦の頂点を目指す。`,
+      `他球団を寄せ付けぬ強さでペナント奪取！ここからはCS・日本シリーズ制覇へ視線を切り替える。`,
+      `歓喜の優勝決定後も${chokinText}の貫禄。主力休養と若手の実戦テストを両立したい。`,
+    ]);
+  }
+
+  if (rank === 1 && magicLit(status) && status.magic > 0) {
+    return pickCombo2(
+      `${seedKey}:mLit`,
+      [
+        `全ライバルの自力Vを消し去り、優勝マジック「${status.magic}」が点灯中（${chokinText}）！`,
+        `歓喜へのカウントダウンは残りM${status.magic}（${chokinText}）！`,
+        `首位・${clubAb}に輝くマジック${status.magic}！`,
+        `頂点までマジック${status.magic}と独走態勢に入った${clubAb}（${chokinText}）。`,
+      ],
+      [
+        '2位との直接対決を叩けば一気にマジックが減る絶好の展開だ。',
+        '浮足立つことなく普段通りの投手を中心とした守りの野球を貫きたい。',
+        '残り試合数を考えれば圧倒的優位。怪我人だけを出さずにゴールへ駆け抜けよう。',
+        '本拠地ファンの前で胴上げを決めるべく、1戦ごとに着実に白星を積み上げたい。',
+      ],
+    );
+  }
+
+  if (played <= 10) {
+    return pickCombo2(
+      `${seedKey}:early`,
+      [
+        `開幕${played}試合を終えて${chokinText}の現在${rank}位。`,
+        `まだ最序盤の${played}試合消化時点（${rank}位・${chokinText}）。`,
+        `立ち上がりは${record.w}勝${record.l}敗で${rank}位につける展開。`,
+        `開幕カードからの入りは現在${rank}位（${chokinText}）。`,
+      ],
+      [
+        'まだマジックや順位を気にする段階ではなく、先発が一巡・二巡する中でチームの型を作りたい。',
+        '一戦ごとに首位が入れ替わる春先。目の前のカード勝ち越しだけを積み重ねていこう。',
+        '投打の状態を見極めつつ、調子の上がっている選手を柔軟に起用したい時期だ。',
+        '序盤の星勘定以上に、救援陣の無茶な連投を避けて長いシーズンに備えたい。',
+      ],
+    );
+  }
+
+  if (rank === 1) {
+    const leadMargin = input.secondGapNum ?? 0;
+    const isTight = leadMargin <= 2.0;
+    return isTight
+      ? pickCombo2(
+          `${seedKey}:r1tight`,
+          [
+            `現在${chokinText}で首位に立つものの、2位以下が僅差でひしめく大混戦！`,
+            `紙一重の首位攻防をリードする${clubAb}（${chokinText}）！`,
+            `連敗すれば即座に順位が入れ替わる緊迫の首位キープ（${chokinText}）。`,
+            `頭一つ抜け出したい首位・${clubAb}（現在${chokinText}）。`,
+          ],
+          [
+            'まだ追う球団に自力優勝が残っており、直接対決のカード頭が極めて重要になる。',
+            '1点差ゲームを確実に拾うブルペン運用で、混戦から一歩抜け出したい。',
+            'マークが厳しくなる中、下位打線からのチャンスメイクで主砲を楽にしたいところだ。',
+            '焦らずカード2勝1敗ペースを守り続ければ、終盤に自然とマジック点灯が見えてくる。',
+          ],
+        )
+      : pickCombo2(
+          `${seedKey}:r1wide`,
+          [
+            `${chokinText}を蓄え、2位に${leadMargin.toFixed(1)}差をつけて堂々の首位快走！`,
+            `安定した投打のバランスでリーグの主導権を握る首位・${clubAb}（${chokinText}）！`,
+            `大崩れしない試合運びが光り、${leadMargin.toFixed(1)}差リードでトップを疾走中！`,
+            `貯金を順調に伸ばし（${chokinText}）、首位固めに入る${clubAb}。`,
+          ],
+          [
+            '追う展開でも終盤に引っ繰り返せる総合力の高さが際立っている。',
+            '無理な酷使を避けて主力のコンディションを整えながら、さらに差を広げたい。',
+            'ライバル球団の自力V消滅・マジック点灯へ向けて着実に包囲網を狭めている。',
+            '連敗を2で止める復元力の高さこそ、今の首位の座を支える最大の要因だ。',
+          ],
+        );
+  }
+
+  if (rank === 2) {
+    return (
+      leaderMagicPrefix +
+      pickCombo2(
+        `${seedKey}:r2`,
+        [
+          `首位・${leaderAb}を${gbText}で追う好位置の2位（${chokinText}）！`,
+          `トップ${leaderAb}の背中をロックオンするリーグ2位（${gbText}・${chokinText}）。`,
+          `Aクラス2位を堅実にキープしつつ、首位まで${gbText}に迫る${clubAb}！`,
+          `逆転ペナントとCS本拠地開催権の両方を睨む2位（首位と${gbText}）。`,
+        ],
+        [
+          '首位との直接対決で勝ち越せば一気にゲーム差を詰められる絶好のポジションだ。',
+          '下位球団との取りこぼしをなくし、大型連勝の波を待ちたい。',
+          '先発の柱を上位カードにぶつけるローテ再編も十分に選択肢に入る局面だ。',
+          '追う立場ならではの思い切りの良さで、首位のプレッシャーを煽り続けたい。',
+        ],
+      )
+    );
+  }
+
+  if (rank === 3) {
+    return pickCombo2(
+      `${seedKey}:r3`,
+      [
+        `Aクラス最後の椅子・3位を死守する戦いが続く（${chokinText}・首位と${gbText}）。`,
+        `現在CS圏内の3位（${chokinText}）！4位以下との攻防と上位追撃が交錯する位置だ。`,
+        `しぶとく3位ラインに踏みとどまる${clubAb}（首位${leaderAb}と${gbText}）。`,
+        `貯金と借金の狭間で踏ん張るリーグ3位（現在${chokinText}）。`,
+      ],
+      [
+        'まずは4位との直接対決で確実に星を拾い、Aクラスの足場を固めたい。',
+        '接戦での継投ミスや守備のほころびを防げば、2位浮上も十分に射程圏内だ。',
+        '打線のつながりをもう一段高め、カード勝ち越しを積み重ねていきたい。',
+        'ここでの粘りが秋のクライマックスシリーズ進出へ直結する正念場だ。',
+      ],
+    );
+  }
+
+  if (rank === 4) {
+    return pickCombo2(
+      `${seedKey}:r4`,
+      [
+        `CS圏内の3位背中を追いかける4位（${chokinText}・首位と${gbText}）。`,
+        `Aクラス浮上へ虎視眈々と牙を研ぐリーグ4位（現在${chokinText}）！`,
+        `あとひと押しで上位グループに食い込める4位の位置（首位と${gbText}）。`,
+        `中位4位で我慢の星勘定が続く${clubAb}（${chokinText}）。`,
+      ],
+      [
+        '連勝ひとつで景色が一変する位置だけに、まずは勝率5割ライン突破を目指したい。',
+        '3位球団との直接対決に照準を合わせ、表ローテをぶつけて差を詰めたい。',
+        '得点力不足の試合を減らすため、機動力を絡めた攻撃で1点をもぎ取りたい。',
+        'ファームで好調な選手を一軍へ吸い上げ、チームに新しい風を吹き込みたいところだ。',
+      ],
+    );
+  }
+
+  if (rank === 5) {
+    return pickCombo2(
+      `${seedKey}:r5`,
+      [
+        `現在5位（${chokinText}・首位と${gbText}）と苦しい戦いが続く${clubAb}。`,
+        `反撃の糸口を探るリーグ5位（現在${chokinText}）。`,
+        `投打の噛み合わせを立て直したい5位の位置（首位${leaderAb}と${gbText}）。`,
+        `下位5位に甘んじているが、まだ諦める段階ではない（${chokinText}）。`,
+      ],
+      [
+        '大型連敗さえ防ぎながらカード勝ち越しを拾えば、中位戦線へ一気に戻れる。',
+        '先発陣がゲームを作り、終盤勝負に持ち込む基本の形を再構築したい。',
+        '不振のベテランと伸び盛りの若手の見極めを行い、打線の活力を取り戻そう。',
+        '1つの劇的勝利がチームの重い空気を吹き飛ばすきっかけになるはずだ。',
+      ],
+    );
+  }
+
+  return pickCombo2(
+    `${seedKey}:r6`,
+    [
+      `現在6位（${chokinText}・首位と${gbText}）から巻き返しを期す${clubAb}。`,
+      `最下位脱出へ向けた試練の戦いが続く（現在${chokinText}）。`,
+      `苦しい星勘定（${record.w}勝${record.l}敗）で6位に沈む正念場。`,
+      `ここから意地の反撃を見せたい6位・${clubAb}（${chokinText}）。`,
+    ],
+    [
+      'まずは連敗ストップとカード勝ち越しを最優先に、守備からリズムを立て直したい。',
+      '思い切ったコンバートや若手抜擢など、常識にとらわれない一手で空気を変えたい。',
+      '四死球や失策絡みの失点を減らせば、自然と接戦を拾えるようになるはずだ。',
+      '上位球団に一泡吹かせる快勝劇を演出し、スタンドのファンに希望を届けたい。',
+    ],
+  );
 }
 
 /** #32: September+ Individual Title Race Dead-Heat Ticker. */

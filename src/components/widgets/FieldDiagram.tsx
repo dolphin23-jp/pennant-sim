@@ -108,7 +108,7 @@ function SlotButton({
       <button
         type="button"
         className="field-slot__card"
-        aria-label={`${label}${player ? `、${player.name}、基本総合値${breakdown?.base}から特殊込み${breakdown?.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${player.activeRoster === false ? '、二軍登録中' : ''}` : '、未選択'}を変更${armedHint ? `。${armedHint}をここに配置` : ''}`}
+        aria-label={`${label}${player ? `、${player.name}、OVR ${breakdown?.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${player.activeRoster === false ? '、二軍登録中' : ''}` : '、未選択'}を変更${armedHint ? `。${armedHint}をここに配置` : ''}`}
         aria-pressed={selected}
         onClick={() => onSelect(slot)}
       >
@@ -123,11 +123,10 @@ function SlotButton({
         <strong className="field-slot__name">{player?.name ?? '選手を選択'}</strong>
         <span className="field-slot__ovr">
           {breakdown === null ? (
-            '総合値 -'
+            'OVR -'
           ) : (
             <>
-              <span className="field-slot__base">{breakdown.base}</span>
-              {' → '}
+              OVR{' '}
               <strong className={breakdown.total >= 80 ? 'metric-highlight' : undefined}>
                 {breakdown.total}
               </strong>
@@ -216,15 +215,12 @@ export function FieldDiagram({
       >
         <SectionTitle>守備位置</SectionTitle>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <TermTooltip
-            term="平均特殊込みOVR"
-            description="各守備位置の基本総合値へ特殊能力の表示補正を加えた値の平均です。試合計算には影響しません。"
-          />
+          <TermTooltip term="平均OVR" description="各守備位置に配置された選手のOVR平均値です。" />
           <LampFigure
             label="Avg OVR"
             value={average.toFixed(1)}
             elite={average >= 75}
-            ariaLabel={`平均特殊込みOVR ${average.toFixed(1)}`}
+            ariaLabel={`平均OVR ${average.toFixed(1)}`}
             compact
           />
         </div>

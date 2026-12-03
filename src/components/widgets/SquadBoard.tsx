@@ -3,11 +3,10 @@ import { useMemo, useState } from 'react';
 import { ACTIVE_ROSTER_BALANCE } from '../../data';
 import {
   buildFarmManagerReport,
-  calcOVR,
   computeExperienceGauge,
   computeFarmPlayerLine,
   describeFarmPlayerAppeal,
-  effectiveOVR,
+  displayOVR,
   selectFarmPromotionCandidates,
 } from '../../engine';
 import type { AccumulatedStats, Player, Team } from '../../engine';
@@ -16,8 +15,7 @@ import { compactSeasonText } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 
 function playerOverall(player: Player): number {
-  if (player.isP) return calcOVR(player);
-  return effectiveOVR(player, player._assignedPos ?? player.pos);
+  return displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos));
 }
 
 const injured = (player: Player) => (player.injuryDays ?? 0) > 0;

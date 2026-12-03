@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 
 import {
-  calcOVR,
   displayOVR,
-  displayOVRBreakdown,
-  effectiveOVR,
   fieldingContextFromPlayer,
   fip,
   formatSignedRuns,
@@ -56,22 +53,8 @@ interface CompareMetric {
 }
 
 const integerText = (value: number): string => String(Math.round(value));
-const signedText = (value: number): string =>
-  `${value >= 0 ? '+' : ''}${(Math.round(value * 10) / 10).toFixed(1)}`;
 const decimalText = (value: number): string => value.toFixed(2);
 const rateText = (value: number): string => value.toFixed(3).replace(/^0/, '');
-
-function playerRawOVR(player: Player): number {
-  return calcOVR(player);
-}
-
-function playerEffectiveOVR(player: Player): number {
-  return player.isP ? calcOVR(player) : effectiveOVR(player, player._assignedPos ?? player.pos);
-}
-
-function playerSpecialAdjustment(player: Player): number {
-  return displayOVRBreakdown(player, player._assignedPos ?? player.pos).specialAdjustment;
-}
 
 const basicMetrics: CompareMetric[] = [
   {
@@ -81,18 +64,11 @@ const basicMetrics: CompareMetric[] = [
     format: integerText,
     highlight: 'none',
   },
-  { id: 'raw-ovr', label: '能力値OVR', value: playerRawOVR, format: integerText },
-  { id: 'effective-ovr', label: '基本総合値', value: playerEffectiveOVR, format: integerText },
-  {
-    id: 'special-adjustment',
-    label: '特殊能力補正',
-    value: playerSpecialAdjustment,
-    format: signedText,
-  },
   {
     id: 'display-ovr',
-    label: '特殊込み総合値',
-    value: (player) => displayOVR(player, player._assignedPos ?? player.pos),
+    label: 'OVR',
+    value: (player) =>
+      displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos)),
     format: integerText,
   },
   {
@@ -409,7 +385,9 @@ export function PlayerCompareModal({
             <h1 className="player-modal__title" id="player-compare-title">
               選手比較
             </h1>
-            <div className="player-modal__meta">基本総合値と特殊込み総合値を分けて比較します。</div>
+            <div className="player-modal__meta">
+              OVR・潜在上限・各基礎能力と今季成績を並べて比較します。
+            </div>
           </div>
           <Button onClick={onClose} color="var(--color-surface-muted)" ariaLabel="選手比較を閉じる">
             閉じる

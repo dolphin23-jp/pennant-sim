@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { calcOVR, extensionStatus, formatManYen, salaryOf } from '../../engine';
+import { displayOVR, extensionStatus, formatManYen, salaryOf } from '../../engine';
 import type { Player } from '../../engine';
 import { ContractExtensionSheet } from './ContractExtensionSheet';
 import { latestOwnPlayer, useExtensionNegotiation } from './contractExtensionModel';
@@ -40,7 +40,7 @@ export function ExtensionCandidateList({
                 {player.name}
               </button>
               <span className="extension-candidates__detail">
-                OVR {calcOVR(player, player.isP ? undefined : player.pos)}・
+                OVR {displayOVR(player, player.isP ? undefined : player.pos)}・
                 {formatManYen(salaryOf(player))}
               </span>
               <span

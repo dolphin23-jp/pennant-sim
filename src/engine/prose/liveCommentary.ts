@@ -2,7 +2,7 @@ import { TINFO } from '../../data';
 import { displayOVR, velocityToKmh } from '../ratings';
 import type { PlayLogDecision, PlayLogPlay } from '../playLog';
 import type { AtBatResult, BattedBallType, Player, TeamKey } from '../types';
-import { pickTemplate, pickVariant } from './templateEngine';
+import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 export interface BallparkMeta {
   stadiumName: string;
@@ -697,15 +697,31 @@ export function describeLivePlay(
     }
 
     if (bestPitch) {
-      return pickTemplate(
+      return pickCombo2(
         `${key}:brkK`,
         [
-          `勝負球は伝家の宝刀・{bestPitch}！鋭く落ちて{batterName}のバットが宙を舞う空振り三振！`,
-          `見事なコンビネーション！最後は切れ味抜群の{bestPitch}でタイミングを外し、{pitcherName}が三振に仕留めた！`,
-          `低めギリギリへ制球された{bestPitch}！{pitcherName}{flair}の配球に{batterName}は反応できない！`,
-          `直球と同じ軌道から鋭く曲がり落ちる{bestPitch}！{batterName}の体勢を完全に崩して空振り三振！`,
-          `カウントを整えてから渾身の{bestPitch}！打者の手元で消える魔球に、マウンドの{pitcherName}が小さく頷いた！`,
-          `ストライクからボールゾーンへ逃げる絶妙な{bestPitch}！{batterName}のバットが止まらず三振アウト！`,
+          `勝負球は伝家の宝刀・{bestPitch}！`,
+          `見事なコンビネーションから最後は切れ味抜群の{bestPitch}！`,
+          `低めギリギリへ制球された渾身の{bestPitch}！`,
+          `直球と同じ軌道から鋭く変化する{bestPitch}！`,
+          `カウントを整えてから解き放った{bestPitch}！`,
+          `ストライクからボールゾーンへ沈む絶妙な{bestPitch}！`,
+          `打者の目線を完全に狂わせる{bestPitch}！`,
+          `外角の出し入れから最後に選んだ勝負球は{bestPitch}！`,
+          `指先にしっかりかかった一級品の{bestPitch}！`,
+          `バッテリーの呼吸がピタリと合った{bestPitch}！`,
+        ],
+        [
+          `鋭く落ちて{batterName}のバットが宙を舞う空振り三振！`,
+          `タイミングを完全に外し、{pitcherName}が鮮やかな三振に仕留めた！`,
+          `{pitcherName}{flair}の配球に{batterName}は反応できない！`,
+          `{batterName}の体勢を崩して文句なしの三振アウト！`,
+          `手元で消える軌道に、マウンドの{pitcherName}が小さく頷いた！`,
+          `{batterName}のバットが止まらず空振り三振！`,
+          `腰が砕けた{batterName}、捕手のミットが心地よい音を響かせる！`,
+          `狙い球を絞らせない投球術で{pitcherName}がアウトをもぎ取った！`,
+          `{batterName}は天を仰ぐしかない、完璧な奪三振！`,
+          `ベンチも拍手を送る見事なフィニッシュボールで三振！`,
         ],
         {
           bestPitch,
@@ -716,14 +732,29 @@ export function describeLivePlay(
       );
     }
 
-    return pickTemplate(
+    return pickCombo2(
       `${key}:stdK`,
       [
-        `追い込んでから厳しいコースを突いた！{pitcherName}が{batterName}を三振に切って取る！`,
-        `フルカウントからの根比べは{pitcherName}に軍配！気迫の投球で三振を奪った！`,
-        `内外角を丁寧に突く大人の投球術！最後は裏をかく配球で{batterName}を三振に仕留めた！`,
-        `粘る{batterName}を最後は低め一杯への1球で料理！{pitcherName}が落ち着いてアウトを重ねる。`,
-        `捕手のミットがピタリと止まった！コーナーギリギリを射抜く制球で{pitcherName}が見逃し三振を奪う！`,
+        `追い込んでから厳しいコースを突いた！`,
+        `フルカウントからの根比べはマウンドに軍配！`,
+        `内外角を丁寧に突く大人の投球術！`,
+        `粘る{batterName}を最後は低め一杯への1球で料理！`,
+        `捕手のミットがピタリと止まる完璧な制球！`,
+        `ファウルで粘られた後の渾身のウイニングショット！`,
+        `一切の妥協なきコーナーワーク！`,
+        `カウントを有利に進めて主導権を握った{pitcherName}！`,
+        `打者の裏をかく配球チャート通りの一球！`,
+        `球威とキレが勝った真っ向勝負！`,
+      ],
+      [
+        `{pitcherName}が{batterName}を三振に切って取る！`,
+        `気迫の投球で{pitcherName}が大きな三振を奪った！`,
+        `{batterName}のバットは空を切り三振アウト！`,
+        `コーナーギリギリを射抜き{pitcherName}が見逃し三振を奪う！`,
+        `手が出ないコースへ決まり、{batterName}が悔しそうにベンチへ戻る。`,
+        `{pitcherName}が落ち着いたマウンド捌きでアウトを重ねた！`,
+        `球審の右手が力強く上がり三振コール！`,
+        `{batterName}に仕事をさせず、リズム良く三振に仕留めた！`,
       ],
       { batterName, pitcherName },
     );
@@ -784,28 +815,58 @@ export function describeLivePlay(
     }
 
     if (res === 'GO') {
-      return pickTemplate(
+      return pickCombo2(
         `${key}:stdGo`,
         [
-          `打球は{fielderLabel}の正面へ。軽快なステップで一塁へ送りアウトを積み重ねる。`,
-          `バットの先で捉えたゴロは{fielderLabel}が堅実に処理。{pitcherName}が打たせて取った。`,
-          `ボテボテの当たりに{fielderLabel}が素早く前進、ランニングスローで一塁アウトに仕留める。`,
-          `内角を詰まらせたゴロ。{fielderLabel}が落ち着いたハンドリングで捌き、危なげなくワンアウト。`,
-          `低めの変化球に食らいついたが、打球は{fielderLabel}の守備範囲。きっちりと一塁へ転送した。`,
+          `打球は{fielderLabel}の正面へ転がるゴロ。`,
+          `バットの先で引っ掛けた当たりは{fielderLabel}のもとへ。`,
+          `ボテボテのゴロに{fielderLabel}が素早く前進！`,
+          `内角へ食い込む球に詰まらせた内野ゴロ。`,
+          `低めの変化球に食らいついたが、打球は{fielderLabel}の守備範囲。`,
+          `痛烈なバウンドだったがポジショニングが見事に的中！`,
+          `外角低めを転がさせた{pitcherName}の術中通りのゴロ。`,
+          `高いバウンドのゴロに対して{fielderLabel}が落ち着いて間合いを計る。`,
+          `ハーフバウンドになりかけた打球を{fielderLabel}が丁寧に抑えた。`,
+          `打球の勢いを殺されたゴロが{fielderLabel}の前へ転がる。`,
+        ],
+        [
+          `軽快なステップで一塁へ送りアウトを積み重ねる。`,
+          `堅実なグラブ捌きから安定したスローイングで一塁アウト。`,
+          `ランニングスローで正確に一塁ミットへ届けた。`,
+          `落ち着いたハンドリングで捌き、危なげなくアウトを記録。`,
+          `きっちりと一塁へ転送し、{pitcherName}を盛り立てる。`,
+          `無駄のない握り替えから余裕を持ってアウトに仕留めた。`,
+          `お手本のような基本に忠実な守備で打者走者を封じた。`,
+          `リズミカルに処理して{pitcherName}の球数を助けるワンアウト。`,
         ],
         { fielderLabel, pitcherName },
       );
     }
-    return pickTemplate(
+    return pickCombo2(
       `${key}:stdFo`,
       [
-        `高く上がった飛球は{fielderLabel}が落下点に入って危なげなく捕球。`,
-        `いい角度で上がったが、ひと伸び欠いて{fielderLabel}のグラブに収まった。`,
-        `定位置付近へのフライ。{fielderLabel}が声をかけて余裕を持ってキャッチした。`,
-        `力のある直球に押し込まれた飛球は、{fielderLabel}が前進しながら落ち着いて掴んでいる。`,
-        `ライナー性の当たりだったが正面を突いた！{fielderLabel}がしっかり腰を落として捕球完了。`,
+        `高く舞い上がった飛球は{fielderLabel}の守備圏内へ。`,
+        `快音を残した角度のある打球だったが、ひと伸び欠いた。`,
+        `定位置付近へのゆるやかなフライ。`,
+        `力のある直球に押し込まれた飛球が外野へ上がる。`,
+        `ライナー性の鋭い当たりだったが野手の正面を突いた！`,
+        `変化球の頭を叩いたのか、下を擦って高く打ち上がる。`,
+        `風を計算しながら{fielderLabel}が落下点へ回り込む。`,
+        `フルスイングした打球は高々と夜空へ上がったが角度がつきすぎた。`,
+        `バットの根元付近で捉えたフライがふわりと上がる。`,
+        `タイミングをわずかに外された飛球が{fielderLabel}の方向へ。`,
       ],
-      { fielderLabel },
+      [
+        `{fielderLabel}が落下点に入って危なげなく捕球。`,
+        `最後は{fielderLabel}のグラブにすっぽりと収まった。`,
+        `声をかけて周囲を確認し、余裕を持ってキャッチした。`,
+        `{fielderLabel}が数歩前進しながら落ち着いて掴んでいる。`,
+        `しっかり腰を落として捕球完了、アウトを1つ増やした。`,
+        `両手を添えて丁寧にキャッチし、すぐさま内野へ返球する。`,
+        `{pitcherName}も安心した表情で見届けるフライアウト。`,
+        `守備陣の落ち着いた連係で危なげなく打ち取った。`,
+      ],
+      { fielderLabel, pitcherName },
     );
   }
 
@@ -826,14 +887,21 @@ export function describeLivePlay(
   if (res === '2B') {
     const rbiText =
       rbi > 0 ? `走者が還り${rbi}点タイムリーツーベース！` : 'チャンスを広げる二塁打！';
-    return pickTemplate(
+    return pickCombo2(
       `${key}:2b`,
       [
-        `鋭い打球が外野の間を破った！{batterName}が悠々二塁へ到達、{rbiText}`,
-        `ライン際へ鮮やかに弾き返す！{batterName}の快心の当たりは{rbiText}`,
-        `フェンス直撃の痛烈なライナー！一塁を回って迷わず二塁へ滑り込んだ{batterName}、{rbiText}`,
-        `甘い変化球を完璧に引っ張った！フェアゾーンを鋭く抜ける{batterName}の一打で{rbiText}`,
-        `外野手の頭上を越える伸びのある打球！{batterName}が二塁ベース上で力強くガッツポーズ、{rbiText}`,
+        `鋭い打球が外野の間を真っ二つに破った！`,
+        `三塁線・一塁線際へ鮮やかに弾き返すレーザー打球！`,
+        `フェンス直撃の痛烈なライナーが跳ね返る！`,
+        `甘い変化球を逃さず完璧に引っ張った！`,
+        `外野手の頭上を越える伸びのある打球！`,
+        `右中間・左中間の深い芝生を切り裂く快打！`,
+      ],
+      [
+        `{batterName}が悠々二塁へ到達、{rbiText}`,
+        `一塁を回って迷わず二塁へ滑り込んだ{batterName}、{rbiText}`,
+        `{batterName}が二塁ベース上で力強くガッツポーズ、{rbiText}`,
+        `ベンチも総立ちで応える{batterName}の快心の当たりは{rbiText}`,
       ],
       { batterName, rbiText },
     );
@@ -842,28 +910,54 @@ export function describeLivePlay(
   if (res === '1B') {
     if (rbi > 0) {
       const revengeNote = ctx.formerClubRevenge ? '古巣から放つ意地の' : '勝負強い';
-      return pickTemplate(
+      return pickCombo2(
         `${key}:rbi1b`,
         [
-          `しぶとく一二塁間・三遊間を抜いた！{batterName}の{revengeNote}{rbi}点タイムリーヒット！`,
-          `外野の前に落ちる値千金の適時打！{batterName}が一塁ベース上で力強く手を叩いた！`,
-          `追い込まれてからも食らいついた！泥臭くセンター前へ運ぶ{batterName}の{revengeNote}{rbi}点タイムリー！`,
-          `厳しいコースを技ありのバットコントロールで弾き返す！{batterName}の{revengeNote}一打で走者がホームイン！`,
-          `前進守備の間を鋭く破った！ベンチの期待に120%応える{batterName}の{revengeNote}{rbi}点適時打！`,
+          `しぶとく一二塁間・三遊間を破った！`,
+          `外野の前にポトリと落ちる値千金の打球！`,
+          `追い込まれてからも泥臭く食らいついた！`,
+          `厳しいコースを技ありのバットコントロールで弾き返す！`,
+          `前進守備の間を鋭いゴロで切り裂いた！`,
+          `初球の甘い入りを逃さずコンパクトに振り抜いた！`,
+          `詰まりながらも気持ちで外野の芝生まで運んだ！`,
+          `内野手の横をわずかに抜けるクリーンヒット！`,
+        ],
+        [
+          `{batterName}の{revengeNote}{rbi}点タイムリーヒット！`,
+          `走者が歓喜のホームイン！{batterName}が一塁上で力強く手を叩いた！`,
+          `ベンチの期待に120%応える{batterName}の{revengeNote}{rbi}点適時打！`,
+          `欲しかった追加点をもぎ取る{batterName}のクラッチヒット！`,
+          `球場が沸き立つ{batterName}の{revengeNote}タイムリーでスコアが動く！`,
+          `プレッシャーを振り払う{batterName}の快打で{rbi}点を刻んだ！`,
         ],
         { batterName, rbi, revengeNote },
       );
     }
-    return pickTemplate(
+    return pickCombo2(
       `${key}:1b`,
       [
-        `コンパクトに弾き返してクリーンヒット！{batterName}が出塁して攻撃の糸口を作る。`,
-        `技ありのバットコントロール！{batterName}が野手の間を抜く安打で一塁へ。`,
-        `初球から迷いなく振っていった！鋭いライナーが外野の芝生で弾む{batterName}の快打。`,
-        `外角球に逆らわず軽やかに流し打ち！{batterName}が好調ぶりをうかがわせるシングルヒット。`,
-        `しぶとく内野の頭を越した！{batterName}の執念が実を結ぶ一打で塁上を賑わせる。`,
+        `コンパクトに弾き返して鮮やかなクリーンヒット！`,
+        `技ありのバットコントロールで野手の間を抜いた！`,
+        `初球から迷いなく振っていき、ライナーが外野の芝生で弾む！`,
+        `外角球に逆らわず軽やかに逆方向へ流し打ち！`,
+        `しぶとく内野の頭をふわりと越した！`,
+        `深い位置への内野安打性の当たり、全力疾走が一塁に勝った！`,
+        `低めの変化球を上手く拾い上げてセンター前へ運ぶ！`,
+        `詰まりながらも二遊間の背後へ落とす巧打！`,
+        `速球に振り負けず痛烈なゴロで内野の網を破った！`,
+        `甘いコースを一閃、あっという間に外野へ抜ける快音！`,
       ],
-      { batterName },
+      [
+        `{batterName}が出塁して攻撃の糸口を作る。`,
+        `{batterName}がシングルヒットで一塁ベースを踏んだ。`,
+        `好調ぶりをうかがわせる{batterName}の快打で塁上を賑わせる。`,
+        `{batterName}の執念が実を結び、打線にリズムを呼び込む一打。`,
+        `嫌な場面でランナーを出したくない{pitcherName}から価値ある安打。`,
+        `一塁コーチャーとグータッチを交わす{batterName}、さあチャンスメイクだ。`,
+        `ベンチのムードを明るくする{batterName}の安打が飛び出した。`,
+        `ここからの盗塁やエンドランにも期待が膨らむ出塁だ。`,
+      ],
+      { batterName, pitcherName },
     );
   }
 
@@ -880,14 +974,24 @@ export function describeLivePlay(
       );
     }
     if (res === 'BB') {
-      return pickTemplate(
+      return pickCombo2(
         `${key}:bb`,
         [
-          `際どいボールを見極めた{batterName}。選球眼が光る四球で一塁へ歩く。`,
-          `誘い球にピクリとも動かない！{batterName}が粘り勝ちのフォアボールを選んで出塁。`,
-          `ボール先行から立て直せず四球。{batterName}が冷静なアプローチで好機を広げる。`,
+          `際どいハーフスイングをこらえてボールを見極めた{batterName}！`,
+          `低めの誘い球にピクリとも動かない冷静な選球眼！`,
+          `ボール先行のカウントから無理に手を出さなかった{batterName}。`,
+          `ファウルで何球も粘った末のフルカウント勝負！`,
+          `外角ギリギリから外れる変化球をきっちり見送った！`,
+          `警戒してコーナーを突きすぎた{pitcherName}の制球がわずかに乱れる。`,
         ],
-        { batterName },
+        [
+          `ヒット同然の価値がある四球で一塁へ歩く。`,
+          `{batterName}が粘り勝ちのフォアボールを選んで出塁。`,
+          `冷静なアプローチで後ろの打者へ好機をつないだ。`,
+          `バットを置いてプロテクターを外す{batterName}、嫌な走者が出た。`,
+          `球数を投げさせた上での四球出塁、いぶし銀の仕事ぶりだ。`,
+        ],
+        { batterName, pitcherName },
       );
     }
     return pickTemplate(

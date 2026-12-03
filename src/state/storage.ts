@@ -16,6 +16,8 @@ import {
   estimatedRuns,
   estimatedRunsAllowed,
   ensureSpecialLevels,
+  MONTHLY_MVP_PERIODS,
+  normalizeClubFacilitiesMap,
   settleSeries,
   syncSpecialsFromLevels,
   withTeamContractDefaults,
@@ -27,11 +29,15 @@ import type {
   AchievementEvent,
   AllStarRecord,
   ClubCoachingStaff,
+  ClubFacilities,
+  ClubFacilitiesMap,
   CoachAppointment,
   CoachRole,
   GameBoxScore,
   GamePlayLog,
   GameSummary,
+  MonthlyMvpPeriod,
+  MonthlyMvpRecord,
   Player,
   PlayerStats,
   PostseasonSeries,
@@ -186,6 +192,10 @@ export interface GameSaveData {
   coachingStaff?: ClubCoachingStaff;
   /** Retired jersey numbers honored across clubs (#9). */
   retiredNumbers?: RetiredJerseyRecord[];
+  /** Club front-office & infrastructure levels (scouting, farm, medical). */
+  clubFacilities?: ClubFacilitiesMap;
+  /** Monthly MVP awards history across seasons. */
+  monthlyMvpHistory?: MonthlyMvpRecord[];
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
@@ -1356,6 +1366,46 @@ function migrateRetiredNumbers(value: unknown): RetiredJerseyRecord[] | undefine
   return records.length ? records : undefined;
 }
 
+function migrateClubFacilities(value: unknown, teams: Teams): ClubFacilitiesMap | undefined {
+  if (!isRecord(value)) return undefined;
+  const raw = value as Partial<Record<TeamKey, Partial<ClubFacilities>>>;
+  return normalizeClubFacilitiesMap(raw, teams);
+}
+
+function migrateMonthlyMvpHistory(value: unknown): MonthlyMvpRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const validPeriods = new Set<string>(MONTHLY_MVP_PERIODS);
+  const records = value.flatMap((candidate): MonthlyMvpRecord[] => {
+    if (!isRecord(candidate)) return [];
+    if (
+      typeof candidate.year !== 'number' ||
+      typeof candidate.period !== 'string' ||
+      !validPeriods.has(candidate.period) ||
+      (candidate.league !== 'central' && candidate.league !== 'pacific') ||
+      (candidate.kind !== 'bat' && candidate.kind !== 'pit') ||
+      typeof candidate.playerId !== 'string' ||
+      typeof candidate.playerName !== 'string' ||
+      !isValidTeamKey(candidate.teamKey) ||
+      typeof candidate.summary !== 'string'
+    ) {
+      return [];
+    }
+    return [
+      {
+        year: candidate.year,
+        period: candidate.period as MonthlyMvpPeriod,
+        league: candidate.league,
+        kind: candidate.kind,
+        playerId: candidate.playerId,
+        playerName: candidate.playerName,
+        teamKey: candidate.teamKey,
+        summary: candidate.summary,
+      },
+    ];
+  });
+  return records.length ? records : undefined;
+}
+
 export function migrateSaveData(raw: unknown): GameSaveData | null {
   if (!raw || typeof raw !== 'object') return null;
   const legacy = raw as Partial<GameSaveData>;
@@ -1364,6 +1414,8 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
   const retiredNumbers = migrateRetiredNumbers(legacy.retiredNumbers);
   const coachingStaff = migrateCoachingStaff(legacy.coachingStaff);
   const teams = ensureAllTeamsJerseyNumbers(migratedTeams, retiredNumbers ?? []);
+  const clubFacilities = migrateClubFacilities(legacy.clubFacilities, teams);
+  const monthlyMvpHistory = migrateMonthlyMvpHistory(legacy.monthlyMvpHistory);
   const narrative = migrateNarrativeEventsLenient(legacy.narrativeEvents);
   const narrativeQuarantine = mergeQuarantine(legacy.narrativeQuarantine, narrative.rejected);
 
@@ -1411,6 +1463,8 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
       : [],
     ...(coachingStaff ? { coachingStaff } : {}),
     ...(retiredNumbers ? { retiredNumbers } : {}),
+    ...(clubFacilities ? { clubFacilities } : {}),
+    ...(monthlyMvpHistory ? { monthlyMvpHistory } : {}),
     announcedPace: migrateAnnouncedPace(legacy.announcedPace, legacy.notices, season.year),
     narrativeEvents: narrative.ledger,
     ...(narrativeQuarantine ? { narrativeQuarantine } : {}),

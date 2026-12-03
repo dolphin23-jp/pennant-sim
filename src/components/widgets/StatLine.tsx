@@ -1,4 +1,4 @@
-import { battingAverage, earnedRunAverage, inningsText, ops, whip } from '../../engine';
+import { battingAverage, earnedRunAverage, holdPoints, inningsText, ops, whip } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
 
 const rate = (value: number | null, digits: number, empty: string): string =>
@@ -50,7 +50,7 @@ export function BatterStatLine({
 
 /**
  * Compact 「N勝 N敗 / ERA N.NN」 summary shared by roster, bullpen and rotation views.
- * `detailed` adds saves, innings, strikeouts and WHIP for the roster.
+ * `detailed` adds saves, hold points, innings, strikeouts and WHIP for the roster.
  */
 export function PitcherStatLine({
   player,
@@ -65,13 +65,14 @@ export function PitcherStatLine({
   if (!stats || stats.type !== 'pit') return <span>成績なし</span>;
   const era = earnedRunAverage(stats);
   const walksHitsPerInning = whip(stats);
+  const hp = holdPoints(stats);
   return (
     <span>
       <span className={stats.w >= 10 ? 'metric-highlight' : undefined}>
         {stats.w}勝 {stats.l}敗
       </span>
       {detailed && stats.sv > 0 && ` ${stats.sv}S`}
-      {detailed && stats.hld > 0 && ` ${stats.hld}H`}
+      {detailed && hp > 0 && ` ${hp}HP`}
       {' / ERA '}
       <span className={era !== null && era < 3 ? 'metric-highlight' : undefined}>
         {era === null ? '-.--' : era.toFixed(2)}

@@ -1,5 +1,6 @@
 import {
   calcOVR,
+  displayOVR,
   effectiveOVR,
   formatManYen,
   isForeignPlayer,
@@ -12,9 +13,14 @@ import type { Player, Team, TeamKey, Teams } from '../engine';
 import { potentialOverall } from './draftBoard';
 import type { TradeOffer } from './offseason';
 
-/** The OVR the offseason screens compare players by (a fielder at his own position). */
+/** Internal trade/release fairness OVR (kept stable for trade valuation baselines). */
 export function playerOverall(player: Player): number {
   return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
+}
+
+/** Unified UI OVR (specials-inclusive standard OVR). */
+export function uiPlayerOverall(player: Player): number {
+  return displayOVR(player, player.isP ? undefined : player.pos);
 }
 
 /** 先発 / 捕手 ...: a pitcher's role or a fielder's position. */

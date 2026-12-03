@@ -367,6 +367,10 @@ export interface AtBatLogEntry {
   /** A ground out on which the lead runner was forced out here and the batter reached
    * first (a fielder's choice, or a failed sacrifice). */
   forceOutAt?: 'second' | 'third';
+  /** Pitcher throwing hand ('右' | '左') for platoon split accounting. */
+  pHand?: '右' | '左';
+  /** Batter handedness ('右' | '左' | '両') for pitcher platoon split accounting. */
+  bHand?: '右' | '左' | '両';
 }
 export type ManagementDecisionType = 'bunt' | 'steal' | 'pitchingChange';
 /**
@@ -538,6 +542,17 @@ export interface BatterStats {
   gdp: number;
   /** 失策。守備者としての記録。 */
   e: number;
+  /** 簡易スプリット（対右投手・対左投手・得点圏）。旧セーブでは未設定または0。 */
+  vsRAb?: number;
+  vsRH?: number;
+  vsRHr?: number;
+  vsLAb?: number;
+  vsLH?: number;
+  vsLHr?: number;
+  rispAb?: number;
+  rispH?: number;
+  rispHr?: number;
+  rispRbi?: number;
 }
 export interface PitcherStats {
   type: 'pit';
@@ -566,6 +581,18 @@ export interface PitcherStats {
   /** 失策 (his own misplays on the mound). Missing on saves from before it was counted, so
    * read it as `e ?? 0`. */
   e?: number;
+  /** 救援勝利数（ホールドポイント HP = hld + rw 算出用）。 */
+  rw?: number;
+  /** 簡易スプリット（対右打者・対左打者・得点圏被打数/被安打/被本塁打）。 */
+  vsRAb?: number;
+  vsRH?: number;
+  vsRHr?: number;
+  vsLAb?: number;
+  vsLH?: number;
+  vsLHr?: number;
+  rispAb?: number;
+  rispH?: number;
+  rispHr?: number;
 }
 export type PlayerStats = BatterStats | PitcherStats;
 export type AccumulatedStats = Record<string, PlayerStats>;
@@ -595,4 +622,27 @@ export interface AwakeningResult {
   events: AwakeningEvent[];
   isBreakthrough: boolean;
   newSpecial: SpecialAbility | null;
+}
+
+export type FacilityDepartment = 'scouting' | 'farm' | 'medical';
+export interface ClubFacilities {
+  /** スカウト網レベル (1..5) */
+  scouting: number;
+  /** 二軍育成施設レベル (1..5) */
+  farm: number;
+  /** メディカル・コンディショニング部門レベル (1..5) */
+  medical: number;
+}
+export type ClubFacilitiesMap = Record<TeamKey, ClubFacilities>;
+
+export type MonthlyMvpPeriod = '3・4月' | '5月' | '6月' | '7月' | '8月' | '9・10月';
+export interface MonthlyMvpRecord {
+  year: number;
+  period: MonthlyMvpPeriod;
+  league: 'central' | 'pacific';
+  kind: 'bat' | 'pit';
+  playerId: string;
+  playerName: string;
+  teamKey: TeamKey;
+  summary: string;
 }

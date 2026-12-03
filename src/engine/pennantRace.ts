@@ -29,6 +29,9 @@ export interface RaceStatus {
   eliminatedPennant: boolean;
   /** No longer able to finish in the top three, even winning out. */
   eliminatedClimax: boolean;
+  /** True once every rival has lost 自力優勝 (cannot pass `team` even by winning all of its
+   * own remaining games, including all remaining head-to-head games against `team`). */
+  allRivalsLostSelfControl?: boolean;
   remaining: number;
 }
 
@@ -123,6 +126,8 @@ export function pennantRace(
 
   const result = {} as Record<TeamKey, RaceStatus>;
   for (const team of league) {
+    const own = tally[team]!;
+    const left = remaining[team]!;
     const rivals = league.filter((rival) => rival !== team);
     const needed = rivals.map((rival) => winsToPass(team, rival));
     const clinchedOver = needed.filter((wins) => wins === 0).length;
@@ -130,13 +135,29 @@ export function pennantRace(
       ? Math.max(...(needed as number[]))
       : null;
     const cannotPass = rivals.filter((rival) => !canPass(team, rival)).length;
+    // NPB's magic number only lights when every rival has lost self-determined pennant control
+    // (自力優勝消滅): even if a rival wins every single remaining game (including all remaining
+    // head-to-head games against `team`), `team` can still finish ahead by winning all its
+    // other games (`left - shared`).
+    const allRivalsLostSelfControl =
+      team === leader &&
+      rivals.every((rival) => {
+        const shared = headToHead[pairKey(team, rival)] ?? 0;
+        const leaderIfRivalSweepsH2H = { w: own.w + (left - shared), l: own.l + shared };
+        const rivalWinningOut = {
+          w: tally[rival]!.w + remaining[rival]!,
+          l: tally[rival]!.l,
+        };
+        return finishesAhead(leaderIfRivalSweepsH2H, rivalWinningOut);
+      });
     result[team] = {
       magic: team === leader ? magicWins : null,
       clinchedPennant: clinchedOver === rivals.length,
       clinchedClimax: clinchedOver >= league.length - CLIMAX_SERIES_SPOTS,
       eliminatedPennant: cannotPass > 0,
       eliminatedClimax: cannotPass >= CLIMAX_SERIES_SPOTS,
-      remaining: remaining[team]!,
+      remaining: left,
+      allRivalsLostSelfControl,
     };
   }
   return result;
@@ -185,7 +206,12 @@ export const MAGIC_SHOWN_FROM_REMAINING = 60;
 export const magicLit = (
   status: RaceStatus | undefined,
 ): status is RaceStatus & { magic: number } =>
-  Boolean(status && status.magic !== null && status.remaining <= MAGIC_SHOWN_FROM_REMAINING);
+  Boolean(
+    status &&
+    status.magic !== null &&
+    status.remaining <= MAGIC_SHOWN_FROM_REMAINING &&
+    (status.clinchedPennant || status.allRivalsLostSelfControl),
+  );
 
 /** The race for the user's league. */
 export function leagueRace(schedule: ScheduleGame[], team: TeamKey) {

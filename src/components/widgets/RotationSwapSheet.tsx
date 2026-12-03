@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { calcOVR } from '../../engine';
+import { displayOVR } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
 import { Button, EmptyState } from '../ui';
 import { starterSeasonText } from './playerLines';
@@ -120,7 +120,7 @@ export function RotationSwapSheet({
                       <PlayerStatusBadges player={pitcher} compact />
                     </span>
                     <span className="pitcher-line__meta">
-                      OVR {calcOVR(pitcher)} ・ スタミナ {Math.round(pitcher.p.stam)}
+                      OVR {displayOVR(pitcher)} ・ スタミナ {Math.round(pitcher.p.stam)}
                     </span>
                     <span className="pitcher-line__stats">
                       {starterSeasonText(pitcher, statsSource)}

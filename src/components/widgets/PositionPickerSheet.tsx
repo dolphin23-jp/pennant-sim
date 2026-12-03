@@ -155,7 +155,7 @@ export function PositionPickerSheet({
                     type="button"
                     disabled={injured}
                     className={`position-picker__row${current ? ' position-picker__row--current' : ''}`}
-                    aria-label={`${player.name}を${slotLabel}に配置、基本総合値${breakdown.base}から特殊込み${breakdown.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${currentSlot && !current ? `、現在は${currentSlot === 'extra' ? '追加打者' : currentSlot}` : ''}`}
+                    aria-label={`${player.name}を${slotLabel}に配置、OVR ${breakdown.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${currentSlot && !current ? `、現在は${currentSlot === 'extra' ? '追加打者' : currentSlot}` : ''}`}
                     onClick={() => onSelect(player)}
                     style={
                       {
@@ -177,9 +177,7 @@ export function PositionPickerSheet({
                       </span>
                     </span>
                     <span className="position-picker__metric">
-                      <span className="position-picker__metric-label">基本 → 特殊込み</span>
-                      <span className="position-picker__base">{breakdown.base}</span>
-                      {' → '}
+                      <span className="position-picker__metric-label">OVR</span>
                       <strong className={breakdown.total >= 80 ? 'metric-highlight' : undefined}>
                         {breakdown.total}
                       </strong>

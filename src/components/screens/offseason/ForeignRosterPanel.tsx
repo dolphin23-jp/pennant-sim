@@ -1,6 +1,6 @@
 import { formatManYen, salaryOf } from '../../../engine';
 import type { Player } from '../../../engine';
-import { contractStatus, playerOverall, roleLabel, roomText } from '../../../state/offseasonView';
+import { contractStatus, uiPlayerOverall, roleLabel, roomText } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { useConfirm } from '../../ConfirmDialog';
 import { Button } from '../../ui';
@@ -35,7 +35,7 @@ export function ForeignRosterPanel({
       !(await confirm({
         title: `${player.name}を自由契約にしますか？`,
         message:
-          `${player.name}（${roleLabel(player)}・${player.age}歳・OVR ${playerOverall(player)}）は退団します。` +
+          `${player.name}（${roleLabel(player)}・${player.age}歳・OVR ${uiPlayerOverall(player)}）は退団します。` +
           `外国人登録枠が1つ空き、年俸${formatManYen(salary)}が年俸総額から外れます` +
           `（${roomText(room)} → ${roomText(room + salary)}）。このオフの間に呼び戻すことはできません。`,
         confirmLabel: '自由契約にする',
@@ -72,7 +72,7 @@ export function ForeignRosterPanel({
               <span className="foreign-roster__meta">
                 <span>{roleLabel(player)}</span>
                 <span>{player.age}歳</span>
-                <span>OVR {playerOverall(player)}</span>
+                <span>OVR {uiPlayerOverall(player)}</span>
                 <span>
                   年俸{formatManYen(salaryOf(player))}（{contractStatus(player)}）
                 </span>

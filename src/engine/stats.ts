@@ -30,6 +30,16 @@ export const createBatterStats = (name: string): BatterStats => ({
   hbp: 0,
   gdp: 0,
   e: 0,
+  vsRAb: 0,
+  vsRH: 0,
+  vsRHr: 0,
+  vsLAb: 0,
+  vsLH: 0,
+  vsLHr: 0,
+  rispAb: 0,
+  rispH: 0,
+  rispHr: 0,
+  rispRbi: 0,
 });
 export const createPitcherStats = (name: string): PitcherStats => ({
   type: 'pit',
@@ -52,30 +62,64 @@ export const createPitcherStats = (name: string): PitcherStats => ({
   hr: 0,
   bf: 0,
   e: 0,
+  rw: 0,
+  vsRAb: 0,
+  vsRH: 0,
+  vsRHr: 0,
+  vsLAb: 0,
+  vsLH: 0,
+  vsLHr: 0,
+  rispAb: 0,
+  rispH: 0,
+  rispHr: 0,
 });
 // Walks, hit-by-pitches and sacrifices are plate appearances but not at-bats.
 const NON_AT_BAT_RESULTS = new Set(['BB', 'HBP', 'SH', 'SF']);
 
 function applyBattingEvent(stats: BatterStats, entry: AtBatLogEntry): void {
   const running = entry.result === 'SB' || entry.result === 'CS';
+  const isAb = !running && !NON_AT_BAT_RESULTS.has(entry.result);
+  const isHit = ['1B', '2B', '3B', 'HR'].includes(entry.result);
+  const isHr = entry.result === 'HR';
+  const isRisp = Boolean(entry.basesBefore?.[1] || entry.basesBefore?.[2]);
   if (!running) stats.pa += 1;
-  if (!running && !NON_AT_BAT_RESULTS.has(entry.result)) stats.ab += 1;
+  if (isAb) stats.ab += 1;
   if (entry.result === 'SH') stats.bnt += 1;
   if (entry.result === 'SF') stats.sf += 1;
   if (entry.result === 'BB') stats.bb += 1;
-  if (['1B', '2B', '3B', 'HR'].includes(entry.result)) {
+  if (isHit) {
     stats.h += 1;
     if (entry.result === '1B') stats.s += 1;
     if (entry.result === '2B') stats.d += 1;
     if (entry.result === '3B') stats.t += 1;
-    if (entry.result === 'HR') stats.hr += 1;
+    if (isHr) stats.hr += 1;
   }
   if (entry.result === 'K') stats.k += 1;
   if (entry.result === 'SB') stats.sb += 1;
   if (entry.result === 'CS') stats.cs += 1;
   if (entry.result === 'HBP') stats.hbp += 1;
   if (entry.result === 'DP') stats.gdp += 1;
-  stats.rbi += entry.rbi || 0;
+  const rbi = entry.rbi || 0;
+  stats.rbi += rbi;
+  if (!running && isRisp && rbi > 0) {
+    stats.rispRbi = (stats.rispRbi ?? 0) + rbi;
+  }
+  if (isAb) {
+    if (entry.pHand === '左') {
+      stats.vsLAb = (stats.vsLAb ?? 0) + 1;
+      if (isHit) stats.vsLH = (stats.vsLH ?? 0) + 1;
+      if (isHr) stats.vsLHr = (stats.vsLHr ?? 0) + 1;
+    } else if (entry.pHand === '右') {
+      stats.vsRAb = (stats.vsRAb ?? 0) + 1;
+      if (isHit) stats.vsRH = (stats.vsRH ?? 0) + 1;
+      if (isHr) stats.vsRHr = (stats.vsRHr ?? 0) + 1;
+    }
+    if (isRisp) {
+      stats.rispAb = (stats.rispAb ?? 0) + 1;
+      if (isHit) stats.rispH = (stats.rispH ?? 0) + 1;
+      if (isHr) stats.rispHr = (stats.rispHr ?? 0) + 1;
+    }
+  }
 }
 // Every out the defence records counts toward innings pitched, including sacrifices and
 // runners thrown out stealing. A double play is gated to fewer than two outs upstream,
@@ -86,17 +130,38 @@ function applyPitchingEvent(stats: PitcherStats, entry: AtBatLogEntry): void {
   // Steal attempts are baserunning events logged against the pitcher, not pitches, so
   // they must not inflate the pitch count.
   const running = entry.result === 'SB' || entry.result === 'CS';
+  const isAb = !running && !NON_AT_BAT_RESULTS.has(entry.result);
+  const isHit = ['1B', '2B', '3B', 'HR'].includes(entry.result);
+  const isHr = entry.result === 'HR';
+  const isRisp = Boolean(entry.basesBefore?.[1] || entry.basesBefore?.[2]);
   if (!running) {
     stats.pc += entry.pc || 3;
     stats.bf += 1;
   }
-  if (['1B', '2B', '3B', 'HR'].includes(entry.result)) stats.h += 1;
-  if (entry.result === 'HR') stats.hr += 1;
+  if (isHit) stats.h += 1;
+  if (isHr) stats.hr += 1;
   if (entry.result === 'BB') stats.bb += 1;
   if (entry.result === 'HBP') stats.hbp += 1;
   if (SINGLE_OUT_RESULTS.has(entry.result)) stats.ip3 += 1;
   else if (entry.result === 'DP') stats.ip3 += 2;
   if (entry.result === 'K') stats.k += 1;
+  if (isAb) {
+    const batSide = entry.bHand === '両' ? (entry.pHand === '左' ? '右' : '左') : entry.bHand;
+    if (batSide === '左') {
+      stats.vsLAb = (stats.vsLAb ?? 0) + 1;
+      if (isHit) stats.vsLH = (stats.vsLH ?? 0) + 1;
+      if (isHr) stats.vsLHr = (stats.vsLHr ?? 0) + 1;
+    } else if (batSide === '右') {
+      stats.vsRAb = (stats.vsRAb ?? 0) + 1;
+      if (isHit) stats.vsRH = (stats.vsRH ?? 0) + 1;
+      if (isHr) stats.vsRHr = (stats.vsRHr ?? 0) + 1;
+    }
+    if (isRisp) {
+      stats.rispAb = (stats.rispAb ?? 0) + 1;
+      if (isHit) stats.rispH = (stats.rispH ?? 0) + 1;
+      if (isHr) stats.rispHr = (stats.rispHr ?? 0) + 1;
+    }
+  }
   // Runs are charged from `runsScored`, which knows the responsible pitcher and whether an
   // error made the run unearned. Entries without it predate that accounting, so they fall
   // back to the historical RBI-proportional approximation.
@@ -163,8 +228,17 @@ export function accumulateStatsAll(
   }
   if (gameResult.starterH) ensurePitcher(gameResult.starterH.id, gameResult.starterH.name).gs += 1;
   if (gameResult.starterA) ensurePitcher(gameResult.starterA.id, gameResult.starterA.name).gs += 1;
-  if (gameResult.winnerPitcherId)
-    ensurePitcher(gameResult.winnerPitcherId, next[gameResult.winnerPitcherId]?.name || '').w += 1;
+  if (gameResult.winnerPitcherId) {
+    const winLine = ensurePitcher(
+      gameResult.winnerPitcherId,
+      next[gameResult.winnerPitcherId]?.name || '',
+    );
+    winLine.w += 1;
+    const isStarter =
+      gameResult.winnerPitcherId === gameResult.starterH?.id ||
+      gameResult.winnerPitcherId === gameResult.starterA?.id;
+    if (!isStarter) winLine.rw = (winLine.rw ?? 0) + 1;
+  }
   if (gameResult.loserPitcherId)
     ensurePitcher(gameResult.loserPitcherId, next[gameResult.loserPitcherId]?.name || '').l += 1;
   if (gameResult.savePitcherId)
@@ -234,8 +308,14 @@ export function accumulateStats(
     gameResult.winnerPitcherId &&
     next[gameResult.winnerPitcherId] &&
     (gameResult.starterH?.tk === playerTeam || gameResult.starterA?.tk === playerTeam)
-  )
-    (next[gameResult.winnerPitcherId] as PitcherStats).w += 1;
+  ) {
+    const winLine = next[gameResult.winnerPitcherId] as PitcherStats;
+    winLine.w += 1;
+    const isStarter =
+      gameResult.winnerPitcherId === gameResult.starterH?.id ||
+      gameResult.winnerPitcherId === gameResult.starterA?.id;
+    if (!isStarter) winLine.rw = (winLine.rw ?? 0) + 1;
+  }
   if (gameResult.loserPitcherId && next[gameResult.loserPitcherId])
     (next[gameResult.loserPitcherId] as PitcherStats).l += 1;
   if (gameResult.savePitcherId && next[gameResult.savePitcherId])
