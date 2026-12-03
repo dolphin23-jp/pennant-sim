@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import type { Player } from '../../engine';
+import { buildProspectScoutReport, type Player } from '../../engine';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import { buildDraftNarrativeProfile } from '../../narrative/draftProfile';
 import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
@@ -43,6 +43,7 @@ export function DraftNarrativeProfile({
       }),
     [player, prospects, year],
   );
+  const scoutReport = useMemo(() => buildProspectScoutReport(player), [player]);
   const stored = useMemo(
     () => (profile ? (game.narrativeArticles[String(profile.article.year)] ?? []) : []),
     [profile, game.narrativeArticles],
@@ -125,7 +126,27 @@ export function DraftNarrativeProfile({
         gap: 8,
       }}
     >
-      <SectionTitle>候補の人物像</SectionTitle>
+      <SectionTitle>スカウト調査レポート＆候補人物像</SectionTitle>
+      <div className="prose-scout-report">
+        <div className="prose-directory-box__badges">
+          <span className="prose-epithet-badge">《{scoutReport.epithet}》</span>
+        </div>
+        <p className="prose-scout-report__bio">{scoutReport.amateurBiography}</p>
+        <dl className="prose-scout-report__grid">
+          <div>
+            <dt>【武器・長所】</dt>
+            <dd>{scoutReport.strengthLine}</dd>
+          </div>
+          <div>
+            <dt>【課題・リスク】</dt>
+            <dd>{scoutReport.challengeLine}</dd>
+          </div>
+          <div>
+            <dt>【将来像予測】</dt>
+            <dd>{scoutReport.projectionLine}</dd>
+          </div>
+        </dl>
+      </div>
       <ArticleDateLine article={rendered} />
       <h3 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>{rendered.headline}</h3>
       {rendered.dek && (

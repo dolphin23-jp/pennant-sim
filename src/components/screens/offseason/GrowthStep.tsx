@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 
 import { sound } from '../../../audio/sound';
-import type { Player } from '../../../engine';
+import {
+  buildContractRenewalNote,
+  describeCoachTrainingComment,
+  type Player,
+} from '../../../engine';
 import { playerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
@@ -27,6 +31,14 @@ function NoticeList({
         const ovrNow = player ? playerOverall(player) : null;
         const ovrBefore = before ? playerOverall(before) : null;
         const delta = ovrNow !== null && ovrBefore !== null ? ovrNow - ovrBefore : null;
+        const coachComment =
+          variant !== 'awakening' && player
+            ? describeCoachTrainingComment(player.trainPolicy ?? 'balanced', delta ?? 0)
+            : null;
+        const renewalPresser =
+          variant !== 'awakening' && player && before?.salary && player.salary
+            ? buildContractRenewalNote(player, before.salary, player.salary, 2026)
+            : null;
         const tone =
           variant === 'awakening'
             ? ' offseason-notice--awakening'
@@ -62,6 +74,13 @@ function NoticeList({
               )}
             </div>
             <div className="offseason-notice__body">{notice.body}</div>
+            {coachComment && <div className="prose-coach-comment">{coachComment}</div>}
+            {renewalPresser && (
+              <div className="prose-mini-quote">
+                <strong>{renewalPresser.badge}</strong>
+                <span>{renewalPresser.quote}</span>
+              </div>
+            )}
           </article>
         );
       })}

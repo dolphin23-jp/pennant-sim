@@ -2,7 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 
 import { sound } from '../../audio/sound';
 import { ballparkFor, TINFO } from '../../data';
-import type { GamePlayLog, Player, TeamKey } from '../../engine';
+import {
+  describeAtBatLeadIn,
+  describeBallparkFlavor,
+  describeLivePlay,
+  describeNinthInningDrama,
+  describeOpeningDayIntro,
+  type GamePlayLog,
+  type Player,
+  type TeamKey,
+} from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { useFocusTrap } from '../widgets/useFocusTrap';
@@ -141,7 +150,8 @@ export function LiveGameViewer({
 }) {
   const game = useMemo(() => buildLiveGame(log), [log]);
   const record = useLiveGameRecord(log, game, ownTeam);
-  const { selectGame } = useGameState();
+  const state = useGameState();
+  const { selectGame } = state;
   const { reduceEffects, autoLiveWatch } = useSettings();
   const playNextGame = useLiveNextGame();
   const [stage, setStage] = useState<Stage>({ frame: -1, pitch: 0, resolved: false });
@@ -411,6 +421,107 @@ export function LiveGameViewer({
   );
   const park = ballparkFor(game.homeKey);
   const parkBackdrop = ballparkImageSrc(park.archetype);
+  const parkFlavor = useMemo(
+    () => describeBallparkFlavor(game.homeKey, game.gameId),
+    [game.homeKey, game.gameId],
+  );
+  const isOpeningGame = useMemo(() => {
+    const firstDate = state.season.schedule[0]?.date;
+    return Boolean(firstDate && log.date === firstDate);
+  }, [state.season.schedule, log.date]);
+  const openingIntro = useMemo(() => {
+    const awayStarterId = record.lineups.away.starter?.playerId;
+    const homeStarterId = record.lineups.home.starter?.playerId;
+    const awayFourId = record.lineups.away.batters[3]?.playerId;
+    const homeFourId = record.lineups.home.batters[3]?.playerId;
+    return describeOpeningDayIntro({
+      gameId: game.gameId,
+      year: state.season.year,
+      awayKey: game.awayKey,
+      homeKey: game.homeKey,
+      awayStarter: awayStarterId ? players?.get(awayStarterId) : null,
+      homeStarter: homeStarterId ? players?.get(homeStarterId) : null,
+      awayCleanup: awayFourId ? players?.get(awayFourId) : null,
+      homeCleanup: homeFourId ? players?.get(homeFourId) : null,
+      isOpeningGame,
+    });
+  }, [
+    game.gameId,
+    game.awayKey,
+    game.homeKey,
+    state.season.year,
+    record.lineups,
+    players,
+    isOpeningGame,
+  ]);
+
+  const liveProse = useMemo(() => {
+    if (!shownFrame) return null;
+    const batterObj = players?.get(shownFrame.batterId) ?? null;
+    const pitcherObj = shownFrame.pitcherId ? (players?.get(shownFrame.pitcherId) ?? null) : null;
+    const formerClubRevenge = Boolean(
+      (batterObj?.faFrom && batterObj.faFrom === fieldingKey) ||
+      state.yearlyStats[shownFrame.batterId]?.some((rec) => rec.teamKey === fieldingKey),
+    );
+    const ninthDrama = describeNinthInningDrama({
+      gameId: game.gameId,
+      inning: shownFrame.inning,
+      isBot: shownFrame.isBot,
+      outs: shownFrame.outsBefore,
+      awayScore: board.runs.away,
+      homeScore: board.runs.home,
+      homeKey: game.homeKey,
+      pitcherName: shownFrame.pitcher,
+    });
+    const leadIn = describeAtBatLeadIn({
+      gameId: game.gameId,
+      inning: shownFrame.inning,
+      isBot: shownFrame.isBot,
+      outs: shownFrame.outsBefore,
+      bases: shownFrame.basesBefore,
+      awayScore: board.runs.away,
+      homeScore: board.runs.home,
+      batter: batterObj,
+      pitcher: pitcherObj,
+      formerClubRevenge,
+      atBatIndex: shownFrame.index,
+    });
+    const resolvedCall = describeLivePlay(
+      {
+        batter: shownFrame.batter,
+        pitcher: shownFrame.pitcher,
+        result: shownFrame.result,
+        rbi: shownFrame.rbi,
+        battedBall: shownFrame.ball?.kind,
+        spray: shownFrame.spray,
+        outsBefore: shownFrame.outsBefore,
+        basesBefore: shownFrame.basesBefore,
+        away: shownFrame.away,
+        home: shownFrame.home,
+      },
+      {
+        gameId: game.gameId,
+        inning: shownFrame.inning,
+        isBot: shownFrame.isBot,
+        playIndex: shownFrame.index,
+        homeKey: game.homeKey,
+        batter: batterObj,
+        pitcher: pitcherObj,
+        isWalkoff: shownFrame.moments.includes('walkoff'),
+        formerClubRevenge,
+      },
+    );
+    return { ninthDrama, leadIn, resolvedCall };
+  }, [
+    shownFrame,
+    players,
+    fieldingKey,
+    state.yearlyStats,
+    game.gameId,
+    game.homeKey,
+    board.runs.away,
+    board.runs.home,
+  ]);
 
   return (
     <div className="live-backdrop" role="presentation">
@@ -689,6 +800,13 @@ export function LiveGameViewer({
                 : isRunningPlay(shownFrame.result)
                   ? '走った！'
                   : `${shownFrame.batter}、打席に入る`}
+          </div>
+          <div className="prose-live-subline">
+            {!shownFrame
+              ? `${openingIntro} ${parkFlavor}`
+              : stage.resolved
+                ? liveProse?.resolvedCall
+                : (liveProse?.ninthDrama ?? liveProse?.leadIn ?? parkFlavor)}
           </div>
           {finished && (
             <div className="live__final">

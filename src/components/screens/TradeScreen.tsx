@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { buildIncomingOfferPitch, CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
 import type { Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
 import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';
@@ -126,6 +126,7 @@ function TradeOfferCard({
           </span>
         )}
       </div>
+      <blockquote className="prose-gm-bubble">{buildIncomingOfferPitch(offer)}</blockquote>
       {offer.reason && <p className="trade-offer__reason">{offer.reason}</p>}
       <TradeSummaryLine team={team} offer={offer} />
       <div className="trade-offer__sides">

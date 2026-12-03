@@ -7,6 +7,19 @@ import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
 import {
+  buildHeroInterview,
+  buildInterleagueColumn,
+  buildManagerPostGameQuotes,
+  buildPreseasonMediaForecast,
+  buildSportsPaperDeck,
+  buildTitleDeadHeatAlerts,
+  buildWeeklyPennantDigest,
+  type GameBoxScore,
+  type Player,
+  type StandingRecord,
+  type TeamKey,
+} from '../../../engine';
+import {
   buildNarrativeFeed,
   buildNarrativeMemoryIndex,
   withoutDoubledDecisionLabels,
@@ -15,7 +28,15 @@ import {
 } from '../../../narrative';
 import { useGameState } from '../../../state/gameState';
 import { availableReviewYears } from '../../../state/yearReview';
-import { Button, EmptyState, PageIntro, SegmentedControl, teamTextColor } from '../../ui';
+import {
+  Button,
+  Card,
+  EmptyState,
+  PageIntro,
+  SectionTitle,
+  SegmentedControl,
+  teamTextColor,
+} from '../../ui';
 
 const KIND_LABEL: Record<NarrativeArticleKind, string> = {
   gameRecap: '試合',
@@ -80,9 +101,38 @@ const CATEGORY_KINDS: Record<Exclude<FeedCategory, 'all'>, NarrativeArticleKind[
   ],
 };
 
-function ArticleCard({ article, debug }: { article: NarrativeArticle; debug: boolean }) {
+function ArticleCard({
+  article,
+  debug,
+  boxScores,
+  standings,
+  playerLookup,
+}: {
+  article: NarrativeArticle;
+  debug: boolean;
+  boxScores: Record<string, GameBoxScore>;
+  standings: Record<TeamKey, StandingRecord>;
+  playerLookup: ReadonlyMap<string, Player>;
+}) {
   const primaryTeam = article.teamKeys[0] ? TINFO[article.teamKeys[0]] : null;
   const openNewspaper = useOpenNewspaper();
+  const gameRef =
+    article.kind === 'gameRecap'
+      ? article.factRefs.find((ref) => ref.kind === 'GAME_RESULT')?.key
+      : undefined;
+  const recapBox = gameRef ? boxScores[gameRef] : undefined;
+  const deck = useMemo(
+    () => (recapBox ? buildSportsPaperDeck(recapBox, standings) : null),
+    [recapBox, standings],
+  );
+  const hero = useMemo(
+    () => (recapBox ? buildHeroInterview(recapBox, playerLookup) : null),
+    [recapBox, playerLookup],
+  );
+  const mgrQuotes = useMemo(
+    () => (recapBox ? buildManagerPostGameQuotes(recapBox) : null),
+    [recapBox],
+  );
   return (
     <article
       className={`card news-article${primaryTeam ? ' news-article--team' : ''}`}
@@ -92,6 +142,7 @@ function ArticleCard({ article, debug }: { article: NarrativeArticle; debug: boo
       <div className="news-article__meta">
         <div className="news-article__tags">
           <span className="news-article__kind">{KIND_LABEL[article.kind]}</span>
+          {deck && <span className="prose-kicker-pill">{deck.kicker}</span>}
           {article.teamKeys.slice(0, 2).map((teamKey) => (
             <span
               key={teamKey}
@@ -107,6 +158,12 @@ function ArticleCard({ article, debug }: { article: NarrativeArticle; debug: boo
 
       <h3 className="news-article__headline">{article.headline}</h3>
       {article.dek && <div className="news-article__dek">{article.dek}</div>}
+      {deck && (
+        <div className="prose-paper-deck prose-paper-deck--inline">
+          {deck.showdownLead && <div className="prose-paper-deck__lead">{deck.showdownLead}</div>}
+          <p className="prose-paper-deck__subhead">{deck.subhead}</p>
+        </div>
+      )}
       <div className="news-article__body">
         {article.segments.map((segment, index) => (
           <p
@@ -123,6 +180,24 @@ function ArticleCard({ article, debug }: { article: NarrativeArticle; debug: boo
           </p>
         ))}
       </div>
+      {(hero || mgrQuotes) && (
+        <div className="prose-article-quotes">
+          {hero && (
+            <div className="prose-mini-quote">
+              <strong>
+                お立ち台・{hero.heroName}（{hero.statSummary}）
+              </strong>
+              <span>{hero.quote}</span>
+            </div>
+          )}
+          {mgrQuotes && (
+            <div className="prose-mini-quote prose-mini-quote--muted">
+              <strong>{TINFO[mgrQuotes.winnerTeamKey].ab}監督談話</strong>
+              <span>{mgrQuotes.winnerQuote}</span>
+            </div>
+          )}
+        </div>
+      )}
       {FRONT_PAGE_KINDS.has(article.kind) && (
         <button type="button" className="paper-open" onClick={() => openNewspaper(article)}>
           紙面で読む
@@ -228,6 +303,49 @@ export function NarrativeTab() {
     ],
   );
 
+  const playerLookup = useMemo(() => {
+    const map = new Map<string, Player>();
+    if (!game.teams) return map;
+    for (const club of Object.values(game.teams)) {
+      for (const p of club.pitchers) map.set(p.id, p);
+      for (const f of club.fielders) map.set(f.id, f);
+    }
+    return map;
+  }, [game.teams]);
+
+  const editorialColumns = useMemo(() => {
+    if (!game.teams) return [];
+    const cols = [];
+    const weekly = buildWeeklyPennantDigest({
+      teams: game.teams,
+      standings: game.standings,
+      schedule: game.season.schedule,
+      stats: game.leagueAccumulated,
+      year: game.season.year,
+    });
+    const ilCol = buildInterleagueColumn({
+      schedule: game.season.schedule,
+      year: game.season.year,
+    });
+    const preseason = buildPreseasonMediaForecast(game.teams, game.season.year);
+    if (ilCol) cols.push(ilCol);
+    if (weekly) cols.push(weekly);
+    cols.push(preseason);
+    return cols;
+  }, [game.teams, game.standings, game.season.schedule, game.leagueAccumulated, game.season.year]);
+
+  const titleAlerts = useMemo(
+    () =>
+      game.teams
+        ? buildTitleDeadHeatAlerts({
+            teams: game.teams,
+            schedule: game.season.schedule,
+            stats: game.leagueAccumulated,
+          })
+        : [],
+    [game.teams, game.season.schedule, game.leagueAccumulated],
+  );
+
   const setCategoryAndReset = (next: FeedCategory) => {
     setCategory(next);
     setVisibleCount(40);
@@ -310,6 +428,34 @@ export function NarrativeTab() {
         </details>
       </PageIntro>
 
+      {editorialColumns.length > 0 && category === 'all' && yearFilter === null && (
+        <Card ariaLabel="スポーツ紙面・特集コラムデスク">
+          <SectionTitle>ペナント特集コラム・解説デスク</SectionTitle>
+          {titleAlerts.length > 0 && (
+            <div className="prose-deadheat-list">
+              {titleAlerts.map((alert) => (
+                <div key={alert} className="prose-deadheat-item">
+                  {alert}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="prose-columns-grid">
+            {editorialColumns.map((col) => (
+              <section key={col.id} className="prose-editorial-col">
+                <span className="prose-kicker-pill">{col.tag}</span>
+                <h4 className="prose-editorial-col__title">{col.title}</h4>
+                {col.paragraphs.map((p, idx) => (
+                  <p key={idx} className="prose-editorial-col__p">
+                    {p}
+                  </p>
+                ))}
+              </section>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <div aria-label="ニュース絞り込み" className="news-tab__filters">
         <SegmentedControl<FeedCategory>
           ariaLabel="記事の種類"
@@ -369,7 +515,15 @@ export function NarrativeTab() {
               memory={memory}
               connection={connection}
             >
-              {(rendered) => <ArticleCard article={rendered} debug={game.debugMode} />}
+              {(rendered) => (
+                <ArticleCard
+                  article={rendered}
+                  debug={game.debugMode}
+                  boxScores={game.gameBoxScores}
+                  standings={game.standings}
+                  playerLookup={playerLookup}
+                />
+              )}
             </AiArticle>
           ))}
         </div>

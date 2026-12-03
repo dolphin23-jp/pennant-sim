@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 
-import type { Player } from '../../../engine';
+import { buildProspectEpithet, type Player } from '../../../engine';
 import {
   filterProspects,
   potentialOverall,
@@ -40,6 +40,7 @@ function ProspectCard({
 }) {
   const overall = playerOverall(player);
   const potential = potentialOverall(player);
+  const epithet = useMemo(() => buildProspectEpithet(player), [player]);
   return (
     <button
       className="selection-button draft-prospect"
@@ -57,6 +58,7 @@ function ProspectCard({
           <span className="draft-prospect__potential">潜在 {potential}</span>
         </span>
       </span>
+      <span className="prose-prospect-epithet">《{epithet}》</span>
       <span className="draft-prospect__meta">
         <span>{roleLabel(player)}</span>
         <span>{player.age}歳</span>

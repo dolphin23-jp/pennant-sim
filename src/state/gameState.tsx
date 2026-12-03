@@ -868,3 +868,7 @@ export function useGameState(): GameContextValue {
   if (!value) throw new Error('useGameState must be used inside GameProvider');
   return value;
 }
+
+export function useOptionalGameState(): GameContextValue | null {
+  return useContext(GameContext);
+}

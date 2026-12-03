@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { sound } from '../../audio/sound';
+import { TINFO } from '../../data';
+import { buildHeroInterview, buildManagerPostGameQuotes } from '../../engine';
 import type { NarrativeArticle } from '../../narrative/types';
+import { useOptionalGameState } from '../../state/gameState';
 import { useFocusTrap } from '../widgets/useFocusTrap';
 import { newspaperBlob } from './newspaperCanvas';
 import { frontImageSrc } from './frontImages';
@@ -36,10 +39,21 @@ export function NewspaperFrontModal({
   article: NarrativeArticle;
   onClose(): void;
 }) {
+  const ctx = useOptionalGameState();
   const front = useMemo(() => newspaperFront(article), [article]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
   const imageSrc = frontImageSrc(front.image);
+  const recapQuotes = useMemo(() => {
+    if (article.kind !== 'gameRecap' || !ctx) return null;
+    const gameId = article.factRefs.find((ref) => ref.kind === 'GAME_RESULT')?.key;
+    const box = gameId ? ctx.gameBoxScores[gameId] : undefined;
+    if (!box) return null;
+    return {
+      hero: buildHeroInterview(box),
+      mgr: buildManagerPostGameQuotes(box),
+    };
+  }, [article, ctx]);
   useFocusTrap(dialogRef, true);
 
   useEffect(() => {
@@ -124,6 +138,22 @@ export function NewspaperFrontModal({
               <p key={index}>{vertical(text)}</p>
             ))}
           </div>
+          {recapQuotes && (recapQuotes.hero || recapQuotes.mgr) && (
+            <aside className="prose-paper-quotes-box" aria-label="談話・お立ち台">
+              {recapQuotes.hero && (
+                <div>
+                  <strong>【お立ち台・{recapQuotes.hero.heroName}】</strong>{' '}
+                  {recapQuotes.hero.quote}
+                </div>
+              )}
+              {recapQuotes.mgr && (
+                <div>
+                  <strong>【{TINFO[recapQuotes.mgr.winnerTeamKey].ab}監督】</strong>{' '}
+                  {recapQuotes.mgr.winnerQuote}
+                </div>
+              )}
+            </aside>
+          )}
           <footer className="paper__footer">
             ペナントシミュレーター内の架空の新聞です。記事はゲーム内の記録にもとづきます。
           </footer>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
-import type { AccumulatedStats, Player } from '../../../engine';
-import { formatManYen } from '../../../engine';
+import type { AccumulatedStats, Player, TeamKey } from '../../../engine';
+import { buildRetirementSpeech, formatManYen } from '../../../engine';
 import {
   contractStatus,
   playerOverall,
@@ -201,6 +201,27 @@ export function RetirementStep({
               ))}
             </tbody>
           </table>
+        )}
+        {selectedRetire.length > 0 && (
+          <div className="prose-retire-speeches" aria-label="引退予定選手の惜別コメント">
+            {selectedRetire.map((player) => {
+              const tk = typeof player.tk === 'string' ? (player.tk as TeamKey) : null;
+              const speech = buildRetirementSpeech({
+                playerId: player.id,
+                playerName: player.name,
+                isPitcher: player.isP,
+                seasons: Math.max(1, player.serviceYears ?? Math.max(1, player.age - 20)),
+                clubs: tk ? [tk] : [],
+                honorsCount: 0,
+              });
+              return (
+                <div key={player.id} className="prose-mini-quote">
+                  <strong>引退コメント・{player.name}</strong>
+                  <span>{speech.quote}</span>
+                </div>
+              );
+            })}
+          </div>
         )}
       </Card>
 

@@ -51,6 +51,7 @@ import {
   applyInSeasonPopularity,
   applyMidSeasonDevelopment,
   applyOwnerBudget,
+  describeMidSeasonShiftReason,
   evaluateSeason,
   seasonExpectation,
   trustLabel,
@@ -87,6 +88,7 @@ import {
   createGameDigestNotice,
   createGameResultNotice,
   createInjuryNotices,
+  createInjuryReturnNotices,
   createLineupRepairNotice,
   createPopularityNotices,
   createRaceNotices,
@@ -408,6 +410,11 @@ export function applySkip(
     evolvedTeams = mid.teams;
     const ownShifts: MidSeasonShift[] = mid.shifts.filter((s) => s.teamKey === current.playerTeam);
     if (ownShifts.length > 0) {
+      const lead = ownShifts[0]!;
+      const leadReason = describeMidSeasonShiftReason({
+        ...lead,
+        checkpoint: checkpoint === 'interleague' ? 'interleague' : 'lateSummer',
+      });
       const lines = ownShifts
         .slice(0, 5)
         .map((s) => `${s.playerName}（${s.summary}）`)
@@ -416,9 +423,10 @@ export function applySkip(
         id: `midseason:${current.season.year}:${checkpoint}:${current.playerTeam}`,
         kind: 'growth',
         title: `${label}の能力変動（${ownShifts.length}名）`,
-        body: lines + (ownShifts.length > 5 ? ` ほか${ownShifts.length - 5}名` : ''),
+        body: `${lines}${ownShifts.length > 5 ? ` ほか${ownShifts.length - 5}名` : ''}。${leadReason}`,
         tone: ownShifts.some((s) => s.deltaOvr > 0) ? 'good' : 'info',
         date: noticeDate,
+        playerId: lead.playerId,
         teamKey: current.playerTeam ?? undefined,
       });
     }
@@ -486,7 +494,15 @@ export function applySkip(
           noticeDate,
         ),
         development: [...developmentNotices, ...midSeasonNotices],
-        injuries: createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
+        injuries: [
+          ...createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
+          ...createInjuryReturnNotices(
+            beforeTeam,
+            teams[current.playerTeam],
+            noticeDate,
+            current.favorites,
+          ),
+        ],
         achievements: [...achievementNotices, ...paceNotices],
         interleague: interleagueNotice,
         allStar: allStarRecord

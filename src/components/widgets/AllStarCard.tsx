@@ -5,6 +5,7 @@ import {
   ALL_STAR_LEAGUE_LABEL,
   ALL_STAR_LEAGUES,
   allStarBallots,
+  buildAllStarSelectionBlurb,
   type AllStarBallot,
   type League,
   type TeamKey,
@@ -207,6 +208,14 @@ export function AllStarCard() {
                 ? `${TINFO[playerTeam].ab}から${selected.length}人出場：${selected.map((entry) => entry.name).join('、')}`
                 : `${TINFO[playerTeam].ab}からの出場はありません。`}
             </p>
+            {selected[0] && (
+              <p className="prose-allstar-spotlight">
+                {buildAllStarSelectionBlurb(
+                  selected[0],
+                  findPlayer(selected[0].playerId, game.teams, []),
+                )}
+              </p>
+            )}
           </>
         )}
         <div className="all-star-card__actions">

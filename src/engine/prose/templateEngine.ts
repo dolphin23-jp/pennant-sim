@@ -1,0 +1,54 @@
+import { hashSeed } from '../random';
+
+/**
+ * Pure deterministic prose selection engine (#45).
+ *
+ * CRITICAL INVARIANT: Never calls `random()` from `../random`. Every choice is derived
+ * solely from a 32-bit FNV-1a hash of a stable string key (`gameId`, `playerId`, `date`,
+ * `atBatIndex`, etc.) so gameplay simulation, 100-season baselines, and RNG streams remain
+ * 100% bit-identical whether prose is rendered once, 1,000 times, or never.
+ */
+export function proseHash(key: string): number {
+  return hashSeed(`prose:v1:${key}`);
+}
+
+/** Deterministically pick one element from a non-empty list using `key`. */
+export function pickVariant<T>(key: string, options: readonly T[]): T {
+  if (!options.length) {
+    throw new Error(`pickVariant called with empty options for key "${key}"`);
+  }
+  const index = proseHash(key) % options.length;
+  return options[index]!;
+}
+
+/** Deterministically pick two distinct elements from a list of at least two items. */
+export function pickTwoDistinct<T>(key: string, options: readonly T[]): [T, T] {
+  if (options.length < 2) {
+    const only = options[0]!;
+    return [only, only];
+  }
+  const firstIdx = proseHash(`${key}:a`) % options.length;
+  const step = 1 + (proseHash(`${key}:b`) % (options.length - 1));
+  const secondIdx = (firstIdx + step) % options.length;
+  return [options[firstIdx]!, options[secondIdx]!];
+}
+
+/** Render a `{placeholder}` template string with safe string/number values. */
+export function fillTemplate(
+  template: string,
+  values: Readonly<Record<string, string | number>>,
+): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, token: string) => {
+    const val = values[token];
+    return val === undefined ? '' : String(val);
+  });
+}
+
+/** Deterministically select a template and fill `{placeholder}` tokens. */
+export function pickTemplate(
+  key: string,
+  templates: readonly string[],
+  values: Readonly<Record<string, string | number>>,
+): string {
+  return fillTemplate(pickVariant(key, templates), values);
+}

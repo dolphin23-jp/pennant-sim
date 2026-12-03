@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import type { Player, TeamKey } from '../../engine';
+import { buildDraftClassVerdictParagraph, type Player, type TeamKey } from '../../engine';
 import {
   buildDraftReport,
   defaultDraftReportYear,
@@ -175,6 +175,18 @@ function ClubBlock({
           )}
         </div>
       </header>
+      <p className="prose-draft-verdict">
+        {buildDraftClassVerdictParagraph({
+          year: report.year,
+          completedSeasons: report.completedSeasons,
+          provisional: report.provisional,
+          clubName: info.ab,
+          rank: club.rank,
+          grade: club.grade,
+          totalValue: club.total,
+          picks: club.picks,
+        })}
+      </p>
       <table className="draft-report__table">
         <thead>
           <tr>

@@ -2,7 +2,12 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { sound } from '../../../audio/sound';
 import { TINFO } from '../../../data';
-import type { Player, TeamKey } from '../../../engine';
+import {
+  buildFaPressQuote,
+  buildForeignArrivalQuote,
+  type Player,
+  type TeamKey,
+} from '../../../engine';
 import { askText, playerOverall, roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
@@ -38,6 +43,15 @@ export function PressConferenceModal({
   const former = player.faFrom && player.faFrom !== playerTeam ? TINFO[player.faFrom] : null;
   const terms = askText(player);
   const ovr = playerOverall(player);
+  const pressQuote =
+    kind === 'foreign'
+      ? buildForeignArrivalQuote(player, playerTeam)
+      : buildFaPressQuote({
+          player,
+          fromTeam: player.faFrom ?? null,
+          toTeam: playerTeam,
+          salary: player.ask ?? player.salary,
+        });
 
   useFocusTrap(dialogRef, true);
 
@@ -116,6 +130,8 @@ export function PressConferenceModal({
               </div>
             </div>
           </div>
+
+          <blockquote className="prose-press-quote">{pressQuote}</blockquote>
 
           {compensationLost && former && (
             <div className="press-conf__comp" role="note">

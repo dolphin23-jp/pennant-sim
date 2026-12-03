@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
+  buildOwnerVerdictQuote,
   CLIMAX_SERIES_SPOTS,
   completeGamesByPitcher,
   GRADE_LABEL,
@@ -169,6 +170,9 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
           </>
         ) : null}
       </p>
+      <blockquote className="prose-owner-quote">
+        {buildOwnerVerdictQuote(evaluation, game.manager.trust, summary.team)}
+      </blockquote>
 
       <div className="season-end__titles">
         <span className="season-end__titles-label">自球団の表彰・タイトル</span>

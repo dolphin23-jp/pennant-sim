@@ -1,8 +1,14 @@
 import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
-import { runsByEvent } from '../../engine';
-import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning } from '../../engine';
+import {
+  describeBallparkFlavor,
+  describeBenchDecision,
+  describeLivePlay,
+  runsByEvent,
+} from '../../engine';
+import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning, Player } from '../../engine';
+import { useOptionalGameState } from '../../state/gameState';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';
 
 const DECISION_LABEL: Record<PlayLogDecision['type'], string> = {
@@ -35,13 +41,20 @@ function HalfInning({
   half,
   log,
   runs,
+  isLastHalf,
+  playerMap,
+  yearlyStats,
 }: {
   half: PlayLogHalfInning;
   log: GamePlayLog;
   /** Runs scored on each event, aligned with half.events. */
   runs: readonly number[];
+  isLastHalf: boolean;
+  playerMap: ReadonlyMap<string, Player>;
+  yearlyStats?: Record<string, Array<{ teamKey: string }>>;
 }) {
   const team = TINFO[half.battingTeam];
+  const fieldingKey = half.battingTeam === log.homeKey ? log.awayKey : log.homeKey;
   return (
     <section className="pbp-half" aria-label={`${half.inning}回${half.isBot ? '裏' : '表'}`}>
       <header className="pbp-half__header">
@@ -52,23 +65,56 @@ function HalfInning({
         <span className="pbp-half__runs">{half.runs > 0 ? `${half.runs}点` : '無得点'}</span>
       </header>
       <ol className="pbp-events">
-        {half.events.map((event, index) =>
-          'play' in event ? (
-            <li key={index} className="pbp-play">
-              <span className="pbp-play__situation">
-                {event.play.outsBefore !== undefined && `${event.play.outsBefore}死`}
-                <Bases bases={event.play.basesBefore} />
-              </span>
-              <span className="pbp-play__desc">{event.play.desc}</span>
-              {/* Whenever the score changes, RBI or not (a run on an error or a double play). */}
-              {(runs[index] ?? 0) > 0 && (
-                <span className="pbp-play__score">
-                  {TINFO[log.awayKey].ab} {event.play.away} - {event.play.home}{' '}
-                  {TINFO[log.homeKey].ab}
+        {half.events.map((event, index) => {
+          if ('play' in event) {
+            const batterObj = playerMap.get(event.play.batterId) ?? null;
+            const pitcherObj = event.play.pitcherId
+              ? (playerMap.get(event.play.pitcherId) ?? null)
+              : null;
+            const isWalkoff =
+              isLastHalf &&
+              half.isBot &&
+              half.inning >= 9 &&
+              index === half.events.length - 1 &&
+              (runs[index] ?? 0) > 0 &&
+              event.play.home > event.play.away;
+            const formerClubRevenge = Boolean(
+              (batterObj?.faFrom && batterObj.faFrom === fieldingKey) ||
+              yearlyStats?.[event.play.batterId]?.some((r) => r.teamKey === fieldingKey),
+            );
+            const broadcastLine = describeLivePlay(event.play, {
+              gameId: log.gameId,
+              inning: half.inning,
+              isBot: half.isBot,
+              playIndex: index,
+              homeKey: log.homeKey,
+              batter: batterObj,
+              pitcher: pitcherObj,
+              isWalkoff,
+              formerClubRevenge,
+            });
+            return (
+              <li key={index} className="pbp-play">
+                <span className="pbp-play__situation">
+                  {event.play.outsBefore !== undefined && `${event.play.outsBefore}死`}
+                  <Bases bases={event.play.basesBefore} />
                 </span>
-              )}
-            </li>
-          ) : (
+                <span className="pbp-play__desc">
+                  <span>{event.play.desc}</span>
+                  <span className="prose-pbp-commentary">{broadcastLine}</span>
+                </span>
+                {/* Whenever the score changes, RBI or not (a run on an error or a double play). */}
+                {(runs[index] ?? 0) > 0 && (
+                  <span className="pbp-play__score">
+                    {TINFO[log.awayKey].ab} {event.play.away} - {event.play.home}{' '}
+                    {TINFO[log.homeKey].ab}
+                  </span>
+                )}
+              </li>
+            );
+          }
+          const benchProse = describeBenchDecision(event.decision, log.gameId, half.inning, index);
+          return (
             <li key={index} className="pbp-decision">
               <span className="pbp-decision__label">
                 {TINFO[event.decision.teamKey].ab}・{DECISION_LABEL[event.decision.type]}
@@ -80,10 +126,11 @@ function HalfInning({
                 {event.decision.success === true && '（成功）'}
                 {event.decision.success === false && '（失敗）'}
                 <span className="pbp-decision__reason">{event.decision.reason}</span>
+                <span className="prose-pbp-commentary">{benchProse}</span>
               </span>
             </li>
-          ),
-        )}
+          );
+        })}
       </ol>
     </section>
   );
@@ -94,11 +141,28 @@ function HalfInning({
  * 観戦モード reveals one half-inning at a time, so a game can be followed as it went.
  */
 export function PlayByPlay({ log }: { log: GamePlayLog }) {
+  const ctx = useOptionalGameState();
   const [watching, setWatching] = useState(false);
   const [shown, setShown] = useState(1);
   const halves = watching ? log.halves.slice(0, shown) : log.halves;
   const runs = useMemo(() => runsByEvent(log), [log]);
   const finished = !watching || shown >= log.halves.length;
+  const playerMap = useMemo(() => {
+    const map = new Map<string, Player>();
+    if (ctx?.teams) {
+      for (const tk of [log.awayKey, log.homeKey]) {
+        const club = ctx.teams[tk];
+        if (!club) continue;
+        for (const p of club.pitchers) map.set(p.id, p);
+        for (const f of club.fielders) map.set(f.id, f);
+      }
+    }
+    return map;
+  }, [ctx?.teams, log.awayKey, log.homeKey]);
+  const parkFlavor = useMemo(
+    () => describeBallparkFlavor(log.homeKey, log.gameId),
+    [log.homeKey, log.gameId],
+  );
   return (
     <Card ariaLabel="プレイバイプレイ">
       <div className="pbp-toolbar">
@@ -125,6 +189,7 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
           )}
         </div>
       </div>
+      <div className="prose-park-banner">{parkFlavor}</div>
       <div className="pbp-list">
         {halves.map((half, index) => (
           <HalfInning
@@ -132,6 +197,9 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
             half={half}
             log={log}
             runs={runs[index] ?? []}
+            isLastHalf={index === log.halves.length - 1}
+            playerMap={playerMap}
+            yearlyStats={ctx?.yearlyStats}
           />
         ))}
       </div>
