@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   calcOVR,
   CLOSER_SLOT_COUNT,
+  describePitchingStaffIdentity,
   resolveCloserOrder,
   strategicPitcherPlan,
   teamStrategyFor,
@@ -108,6 +109,7 @@ function RotationEditor({
   onDirtyChange,
   seasonStats = {},
   statsSource = {},
+  seasonYear = 2026,
   restDate = null,
 }: {
   team: Team;
@@ -116,6 +118,7 @@ function RotationEditor({
   seasonStats?: AccumulatedStats;
   /** The club's own season stats, for the line under each pitcher. */
   statsSource?: AccumulatedStats;
+  seasonYear?: number;
   /** The next game's date: who can pitch in it, and days of rest. */
   restDate?: string | null;
   onCommit(plan: PitcherPlan): void;
@@ -173,6 +176,18 @@ function RotationEditor({
         .slice(CLOSER_SLOT_COUNT)
         .sort((first, second) => calcOVR(second) - calcOVR(first)),
     [closerPitchers],
+  );
+  const staffIdentity = useMemo(
+    () =>
+      describePitchingStaffIdentity(
+        rotationPitchers,
+        closerSlots,
+        relievers,
+        team.key,
+        statsSource,
+        seasonYear,
+      ),
+    [rotationPitchers, closerSlots, relievers, team.key, statsSource, seasonYear],
   );
 
   useEffect(() => {
@@ -343,6 +358,11 @@ function RotationEditor({
         </div>
       </Card>
 
+      <div className="prose-staff-banner" aria-label="投手コーチ陣容診断">
+        <span className="prose-staff-banner__badge">{staffIdentity.badge}</span>
+        <p className="prose-staff-banner__text">{staffIdentity.commentary}</p>
+      </div>
+
       <div className="pitching-columns">
         <div className="stack">
           <RotationOrderList
@@ -407,6 +427,7 @@ export function RotationTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): 
         onCommit={game.setPitcherPlan}
         seasonStats={game.leagueAccumulated}
         statsSource={game.accumulated}
+        seasonYear={game.season.year}
         restDate={nextGameDate(game.season.schedule, game.playerTeam)}
         onSelectPlayer={game.selectPlayer}
         onDirtyChange={onDirtyChange}

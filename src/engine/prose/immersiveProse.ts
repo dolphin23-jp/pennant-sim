@@ -1,0 +1,804 @@
+import { SPECIAL_INDEX, TINFO } from '../../data';
+import type { GameSummary } from '../boxScore';
+import type { PostseasonSeries, PostseasonState } from '../postseason';
+import { displayOVR, velocityToKmh } from '../ratings';
+import { specialLevel } from '../specials';
+import { playerCeilingOVR } from '../teamAnalysis';
+import type { AccumulatedStats, Player, Team, TeamKey } from '../types';
+import { pickTemplate, pickVariant } from './templateEngine';
+
+/**
+ * Immersive deterministic prose expansion (#46–#55).
+ *
+ * CRITICAL INVARIANT: Uses `pickTemplate` / `pickVariant` (`proseHash`) exclusively — ZERO calls
+ * to `random()`. Safe to render anywhere in UI tabs, modals, and banners with 0 impact on
+ * simulation RNG streams or 100-season baselines.
+ */
+
+// ── #46 オーダー編成タブ：ヘッドコーチ打線＆守備陣形診断 ────────────────────────────
+
+export function describeLineupIdentity(
+  lineup: readonly Player[],
+  teamKey: TeamKey,
+  stats: AccumulatedStats,
+  year: number,
+): { badge: string; commentary: string } {
+  const valid = lineup.filter(Boolean);
+  if (valid.length < 9) {
+    return {
+      badge: '編成調整中',
+      commentary:
+        '9人すべての打順・守備位置を埋めると、ヘッドコーチによる打線カラー・守備陣形診断が表示されます。',
+    };
+  }
+
+  const leadoff = valid[0]!;
+  const second = valid[1]!;
+  const third = valid[2]!;
+  const cleanup = valid[3]!;
+  const fifth = valid[4]!;
+
+  const tableSpeed = ((leadoff.p.sp ?? 50) + (second.p.sp ?? 50)) / 2;
+  const tableEye = ((leadoff.p.dc ?? 50) + (second.p.dc ?? 50)) / 2;
+  const corePower = ((third.p.pw ?? 50) + (cleanup.p.pw ?? 50) + (fifth.p.pw ?? 50)) / 3;
+  const youthCount = valid.filter((p) => p.age <= 23).length;
+
+  let zigzagSwitches = 0;
+  for (let i = 1; i < valid.length; i += 1) {
+    const prevBat = valid[i - 1]!.hand?.bat ?? '右';
+    const curBat = valid[i]!.hand?.bat ?? '右';
+    if (prevBat !== curBat || curBat === '両' || prevBat === '両') {
+      zigzagSwitches += 1;
+    }
+  }
+
+  const upMiddle = valid.filter((p) => {
+    const pos = p._isDH ? 'DH' : (p._assignedPos ?? p.pos);
+    return pos === '捕手' || pos === '二塁手' || pos === '遊撃手' || pos === '中堅手';
+  });
+  const centerDef =
+    upMiddle.reduce((sum, p) => sum + (p.p.df ?? 50), 0) / Math.max(1, upMiddle.length);
+
+  let totalHr = 0;
+  for (const p of valid) {
+    const st = stats[p.id];
+    if (st && st.type === 'bat') totalHr += st.hr;
+  }
+
+  const sig = valid.map((p) => p.id).join(',');
+  const key = `lineup-id:${year}:${teamKey}:${sig}`;
+
+  let badge: string;
+  let leadSentence: string;
+
+  if (corePower >= 77) {
+    badge = pickVariant(`${key}:bPow`, [
+      '重量級ダイナマイト打線',
+      '超攻撃型ビッグバン打線',
+      '一発必殺・主砲3連星オーダー',
+    ]);
+    leadSentence = pickTemplate(
+      `${key}:sPow`,
+      [
+        `3番・{third}、4番・{cleanup}、5番・{fifth}と長距離砲を並べた破壊力抜群のクリーンアップが最大の看板{hrNote}。`,
+        `4番・{cleanup}を中心に{third}・{fifth}が脇を固める重量中軸は、相手先発にとって息つく暇もない威圧感を放つ{hrNote}。`,
+        `どこからでもスタンドへ運べる3〜5番（{third}・{cleanup}・{fifth}）を軸に据え、一振りで試合をひっくり返せる攻撃型布陣だ{hrNote}。`,
+      ],
+      {
+        third: third.name,
+        cleanup: cleanup.name,
+        fifth: fifth.name,
+        hrNote: totalHr >= 30 ? `（スタメン合計${totalHr}本塁打）` : '',
+      },
+    );
+  } else if (tableSpeed >= 75) {
+    badge = pickVariant(`${key}:bSpd`, [
+      '電光石火・機動力オーダー',
+      '俊足チャンスメイク打線',
+      'スピード＆波状攻撃布陣',
+    ]);
+    leadSentence = pickTemplate(
+      `${key}:sSpd`,
+      [
+        `1番・{leadoff}と2番・{second}の快足コンビが塁上をかき回し、4番・{cleanup}の前に走者を溜める理想的なスピード打線。`,
+        `切り込み隊長・{leadoff}が出塁すれば即得点圏の機動力野球！2番・{second}との連係から{cleanup}の一打で仕留める形が明確だ。`,
+      ],
+      { leadoff: leadoff.name, second: second.name, cleanup: cleanup.name },
+    );
+  } else if (zigzagSwitches >= 6) {
+    badge = pickVariant(`${key}:bZig`, ['左右ジグザグ機能美打線', '継投封じ・左右交互オーダー']);
+    leadSentence = pickTemplate(
+      `${key}:sZig`,
+      [
+        `1番・{leadoff}から中軸・{cleanup}まで左右の打者を巧みに交互配置しており、相手のワンポイント継投を許さない機能美が光る。`,
+        `右腕・左腕どちらが来ても組みしやすいジグザグ打順を構築。{leadoff}の出塁から4番・{cleanup}へ淀みなくつながる設計だ。`,
+      ],
+      { leadoff: leadoff.name, cleanup: cleanup.name },
+    );
+  } else if (youthCount >= 3) {
+    badge = pickVariant(`${key}:bYth`, ['躍動・ヤングスター打線', '次世代育成＆実戦抜擢オーダー']);
+    leadSentence = pickTemplate(
+      `${key}:sYth`,
+      [
+        `23歳以下の若手を{youthCount}名スタメンに抜擢した意欲的なオーダー！4番・{cleanup}を軸にしながら実戦経験で一気に殻を破らせる編成だ。`,
+        `フレッシュな若武者{youthCount}名が並ぶ活気あふれる布陣。{leadoff}と{cleanup}が牽引役となり、試合ごとに成長が楽しみな打線となっている。`,
+      ],
+      { youthCount, leadoff: leadoff.name, cleanup: cleanup.name },
+    );
+  } else {
+    badge = pickVariant(`${key}:bBal`, [
+      'つながり重視・実戦派打線',
+      '好球必打バランスオーダー',
+      '堅実つなぎの線になる打線',
+    ]);
+    leadSentence = pickTemplate(
+      `${key}:sBal`,
+      [
+        `1番・{leadoff}（選球・出塁意識）から中軸の{third}・{cleanup}へ手堅くつなぐ、大崩れしにくいバランス型オーダー。`,
+        `上位の{leadoff}・{second}がしっかり球数を投げさせ、勝負強い4番・{cleanup}で還すオーソドックスかつ計算しやすい打線だ。`,
+      ],
+      {
+        leadoff: leadoff.name,
+        second: second.name,
+        third: third.name,
+        cleanup: cleanup.name,
+      },
+    );
+  }
+
+  const defTail =
+    centerDef >= 72
+      ? 'センターラインの守備力も高水準にまとまっており、ディフェンスからリズムを作れる陣容だ。'
+      : centerDef < 56
+        ? '守備よりも打力を優先した攻撃的シートのため、序盤から積極的に点を取って主導権を握りたい。'
+        : tableEye >= 68
+          ? '上位打線の選球眼も良く、相手先発の球数を早めに削れるのも強みとなっている。'
+          : '攻守のバランスが取れており、終盤の代打・守備固めカードも切りやすい構成だ。';
+
+  return {
+    badge,
+    commentary: `ヘッドコーチ診断：「${leadSentence}${defTail}」`,
+  };
+}
+
+// ── #47 投手編成タブ：投手コーチ先発ローテ＆ブルペン診断 ────────────────────────────
+
+export function describePitchingStaffIdentity(
+  rotation: readonly Player[],
+  closers: readonly Player[],
+  relievers: readonly Player[],
+  teamKey: TeamKey,
+  stats: AccumulatedStats,
+  year: number,
+): { badge: string; commentary: string } {
+  if (!rotation.length) {
+    return {
+      badge: '投手陣編成中',
+      commentary:
+        '先発ローテーションと抑えを設定すると、投手コーチによる投手陣診断が表示されます。',
+    };
+  }
+
+  const ace = rotation[0]!;
+  const secondStarter = rotation[1] ?? ace;
+  const closer = closers[0] ?? relievers[0] ?? null;
+  const setup = closers[1] ?? relievers[0] ?? null;
+
+  const avgRotOvr =
+    rotation.reduce((sum, p) => sum + displayOVR(p), 0) / Math.max(1, rotation.length);
+  const leftyStarters = rotation.filter((p) => p.hand?.th === '左').length;
+  const ironStarters = rotation.filter((p) => (p.p.stam ?? 50) >= 75).length;
+  const closerOvr = closer ? displayOVR(closer) : 55;
+  const closerKmh = closer ? velocityToKmh(closer.p.vel) : 145;
+
+  let aceWins = 0;
+  const aceSt = stats[ace.id];
+  if (aceSt && aceSt.type === 'pit') aceWins = aceSt.w;
+
+  const sig = `${rotation.map((p) => p.id).join(',')}:${closer?.id ?? ''}`;
+  const key = `pit-id:${year}:${teamKey}:${sig}`;
+
+  let badge: string;
+  let rotLine: string;
+
+  if (avgRotOvr >= 72) {
+    badge = pickVariant(`${key}:bKing`, ['球界屈指・先発王国ローテ', '本格派エース揃い踏み陣容']);
+    rotLine = pickTemplate(
+      `${key}:rKing`,
+      [
+        `大黒柱・{ace}{winNote}と{second}の二枚看板を筆頭に、どのカード頭でも勝ちを計算できる強力な先発ローテーション。`,
+        `{ace}{winNote}から{second}へと続くハイレベルな先発陣はリーグ屈指の安定感を誇り、大連敗しにくい最大の強みだ。`,
+      ],
+      {
+        ace: ace.name,
+        second: secondStarter.name,
+        winNote: aceWins >= 3 ? `（${aceWins}勝）` : '',
+      },
+    );
+  } else if (closerOvr >= 74 && setup && displayOVR(setup) >= 68) {
+    badge = pickVariant(`${key}:bPen`, ['鉄壁・勝利の方程式ブルペン', '終盤逃げ切り型救援陣']);
+    rotLine = pickTemplate(
+      `${key}:rPen`,
+      [
+        `先発・{ace}らが6〜7回まで試合を作れば、セットアッパー・{setup}から絶対的守護神・{closer}（最速{kmh}キロ）へつなぐ鉄壁のリレーが待っている。`,
+        `リードして終盤に入れば勝率が一気に跳ね上がる陣容。{setup}と守護神・{closer}の勝ちパターンがチームの生命線だ。`,
+      ],
+      {
+        ace: ace.name,
+        setup: setup.name,
+        closer: closer?.name ?? '抑え',
+        kmh: closerKmh,
+      },
+    );
+  } else if (leftyStarters >= 2) {
+    badge = pickVariant(`${key}:bMix`, ['左右多彩バランスローテ', '緩急＆左右コンビネーション陣']);
+    rotLine = pickTemplate(
+      `${key}:rMix`,
+      [
+        `ローテ内に左腕を{leftyCount}枚組み込んだバランスの良い編成。軸となる{ace}を中心に、相手打線の目先を変えながらカード勝ち越しを狙える。`,
+        `エース格の{ace}に加えサウスポー{leftyCount}枚が揃う多彩な先発陣。同一カード3連戦で相手の左打者・右打者に的を絞らせない。`,
+      ],
+      { ace: ace.name, leftyCount: leftyStarters },
+    );
+  } else {
+    badge = pickVariant(`${key}:bStd`, ['全員継投・総力戦スタッフ', '粘投ゲームメイク投手陣']);
+    rotLine = pickTemplate(
+      `${key}:rStd`,
+      [
+        `先発1番手の{ace}を軸にローテを回し、早めの継投も視野にブルペン一丸で1点を守り抜く現実的な編成。`,
+        `{ace}・{second}らが粘り強くゲームを作り、中継ぎ陣の継投リレーで接戦を拾っていく全員野球スタイルだ。`,
+      ],
+      { ace: ace.name, second: secondStarter.name },
+    );
+  }
+
+  const penTail =
+    closer && closerOvr >= 72
+      ? `最終回に${closer.name}がどっしり構えている安心感は大きく、接戦での強さが光る。`
+      : ironStarters >= 3
+        ? `完投能力の高いタフな先発が${ironStarters}枚揃っており、夏場の連戦でもブルペンの消耗を抑えやすい。`
+        : closer
+          ? `抑え候補の${closer.name}へ負担が集中しすぎないよう、連投管理とビハインド組の踏ん張りが鍵になる。`
+          : '調子の良い中継ぎを柔軟に回して終盤を乗り切りたい。';
+
+  return {
+    badge,
+    commentary: `投手コーチ診断：「${rotLine}${penTail}」`,
+  };
+}
+
+// ── #48 ポストシーズン展望コラム ＆ シリーズ突破祝勝コメント ─────────────────────────
+
+export function describePostseasonStageOutlook(
+  state: PostseasonState,
+  ownTeam: TeamKey | null,
+): { tag: string; body: string } {
+  const js = state.series.japanSeries;
+  const cf = state.series.centralFinal;
+  const pf = state.series.pacificFinal;
+  const c1 = state.series.centralFirst;
+  const p1 = state.series.pacificFirst;
+  const key = `ps-out:${state.year}:${ownTeam ?? 'none'}`;
+
+  if (js?.finished && js.winner) {
+    const champ = TINFO[js.winner].n;
+    const loser = TINFO[js.winner === js.first ? js.second : js.first].ab;
+    return {
+      tag: `${state.year}年 秋の頂上決戦・閉幕`,
+      body: pickTemplate(
+        `${key}:done:${js.winner}:${js.games.length}`,
+        [
+          `10月を駆け抜けたポストシーズンは、{champ}が{loser}との日本シリーズを制して歓喜の日本一で幕を閉じた。短期決戦ならではの1球のドラマが今年も球史に刻まれた。`,
+          `セ・パの代表が激突した頂上決戦は{champ}に軍配！ペナントの激闘から続いた{year}年シーズンのすべてが結実し、ストーブリーグへと季節が移り変わる。`,
+        ],
+        { champ, loser, year: state.year },
+      ),
+    };
+  }
+
+  if (js && !js.finished) {
+    const cClub = TINFO[js.first].n;
+    const pClub = TINFO[js.second].n;
+    const played = js.games.length;
+    return {
+      tag: `SMBC日本シリーズ 第${played + 1}戦展望`,
+      body: pickTemplate(
+        `${key}:js:${played}:${js.firstWins}:${js.secondWins}`,
+        [
+          `ついに迎えた頂上決戦・{cClub}（{fw}勝）対{pClub}（{sw}勝）！短期決戦では先発の立ち上がりと1つの四球・走塁判断がシリーズ全体の流れを決定づける。`,
+          `日本一まで先に4勝へ到達するのはセ覇者・{cClub}（{fw}勝）か、パ代表・{pClub}（{sw}勝）か。本拠地移動とDH制の有無を含めたベンチワークの総力戦だ！`,
+          `日本中の野球ファンが見つめる大舞台（現在{cClub}{fw}勝―{pClub}{sw}勝）。疲労を超えた精神力と、ラッキーボーイの出現が勝敗の鍵を握る。`,
+        ],
+        { cClub, pClub, fw: js.firstWins, sw: js.secondWins },
+      ),
+    };
+  }
+
+  if ((cf && !cf.finished) || (pf && !pf.finished)) {
+    const cLeader = TINFO[state.central[0]].ab;
+    const pLeader = TINFO[state.pacific[0]].ab;
+    const ownNote =
+      ownTeam &&
+      (cf?.first === ownTeam ||
+        cf?.second === ownTeam ||
+        pf?.first === ownTeam ||
+        pf?.second === ownTeam)
+        ? `${TINFO[ownTeam].n}も日本シリーズ切符を懸けた極限の6戦制へ突入中！`
+        : `リーグ王者・${cLeader}と${pLeader}がアドバンテージ1勝を携えて迎え撃つ！`;
+    return {
+      tag: 'クライマックスシリーズ ファイナルステージ',
+      body: pickTemplate(
+        `${key}:final:${cf?.games.length ?? 0}:${pf?.games.length ?? 0}`,
+        [
+          `リーグ優勝球団の本拠地で行われるCSファイナルステージ！{ownNote}勢いに乗る突破組の下克上か、王者の貫禄か、1敗の重みが違う総力戦が続く。`,
+          `日本シリーズへの最後の関門・ファイナルステージが開幕。{ownNote}エースの投入順と終盤の継投タイミングが運命を分ける。`,
+        ],
+        { ownNote },
+      ),
+    };
+  }
+
+  const c2 = TINFO[c1?.first ?? state.central[1]].ab;
+  const c3 = TINFO[c1?.second ?? state.central[2]].ab;
+  const p2 = TINFO[p1?.first ?? state.pacific[1]].ab;
+  const p3 = TINFO[p1?.second ?? state.pacific[2]].ab;
+  return {
+    tag: 'クライマックスシリーズ ファーストステージ',
+    body: pickTemplate(
+      `${key}:first:${c1?.games.length ?? 0}:${p1?.games.length ?? 0}`,
+      [
+        `秋の短期決戦がいよいよ開幕！セは{c2}対{c3}、パは{p2}対{p3}による3戦制サバイバル。初戦を取った側が圧倒的優位に立つ一発勝負の空気が漂う。`,
+        `レギュラーシーズン2位と3位が激突するCSファーストステージ（セ：{c2}×{c3} ／ パ：{p2}×{p3}）。わずか2勝先取の超短期決戦に両軍が表ローテをぶつける！`,
+      ],
+      { c2, c3, p2, p3 },
+    ),
+  };
+}
+
+export function describeSeriesCelebrationProse(
+  series: PostseasonSeries,
+  winnerTeam: TeamKey,
+  year: number,
+): string {
+  const club = TINFO[winnerTeam].n;
+  const loserKey = series.first === winnerTeam ? series.second : series.first;
+  const loser = TINFO[loserKey].ab;
+  const wasUnderdog = series.second === winnerTeam && series.id !== 'japanSeries';
+  const key = `cel:${year}:${series.id}:${winnerTeam}:${series.games.length}`;
+
+  if (series.id === 'japanSeries') {
+    return pickTemplate(
+      `${key}:js`,
+      [
+        `激闘の果てに掴み取った最高の栄冠！{loser}との頂上決戦を制した{club}ナインがマウンドへ駆け寄り、歓喜の胴上げが夜空を舞う！`,
+        `春からの143試合と秋の死闘すべてが報われた瞬間！{club}が{year}年日本シリーズを制覇し、12球団の頂点に君臨した！`,
+        `スタンドを埋め尽くすファンの涙と大歓声！強敵・{loser}を振り切った{club}が、球団史に輝く日本一フラッグを高々と掲げた！`,
+      ],
+      { club, loser, year },
+    );
+  }
+
+  if (series.id === 'centralFinal' || series.id === 'pacificFinal') {
+    return wasUnderdog
+      ? pickTemplate(
+          `${key}:upsetFinal`,
+          [
+            `劇的な下克上達成！アドバンテージの壁を打ち破った{club}が王者・{loser}を撃破し、日本シリーズへの挑戦権をもぎ取った！`,
+            `勢いは本物だった！敵地での重圧を跳ね返した{club}がCSファイナルを制覇、いざ頂上決戦・日本シリーズへ乗り込む！`,
+          ],
+          { club, loser },
+        )
+      : pickTemplate(
+          `${key}:champFinal`,
+          [
+            `リーグ王者の貫禄を示した！本拠地の大声援を背に{loser}を退けた{club}がCS制覇、堂々たる足取りで日本シリーズへ進出！`,
+            `ペナント覇者の強さに揺るぎなし！{club}が短期決戦でも盤石の戦いを見せつけ、日本一を懸けた最終舞台へ駒を進めた！`,
+          ],
+          { club, loser },
+        );
+  }
+
+  return wasUnderdog
+    ? pickTemplate(
+        `${key}:upset1st`,
+        [
+          `敵地で鮮やかな下克上！3位から勢いに乗る{club}が{loser}を破ってファーストステージ突破、王者への挑戦権を手にした！`,
+          `短期決戦の集中力が爆発！ビジターの空気を跳ね返した{club}がCSファイナルステージへ躍り出た！`,
+        ],
+        { club, loser },
+      )
+    : pickTemplate(
+        `${key}:host1st`,
+        [
+          `本拠地の利を活かして見事突破！2位・{club}が粘る{loser}を振り切り、リーグ王者が待つファイナルステージへ進軍！`,
+          `痺れる短期決戦の第1関門をクリア！投打が噛み合った{club}が勢いそのままにファイナル決戦へ挑む！`,
+        ],
+        { club, loser },
+      );
+}
+
+// ── #49 ストーブリーグ：FA市場・新外国人市場 編成部レポート ─────────────────────────
+
+export function describeMarketOverview(
+  kind: 'fa' | 'foreign',
+  players: readonly Player[],
+  year: number,
+): { badge: string; summary: string } {
+  const key = `mkt:${kind}:${year}:${players.length}`;
+  if (!players.length) {
+    return {
+      badge: '市場クローズ',
+      summary:
+        kind === 'fa'
+          ? '今オフのFA宣言選手はすべて去就が決まりました。'
+          : '現在リストアップされている新外国人候補はいません。',
+    };
+  }
+
+  const sorted = [...players].sort(
+    (a, b) => displayOVR(b, b.isP ? undefined : b.pos) - displayOVR(a, a.isP ? undefined : a.pos),
+  );
+  const top = sorted[0]!;
+  const topOvr = displayOVR(top, top.isP ? undefined : top.pos);
+  const pitCount = players.filter((p) => p.isP).length;
+  const batCount = players.length - pitCount;
+
+  if (kind === 'fa') {
+    const abRankCount = players.filter((p) => p.faRank === 'A' || p.faRank === 'B').length;
+    const cRankCount = players.length - abRankCount;
+    const badge =
+      topOvr >= 78
+        ? '超目玉クラスの大型FA市場'
+        : players.length >= 6
+          ? '実力者揃いの活況FA戦線'
+          : '少数精鋭のFA交渉戦線';
+
+    const summary = pickTemplate(
+      `${key}:fa:${top.id}`,
+      [
+        `編成部レポート：「今オフのFA市場には計{total}名（投手{pit}・野手{bat}）が宣言。最大の大物は{topName}（OVR {topOvr}）です。人的補償が絡むA/Bランク{ab}名と、補償不要で狙い目のCランク{c}名を予算と天秤にかけて判断しましょう」`,
+        `ストーブリーグ総括：「目玉の{topName}（OVR {topOvr}）を筆頭に計{total}名が市場へ。即戦力補強の絶好機ですが、複数年・高額年俸による来季以降のペイロール圧迫と人的補償リスクの見極めが重要です」`,
+      ],
+      {
+        total: players.length,
+        pit: pitCount,
+        bat: batCount,
+        topName: top.name,
+        topOvr,
+        ab: abRankCount,
+        c: cRankCount,
+      },
+    );
+    return { badge, summary };
+  }
+
+  // Foreign scouting market
+  const powerBats = players.filter((p) => !p.isP && (p.p.pw ?? 50) >= 78).length;
+  const flameArms = players.filter((p) => p.isP && velocityToKmh(p.p.vel) >= 154).length;
+  const badge =
+    topOvr >= 75
+      ? 'メジャー実績級の優良リスト'
+      : powerBats >= 2 || flameArms >= 2
+        ? '一芸特化・ロマン助っ人市場'
+        : '堅実派揃いの国際スカウト網';
+
+  const summary = pickTemplate(
+    `${key}:for:${top.id}`,
+    [
+      `国際スカウト部報告：「今季の調査リストは計{total}名（投手{pit}・野手{bat}）。筆頭評価の{topName}（OVR {topOvr}）をはじめ、長距離砲{pwCnt}名・154キロ超の剛腕{velCnt}名をリストアップしました。一軍外国人枠の空きと補強ポイントを照らし合わせて獲得へ動けます」`,
+      `海外編成メモ：「北米・中南米・アジアルートから計{total}名を厳選。最注目は{topName}（OVR {topOvr}）ですが、日本の配球への順応性やポジション重複も考慮したピンポイント補強が効果的です」`,
+    ],
+    {
+      total: players.length,
+      pit: pitCount,
+      bat: batCount,
+      topName: top.name,
+      topOvr,
+      pwCnt: powerBats,
+      velCnt: flameArms,
+    },
+  );
+  return { badge, summary };
+}
+
+export function describeMarketCandidatePitch(
+  kind: 'fa' | 'foreign',
+  player: Player,
+  playerTeam: TeamKey,
+): string {
+  const ovr = displayOVR(player, player.isP ? undefined : player.pos);
+  const key = `mkt-cand:${kind}:${player.id}:${playerTeam}`;
+
+  if (kind === 'fa') {
+    if (player.faFrom === playerTeam) {
+      return `編成メモ：自球団から宣言した主力（OVR ${ovr}）。流出を防げば戦力維持はもちろん、ファンの士気にも大きくプラスとなる最重要引き留め対象。`;
+    }
+    if (player.faRank === 'A' || player.faRank === 'B') {
+      return pickTemplate(
+        `${key}:ab`,
+        [
+          `編成メモ：即座に中軸・ローテを任せられる実力者（{rank}ランク・OVR {ovr}）。獲得時は旧所属球団への人的補償が発生するためプロテクト外の若手流出に注意。`,
+          `編成メモ：{rank}ランクの大物ターゲット（OVR {ovr}）。人的補償リスクを背負ってでも勝負をかける価値がある優勝請負人候補。`,
+        ],
+        { rank: player.faRank, ovr },
+      );
+    }
+    return `編成メモ：人的補償不要のCランク銘柄（OVR ${ovr}）。プロテクト枠を痛めずに選手層を底上げできるコストパフォーマンス抜群の選択肢だ。`;
+  }
+
+  const origin = player.foreignProfile?.origin ?? '海外';
+  if (player.isP) {
+    const kmh = velocityToKmh(player.p.vel);
+    return `国際スカウト寸評：${origin}出身、最速${kmh}キロの球威が光る${player.role ?? '投手'}（OVR ${ovr}）。日本の低めゾーンに順応できれば大きな戦力アップが見込める。`;
+  }
+  const pw = player.p.pw ?? 50;
+  return pw >= 78
+    ? `国際スカウト寸評：${origin}出身のパワーヒッター（OVR ${ovr}・パワー${pw}）。ツボにハマれば本塁打量産が期待できる大砲候補だ。`
+    : `国際スカウト寸評：${origin}出身の実戦派${player.pos ?? '野手'}（OVR ${ovr}）。確実性と守備を含めた総合力で日本の野球にも馴染みやすいタイプ。`;
+}
+
+// ── #50 ドラフト会議：チーフスカウトによる今年の候補クラス全体総括 ───────────────────
+
+export function describeDraftPoolOverview(
+  prospects: readonly Player[],
+  year: number,
+): { badge: string; summary: string } {
+  if (!prospects.length) {
+    return { badge: '候補集計中', summary: 'ドラフト候補データを集計しています。' };
+  }
+  const genCount = prospects.filter((p) => p.generationalTalent).length;
+  const eliteCount = prospects.filter((p) => playerCeilingOVR(p) >= 78).length;
+  const hsCount = prospects.filter((p) => p.draftOrigin === '高卒').length;
+  const uniCount = prospects.filter((p) => p.draftOrigin === '大卒').length;
+  const socCount = prospects.filter((p) => p.draftOrigin === '社会人').length;
+
+  const topProspect = [...prospects].sort((a, b) => playerCeilingOVR(b) - playerCeilingOVR(a))[0]!;
+  const fastestPit = [...prospects]
+    .filter((p) => p.isP)
+    .sort((a, b) => (b.p.vel ?? 0) - (a.p.vel ?? 0))[0];
+  const maxKmh = fastestPit ? velocityToKmh(fastestPit.p.vel) : 150;
+
+  const badge =
+    genCount >= 1
+      ? '10年に1度の超豊作ドラフト'
+      : eliteCount >= 8
+        ? '1位候補ひしめく豊作年'
+        : uniCount + socCount > hsCount * 1.3
+          ? '大卒・社会人即戦力充実年'
+          : '高卒ロマン型＆粒揃いクラス';
+
+  const summary = pickTemplate(
+    `draft-pool:${year}:${prospects.length}:${topProspect.id}`,
+    [
+      `チーフスカウト総括：「{year}年ドラフト候補（全{total}名：高卒{hs}・大卒{uni}・社会人{soc}）の目玉は{topName}を筆頭とする上位{elite}名の特Aクラス。投手は最速{kmh}キロ右腕・左腕が揃い、1位入札の重複抽選と外れ1位戦略が明暗を分けます」`,
+      `スカウト会議最終報告：「{year}年クラスの市場は高卒{hs}名・大卒{uni}名・社会人{soc}名の計{total}名。看板候補の{topName}には複数球団の競合が必至です。上位でコア候補（将来上限78超が{elite}名）を押さえつつ、中位以降で自球団の手薄ポジションを補う指名が有効です」`,
+    ],
+    {
+      year,
+      total: prospects.length,
+      hs: hsCount,
+      uni: uniCount,
+      soc: socCount,
+      topName: topProspect.name,
+      elite: Math.max(1, eliteCount),
+      kmh: maxKmh,
+    },
+  );
+
+  return { badge, summary };
+}
+
+// ── #51 球団財務カード：球団本部長による経営・動員・懐事情レポート ───────────────────
+
+export function describeClubFinanceNarrative(input: {
+  team: Team;
+  payroll: number;
+  effectiveBudgetAmount: number;
+  reserve: number;
+  merchandiseRevenue: number;
+  popularity: number;
+  attendance: number | null;
+  year: number;
+}): string {
+  const { team, payroll, effectiveBudgetAmount, reserve, merchandiseRevenue, popularity } = input;
+  const room = effectiveBudgetAmount - payroll;
+  const attText =
+    input.attendance !== null
+      ? `1試合平均${input.attendance.toLocaleString('ja-JP')}人の動員と`
+      : '';
+  const key = `fin-nar:${input.year}:${team.key}:${Math.round(room / 500)}:${popularity}`;
+
+  if (room < 0) {
+    return pickTemplate(
+      `${key}:over`,
+      [
+        `球団本部長レポート：「現在ペイロールが実質予算を超過しており台所事情はタイトです。主力維持を優先するなら高年俸ベテランの整理やトレードでの年俸圧縮、さらに上位躍進による興行収入増が不可欠です」`,
+        `経営管理部メモ：「大型契約が重なり予算超過状態にあります。今オフのFA参戦は慎重にならざるを得ないため、ドラフトと若手抜擢によるコスト効率の高い戦力維持が求められます」`,
+      ],
+      {},
+    );
+  }
+
+  if (room >= 8000 && reserve >= 3000) {
+    return pickTemplate(
+      `${key}:rich`,
+      [
+        `球団本部長レポート：「{attText}グッズ・スポンサー収入（{merch}万円）が好調で、繰越留保{res}万円を含め十分な資金余力があります。主力の複数年引き留めやオフの大型補強にも積極的に打って出られる健全経営です」`,
+        `経営管理部メモ：「人気指数{pop}に支えられた堅調な興行と前年から繰り越した留保金により、球界屈指の補強資金を確保しています。勝負所でのFA・助っ人投資に迷いは不要です」`,
+      ],
+      {
+        attText,
+        merch: merchandiseRevenue.toLocaleString('ja-JP'),
+        res: reserve.toLocaleString('ja-JP'),
+        pop: popularity,
+      },
+    );
+  }
+
+  return pickTemplate(
+    `${key}:std`,
+    [
+      `球団本部長レポート：「{attText}収支バランスはおおむね健全な範囲内で推移しています（人気指数 {pop}）。余剰予算の半分は翌年へ繰越留保できるため、無理な散財を避けて勝負年に備えるのも有効な戦略です」`,
+      `経営管理部メモ：「年俸総額と予算のバランスが取れた堅実な運営状況です。スター選手の育成で球団人気（現在{pop}）を高めれば、グッズ売上増を通じてさらなる予算拡大の好循環に入れます」`,
+    ],
+    { attText, pop: popularity },
+  );
+}
+
+// ── #52 選手詳細モーダル（特殊能力タブ）：特殊能力シナジー＆プレースタイル総合解説 ──
+
+export function describeSpecialAbilitySynergy(player: Player): string | null {
+  const specials = player.specials ?? [];
+  if (!specials.length) return null;
+
+  const names = specials.map((s) => (SPECIAL_INDEX[s.id] ?? s).n);
+  const goldNames = specials
+    .filter((s) => (SPECIAL_INDEX[s.id] ?? s).rarity === 'gold')
+    .map((s) => (SPECIAL_INDEX[s.id] ?? s).n);
+  const highLvCount = specials.filter((s) => specialLevel(player, s.id) >= 3).length;
+  const hasAny = (...keywords: string[]) =>
+    names.some((n) => keywords.some((kw) => n.includes(kw)));
+  const key = `spec-syn:${player.id}:${names.join(',')}`;
+
+  const goldLead =
+    goldNames.length >= 2
+      ? `金特「${goldNames.slice(0, 2).join('」「')}」を併せ持つ規格外のタレント。`
+      : goldNames.length === 1
+        ? `象徴となる金特「${goldNames[0]}」が最大の代名詞。`
+        : highLvCount >= 2
+          ? `高レベルの特殊能力を複数備えた実戦巧者。`
+          : '';
+
+  if (player.isP) {
+    if (hasAny('ドクターK', '奪三振') && hasAny('豪速球', 'ノビ', '怪物球威')) {
+      return `${goldLead}直球の威力系スキルと奪三振スキルが強烈なシナジーを生み、走者を背負った絶体絶命の場面でもバットに当てさせず三振で切り抜けられる支配型ピッチャーだ。`;
+    }
+    if (hasAny('精密機械', '低め', 'コントロール') && hasAny('打たれ強さ', '尻上がり', '緩急')) {
+      return `${goldLead}コーナーを突く制球系スキルと粘り強さが噛み合い、球数を抑えながら長いイニングを大崩れせずにゲームメイクできる職人肌の投球スタイルを確立している。`;
+    }
+    if (hasAny('守護神', '火消し', '対ピンチ', '回跨ぎ')) {
+      return `${goldLead}高レバレッジ場面でこそ真価を発揮するメンタル・救援向きのスキル構成。終盤の1点差マウンドを安心して託せるブルペンの要だ。`;
+    }
+    return pickTemplate(
+      `${key}:pitGen`,
+      [
+        `{goldLead}「{first}」を軸にした実戦向きのスキル構成で、素の能力値以上にマウンド上での安定感と勝負強さが光る投手。`,
+        `{goldLead}「{first}」などの特殊能力が配球のアクセントとなり、要所で打者のタイミングを外せるのが強みだ。`,
+      ],
+      { goldLead, first: names[0]! },
+    );
+  }
+
+  if (hasAny('アーチスト', 'パワーヒッター', '広角砲') && hasAny('勝負師', 'チャンス', '威圧感')) {
+    return `${goldLead}天性の長打系スキルに好機での集中力が掛け合わさった「最強の4番型」コンボ。相手バッテリーが敬遠すら検討せざるを得ない圧倒的なクラッチ破壊力を誇る。`;
+  }
+  if (hasAny('安打製造機', 'アベレージヒッター', '広角打法') && hasAny('選球眼', '粘り打ち')) {
+    return `${goldLead}広角へのミート技術と選球・粘り系スキルが高次元で融合。簡単にはアウトにならず、出塁率と高打率を同時に叩き出す理想的な好打者スタイルだ。`;
+  }
+  if (hasAny('電光石火', '盗塁', '走塁') && hasAny('守備職人', 'レーザービーム')) {
+    return `${goldLead}走塁系と守備系のスペシャリスト能力を兼備しており、バットが湿っている日でも足とグラブだけでチームの勝率を引き上げられる貢献度の高いプレーヤー。`;
+  }
+  return pickTemplate(
+    `${key}:batGen`,
+    [
+      `{goldLead}「{first}」をはじめとする特殊能力が試合のここ一番で発動し、カタログスペック以上の働きを見せる実戦型野手だ。`,
+      `{goldLead}「{first}」の特性がプレースタイルの核となっており、打線の中で独自の役割と存在感を放っている。`,
+    ],
+    { goldLead, first: names[0]! },
+  );
+}
+
+// ── #53 ダッシュボード「直近の試合」ワンポイント戦評 ────────────────────────────────
+
+export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: TeamKey): string {
+  const isHome = summary.homeKey === playerTeam;
+  const ownScore = isHome ? summary.homeScore : summary.awayScore;
+  const oppScore = isHome ? summary.awayScore : summary.homeScore;
+  const oppKey = isHome ? summary.awayKey : summary.homeKey;
+  const oppAb = TINFO[oppKey].ab;
+  const margin = Math.abs(ownScore - oppScore);
+  const winPit = summary.decisions.winnerText;
+  const svPit = summary.decisions.saveText;
+  const key = `latest1:${summary.gameId}:${playerTeam}`;
+
+  if (summary.tie) {
+    return pickTemplate(
+      `${key}:tie`,
+      [
+        `{oppAb}との総力戦は{own}対{opp}の痛み分け。負けなかった粘りを次戦の白星へつなげたい。`,
+        `互いに決定打を許さず{own}―{opp}でドロー決着。リリーフ陣の踏ん張りが光った一戦。`,
+      ],
+      { oppAb, own: ownScore, opp: oppScore },
+    );
+  }
+
+  const won = ownScore > oppScore;
+  if (won) {
+    if (summary.walkoff) {
+      return pickTemplate(
+        `${key}:woW`,
+        [
+          `本拠地が揺れた劇的サヨナラ勝利！{oppAb}を土壇場で振り切り、チームのムードは最高潮だ。`,
+          `最後の最後に執念が結実！{oppAb}との死闘をサヨナラで制し、勢いづく大きな1勝！`,
+        ],
+        { oppAb },
+      );
+    }
+    if (summary.shutoutTeam === playerTeam) {
+      return pickTemplate(
+        `${key}:soW`,
+        [
+          `{pitNote}{oppAb}打線を完璧に封じ込める零封勝利！投守のリズムが抜群に噛み合った。`,
+          `スコアボードにゼロを並べる会心の完封劇！{oppAb}に付け入る隙を与えず快勝を収めた。`,
+        ],
+        { oppAb, pitNote: winPit ? `${winPit}らの好投で` : '' },
+      );
+    }
+    if (margin === 1) {
+      return pickTemplate(
+        `${key}:1rW`,
+        [
+          `痺れる1点差ゲームをモノにした！{svNote}{oppAb}の反撃を断ち切る価値ある白星。`,
+          `接戦での強さを発揮し{own}―{opp}で逃げ切り勝利！{svNote}守備と継投が光った。`,
+        ],
+        {
+          oppAb,
+          own: ownScore,
+          opp: oppScore,
+          svNote: svPit ? `最後は${svPit}が締め、` : '',
+        },
+      );
+    }
+    if (margin >= 6) {
+      return `打線が爆発し${ownScore}得点の快勝！${oppAb}を圧倒し、投打ともに文句なしの試合運びを見せた。`;
+    }
+    return pickTemplate(
+      `${key}:stdW`,
+      [
+        `{pitNote}手堅い加点で{oppAb}に{own}―{opp}で快勝！良い流れのまま次の試合へ臨める。`,
+        `先発と打線がしっかり噛み合い、{oppAb}を下して着実に白星を積み上げた。`,
+      ],
+      {
+        oppAb,
+        own: ownScore,
+        opp: oppScore,
+        pitNote: winPit ? `${winPit}が試合を作り、` : '',
+      },
+    );
+  }
+
+  // Loss
+  if (summary.walkoff) {
+    return `敵地で痛恨のサヨナラ負け（${ownScore}―${oppScore}）。悔しい幕切れとなったが、引きずらずに切り替えたい。`;
+  }
+  if (oppScore > 0 && ownScore === 0) {
+    return `${oppAb}投手陣の前に無得点と打線が沈黙。打順の組み替えや積極策で湿った空気を打破したい。`;
+  }
+  if (margin === 1) {
+    return `${oppAb}にあと一本が出ず${ownScore}―${oppScore}の惜敗。紙一重の勝負だけに、次戦での雪辱を期す。`;
+  }
+  if (margin >= 6) {
+    return `${oppAb}打線の猛攻を浴びて${ownScore}―${oppScore}の苦しい敗戦。投手陣の立て直しを図りたい。`;
+  }
+  return `${oppAb}に主導権を握られ${ownScore}―${oppScore}で敗戦。課題を整理して次の試合で巻き返したい。`;
+}

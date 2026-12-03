@@ -28,6 +28,7 @@ import {
   describeFirstMarkMemorial,
   describeMentorshipStory,
   describeSkillLabStory,
+  describeSpecialAbilitySynergy,
   displayOVRBreakdown,
   effectiveOVR,
   fieldingContextFromPlayer,
@@ -648,9 +649,11 @@ function BasicTab({
 function SpecialTab({ player }: { player: Player }) {
   const specials = player.specials ?? [];
   if (!specials.length) return <EmptyState>特殊能力はありません。</EmptyState>;
+  const synergy = describeSpecialAbilitySynergy(player);
   return (
     <Card className="detail-card" ariaLabel="特殊能力一覧">
       <SectionTitle>特殊能力</SectionTitle>
+      {synergy && <p className="prose-special-synergy">{synergy}</p>}
       <div className="special-list">
         {specials.map((special) => {
           const definition = SPECIAL_INDEX[special.id] ?? special;

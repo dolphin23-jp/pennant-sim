@@ -1,5 +1,5 @@
 import { TINFO } from '../../data';
-import { velocityToKmh } from '../ratings';
+import { displayOVR, velocityToKmh } from '../ratings';
 import type { PlayLogDecision, PlayLogPlay } from '../playLog';
 import type { AtBatResult, BattedBallType, Player, TeamKey } from '../types';
 import { pickTemplate, pickVariant } from './templateEngine';
@@ -20,6 +20,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '白い膜屋根に大歓声が反響する東京ドーム。上昇気流に乗れば一振りでスタンド中段まで届く。',
       '無風のドーム空間。左中間・右中間の膨らみが浅く、長距離砲の一発が試合を動かしやすい舞台だ。',
       '伝統の本拠地に独特の緊張感が漂う。緻密な継投と一発の攻防が勝敗を分ける。',
+      'オレンジ色のタオルが揺れるスタンド。看板直撃弾も飛び出す華やかなアーチ合戦の聖地だ。',
+      '人工芝のゴロは初速が速く、三遊間・一二塁間の1歩目の反応が明暗を分ける高速フィールド。',
+      '満員の熱気が天井にこだまする伝統の舞台。わずかな高めの失投が命取りになる。',
+      '天候無用の快適空間ながら、投手にとっては外野フェンスの圧迫感と戦うタフなマウンドだ。',
+      '幾多の名勝負が刻まれてきた水道橋の夜。主砲の一振りが一気に試合の空気を塗り替える。',
     ],
   },
   tigers: {
@@ -30,6 +35,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '右翼から左翼へ浜風が吹き抜ける聖地・甲子園。左打者の大飛球が押し戻され、黒土のゴロ処理が鍵を握る。',
       '広大なアルプスと深い左中間・右中間。投手力と堅守がそのまま勝敗に直結する伝統の舞台だ。',
       '夕暮れの浜風と地鳴りのような声援。1点を巡る重厚な投手戦になりやすい。',
+      '丁寧に整備された黒土のダイヤモンド。イレギュラーを読む内野陣の熟練度が問われる名門球場。',
+      '360度を埋め尽くす圧倒的な声援が敵味方の鼓動を速める。重圧を力に変えた者が主役になる。',
+      'ツタの記憶を宿す歴史の球場。深い外野の間を破るライナーと中継プレーが勝敗を左右する。',
+      'ナイター照明に浮かび上がる緑の天然芝。低めに集める本格派投手が本領を発揮する舞台だ。',
+      '右中間・左中間118メートルの深さが長打を阻む。送りバントや進塁打の1点が千金の重みを持つ。',
     ],
   },
   baystars: {
@@ -40,6 +50,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '港町の夜風が吹き込むハマスタ。両翼・中堅ともにコンパクトで、中軸の一振りが一気に試合をひっくり返す。',
       '高いフェンスを越える放物線が名物の打撃戦パーク。終盤までリードが安全圏にならない空中戦の舞台だ。',
       '潮風を感じる開放的なスタンド。ライナー性の打球がそのままスタンドインするスリリングな球場。',
+      '青く染まるウィング席から降り注ぐ歓声。ビッグイニングがいつ生まれてもおかしくない熱狂の箱庭だ。',
+      '汽笛が遠くに響く横浜の夜空へ、次々と白球が舞い上がる。リリーフ陣の度胸と制球が試される。',
+      'フェンス直撃の単打・二塁打も多く、外野手のクッションボール処理ひとつで展開が一変する。',
+      '3点差はセーフティリードにあらず。9回2死まで何が起きるか分からないハマスタ劇場が幕を開ける。',
+      '開放感あふれる都市型ボールパーク。思い切りの良いフルスイングが最大の魅力を放つ。',
     ],
   },
   dragons: {
@@ -50,6 +65,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '4.8メートルの高い外野フェンスがそびえる屈指の投手球場。本塁打が出にくく、二遊間と外野の守備範囲が光る。',
       '広大な外野エリアを誇るドーム球場。単打と犠打で1点を積み上げる緻密な野球が求められる。',
       '大飛球もフェンス前で失速しやすい難攻不落のマウンド。先発投手のゲームメイク力が際立つ。',
+      '他球場ならスタンドインの当たりがフェンス直撃に変わる巨大空間。走塁判断の鋭さが得点力を左右する。',
+      '青くそびえる外野の壁が打者の前に立ちはだかる。1点を守り切る鉄壁のディフェンス野球の真骨頂だ。',
+      '広大なファウルゾーンも投手陣の味方。粘る打者を邪飛で仕留めやすい設計がロースコアの好勝負を生む。',
+      '外野の頭を越すには真芯のライナーが不可欠。俊足巧打の1・2番がいかに塁上を賑わすかが焦点となる。',
+      '静謐な緊張感と熱い竜党の声援が交錯するナゴヤ。1球の重みが際立つ玄人好みの舞台だ。',
     ],
   },
   carp: {
@@ -60,6 +80,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '鮮やかな天然芝が広がる左右非対称のボールパーク。クッションボール処理と積極的な走塁が勝敗を左右する。',
       '赤く染まるスタンドと開放感ある夜空。外野の間を抜ける二塁打・三塁打が生まれやすい舞台だ。',
       '内野の芝生が打球の勢いを吸収する本格派球場。強肩の内野手と機動力のぶつかり合いが見どころ。',
+      '新幹線の車窓からも望める開放的なコンコース。スクワット応援の熱波がホームナインの足をさらに速める。',
+      'レフト側とライト側で異なるフェンス形状が独特のドラマを生む。外野陣のポジショニングが腕の見せ所。',
+      '天然芝特有の柔らかいバウンド。三遊間の深い位置から一塁を刺す強肩スローがスタジアムを沸かせる。',
+      '夏の夕暮れから夜へと染まる広島の空。機動力を絡めた伝統の波状攻撃が相手バッテリーを揺さぶる。',
+      '1塁から一気に本塁を陥れる積極走塁が似合うフィールド。一瞬の判断ミスが命取りになる。',
     ],
   },
   swallows: {
@@ -70,6 +95,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '都心の夜空へ次々とアーチが吸い込まれる神宮球場。何点差あっても油断できない乱打戦の名所だ。',
       '狭い外野と独特の風向きが重なり、打球がぐんぐん伸びるヒッターズパーク。リリーフ陣の制球力が試される。',
       '学生野球の聖地でもある伝統の杜。一発で空気が一変するスリル満点のナイター舞台。',
+      'ビル群の向こうへ放物線が消えていく東京の原風景。夏場は打ち上げ花火とともにアーチが乱れ飛ぶ。',
+      '詰まった当たりでも外野の頭を越えていく魔性のグラウンド。低めへの徹底した集球が生命線だ。',
+      '傘の花が揺れるスタンドと心地よい夜風。大量リードでも最後まで気が抜けない劇場型ボールパーク。',
+      '長い球史を見つめてきたレトロな佇まい。中軸から下位打線まで一発の怖さを秘めた攻防が続く。',
+      '外野フェンスまでの距離が近く、逆方向への軽打がそのままスタンドインする光景も珍しくない。',
     ],
   },
   hawks: {
@@ -80,6 +110,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       'ホームランテラスが設けられた巨大ドーム。剛腕の真っ直ぐと鋭いライナー弾が交錯する華やかな舞台だ。',
       '重厚な屋根の下に熱気が渦巻く福岡の本拠地。人工芝の速いゴロを捌く内野守備も見逃せない。',
       '適度な広さとテラス席が同居する現代的ドーム。一発の怖さと投手戦の緊張感が共存する。',
+      '150キロ超のパワーピッチャーとフルスイング打線が真っ向から激突する、パ・リーグ屈指の豪華ステージ。',
+      '勝利の花火と光の演出が待つ玄界灘の要塞。テラス席ギリギリへ飛び込むライナー弾が試合を動かす。',
+      '広いファウルゾーンと引き締まった人工芝。俊足の外野手が縦横無尽に駆け回るスピード感あふれる球場だ。',
+      '満員のスタンドが一体となる終盤のプレッシャーは絶大。王者の風格が漂う大舞台で真価が問われる。',
+      '投手戦にも空中戦にも転びうる絶妙なパークバランス。ベンチの継投タイミングが勝敗を分ける。',
     ],
   },
   eagles: {
@@ -90,6 +125,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '左翼後方の観覧車が輝く東北の天然芝ボールパーク。春先や秋口はひんやりとした空気が打球を重くする。',
       '天然芝のバウンドと風の読みが重要になる屋外球場。粘り強い先発と守備の連係が生きる舞台だ。',
       '杜の都の夜風がグラウンドを抜ける。中堅から左中間への伸びと外野陣のポジショニングが鍵を握る。',
+      '季節によって表情を大きく変える東北の空。春と秋は投手戦、真夏は打球が伸びる打撃戦になりやすい。',
+      '美しく刈り込まれた天然芝の上で、内野手のグラブ捌きと一歩目のダッシュが際立つ本格派スタジアム。',
+      '観覧車のイルミネーションが彩る仙台のナイター。粘り強く繋ぐ打線が終盤にドラマを呼び込む。',
+      '冷涼な夜気の中で投手の指先の感覚が冴え渡る。キレ味鋭い変化球が打者のバットを空に切らせる。',
+      '地元ファンの温かい手拍子がスタジアムを包む。1点を大切に守り抜く堅実な野球が似合う場所だ。',
     ],
   },
   marines: {
@@ -100,6 +140,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '東京湾から吹き付ける名物・幕張の強風。上空で打球が押し戻され、投手の変化球が鋭く変化する独特の舞台だ。',
       '風速表示から目が離せない海辺のスタジアム。高々と上がった飛球の落下点を読む外野守備が生命線になる。',
       '潮風が唸りを上げるマリン。逆風を切り裂く低弾道ライナーと、風を味方につける配球術がぶつかる。',
+      'センターからホームへ向かう強風が吹けば、特大の大飛球すら外野手の定位置へ押し戻される魔境となる。',
+      '風に乗ったスライダーやフォークが普段以上の落差を生む。マリン特有の「風を読むバッテリー」が光る。',
+      'ジャンプ応援と一体感あふれる声援が海風に乗って轟く。ビジター球団にとっては屈指の難所だ。',
+      'フライを上げれば風任せ、だからこそ低いライナーと足を使った揺さぶりが最大の攻略法になる。',
+      '風向きひとつで投手天国にも波乱の舞台にも変わる幕張の海辺。集中力を切らさぬ守備が求められる。',
     ],
   },
   lions: {
@@ -110,6 +155,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '屋根とスタンドの隙間から狭山丘陵の風が吹き抜ける独特のドーム。打球が外野の頭上を越えやすく長打力が映える。',
       'すり鉢状のスタンドに打球音が響き渡る。伝統的に強打者が育つ、フルスイングの魅力が詰まった球場だ。',
       '季節の空気をそのまま感じるフィールド。後半戦は体力勝負と一発の破壊力が試される。',
+      '緑豊かな丘陵に抱かれたボールパーク。乾いた快音とともに白球がスタンド上段へと吸い込まれていく。',
+      '夏場は熱気がこもりやすく、先発投手のスタミナ配分とブルペン陣の厚みが勝敗に直結するタフな環境だ。',
+      '外野の間を抜ける打球が速く、俊足ランナーが一気に一塁から長躯ホームインするダイナミックな展開が多い。',
+      '歴代の名スラッガーたちが放物線を描いてきた伝統の打撃球場。思い切りの良いスイングが結果を生む。',
+      'ホームベース後方から外野へ抜ける気流に乗れば、逆方向の飛球もひと伸びしてフェンスを越えていく。',
     ],
   },
   buffaloes: {
@@ -120,6 +170,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '高い外野フェンスと独特の多層リング天井を持つ京セラドーム。角度のつきすぎた飛球よりも鋭いライナーが生きる。',
       '天候に左右されない完全屋内空間。150キロ超の本格派右腕・左腕が真っ向勝負を挑む投手有利の舞台だ。',
       '落ち着いた照明の下で球威が際立つ大阪の本拠地。1点を守り抜く継投策が輝く。',
+      '高いラバーフェンスに阻まれ本塁打は簡単に出ない。先発エース同士がゼロを並べる緊迫の投手戦が名物だ。',
+      '硬めの人工芝でゴロの抜けが速く、二遊間の守備範囲とポジショニングの妙が存分に発揮される。',
+      '天井のスーパーリングを睨みながらのフライ捕球。本拠地を知り尽くした外野陣の経験値がものを言う。',
+      '力勝負の真っ直ぐと鋭く落ちるフォークが映えるマウンド。奪三振ショーが堪能できる本格派の城だ。',
+      'タオルダンスに彩られるスタンドの熱気。終盤の少ない好機を確実に仕留める集中力が勝敗を分ける。',
     ],
   },
   fighters: {
@@ -130,6 +185,11 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
       '巨大なガラスウォールから光が差し込む天然芝フィールド。右翼フェンスが近く、逆方向への一発も飛び出しやすい。',
       '360度コンコースの歓声がグラウンドを包む北の新天地。アグレッシブな走塁と長打が絡み合う攻撃的パークだ。',
       '美しい天然芝と低いフェンスが好プレーと本塁打を呼ぶ。一瞬の隙がビッグイニングにつながる舞台。',
+      'ブルペンがスタンドと一体化した臨場感抜群の設計。リリーフ陣が肩を作る姿そのものがドラマになる。',
+      '左右非対称のフェンスラインと低い外野壁。思い切った流し打ちがそのままブルペン席へ飛び込む。',
+      '北の大地に誕生した最新鋭の天然芝スタジアム。深い芝を駆ける外野手のダイビングが絵になる舞台だ。',
+      '開閉式屋根の向こうに北海道の空が広がる。若い才能が躍動し、常識にとらわれない攻撃野球が展開される。',
+      'ファウルゾーンがコンパクトで客席との距離が極めて近い。打者有利のカウントから一気の猛攻が生まれやすい。',
     ],
   },
 };
@@ -168,9 +228,40 @@ export function describeOpeningDayIntro(input: {
       [
         `ついに{year}年ペナントレースが幕を開ける！舞台は満員の{park}。{homeClub}はエース・{homeAce}、迎え撃つ{awayClub}は{awayAce}に開幕マウンドを託した。4番・{homeFour}と{awayFour}のバットが火を噴くか、長い143試合の号砲が今鳴り響く！`,
         `待ちに待った球春到来！{year}年シーズンの開幕戦、{park}は異様な熱気に包まれている。{homeAce}と{awayAce}によるプライドを懸けた投げ合い、そして{homeFour}対{awayFour}の主砲対決に注目が集まる！`,
-        `{year}年の頂点へ向けた第一歩。{park}で行われる{homeClub}対{awayClub}の開幕カード初戦は、{homeAce}と{awayAce}の両先発が火花を散らす真っ向勝負でプレーボール！`,
+        `{year}年の頂点へ向けた第一歩。{park}で行われる{homeClub}対{awayClub}の開幕カード初戦は、{homeAce}と{awayAce}の両先発、そして4番・{homeFour}と{awayFour}が火花を散らす真っ向勝負でプレーボール！`,
+        `セレモニーの余韻が残る{park}で、いよいよ{year}年シーズンが開幕！{homeClub}・{homeAce}と{awayClub}・{awayAce}の開幕投手対決、さらに両軍の看板・{homeFour}と{awayFour}の一振りに大観衆の視線が注がれる！`,
+        `野球のある季節が帰ってきた！{year}年ペナント開幕戦の舞台は{park}。託された{homeAce}と{awayAce}の立ち上がり、そして4番に座る{homeFour}・{awayFour}の第一打席から目が離せない！`,
+        `新たな伝説がここから始まる——{year}年開幕戦・{homeClub}対{awayClub}（{park}）。エースの称号を背負う{homeAce}と{awayAce}、主砲・{homeFour}と{awayFour}が威信を懸けて激突する！`,
       ],
       { year: input.year, park, homeClub, awayClub, homeAce, awayAce, homeFour, awayFour },
+    );
+  }
+
+  const homeOvr = input.homeStarter ? displayOVR(input.homeStarter) : 60;
+  const awayOvr = input.awayStarter ? displayOVR(input.awayStarter) : 60;
+  const isInterleague = TINFO[input.homeKey].lg !== TINFO[input.awayKey].lg;
+
+  if (homeOvr >= 75 && awayOvr >= 75) {
+    return pickTemplate(
+      `matchup:aceduel:${input.gameId}`,
+      [
+        `本日の{park}は球界屈指のエース対決！{homeClub}・{homeAce}と{awayClub}・{awayAce}が真っ向から投げ合う痺れる一戦。{homeFour}と{awayFour}のどちらが難攻不落の壁をこじ開けるか！`,
+        `1点を争う極上の投手戦必至！{park}のマウンドに立つのは看板腕・{homeAce}と{awayAce}。わずかな失投を{homeFour}・{awayFour}が仕留められるかが勝負の分水嶺となる。`,
+        `両軍の柱が激突する大注目ゲーム（{park}）。{homeAce}対{awayAce}の息詰まるゼロ行進か、それとも{homeFour}・{awayFour}のバットが均衡を破るか！`,
+      ],
+      { park, homeClub, awayClub, homeAce, awayAce, homeFour, awayFour },
+    );
+  }
+
+  if (isInterleague) {
+    return pickTemplate(
+      `matchup:il:${input.gameId}`,
+      [
+        `セ・パの威信がぶつかる交流戦カード！舞台の{park}では{homeClub}・{homeAce}と{awayClub}・{awayAce}が先発。普段は交わらない{homeFour}と{awayFour}の主砲競演に注目だ！`,
+        `他リーグ対決ならではの緊張感が漂う{park}。初対決も多い{homeAce}と{awayAce}の配球術、そして{homeFour}・{awayFour}の対応力が勝敗を左右する！`,
+        `交流戦の熱気渦巻く{park}で{homeClub}対{awayClub}が激突！先発{homeAce}・{awayAce}のゲームメイクとベンチの采配から目が離せない。`,
+      ],
+      { park, homeClub, awayClub, homeAce, awayAce, homeFour, awayFour },
     );
   }
 
@@ -179,6 +270,10 @@ export function describeOpeningDayIntro(input: {
     [
       `本日の{park}は{homeClub}対{awayClub}の一戦。先発は{homeAce}と{awayAce}。中軸に座る{homeFour}・{awayFour}の一振りが試合の主導権を握りそうだ。`,
       `{park}で迎える注目カード。マウンドには{homeAce}と{awayAce}が上がり、序盤の立ち上がりから目が離せない展開となる。`,
+      `スタンドの声援が熱を帯びる{park}。{homeClub}は{homeAce}、{awayClub}は{awayAce}が先発マウンドへ。4番・{homeFour}と{awayFour}の好機での打席が鍵を握る。`,
+      `カードの趨勢を占う{homeClub}対{awayClub}（{park}）。先発{homeAce}と{awayAce}がいかに先頭打者を抑えてリズムを作るか、プレーボールの時を迎える！`,
+      `ナイター照明が輝く{park}に両軍ナインが散る。{homeAce}と{awayAce}の投げ合い、そして{homeFour}・{awayFour}を中心とする打線のつながりに注目だ。`,
+      `一球ごとに歓声が沸き起こる{park}。{homeClub}・{homeAce}と{awayClub}・{awayAce}の先発陣がどんな立ち上がりを見せるか、熱戦の火蓋が切られる！`,
     ],
     { park, homeClub, awayClub, homeAce, awayAce, homeFour, awayFour },
   );
@@ -213,13 +308,17 @@ export function describeAtBatLeadIn(input: {
   const fieldingScore = isBot ? awayScore : homeScore;
   const diff = battingScore - fieldingScore;
 
-  // #40: Former club matchup lore
+  // #40: Former club matchup lore (every template preserves '古巣')
   if (input.formerClubRevenge && (isRisP || inning >= 7)) {
     return pickTemplate(
       `${key}:revenge`,
       [
         `古巣との因縁対決！かつての仲間の前で{batterName}が打席へ。意地の一打を見せられるか。`,
         `スタンドから複雑な拍手とどよめき。古巣相手に燃える{batterName}が、勝負どころで{pitcherName}と対峙する！`,
+        `手の内を知り尽くした古巣ベンチを前に、{batterName}が鋭い眼光で打席に入る。恩返しの一撃なるか！`,
+        `移籍後だからこそ結果で示したい古巣戦！好機で回ってきた{batterName}に球場の視線が一斉に集まる！`,
+        `かつて慣れ親しんだ古巣のユニフォームを相手に、{batterName}が静かに闘志を燃やして{pitcherName}を睨む！`,
+        `これぞプロ野球のドラマ！勝負を決める場面で古巣と相まみえる{batterName}、バットで存在感を証明できるか！`,
       ],
       { batterName, pitcherName },
     );
@@ -233,6 +332,10 @@ export function describeAtBatLeadIn(input: {
       [
         `一打サヨナラの絶好機！スタジアムのボルテージが最高潮に達する中、{trait}{batterName}が打席に入る！`,
         `{inning}回裏、決着の時か！{pitcherName}も一歩も引けない極限の場面で、打席には{trait}{batterName}！`,
+        `本拠地スタンドが総立ちで手拍子を送る！一振りで試合を終わらせるか、{trait}{batterName}がゆっくりと構えた！`,
+        `外野前進守備、内野も緊張の面持ち。サヨナラの走者を置いて{trait}{batterName}と{pitcherName}の極限勝負！`,
+        `ベンチのナインはすでに最前列で身を乗り出している！{inning}回裏の大チャンス、主役候補は{trait}{batterName}だ！`,
+        `歓喜の瞬間まであと一本！重圧のかかる{pitcherName}に対し、{trait}{batterName}が渾身のスイングを狙う！`,
       ],
       { inning, batterName, pitcherName, trait: sayonaraTrait },
     );
@@ -246,6 +349,10 @@ export function describeAtBatLeadIn(input: {
       [
         `塁上はすべて埋まった！{outs}死満塁の大チャンス、{trait}{batterName}の一振りにベンチの期待が集まる！`,
         `絶体絶命か大量得点か――{outs}死満塁。マウンドの{pitcherName}が深呼吸ひとつ、{trait}{batterName}との勝負に入る！`,
+        `押し出しも許されない極限の{outs}死満塁！球場の空気が張り詰める中、{trait}{batterName}が甘い球を待つ！`,
+        `一打で試合が壊れかねない{outs}死満塁の攻防。{pitcherName}の勝負球か、{trait}{batterName}の走者一掃か！`,
+        `スタンドの応援音量が一段上がった！{outs}死満塁、ここで{trait}{batterName}が捉えれば一気にビッグイニングだ！`,
+        `逃げ場のない満塁のプレッシャー！{pitcherName}がセットポジションに入り、{trait}{batterName}と真っ向勝負！`,
       ],
       { outs, batterName, pitcherName, trait: basesLoadedTrait },
     );
@@ -264,6 +371,10 @@ export function describeAtBatLeadIn(input: {
       [
         `終盤{inning}回、試合の行方を左右する得点圏の攻防！{trait}{batterName}が集中力を研ぎ澄ませる。`,
         `1点が重い終盤戦、走者を背負った{pitcherName}に対し、打席には{trait}{batterName}。ここが最大の山場だ！`,
+        `手に汗握る{inning}回の勝負所！ベンチの祈りを背に、{trait}{batterName}がタイムリーを狙って打席に立つ！`,
+        `この1点を巡る神経戦。捕手のサインに頷いた{pitcherName}と、{trait}{batterName}の間合いがぶつかる！`,
+        `球場全体が固唾を呑んで見守る{inning}回の好機！{trait}{batterName}が値千金の一打を放てるか！`,
+        `流れを引き寄せるか断ち切るか——終盤{inning}回の得点圏で{pitcherName}と{trait}{batterName}が火花を散らす！`,
       ],
       { inning, batterName, pitcherName, trait: clutchTrait },
     );
@@ -276,6 +387,34 @@ export function describeAtBatLeadIn(input: {
       [
         `2死からつないだ好機。ここで一本出るかどうかで流れが大きく変わる場面、打席は{batterName}。`,
         `あとアウト一つでチェンジか、それともタイムリーか。{pitcherName}と{batterName}の根比べだ。`,
+        `2アウトからの粘りが真骨頂。走者を還したい{batterName}と、切り抜けたい{pitcherName}の駆け引き！`,
+        `二死得点圏、バッテリーは一塁ベースも使える状況だが真っ向勝負か。打席には{batterName}が入る。`,
+        `ここで還せば2点以上の価値がある2死からの一打！{batterName}がバットを短く意識して食らいつく。`,
+      ],
+      { batterName, pitcherName },
+    );
+  }
+
+  // 9th-inning+ leadoff rally starter when trailing closely
+  if (inning >= 9 && outs === 0 && !bases[0] && !bases[1] && !bases[2] && diff < 0 && diff >= -3) {
+    return pickTemplate(
+      `${key}:rally9`,
+      [
+        `最終回の反撃はまず先頭打者の出塁から！何としても塁に出たい{batterName}が打席へ向かう。`,
+        `まだ試合は終わらない！{inning}回無死、逆転への口火を切りたい先頭・{batterName}が{pitcherName}に挑む！`,
+        `ベンチから「まずは一人出よう！」の声が飛ぶ{inning}回。先頭・{batterName}の選球と粘りが鍵を握る。`,
+      ],
+      { inning, batterName, pitcherName },
+    );
+  }
+
+  // Early-game cleanup RBI chance
+  if (inning <= 3 && isRisP && (batter?.p.pw ?? 50) >= 78) {
+    return pickTemplate(
+      `${key}:earlySlugger`,
+      [
+        `序盤から主導権を奪う好機で強打の{batterName}！長打も警戒される中、{pitcherName}はどう攻めるか。`,
+        `早くも迎えた先制・加点のチャンス！打線の核・{batterName}のバットにスタンドの期待が高まる！`,
       ],
       { batterName, pitcherName },
     );
@@ -306,6 +445,9 @@ export function describeNinthInningDrama(input: {
       [
         `本拠地スタンドから大合唱の「あと一人」コール！{homeAbbr}の勝利までアウト残り1つ、{pitcher}が渾身の投球へ！`,
         `勝利目前の{inning}回表2死！総立ちのスタンドの手拍子に背中を押され、{pitcher}が最後の打者に向かう！`,
+        `球場全体を揺らす「あと一人」の大声援！{homeAbbr}の白星まで残り1つ、マウンドの{pitcher}がギアを最高速に入れる！`,
+        `{inning}回表2アウト、ウイニングボールまであと一人！ファンのボルテージが頂点に達する中、{pitcher}が最後の打者と対峙する！`,
+        `歓喜の瞬間までアウト残り1つ！「あと一人」のコールが鳴り響く本拠地で、{pitcher}が締めくくりの1球を構える！`,
       ],
       { homeAbbr, inning, pitcher },
     );
@@ -315,8 +457,11 @@ export function describeNinthInningDrama(input: {
     return pickTemplate(
       `ato1:away:${gameId}:${inning}`,
       [
-        `{inning}回裏2死、ゲームセットまであとアウト1つ！粘る本拠地打線を{pitcher}が振り切れるか！`,
-        `あと一人！ビジター応援席から熱い声援が飛ぶ中、{pitcher}が最後のアウトを取りにいく！`,
+        `{inning}回裏2死、ゲームセットまでアウト残り1つ！粘る本拠地打線の最後の打者を{pitcher}が振り切れるか！`,
+        `あと一人！ビジター応援席から熱い声援が飛ぶ中、{pitcher}が勝利を決める最後の打者を取りにいく！`,
+        `敵地の反撃ムードを断ち切れるか——{inning}回裏2アウト、勝利まであと一人！{pitcher}が気迫の表情でセットに入る！`,
+        `緊迫の{inning}回裏2死、逃げ切りまで残り1つ！レフトスタンドの応援団が見つめる中、{pitcher}が最後の打者へ腕を振る！`,
+        `あと一人でカード勝利！本拠地の声援に呑まれず、{pitcher}が冷静に最後の打者を仕留めにかかる！`,
       ],
       { inning, pitcher },
     );
@@ -384,7 +529,7 @@ export function describeLivePlay(
   const rbi = play.rbi;
   const res: AtBatResult = play.result;
 
-  // #5: Walk-off celebration calls (10+ templates across walk-off HR & walk-off hit/walk)
+  // #5: Walk-off celebration calls (every template includes 'サヨナラ')
   if (ctx.isWalkoff) {
     if (res === 'HR') {
       return pickTemplate(
@@ -393,8 +538,11 @@ export function describeLivePlay(
           `入ったぁーっ！劇的サヨナラホームラン！{batterName}の一振りで勝負あり、ダイヤモンドを歓喜の輪が待ち受ける！`,
           `打った瞬間それと分かるサヨナラ弾！{batterName}が右拳を高々と突き上げ、本拠地は総立ちの熱狂に包まれた！`,
           `夜空を切り裂くサヨナラアーチ！劇的な幕切れにベンチ全員がホームベースへ飛び出した！主役は{batterName}だ！`,
-          `これぞ千両役者！{batterName}が土壇場で完璧に捉えた打球はスタンド中段へ、歓喜のウォーターシャワーが舞う！`,
+          `これぞ千両役者！{batterName}が土壇場で完璧に捉えたサヨナラ本塁打はスタンド中段へ、歓喜のウォーターシャワーが舞う！`,
           `球場全体が揺れている！{batterName}の劇的サヨナラ本塁打で死闘に終止符！語り継がれる一撃が生まれた！`,
+          `文句なしのサヨナラホームラン！白球がスタンドに消えた瞬間、{batterName}がヘルメットを投げ捨てて歓喜のベース一周！`,
+          `ドラマは最後に待っていた！{batterName}の起死回生サヨナラ弾！呆然とする相手ベンチを尻目に本拠地がお祭り騒ぎだ！`,
+          `完璧な放物線で試合を決めたサヨナラアーチ！ホームベース上で手荒い祝福を受ける{batterName}、最高の笑顔が弾ける！`,
         ],
         { batterName },
       );
@@ -403,16 +551,19 @@ export function describeLivePlay(
       `${key}:walkoffHit`,
       [
         `抜けたーっ！サヨナラタイムリー！三塁走者が生還し、ヒーロー・{batterName}のもとにナインが一斉に駆け寄る！`,
-        `決着の一打は{batterName}のバットから！歓喜のホームインで激闘にピリオド、本拠地が揺れるような大歓声！`,
+        `決着のサヨナラ打は{batterName}のバットから！歓喜のホームインで激闘にピリオド、本拠地が揺れるような大歓声！`,
         `執念で運んだサヨナラ打！{batterName}がガッツポーズを繰り出し、グラウンドは歓喜の渦に飲み込まれた！`,
         `勝負を決めたのは{batterName}！泥臭く食らいついて劇的なサヨナラ勝ちをもぎ取った！`,
-        `最後まで諦めなかった！{batterName}の殊勲の一打で本拠地ファン総立ち、最高のフィナーレを迎えた！`,
+        `最後まで諦めなかった！{batterName}の殊勲のサヨナラタイムリーで本拠地ファン総立ち、最高のフィナーレを迎えた！`,
+        `外野の間を破るサヨナラヒット！三塁走者が両手を広げてホームイン、{batterName}がペットボトルの水しぶきを浴びる！`,
+        `前進守備の網を鮮やかに抜いたサヨナラ打！激闘にケリをつけた{batterName}をベンチ総出で追いかけ回す！`,
+        `値千金のサヨナラ劇！重圧をはねのけた{batterName}の一振りに、スタンドのタオルが一斉に宙を舞った！`,
       ],
       { batterName },
     );
   }
 
-  // #1 & #40: Home Run matrix (battedBall × spray × slugger × grand slam × revenge × park)
+  // #1 & #40: Home Run matrix (battedBall × spray × slugger × grand slam × clutch × revenge)
   if (res === 'HR') {
     const dirText = directionPhrase(play.spray, play.dir);
     const isGrandSlam = rbi >= 4;
@@ -429,8 +580,11 @@ export function describeLivePlay(
             `満塁の走者を一掃するグランドスラム！{batterName}の完璧な一撃が{dirText}へ突き刺さり、一気に4点が刻まれる！`,
             `豪快すぎる満塁ホームラン！{batterName}がフルスイングで捉えた打球は{dirText}のスタンド深くへ消えた！`,
             `試合を決定づける満塁弾！打った{batterName}も確信歩き、球場全体がどよめきに包まれている！`,
+            `これ以上ない最高の答えはグランドスラム！{batterName}の快音一閃、満塁の走者全員が歓喜のホームを踏む！`,
+            `スタンド総立ちの満塁アーチ！{pitcherName}の勝負球を完璧に粉砕した{batterName}、スコアボードに衝撃の「4」が灯る！`,
+            `電光石火の満塁本塁打！{batterName}が振り抜いた白球が{dirText}へ飛び込み、ベンチはお祭り騒ぎだ！`,
           ],
-          { batterName, dirText },
+          { batterName, pitcherName, dirText },
         )
       );
     }
@@ -443,7 +597,10 @@ export function describeLivePlay(
           [
             `鋭い弾丸ライナーがそのまま伸びてスタンドイン！{batterName}の驚異的な打球速度、あっという間にフェンスを越えた！`,
             `低い弾道から失速しないレーザーアーチ！{batterName}が{dirText}へ突き刺す{rbi}点本塁打！`,
-            `外野手が一步も動けない高速ライナー弾！{batterName}の強烈なスイングが{pitcherName}の勝負球を粉砕した！`,
+            `外野手が一歩も動けない高速ライナー弾！{batterName}の強烈なスイングが{pitcherName}の勝負球を粉砕した！`,
+            `糸を引くような一直線の弾道！{batterName}の超速ライナーが瞬く間に{dirText}の客席へ突き刺さった！`,
+            `滞空時間わずか数秒の衝撃弾！トップスピンも何のその、{batterName}がパワーでねじ込む{rbi}ラン！`,
+            `ピンポン球のように弾き返されたライナーがそのまま柵越え！{batterName}のリストの強さが光る一撃だ！`,
           ],
           { batterName, pitcherName, dirText, rbi: Math.max(1, rbi) },
         )
@@ -458,8 +615,12 @@ export function describeLivePlay(
           [
             `逆方向へグングン伸びる！{batterName}の技術とパワーが詰まった打球はフェンス際を越えてスタンドへ！`,
             `流し打ってスタンドまで運んだ！{batterName}が見事な逆方向アーチ、これには{pitcherName}も呆然！`,
+            `外角球に逆らわず綺麗に乗せた！{batterName}の逆方向への一発が、切れずにポール際へ吸い込まれた！`,
+            `「あそこまで届くのか！」とどよめく逆方向弾！懐深く呼び込んで押し込んだ{batterName}の高等技術だ！`,
+            `風に負けず逆方向へひと伸び！好調のバロメーターともいえる美しい流し打ち本塁打を{batterName}が放った！`,
+            `体を開かず完璧に捉えた逆方向への{rbi}点アーチ！{batterName}の熟練のバットコントロールが冴え渡る！`,
           ],
-          { batterName, pitcherName },
+          { batterName, pitcherName, rbi: Math.max(1, rbi) },
         )
       );
     }
@@ -473,8 +634,26 @@ export function describeLivePlay(
             `完璧に捉えた特大の放物線！主砲・{batterName}の打球は高々と舞い上がり、{dirText}の上段席へ吸い込まれた！`,
             `打った瞬間に確信！{batterName}の豪快なアーチが夜空を彩り、ゆっくりとダイヤモンドを一周する！`,
             `滞空時間の長い美しいアーチ！スラッガー・{batterName}の真骨頂、{pitcherName}の失投を逃さなかった！`,
+            `乾いた快音が球場全体に響き渡った！{batterName}の規格外の一発に、外野手はただ見送るしかない！`,
+            `これぞ4番・主砲の仕事！高々と夜空へ舞い上がった白球が{dirText}の深いところへ着弾した！`,
+            `バットに乗せて運ぶ芸術的な放物線！{batterName}の圧巻のパワーがスタジアムの空気を一変させた！`,
           ],
           { batterName, pitcherName, dirText },
+        )
+      );
+    }
+
+    if (ctx.isGoAheadOrTie) {
+      return (
+        revengePrefix +
+        pickTemplate(
+          `${key}:clutchHr`,
+          [
+            `試合をひっくり返す値千金の一発！{batterName}の{rbi}点本塁打が{dirText}へ飛び込み、ベンチが総立ちで迎える！`,
+            `土壇場で飛び出した殊勲のアーチ！{batterName}の一振りが重い空気を打ち破り、スコアボードを書き換えた！`,
+            `勝負所で最高の答えを出した{batterName}！{dirText}へ舞い上がる{rbi}ランにスタジアムが大揺れだ！`,
+          ],
+          { batterName, dirText, rbi: Math.max(1, rbi) },
         )
       );
     }
@@ -487,8 +666,11 @@ export function describeLivePlay(
           `伸びる、伸びる、入った！{batterName}の会心の一打が{dirText}のフェンスを越える{rbi}点本塁打！`,
           `快音を残した打球がスタンドへ飛び込んだ！{batterName}の値千金の一発でベンチのムードが一気に跳ね上がる！`,
           `切れずにフェアゾーンのスタンドへ！{batterName}が思い切り振り抜き、鮮やかなアーチを描いた！`,
+          `甘いコースを一閃！{batterName}が迷いなく振り抜いた白球は{dirText}のファンのもとへ届いた！`,
+          `追い風に乗りグングン伸びて柵越え！{batterName}の嬉しい{rbi}点アーチで貴重な得点を刻む！`,
+          `狙い澄ました一撃！{pitcherName}の初球・勝負球を完璧に捉えた{batterName}が力強く拳を握った！`,
         ],
-        { batterName, dirText, rbi: Math.max(1, rbi) },
+        { batterName, pitcherName, dirText, rbi: Math.max(1, rbi) },
       )
     );
   }
@@ -506,6 +688,9 @@ export function describeLivePlay(
           `唸る{kmh}キロの剛速球！{batterName}のバットが空を切り、{pitcherName}が力でねじ伏せた！`,
           `外角いっぱいへ{kmh}キロのストレートがズバリ！{batterName}手が出ず見逃し三振！`,
           `高めの釣り球、計測{kmh}キロ！ノビのある直球で{pitcherName}が圧巻の奪三振ショー！`,
+          `スピードガンは{kmh}キロを表示！捕手のミットを突き破らんばかりの剛球で{batterName}を圧倒した！`,
+          `分かっていても打てない{kmh}キロの火の玉ストレート！{pitcherName}が吠える渾身の奪三振！`,
+          `内角膝元へ食い込む{kmh}キロ！{batterName}の腰が引けて見逃し三振、完璧なクロスファイヤーだ！`,
         ],
         { kmh, batterName, pitcherName },
       );
@@ -518,6 +703,9 @@ export function describeLivePlay(
           `勝負球は伝家の宝刀・{bestPitch}！鋭く落ちて{batterName}のバットが宙を舞う空振り三振！`,
           `見事なコンビネーション！最後は切れ味抜群の{bestPitch}でタイミングを外し、{pitcherName}が三振に仕留めた！`,
           `低めギリギリへ制球された{bestPitch}！{pitcherName}{flair}の配球に{batterName}は反応できない！`,
+          `直球と同じ軌道から鋭く曲がり落ちる{bestPitch}！{batterName}の体勢を完全に崩して空振り三振！`,
+          `カウントを整えてから渾身の{bestPitch}！打者の手元で消える魔球に、マウンドの{pitcherName}が小さく頷いた！`,
+          `ストライクからボールゾーンへ逃げる絶妙な{bestPitch}！{batterName}のバットが止まらず三振アウト！`,
         ],
         {
           bestPitch,
@@ -533,6 +721,9 @@ export function describeLivePlay(
       [
         `追い込んでから厳しいコースを突いた！{pitcherName}が{batterName}を三振に切って取る！`,
         `フルカウントからの根比べは{pitcherName}に軍配！気迫の投球で三振を奪った！`,
+        `内外角を丁寧に突く大人の投球術！最後は裏をかく配球で{batterName}を三振に仕留めた！`,
+        `粘る{batterName}を最後は低め一杯への1球で料理！{pitcherName}が落ち着いてアウトを重ねる。`,
+        `捕手のミットがピタリと止まった！コーナーギリギリを射抜く制球で{pitcherName}が見逃し三振を奪う！`,
       ],
       { batterName, pitcherName },
     );
@@ -547,6 +738,9 @@ export function describeLivePlay(
         `鮮やかな6-4-3のダブルプレー！{slot}からの素早い転送でピンチの芽を一瞬で摘み取った！`,
         `注文通りの併殺打！流れるような二遊間の連係プレーに、マウンドの{pitcherName}もグラブを叩いて感謝！`,
         `鋭いゴロを{slot}が落ち着いて捌き二塁・一塁と転送完了！見事なゲッツーで流れを渡さない！`,
+        `これぞプロの鉄壁シフト！{slot}がバウンドを合わせて素早く二塁へトス、鮮やかな併殺で切り抜けた！`,
+        `走者の足を上回る高速中継！{slot}を起点に一気に2つのアウトを奪い、{pitcherName}がガッツポーズ！`,
+        `低めに集めて打たせた理想的なゴロ！{slot}から一塁まで糸を引くような送球でダブルプレー成立！`,
       ],
       { slot, pitcherName },
     );
@@ -569,8 +763,11 @@ export function describeLivePlay(
           [
             `抜ければヒットという痛烈な打球を{fielderLabel}が横っ飛びキャッチ！素早い送球で一塁アウト、値千金のファインプレー！`,
             `深い位置からの強肩スロー！名手・{fielderLabel}の華麗なグラブ捌きが{pitcherName}を大きく救った！`,
+            `逆シングルで鮮やかに捕球し、体勢を崩しながらも矢のような一塁送球！{fielderLabel}の職人芸にスタンドが沸く！`,
+            `1点モノの当たりを止めた！{fielderLabel}の驚異的な反応速度と守備範囲に{batterName}も天を仰ぐ！`,
+            `ショートバウンドを柔らかく捌く芸術的グラブワーク！{fielderLabel}がヒット1本を完全に奪い取った！`,
           ],
-          { fielderLabel, pitcherName },
+          { fielderLabel, pitcherName, batterName },
         );
       }
       return pickTemplate(
@@ -578,6 +775,9 @@ export function describeLivePlay(
         [
           `左中間・右中間を破ろうかという大飛球に{fielderLabel}が背走ダイビングキャッチ！スタンドから大きな拍手が降り注ぐ！`,
           `フェンス際ジャンピングキャッチ！{fielderLabel}の超美技が長打を阻止し、{pitcherName}が帽子を取って応える！`,
+          `浅い当たりに猛然と突っ込みスライディング捕球！芝生を滑りながら白球をもぎ取った{fielderLabel}のビッグプレー！`,
+          `打球音と同時に完璧な一歩目！広い守備範囲を誇る{fielderLabel}が抜ければ長打のライナーを鮮やかに収めた！`,
+          `フェンスに激突しながらもグラブは離さない！{fielderLabel}の魂の好捕にベンチ全員が拍手で出迎える！`,
         ],
         { fielderLabel, pitcherName },
       );
@@ -589,6 +789,9 @@ export function describeLivePlay(
         [
           `打球は{fielderLabel}の正面へ。軽快なステップで一塁へ送りアウトを積み重ねる。`,
           `バットの先で捉えたゴロは{fielderLabel}が堅実に処理。{pitcherName}が打たせて取った。`,
+          `ボテボテの当たりに{fielderLabel}が素早く前進、ランニングスローで一塁アウトに仕留める。`,
+          `内角を詰まらせたゴロ。{fielderLabel}が落ち着いたハンドリングで捌き、危なげなくワンアウト。`,
+          `低めの変化球に食らいついたが、打球は{fielderLabel}の守備範囲。きっちりと一塁へ転送した。`,
         ],
         { fielderLabel, pitcherName },
       );
@@ -598,6 +801,9 @@ export function describeLivePlay(
       [
         `高く上がった飛球は{fielderLabel}が落下点に入って危なげなく捕球。`,
         `いい角度で上がったが、ひと伸び欠いて{fielderLabel}のグラブに収まった。`,
+        `定位置付近へのフライ。{fielderLabel}が声をかけて余裕を持ってキャッチした。`,
+        `力のある直球に押し込まれた飛球は、{fielderLabel}が前進しながら落ち着いて掴んでいる。`,
+        `ライナー性の当たりだったが正面を突いた！{fielderLabel}がしっかり腰を落として捕球完了。`,
       ],
       { fielderLabel },
     );
@@ -610,6 +816,8 @@ export function describeLivePlay(
       [
         `外野の深いところを真っ二つ！俊足を飛ばす{batterName}が二塁を蹴って一気に三塁へ滑り込むスリーベース！`,
         `フェンス際まで転がる打球！{batterName}が迷わず三塁を陥れる激走でスタジアムを沸かせた！`,
+        `クッションボールが跳ねる間にグングン加速！快足・{batterName}のスピードが光る鮮やかな三塁打だ！`,
+        `右中間・左中間最深部を破った！中継プレーと競争しながらヘッドスライディングで三塁セーフ、{batterName}が吼える！`,
       ],
       { batterName },
     );
@@ -623,6 +831,9 @@ export function describeLivePlay(
       [
         `鋭い打球が外野の間を破った！{batterName}が悠々二塁へ到達、{rbiText}`,
         `ライン際へ鮮やかに弾き返す！{batterName}の快心の当たりは{rbiText}`,
+        `フェンス直撃の痛烈なライナー！一塁を回って迷わず二塁へ滑り込んだ{batterName}、{rbiText}`,
+        `甘い変化球を完璧に引っ張った！フェアゾーンを鋭く抜ける{batterName}の一打で{rbiText}`,
+        `外野手の頭上を越える伸びのある打球！{batterName}が二塁ベース上で力強くガッツポーズ、{rbiText}`,
       ],
       { batterName, rbiText },
     );
@@ -636,6 +847,9 @@ export function describeLivePlay(
         [
           `しぶとく一二塁間・三遊間を抜いた！{batterName}の{revengeNote}{rbi}点タイムリーヒット！`,
           `外野の前に落ちる値千金の適時打！{batterName}が一塁ベース上で力強く手を叩いた！`,
+          `追い込まれてからも食らいついた！泥臭くセンター前へ運ぶ{batterName}の{revengeNote}{rbi}点タイムリー！`,
+          `厳しいコースを技ありのバットコントロールで弾き返す！{batterName}の{revengeNote}一打で走者がホームイン！`,
+          `前進守備の間を鋭く破った！ベンチの期待に120%応える{batterName}の{revengeNote}{rbi}点適時打！`,
         ],
         { batterName, rbi, revengeNote },
       );
@@ -645,6 +859,9 @@ export function describeLivePlay(
       [
         `コンパクトに弾き返してクリーンヒット！{batterName}が出塁して攻撃の糸口を作る。`,
         `技ありのバットコントロール！{batterName}が野手の間を抜く安打で一塁へ。`,
+        `初球から迷いなく振っていった！鋭いライナーが外野の芝生で弾む{batterName}の快打。`,
+        `外角球に逆らわず軽やかに流し打ち！{batterName}が好調ぶりをうかがわせるシングルヒット。`,
+        `しぶとく内野の頭を越した！{batterName}の執念が実を結ぶ一打で塁上を賑わせる。`,
       ],
       { batterName },
     );
@@ -652,11 +869,35 @@ export function describeLivePlay(
 
   if (res === 'BB' || res === 'HBP') {
     if (rbi > 0) {
-      return `押し出しの${res === 'BB' ? '四球' : '死球'}！${batterName}が冷静に見極め、貴重な1点が転がり込んだ。`;
+      return pickTemplate(
+        `${key}:walkRbi`,
+        [
+          `押し出しの{kind}！{batterName}が際どいコースを冷静に見極め、貴重な1点が転がり込んだ。`,
+          `フルカウントから指先がわずかに外れた！{batterName}の選球眼がもぎ取った押し出し{kind}で1点追加！`,
+          `マウンドの{pitcherName}には痛恨の押し出し{kind}。バットを振らずに{batterName}が打点を挙げた。`,
+        ],
+        { kind: res === 'BB' ? '四球' : '死球', batterName, pitcherName },
+      );
     }
-    return res === 'BB'
-      ? `際どいボールを見極めた${batterName}。選球眼が光る四球で一塁へ歩く。`
-      : `内角を攻めた球が抜けて死球。${batterName}が一塁へ向かう。`;
+    if (res === 'BB') {
+      return pickTemplate(
+        `${key}:bb`,
+        [
+          `際どいボールを見極めた{batterName}。選球眼が光る四球で一塁へ歩く。`,
+          `誘い球にピクリとも動かない！{batterName}が粘り勝ちのフォアボールを選んで出塁。`,
+          `ボール先行から立て直せず四球。{batterName}が冷静なアプローチで好機を広げる。`,
+        ],
+        { batterName },
+      );
+    }
+    return pickTemplate(
+      `${key}:hbp`,
+      [
+        `内角を厳しく攻めた球が抜けて死球。{batterName}が表情を引き締めて一塁へ向かう。`,
+        `すっぽ抜けた変化球がユニフォームをかすめデッドボール。思わぬ形で走者が出た。`,
+      ],
+      { batterName },
+    );
   }
 
   if (res === 'SB') {
@@ -665,6 +906,8 @@ export function describeLivePlay(
       [
         `完璧なスタートを切った！{batterName}が捕手の送球より早く二塁ベースへ滑り込み盗塁成功！`,
         `自慢の快足で次の塁を奪った！バッテリーの警戒網を破る鮮やかなスチール！`,
+        `投手のクセを完全に盗んでいた！低い姿勢のスライディングで{batterName}が鮮やかに二盗を決める！`,
+        `変化球のカウントを読み切った電光石火のスタート！足でワンヒット分の価値をもぎ取った{batterName}！`,
       ],
       { batterName },
     );
@@ -676,21 +919,47 @@ export function describeLivePlay(
       [
         `スタートを切ったが捕手が矢のような二塁送球！タッチアウトで盗塁阻止、強肩が光った！`,
         `バッテリーが完全に読んでいた！素早いクイックとドンピシャの送球で走者を刺す！`,
+        `ベース真上へのストライクスロー！相手の機動力を封じ込めるビッグプレーにマウンドも盛り上がる！`,
+        `間一髪アウト！二遊間の素早いタッチワークと捕手の強肩がピンチを未然に防いだ！`,
       ],
       {},
     );
   }
 
   if (res === 'SH') {
-    return `${batterName}がきっちりと転がして犠打成功！手堅く走者を次の塁へ進めた。`;
+    return pickTemplate(
+      `${key}:sh`,
+      [
+        `{batterName}がきっちりと転がして犠打成功！手堅く走者を次の塁へ進めた。`,
+        `打球の勢いを殺す職人技のバント！{batterName}が確実に仕事をこなし、得点圏にお膳立て完了。`,
+        `プレッシャーのかかる場面で一発で決めた！{batterName}の献身的な送りバントにベンチが拍手で迎える。`,
+      ],
+      { batterName },
+    );
   }
 
   if (res === 'SF') {
-    return `外野へ十分な飛距離の犠牲フライ！三塁走者がタッチアップからホームを陥れ、手堅く1点を追加！`;
+    return pickTemplate(
+      `${key}:sf`,
+      [
+        `外野へ十分な飛距離の犠牲フライ！三塁走者がタッチアップからホームを陥れ、手堅く1点を追加！`,
+        `最低限以上の仕事をやってのけた{batterName}！高々と打ち上げた外野飛球で貴重な1点をもぎ取る！`,
+        `バックホーム送球よりも三塁走者の足が勝った！{batterName}の技あり犠飛でリードを広げる！`,
+      ],
+      { batterName },
+    );
   }
 
   if (res === 'E') {
-    return `痛恨のミスが出た！守備の乱れの間に${batterName}が一塁を駆け抜け、思わぬ形で出塁を許す。`;
+    return pickTemplate(
+      `${key}:err`,
+      [
+        `痛恨のミスが出た！守備の乱れの間に{batterName}が一塁を駆け抜け、思わぬ形で出塁を許す。`,
+        `まさかのファンブル・悪送球！嫌な流れになりかねないエラーで{batterName}が生きた。`,
+        `バウンドがわずかに変わったか、捕球ミスを記録！ここからの{pitcherName}の粘りが問われる場面だ。`,
+      ],
+      { batterName, pitcherName },
+    );
   }
 
   return `${batterName}と${pitcherName}の真っ向勝負。`;
@@ -720,6 +989,8 @@ export function describeBenchDecision(
         [
           `【{club}ベンチ動く】最終回のマウンドに{player}を投入！勝利の方程式のアンカーにすべてを託す。`,
           `【勝負の継投】{club}首脳陣がブルペンに電話、マウンドへ送るのは{player}（{reason}）。`,
+          `【守護神登場】場内に登場曲が鳴り響く！{club}は最後の砦・{player}へスイッチし逃げ切りを図る！`,
+          `【最終回の決断】1点のリードも渡さぬ覚悟！{club}ベンチが満を持して{player}をコールした（{reason}）。`,
         ],
         { club, player: decision.playerName, reason: decision.reason },
       );
@@ -729,6 +1000,9 @@ export function describeBenchDecision(
       [
         `【{club}継投策】ベンチから監督が歩み出る。流れを渡さぬため{player}へスイッチ（{reason}）。`,
         `【マシンガン継投】{club}が早めの決断！火消し役として{player}をマウンドへ送り込む（{reason}）。`,
+        `【ブルペン総動員】ここが試合の分岐点と見た{club}首脳陣、セットアッパー・{player}を投入！（{reason}）`,
+        `【相性重視のスイッチ】相手打順の巡りを見て{club}ベンチが動く。救援マウンドには{player}が向かう（{reason}）。`,
+        `【流れを切る継投】球場の空気を変えるべく{club}が投手交代を告げた。託されたのは{player}だ（{reason}）。`,
       ],
       { club, player: decision.playerName, reason: decision.reason },
     );
@@ -740,6 +1014,8 @@ export function describeBenchDecision(
       [
         `【{club}ベンチのサイン】一塁コーチャーと視線を交わし、韋駄天・{player}にグリーンライト！（{reason}）`,
         `【足で揺さぶる】{club}ベンチが勝負に出た！走者・{player}がバッテリーの配球を読んでスタートを切る！`,
+        `【機動力発動】併殺網を外し得点圏へ進めるべく、{club}首脳陣が{player}に盗塁のサインを送った！（{reason}）`,
+        `【積極果敢なスチール】投手のモーションを盗んだ{player}！{club}得意の機動力野球でプレッシャーをかける！`,
       ],
       { club, player: decision.playerName, reason: decision.reason },
     );
@@ -751,6 +1027,8 @@ export function describeBenchDecision(
     [
       `【1点を取りにいく采配】{club}ベンチは堅実な送りバントを選択。{player}がバットを短く持って構える。`,
       `【スモールベースボール】確実に得点圏へ進めるため、{club}首脳陣が{player}に犠打のサインを出した。`,
+      `【手堅い進塁策】後の好打者に託すため、{club}は迷わず{player}へ送りバントを指示。1点への執念を見せる。`,
+      `【緻密なベンチワーク】内野のチャージを警戒しつつ、{player}が慎重にバントの構えに入った（{club}）。`,
     ],
     { club, player: decision.playerName },
   );

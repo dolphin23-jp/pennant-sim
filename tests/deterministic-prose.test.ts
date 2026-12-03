@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   analyzeClubStrength,
+  BALLPARK_FLAVOR_BY_TEAM,
+  bestLineup,
   buildAllStarSelectionBlurb,
   buildAutoAdvanceEraChronicle,
   buildClubStrengthSummaryParagraph,
@@ -36,17 +38,27 @@ import {
   describeAtBatLeadIn,
   describeBallparkFlavor,
   describeBenchDecision,
+  describeClubFinanceNarrative,
   describeCoachTrainingComment,
   describeConversionStory,
   describeDraftLotteryDrama,
+  describeDraftPoolOverview,
   describeDraftWaiverPivot,
   describeHonorSelectionReason,
   describeInjuryContext,
   describeInjuryReturnWelcome,
+  describeLatestGameOneLiner,
+  describeLineupIdentity,
   describeLivePlay,
+  describeMarketCandidatePitch,
+  describeMarketOverview,
   describeMidSeasonShiftReason,
   describeNinthInningDrama,
   describeOpeningDayIntro,
+  describePitchingStaffIdentity,
+  describePostseasonStageOutlook,
+  describeSeriesCelebrationProse,
+  describeSpecialAbilitySynergy,
   formatNaturalAmateurLore,
   generateDraftProspects,
   generateSchedule,
@@ -847,4 +859,211 @@ test('front office negotiations, season narration, injury return, analyst summar
   const returnNotices = createInjuryReturnNotices(injuredTeam, healedTeam, '2026-06-18');
   assert.equal(returnNotices.length, 1);
   assert.ok(returnNotices[0]!.title.includes('戦線復帰'));
+});
+
+test('massive prose expansion: rich multi-template variety & all immersiveProse helpers consume 0 RNG', () => {
+  const teams = withRandomSource(seededRandom(31415), () => initTeams());
+  const prospects = withRandomSource(seededRandom(27182), () => generateDraftProspects());
+
+  // Every ballpark has at least 8 distinct atmospheric flavor lines (96+ total)
+  for (const meta of Object.values(BALLPARK_FLAVOR_BY_TEAM)) {
+    assert.ok(meta.flavors.length >= 8, `${meta.stadiumName} should have >= 8 flavor lines`);
+  }
+
+  let draws = 0;
+  withRandomSource(
+    () => {
+      draws += 1;
+      return 0.5;
+    },
+    () => {
+      // Sample walkoff HR & strikeout variety across play indices
+      const walkoffSamples = new Set<string>();
+      const strikeoutSamples = new Set<string>();
+      const ace: Player = {
+        ...makeAce(),
+        specials: [
+          { id: 'drK', n: 'ドクターK', rarity: 'gold' },
+          { id: 'fireball', n: '怪物球威', rarity: 'gold' },
+        ],
+      };
+      const slugger: Player = {
+        ...makeSlugger(),
+        specials: [
+          { id: 'archist', n: 'アーチスト', rarity: 'gold' },
+          { id: 'clutchGold', n: '勝負師', rarity: 'gold' },
+        ],
+      };
+      for (let i = 0; i < 30; i += 1) {
+        walkoffSamples.add(
+          describeLivePlay(
+            {
+              batter: slugger.name,
+              pitcher: ace.name,
+              result: 'HR',
+              rbi: 2,
+              battedBall: 'fly',
+              spray: 'pull',
+              outsBefore: 1,
+              basesBefore: [true, false, false],
+              away: 3,
+              home: 4,
+            },
+            {
+              gameId: `var-g-${i}`,
+              inning: 9,
+              isBot: true,
+              playIndex: i,
+              batter: slugger,
+              pitcher: ace,
+              isWalkoff: true,
+            },
+          ),
+        );
+        strikeoutSamples.add(
+          describeLivePlay(
+            {
+              batter: slugger.name,
+              pitcher: ace.name,
+              result: 'K',
+              rbi: 0,
+              outsBefore: 2,
+              basesBefore: [false, true, false],
+              away: 2,
+              home: 1,
+            },
+            {
+              gameId: `var-k-${i}`,
+              inning: 8,
+              isBot: false,
+              playIndex: i,
+              batter: slugger,
+              pitcher: ace,
+            },
+          ),
+        );
+      }
+      assert.ok(walkoffSamples.size >= 5, 'Walk-off HR should produce rich distinct commentary');
+      assert.ok(strikeoutSamples.size >= 5, 'Strikeouts should produce rich distinct commentary');
+
+      // #46 Lineup Identity
+      const lineup = bestLineup(teams.giants);
+      const lineupId = describeLineupIdentity(lineup, 'giants', {}, 2026);
+      assert.ok(lineupId.badge.length > 0);
+      assert.ok(
+        lineupId.commentary.includes('ヘッドコーチ診断') && !lineupId.commentary.includes('{'),
+      );
+
+      // #47 Pitching Staff Identity
+      const rotation = teams.giants.pitchers.slice(0, 6);
+      const closers = teams.giants.pitchers.slice(6, 8);
+      const relievers = teams.giants.pitchers.slice(8, 12);
+      const staffId = describePitchingStaffIdentity(
+        rotation,
+        closers,
+        relievers,
+        'giants',
+        {},
+        2026,
+      );
+      assert.ok(staffId.badge.length > 0);
+      assert.ok(staffId.commentary.includes('投手コーチ診断') && !staffId.commentary.includes('{'));
+
+      // #48 Postseason Stage Outlook & Series Celebration
+      const psState = {
+        year: 2026,
+        central: ['giants', 'tigers', 'baystars'] as ['giants', 'tigers', 'baystars'],
+        pacific: ['hawks', 'lions', 'buffaloes'] as ['hawks', 'lions', 'buffaloes'],
+        series: {
+          japanSeries: {
+            id: 'japanSeries' as const,
+            bestOf: 7,
+            advantage: 0,
+            startDate: '2026-10-24',
+            finished: false,
+            winner: null,
+            narrativeEvents: [],
+            first: 'giants' as const,
+            second: 'hawks' as const,
+            firstWins: 2,
+            secondWins: 2,
+            games: [],
+          },
+        },
+      };
+      const psOutlook = describePostseasonStageOutlook(psState, 'giants');
+      assert.ok(psOutlook.tag.includes('日本シリーズ'));
+      assert.ok(psOutlook.body.length > 20 && !psOutlook.body.includes('{'));
+
+      const celProse = describeSeriesCelebrationProse(
+        { ...psState.series.japanSeries, finished: true, winner: 'giants' },
+        'giants',
+        2026,
+      );
+      assert.ok(celProse.includes('読売ジャイアンツ') && !celProse.includes('{'));
+
+      // #49 Market Overview & Candidate Pitch
+      const faPool = [
+        { ...slugger, faFrom: 'tigers' as const, faRank: 'A' as const },
+        { ...ace, faFrom: 'giants' as const, faRank: 'B' as const },
+      ];
+      const faOverview = describeMarketOverview('fa', faPool, 2026);
+      assert.ok(faOverview.badge.length > 0 && !faOverview.summary.includes('{'));
+      const forOverview = describeMarketOverview(
+        'foreign',
+        [{ ...slugger, foreignProfile: { origin: 'アメリカ', npbSeasons: 0, adaptation: 0 } }],
+        2026,
+      );
+      assert.ok(forOverview.badge.length > 0 && !forOverview.summary.includes('{'));
+
+      const faPitch = describeMarketCandidatePitch('fa', faPool[0]!, 'giants');
+      assert.ok(faPitch.includes('人的補償') && !faPitch.includes('{'));
+      const ownFaPitch = describeMarketCandidatePitch('fa', faPool[1]!, 'giants');
+      assert.ok(ownFaPitch.includes('引き留め'));
+
+      // #50 Draft Pool Overview
+      const poolSummary = describeDraftPoolOverview(prospects, 2026);
+      assert.ok(poolSummary.badge.length > 0);
+      assert.ok(poolSummary.summary.includes('2026年') && !poolSummary.summary.includes('{'));
+
+      // #51 Club Finance Narrative
+      const finNarRich = describeClubFinanceNarrative({
+        team: teams.giants,
+        payroll: 28000,
+        effectiveBudgetAmount: 42000,
+        reserve: 4500,
+        merchandiseRevenue: 3200,
+        popularity: 78,
+        attendance: 41200,
+        year: 2026,
+      });
+      assert.ok(finNarRich.length > 20 && !finNarRich.includes('{'));
+
+      const finNarOver = describeClubFinanceNarrative({
+        team: teams.giants,
+        payroll: 44000,
+        effectiveBudgetAmount: 39000,
+        reserve: 0,
+        merchandiseRevenue: 1500,
+        popularity: 50,
+        attendance: null,
+        year: 2026,
+      });
+      assert.ok(finNarOver.includes('超過') && !finNarOver.includes('{'));
+
+      // #52 Special Ability Synergy
+      const synBat = describeSpecialAbilitySynergy(slugger);
+      assert.ok(synBat && synBat.includes('最強の4番型') && !synBat.includes('{'));
+      const synPit = describeSpecialAbilitySynergy(ace);
+      assert.ok(synPit && synPit.includes('支配型ピッチャー') && !synPit.includes('{'));
+
+      // #53 Latest Game One-Liner
+      const box = sampleBoxScore();
+      const oneLiner = describeLatestGameOneLiner(box, 'giants');
+      assert.ok(oneLiner.includes('サヨナラ') && !oneLiner.includes('{'));
+      const lossLiner = describeLatestGameOneLiner(box, 'tigers');
+      assert.ok(lossLiner.includes('サヨナラ') && !lossLiner.includes('{'));
+    },
+  );
+  assert.equal(draws, 0, 'Expanded prose and immersiveProse must consume 0 main RNG draws');
 });

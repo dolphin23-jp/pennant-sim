@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CENTRAL, TINFO } from '../../data';
 import {
   completeGamesByPitcher,
+  describePostseasonStageOutlook,
   POSTSEASON_HONOR_IDS,
   postseasonResults,
   selectSeasonHonors,
@@ -127,6 +128,8 @@ export function PostseasonScreen() {
   };
   const celebrated = celebrating ? visible.series[celebrating] : undefined;
 
+  const stageOutlook = !recordedOnly ? describePostseasonStageOutlook(visible, ownTeam) : null;
+
   return (
     <OpenGameContext.Provider value={game.selectGame}>
       <PageShell ariaLabel={`${year}年ポストシーズン`}>
@@ -141,6 +144,12 @@ export function PostseasonScreen() {
         {results && <ChampionBanner results={results} />}
 
         <div className="postseason-body">
+          {stageOutlook && (
+            <div className="prose-postseason-outlook" aria-label="短期決戦展望コラム">
+              <span className="prose-postseason-outlook__tag">{stageOutlook.tag}</span>
+              <p className="prose-postseason-outlook__body">{stageOutlook.body}</p>
+            </div>
+          )}
           {recordedOnly ? (
             <Card ariaLabel="ポストシーズンの記録">
               <SectionTitle>{year}年のポストシーズンは終了しています</SectionTitle>

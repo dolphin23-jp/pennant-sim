@@ -4,3 +4,4 @@ export * from './newspaperProse';
 export * from './scoutingAndDirectory';
 export * from './frontOfficeAndSeason';
 export * from './developmentProse';
+export * from './immersiveProse';

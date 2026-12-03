@@ -1,7 +1,13 @@
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import type { Player, TeamKey, Teams } from '../../engine';
+import {
+  describeMarketCandidatePitch,
+  describeMarketOverview,
+  type Player,
+  type TeamKey,
+  type Teams,
+} from '../../engine';
 import {
   askText,
   filterByPosition,
@@ -95,6 +101,7 @@ function MarketCard({
 /** The selected player and his price, with the step's actions; sticks to the bottom of the
  * screen so the decision never sits a long list away from the choice. */
 function MarketActionBar({
+  kind,
   title,
   selected,
   preview,
@@ -107,6 +114,7 @@ function MarketActionBar({
   onDetail,
   onSign,
 }: {
+  kind: 'fa' | 'foreign';
   title: string;
   selected: Player | null;
   preview: SigningPreview | null;
@@ -121,6 +129,7 @@ function MarketActionBar({
 }) {
   const resign = selected?.faFrom != null && selected.faFrom === playerTeam;
   const lost = preview?.compensation;
+  const pitch = selected ? describeMarketCandidatePitch(kind, selected, playerTeam) : null;
   return (
     <div className="market-bar" role="region" aria-label={`${title}の操作`}>
       <div className="market-bar__selection" aria-live="polite">
@@ -139,6 +148,7 @@ function MarketActionBar({
                 {lost && `（人的補償で${lost.player.name}が移籍）`}
               </span>
             )}
+            {pitch && <p className="prose-market-pitch">{pitch}</p>}
           </>
         ) : (
           <span className="market-bar__hint">候補を選ぶと、ここで条件を確認して獲得できます。</span>
@@ -230,6 +240,10 @@ export function MarketScreen({
     () => (selected ? previewSigning(teams, playerTeam, selected) : null),
     [teams, playerTeam, selected],
   );
+  const overview = useMemo(
+    () => describeMarketOverview(kind, players, players.length),
+    [kind, players],
+  );
   const selectedBlocked = selected ? (unavailableReason?.(selected) ?? null) : null;
   const blockedReason = signDisabled ? (signDisabledReason ?? '獲得上限です') : selectedBlocked;
   const groups = (['all', 'pitcher', 'catcher', 'infield', 'outfield'] as const).filter(
@@ -260,6 +274,10 @@ export function MarketScreen({
           </p>
           <SectionTitle>{title}</SectionTitle>
           <p className="market__subtitle">{subtitle}</p>
+        </div>
+        <div className="prose-market-overview" aria-label="市場総括レポート">
+          <span className="prose-market-overview__badge">{overview.badge}</span>
+          <p className="prose-market-overview__text">{overview.summary}</p>
         </div>
         <BudgetSummary
           finances={finances}
@@ -322,6 +340,7 @@ export function MarketScreen({
           </>
         )}
         <MarketActionBar
+          kind={kind}
           title={title}
           selected={selected}
           preview={preview}

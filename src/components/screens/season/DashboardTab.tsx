@@ -5,6 +5,7 @@ import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
   buildPennantRaceNarration,
   buildTitleDeadHeatAlerts,
+  describeLatestGameOneLiner,
   describeOpeningDayIntro,
   earnedRunAverage,
   probableStarter,
@@ -227,6 +228,7 @@ function LatestGameCard() {
         homeErrors={box.homeErrors}
         awayErrors={box.awayErrors}
       />
+      <p className="prose-latest-oneliner">{describeLatestGameOneLiner(box, playerTeam)}</p>
       <div className="dashboard-latest__actions">
         <Button
           onClick={() => game.selectGame(latest.id)}

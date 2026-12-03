@@ -9,6 +9,7 @@ import {
   CLUB_PLAN_LABEL,
   clubPlanFor,
   deriveTeamForm,
+  describeClubFinanceNarrative,
   effectiveBudget,
   financeOf,
   formatManYen,
@@ -94,12 +95,14 @@ function ClubFinances({
   team,
   standings,
   schedule,
+  year,
   onSelect,
   isOwnTeam,
 }: {
   team: Team;
   standings: Record<TeamKey, StandingRecord>;
   schedule: ScheduleGame[];
+  year: number;
   onSelect(player: Player): void;
   /** The user's club gets contract-extension offers on its FA watch list. */
   isOwnTeam: boolean;
@@ -118,6 +121,17 @@ function ClubFinances({
   const plan = clubPlanFor(team, { standings });
   const payroll = teamPayroll(team);
   const room = effBudget - payroll;
+  const pop = teamPopularity(team);
+  const financeNarrative = describeClubFinanceNarrative({
+    team,
+    payroll,
+    effectiveBudgetAmount: effBudget,
+    reserve: finance.reserve ?? 0,
+    merchandiseRevenue: finance.merchandiseRevenue ?? 0,
+    popularity: pop,
+    attendance,
+    year,
+  });
   const roster = [...team.pitchers, ...team.fielders];
   const topSalaries = [...roster].sort((a, b) => salaryOf(b) - salaryOf(a)).slice(0, 5);
   // Rights are counted at the start of the winter, so a player one season short of them
@@ -148,7 +162,7 @@ function ClubFinances({
         {finance.merchandiseRevenue != null && (
           <StatChip label="グッズ・スポンサー" value={formatManYen(finance.merchandiseRevenue)} />
         )}
-        <StatChip label="ファン人気" value={String(teamPopularity(team))} />
+        <StatChip label="ファン人気" value={String(pop)} />
         {attendance !== null && (
           <StatChip label="観客動員（平均）" value={`${attendance.toLocaleString('ja-JP')}人`} />
         )}
@@ -158,6 +172,7 @@ function ClubFinances({
         />
         <StatChip label="今の成績なら" value={`${CLUB_PLAN_LABEL[plan.mode]}方針`} />
       </div>
+      <p className="prose-finance-narrative">{financeNarrative}</p>
       <div className="club-label">高額年俸</div>
       <PlayerChips
         players={topSalaries}
@@ -312,6 +327,7 @@ export function TeamReportTab() {
             team={viewedTeam}
             standings={game.standings}
             schedule={game.season.schedule}
+            year={game.season.year}
             onSelect={game.selectPlayer}
             isOwnTeam={isOwnTeam}
           />
