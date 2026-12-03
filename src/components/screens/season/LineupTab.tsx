@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { FOREIGN_PLAYER_BALANCE } from '../../../data';
-import { calcOVR, effectiveOVR, isForeignPlayer, recommendedLineup } from '../../../engine';
+import {
+  calcOVR,
+  describeLineupIdentity,
+  effectiveOVR,
+  isForeignPlayer,
+  recommendedLineup,
+} from '../../../engine';
 import type { AccumulatedStats, FieldPosition, Player, Team } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import { Button, Card, SectionTitle } from '../../ui';
@@ -179,6 +185,7 @@ function LineupEditor({
   team,
   lineup,
   accumulated,
+  seasonYear,
   onCommit,
   onSelectPlayer,
   onDirtyChange,
@@ -186,6 +193,7 @@ function LineupEditor({
   team: Team;
   lineup: Player[];
   accumulated: AccumulatedStats;
+  seasonYear: number;
   onCommit(lineup: Player[]): void;
   onSelectPlayer(player: Player): void;
   onDirtyChange(dirty: boolean): void;
@@ -219,6 +227,10 @@ function LineupEditor({
   }, [lineup, team.fielders]);
 
   const battingOrder = useMemo(() => selectedPlayers(liveEditor), [liveEditor]);
+  const lineupIdentity = useMemo(
+    () => describeLineupIdentity(lineupFromEditor(liveEditor), team.key, accumulated, seasonYear),
+    [liveEditor, team.key, accumulated, seasonYear],
+  );
   const foreignCount = useMemo(() => battingOrder.filter(isForeignPlayer).length, [battingOrder]);
   const tooManyForeign = foreignCount > FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit;
   const slotsFilled =
@@ -422,6 +434,11 @@ function LineupEditor({
         </div>
       </Card>
 
+      <div className="prose-staff-banner" aria-label="ヘッドコーチ打線診断">
+        <span className="prose-staff-banner__badge">{lineupIdentity.badge}</span>
+        <p className="prose-staff-banner__text">{lineupIdentity.commentary}</p>
+      </div>
+
       <div className="lineup-columns">
         <FieldDiagram
           assignments={liveEditor.assignments}
@@ -479,6 +496,7 @@ export function LineupTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): vo
         team={game.teams[game.playerTeam]}
         lineup={game.lineup}
         accumulated={game.accumulated}
+        seasonYear={game.season.year}
         onCommit={game.setLineup}
         onSelectPlayer={game.selectPlayer}
         onDirtyChange={onDirtyChange}

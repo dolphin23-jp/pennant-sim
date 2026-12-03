@@ -9,7 +9,13 @@ import { hashSeed } from '../random';
  * 100% bit-identical whether prose is rendered once, 1,000 times, or never.
  */
 export function proseHash(key: string): number {
-  return hashSeed(`prose:v1:${key}`);
+  let h = hashSeed(`prose:v1:${key}`);
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
 }
 
 /** Deterministically pick one element from a non-empty list using `key`. */

@@ -1,7 +1,11 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
-import type { PostseasonSeries, TeamKey } from '../../../engine';
+import {
+  describeSeriesCelebrationProse,
+  type PostseasonSeries,
+  type TeamKey,
+} from '../../../engine';
 import { sound } from '../../../audio/sound';
 import { seriesRecordText } from '../../../state/postseasonView';
 import { useSettings } from '../../../state/settings';
@@ -47,6 +51,7 @@ export function SeriesCelebration({
   const info = TINFO[team];
   const opponent = TINFO[series.first === team ? series.second : series.first];
   const copy = CELEBRATION[series.id];
+  const prose = describeSeriesCelebrationProse(series, team, year);
 
   useFocusTrap(cardRef, !suspended);
 
@@ -90,6 +95,7 @@ export function SeriesCelebration({
         <p className="series-celebration__record">
           {opponent.ab}に{seriesRecordText(series, team)}
         </p>
+        <p className="prose-series-celebration">{prose}</p>
         <Button onClick={onClose} color={info.c}>
           閉じる
         </Button>

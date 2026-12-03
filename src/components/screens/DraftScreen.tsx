@@ -6,6 +6,7 @@ import { TINFO } from '../../data';
 import {
   applyDraftPicks,
   cpuDraftPick,
+  describeDraftPoolOverview,
   draftRoundOrder,
   generateDraftProspects,
   resolveFirstRoundWave,
@@ -386,6 +387,7 @@ export function DraftScreen({
   const shownRound = ceremony ? ceremony.beforeRound : round;
   const userPicks = shownPicks.filter((pick) => pick.teamKey === playerTeam);
   const accent = TINFO[playerTeam].c;
+  const poolOverview = describeDraftPoolOverview(initialProspects, narrativeYear ?? 2026);
   const board = (
     <DraftBoard
       picks={shownPicks}
@@ -431,6 +433,12 @@ export function DraftScreen({
           </div>
         )}
       </div>
+      {!finished && (
+        <div className="prose-draft-pool-overview" aria-label="チーフスカウト候補総括">
+          <span className="prose-draft-pool-overview__badge">{poolOverview.badge}</span>
+          <p className="prose-draft-pool-overview__text">{poolOverview.summary}</p>
+        </div>
+      )}
       {lottery && !finished && !ceremony && (
         <LotteryBanner key={`${lottery.wave}`} outcome={lottery} />
       )}
