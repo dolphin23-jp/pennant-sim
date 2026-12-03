@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   analyzeClubStrength,
+  buildGmTradeDialogue,
   CLUB_PLAN_LABEL,
   clubPlanFor,
   formatManYen,
@@ -292,6 +293,16 @@ export function TradeProposalBuilder({
                 </Button>
               </div>
             </div>
+            <blockquote className="prose-gm-bubble">
+              {buildGmTradeDialogue({
+                partnerTeam: partnerKey,
+                verdict: evaluation.verdict,
+                partnerPlanMode: partnerPlan.mode,
+                reasons: evaluation.reasons,
+                userGiveNames: userGive.map((p) => p.name),
+                partnerGiveNames: partnerGive.map((p) => p.name),
+              })}
+            </blockquote>
             <ul className="trade-builder__reasons">
               {evaluation.reasons.map((r, i) => (
                 <li key={i}>{r}</li>

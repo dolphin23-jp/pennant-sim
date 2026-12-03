@@ -2,7 +2,14 @@ import { ExtraBanner } from '../../newspaper/ExtraBanner';
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
-import { earnedRunAverage, probableStarter, recommendedLineup } from '../../../engine';
+import {
+  buildPennantRaceNarration,
+  buildTitleDeadHeatAlerts,
+  describeOpeningDayIntro,
+  earnedRunAverage,
+  probableStarter,
+  recommendedLineup,
+} from '../../../engine';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import { useSettings } from '../../../state/settings';
@@ -149,6 +156,21 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
         {park.name}（{TINFO[nextGame.homeKey].ab}本拠地 ・ {park.surfaceLabel}）
         {nextGame.postponedFrom ? ` ・ 雨天順延（当初 ${shortDate(nextGame.postponedFrom)}）` : ''}
       </div>
+      {game.teams && (
+        <p className="prose-matchup-preview">
+          {describeOpeningDayIntro({
+            gameId: nextGame.id,
+            year: game.season.year,
+            awayKey: nextGame.awayKey,
+            homeKey: nextGame.homeKey,
+            awayStarter: starters?.away ?? null,
+            homeStarter: starters?.home ?? null,
+            awayCleanup: game.teams[nextGame.awayKey].fielders[0] ?? null,
+            homeCleanup: game.teams[nextGame.homeKey].fielders[0] ?? null,
+            isOpeningGame: preOpening,
+          })}
+        </p>
+      )}
     </Card>
   );
 }
@@ -351,9 +373,36 @@ export function DashboardTab({
 
   // Once every game is played, the season-end card takes the matchup's place.
   const seasonOver = game.isSeasonOver && !spoilerFree.hiddenGameId;
+  const raceNarration = buildPennantRaceNarration({
+    playerTeam: game.playerTeam,
+    standings: spoilerFree.standings,
+    schedule: spoilerFree.schedule,
+    year: game.season.year,
+  });
+  const titleDeadHeat = buildTitleDeadHeatAlerts({
+    teams: game.teams,
+    schedule: spoilerFree.schedule,
+    stats: game.leagueAccumulated,
+  });
   return (
     <div className="stack">
       <ExtraBanner />
+      <Card ariaLabel="ペナント戦況ナレーション" className="prose-narration-banner">
+        <div className="prose-narration-banner__top">
+          <span className="prose-kicker-pill">{raceNarration.tag}</span>
+          <strong className="prose-narration-banner__headline">{raceNarration.headline}</strong>
+        </div>
+        <p className="prose-narration-banner__detail">{raceNarration.detail}</p>
+        {titleDeadHeat.length > 0 && (
+          <div className="prose-deadheat-list">
+            {titleDeadHeat.map((line) => (
+              <div key={line} className="prose-deadheat-item">
+                {line}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
       {seasonOver && <SeasonEndCard onSelectTeam={onSelectTeam} />}
       <div className={`dashboard-lead${seasonOver ? ' dashboard-lead--season-over' : ''}`}>
         {!seasonOver && <MatchupHero nextGame={nextGame} />}

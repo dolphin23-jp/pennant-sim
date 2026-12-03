@@ -1,6 +1,17 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { TINFO } from '../../data';
-import type { BatterLine, GameBoxScore, GameSummary, PitcherLine } from '../../engine';
+import {
+  buildHeroInterview,
+  buildManagerPostGameQuotes,
+  buildSportsPaperDeck,
+  describeBallparkFlavor,
+  type BatterLine,
+  type GameBoxScore,
+  type GameSummary,
+  type PitcherLine,
+  type Player,
+} from '../../engine';
+import { useOptionalGameState } from '../../state/gameState';
 import { Card, EmptyState, SectionTitle, teamTextColor } from '../ui';
 import { Linescore } from './Linescore';
 
@@ -252,9 +263,38 @@ export function GameDetailView({
   box: GameSummary | GameBoxScore;
   onSelectPlayer?: SelectBoxScorePlayer;
 }) {
+  const ctx = useOptionalGameState();
   const home = TINFO[box.homeKey];
   const away = TINFO[box.awayKey];
   const fullBox = box.hasBoxScore ? (box as GameBoxScore) : null;
+  const parkFlavor = useMemo(
+    () => describeBallparkFlavor(box.homeKey, box.gameId),
+    [box.homeKey, box.gameId],
+  );
+  const playerLookup = useMemo(() => {
+    const map = new Map<string, Player>();
+    if (ctx?.teams) {
+      for (const tk of [box.awayKey, box.homeKey]) {
+        const club = ctx.teams[tk];
+        if (!club) continue;
+        for (const p of club.pitchers) map.set(p.id, p);
+        for (const f of club.fielders) map.set(f.id, f);
+      }
+    }
+    return map;
+  }, [ctx?.teams, box.awayKey, box.homeKey]);
+  const paperDeck = useMemo(
+    () => (fullBox ? buildSportsPaperDeck(fullBox, ctx?.standings) : null),
+    [fullBox, ctx?.standings],
+  );
+  const hero = useMemo(
+    () => (fullBox ? buildHeroInterview(fullBox, playerLookup) : null),
+    [fullBox, playerLookup],
+  );
+  const managerQuotes = useMemo(
+    () => (fullBox ? buildManagerPostGameQuotes(fullBox) : null),
+    [fullBox],
+  );
 
   return (
     <div className="game-detail">
@@ -271,6 +311,7 @@ export function GameDetailView({
             </div>
           </div>
           <div className="game-detail__badges">
+            {paperDeck && <StatusBadge tone="accent">{paperDeck.kicker}</StatusBadge>}
             {box.tie && <StatusBadge tone="muted">引分</StatusBadge>}
             {box.extraInnings && (
               <StatusBadge tone="accent">延長{box.innings.length}回</StatusBadge>
@@ -282,6 +323,15 @@ export function GameDetailView({
           </div>
         </div>
         {box.headline && <div className="game-detail__headline">{box.headline}</div>}
+        {paperDeck && (
+          <div className="prose-paper-deck">
+            {paperDeck.showdownLead && (
+              <div className="prose-paper-deck__lead">{paperDeck.showdownLead}</div>
+            )}
+            <p className="prose-paper-deck__subhead">{paperDeck.subhead}</p>
+          </div>
+        )}
+        <div className="prose-park-banner">{parkFlavor}</div>
         <div className="game-detail__section">
           <Linescore
             homeAbbreviation={home.ab}
@@ -299,6 +349,56 @@ export function GameDetailView({
           <DecisionsRow decisions={box.decisions} />
         </div>
       </Card>
+
+      {fullBox && (hero || managerQuotes) && (
+        <div className="prose-postgame-grid">
+          {hero && (
+            <Card ariaLabel="ヒーローインタビュー">
+              <SectionTitle>お立ち台・ヒーローインタビュー</SectionTitle>
+              <div className="prose-quote-card">
+                <div className="prose-quote-card__header">
+                  <span
+                    className="prose-quote-card__badge"
+                    style={{ color: teamTextColor(TINFO[hero.teamKey].c) }}
+                  >
+                    {TINFO[hero.teamKey].ab}・{hero.roleBadge}
+                  </span>
+                  <strong>{hero.heroName}</strong>
+                  <span className="prose-quote-card__meta">{hero.statSummary}</span>
+                </div>
+                <blockquote className="prose-quote-card__text">{hero.quote}</blockquote>
+              </div>
+            </Card>
+          )}
+          {managerQuotes && (
+            <Card ariaLabel="両監督の試合後談話">
+              <SectionTitle>両監督の試合後コメント</SectionTitle>
+              <div className="prose-manager-quotes">
+                <div className="prose-quote-card prose-quote-card--compact">
+                  <div className="prose-quote-card__header">
+                    <strong style={{ color: teamTextColor(TINFO[managerQuotes.winnerTeamKey].c) }}>
+                      {TINFO[managerQuotes.winnerTeamKey].ab}監督
+                    </strong>
+                  </div>
+                  <blockquote className="prose-quote-card__text">
+                    {managerQuotes.winnerQuote}
+                  </blockquote>
+                </div>
+                <div className="prose-quote-card prose-quote-card--compact">
+                  <div className="prose-quote-card__header">
+                    <strong style={{ color: teamTextColor(TINFO[managerQuotes.loserTeamKey].c) }}>
+                      {TINFO[managerQuotes.loserTeamKey].ab}監督
+                    </strong>
+                  </div>
+                  <blockquote className="prose-quote-card__text">
+                    {managerQuotes.loserQuote}
+                  </blockquote>
+                </div>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
 
       {!fullBox ? (
         <Card>

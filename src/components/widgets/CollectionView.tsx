@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { formatWar, type Player, type TeamKey } from '../../engine';
+import { buildDreamNineCaption, formatWar, type Player, type TeamKey } from '../../engine';
 import {
   BADGE_CATEGORY_LABEL,
   buildCollectionBadges,
@@ -252,6 +252,7 @@ export function CollectionView({ source }: { source: HistorySource }) {
                     <div className="dream-card__stats">{member.statSummary}</div>
                   </div>
                 </div>
+                <p className="prose-dream-caption">{buildDreamNineCaption(member, dreamClub.ab)}</p>
               </article>
             );
           })}

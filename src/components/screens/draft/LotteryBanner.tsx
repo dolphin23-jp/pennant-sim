@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
+import { describeDraftLotteryDrama } from '../../../engine';
 import type { LotteryOutcome } from '../../../state/draftBoard';
 import { teamTextColor } from '../../ui';
 
@@ -17,6 +18,18 @@ export function LotteryBanner({ outcome }: { outcome: LotteryOutcome }) {
     .filter(Boolean)
     .join(' ');
   const bidders = outcome.bidders ?? [];
+  const dramaText =
+    outcome.contested && outcome.prospectName && outcome.winner && bidders.length > 1
+      ? describeDraftLotteryDrama({
+          year: 2026,
+          prospectName: outcome.prospectName,
+          bidderKeys: bidders,
+          winnerKey: outcome.winner,
+          wave: outcome.wave,
+        })
+      : outcome.wave >= 2 && outcome.won && outcome.prospectName && outcome.playerTeam
+        ? `${TINFO[outcome.playerTeam].ab}は抽選外れのショックを引きずらず、素早い方針転換で外れ1位・${outcome.prospectName}の交渉権をしっかり確保した。`
+        : null;
 
   return (
     <div className={classes} role="status">
@@ -34,6 +47,7 @@ export function LotteryBanner({ outcome }: { outcome: LotteryOutcome }) {
           <strong className="draft-lottery__headline">{outcome.headline}</strong>
         </div>
         <span className="draft-lottery__detail">{outcome.detail}</span>
+        {dramaText && <p className="prose-lottery-drama">{dramaText}</p>}
         {bidders.length > 1 && (
           <div className="draft-lottery__bidders" aria-label="競合球団">
             <span className="draft-lottery__bidders-label">入札球団：</span>

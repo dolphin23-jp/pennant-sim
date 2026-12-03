@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { TINFO } from '../../data';
 import {
   analyzeClubStrength,
+  buildClubStrengthSummaryParagraph,
   formatSignedRuns,
   formatWar,
   type AccumulatedStats,
@@ -109,6 +110,10 @@ export function TeamStrengthAnalysis({
     [teams, teamKey, statsSource],
   );
   const club = TINFO[teamKey];
+  const analystSummary = useMemo(
+    () => buildClubStrengthSummaryParagraph(report, club.n),
+    [report, club.n],
+  );
 
   return (
     <Card ariaLabel={`${club.n}の戦力分析と補強ポイント`} className="strength-analysis">
@@ -127,6 +132,8 @@ export function TeamStrengthAnalysis({
           <span className="strength-overall__rank">12球団 {report.overallRank}位</span>
         </div>
       </div>
+
+      <p className="prose-analyst-summary">{analystSummary}</p>
 
       {/* 6 Pillars */}
       <div className="strength-pillars" aria-label="部門別評価">

@@ -1,4 +1,5 @@
 import {
+  buildOwnerVerdictQuote,
   GRADE_LABEL,
   POSTSEASON_REACH_LABEL,
   seasonResultLabel,
@@ -6,6 +7,7 @@ import {
   type ManagerRecord,
   type ManagerSeason,
 } from '../../engine';
+import { useOptionalGameState } from '../../state/gameState';
 import { Card, SectionTitle } from '../ui';
 
 function TrustMeter({ trust, label }: { trust: number; label?: string }) {
@@ -37,6 +39,8 @@ function TrustMeter({ trust, label }: { trust: number; label?: string }) {
 /** One season's evaluation: the grade on a scoreboard lamp, goal against result, and the
  * owner's words. */
 export function ManagerSeasonCard({ season }: { season: ManagerSeason }) {
+  const ctx = useOptionalGameState();
+  const teamKey = ctx?.playerTeam ?? 'giants';
   const delta = season.trustAfter - season.trustBefore;
   return (
     <Card ariaLabel={`${season.year}年の監督評価`} className="manager-card">
@@ -54,7 +58,9 @@ export function ManagerSeasonCard({ season }: { season: ManagerSeason }) {
           <div className="manager-card__line">
             目標「{season.targetLabel}」→ 結果 <strong>{seasonResultLabel(season)}</strong>
           </div>
-          <blockquote className="manager-card__comment">オーナー「{season.comment}」</blockquote>
+          <blockquote className="manager-card__comment">
+            {buildOwnerVerdictQuote(season, season.trustAfter, teamKey)}
+          </blockquote>
           <div className="manager-card__line">
             信頼度 {season.trustBefore} → <strong>{season.trustAfter}</strong>（
             {delta >= 0 ? `+${delta}` : delta}）

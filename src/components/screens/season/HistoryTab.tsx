@@ -4,6 +4,8 @@ import { TINFO } from '../../../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
   achievementValueText,
+  buildHallOfFamePlaque,
+  buildPennantClinchDocumentary,
   dedupeAchievements,
   SEASON_HONOR_LABEL,
 } from '../../../engine';
@@ -90,6 +92,18 @@ function ChampionCard({
         <div className="history-champion__key-players">
           主力：{[...(record.keyBatters ?? []), ...(record.keyPitchers ?? [])].join('、')}
         </div>
+      )}
+      {record.record && (
+        <p className="prose-champion-doc">
+          {buildPennantClinchDocumentary({
+            year: record.year,
+            teamKey: record.champion,
+            wins: record.record.w,
+            losses: record.record.l,
+            draws: record.record.d,
+            isJapanSeries: true,
+          })}
+        </p>
       )}
       {record.lineup && record.lineup.length > 0 && (
         <div className="history-champion__lineup">
@@ -334,6 +348,7 @@ function HallView({ source }: { source: HistorySource }) {
               </div>
               <div className="history-hall__career">{entry.careerLine}</div>
               <div className="history-hall__reasons">{entry.reasons.join('・')}</div>
+              <blockquote className="prose-hof-plaque">{buildHallOfFamePlaque(entry)}</blockquote>
             </Card>
           ))}
         </div>

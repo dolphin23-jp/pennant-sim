@@ -2,7 +2,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { sound } from '../../../audio/sound';
 import { CENTRAL, TINFO } from '../../../data';
-import type { StandingRecord, TeamKey } from '../../../engine';
+import { buildPennantClinchDocumentary, type StandingRecord, type TeamKey } from '../../../engine';
 import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
@@ -37,6 +37,14 @@ export function PennantClinchModal({
   const leagueEn = isCentral ? 'CENTRAL LEAGUE CHAMPIONS' : 'PACIFIC LEAGUE CHAMPIONS';
   const decided = record.w + record.l;
   const pct = decided > 0 ? (record.w / decided).toFixed(3).replace(/^0/, '') : '.000';
+  const documentary = buildPennantClinchDocumentary({
+    year,
+    teamKey: team,
+    wins: record.w,
+    losses: record.l,
+    draws: record.d,
+    isHomeClinch: true,
+  });
 
   useFocusTrap(cardRef, !suspended);
 
@@ -88,6 +96,7 @@ export function PennantClinchModal({
         <p className="series-celebration__record">
           {record.w}勝{record.l}敗{record.d ? `${record.d}分` : ''}（勝率 {pct}） ・ 歓喜の胴上げ！
         </p>
+        <p className="prose-clinch-doc">{documentary}</p>
         <p className="pennant-celebration__sub">
           クライマックスシリーズ ファイナルステージ進出（アドバンテージ1勝）
         </p>

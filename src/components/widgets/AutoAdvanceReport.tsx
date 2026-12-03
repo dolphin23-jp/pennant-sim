@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
+import { buildAutoAdvanceEraChronicle } from '../../engine';
 import { buildNarrativeFeed } from '../../narrative/generate';
 import type { NarrativeArticle } from '../../narrative/types';
 import type { AutoAdvanceYear } from '../../state/autoAdvanceReport';
@@ -169,6 +170,7 @@ export function AutoAdvanceReport({
   }, [onClose, suspended]);
   const first = years[0]!;
   const last = years.at(-1)!;
+  const eraChronicle = useMemo(() => buildAutoAdvanceEraChronicle(years), [years]);
   return (
     <div className="auto-report" role="presentation">
       <div
@@ -186,6 +188,12 @@ export function AutoAdvanceReport({
             {TINFO[first.team].n}
           </p>
         </header>
+        {eraChronicle && (
+          <section className="prose-era-chronicle" aria-label="球団年代記総括">
+            <strong>{eraChronicle.title}</strong>
+            <p>{eraChronicle.body}</p>
+          </section>
+        )}
         <div className="auto-report__body">
           {years.map((year) => (
             <YearRow

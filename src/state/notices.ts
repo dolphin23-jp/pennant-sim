@@ -1,7 +1,10 @@
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
+  buildForeignAdaptationNote,
   calcOVR,
+  describeInjuryReturnWelcome,
+  displayOVR,
   featOrdinalText,
   isCombinedPerfectGame,
   magicLit,
@@ -335,7 +338,7 @@ export function createForeignLifecycleNotices(
               : event.adaptationAfter >= event.adaptationBefore
                 ? `${event.name}が日本野球へ適応`
                 : `${event.name}が日本野球への対応に苦戦`,
-      body: `${event.origin}出身・NPB ${event.npbSeasons}季・適応 ${event.adaptationAfter.toFixed(2)}・OVR ${event.ovr}`,
+      body: `${event.origin}出身・NPB ${event.npbSeasons}季・適応 ${event.adaptationAfter.toFixed(2)}・OVR ${event.ovr}。${buildForeignAdaptationNote(event)}`,
       tone:
         event.type === 'renewed' ||
         (event.type === 'adaptation' && event.adaptationAfter >= event.adaptationBefore)
@@ -481,6 +484,37 @@ export function createInjuryNotices(events: readonly NarrativeEvent[], team: Tea
     playerId: event.playerId,
     teamKey: team.key,
   }));
+}
+
+/** #36: Welcome-back notice when a key player (OVR >= 68 or favorite) recovers from a multi-day injury. */
+export function createInjuryReturnNotices(
+  beforeTeam: Team,
+  afterTeam: Team,
+  date: string,
+  favorites: readonly string[] = [],
+): Notice[] {
+  const beforeInjured = new Map(
+    [...beforeTeam.pitchers, ...beforeTeam.fielders]
+      .filter((p) => (p.injuryDays ?? 0) >= 5)
+      .map((p) => [p.id, p]),
+  );
+  if (!beforeInjured.size) return [];
+  return [...afterTeam.pitchers, ...afterTeam.fielders]
+    .filter((p) => {
+      if ((p.injuryDays ?? 0) > 0 || !beforeInjured.has(p.id)) return false;
+      const ovr = displayOVR(p, p.isP ? undefined : p.pos);
+      return ovr >= 68 || favorites.includes(p.id);
+    })
+    .map((p) => ({
+      id: noticeId(['injury-return', date, p.id]),
+      kind: 'system' as const,
+      title: `戦線復帰！ ${p.name}`,
+      body: describeInjuryReturnWelcome(p, monthDay(date)),
+      tone: 'good' as const,
+      date,
+      playerId: p.id,
+      teamKey: afterTeam.key,
+    }));
 }
 
 /** Notable plays a digest can lead with, best first; routine ones (a solo home run, a

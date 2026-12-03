@@ -1,5 +1,11 @@
 import { TINFO } from '../../data';
-import { popularityLabel, popularityOf, type Player, type TeamKey } from '../../engine';
+import {
+  buildFavoritePlayerTicker,
+  popularityLabel,
+  popularityOf,
+  type Player,
+  type TeamKey,
+} from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { Card, SectionTitle, teamTextColor } from '../ui';
 import { BatterStatLine, PitcherStatLine } from './StatLine';
@@ -20,6 +26,13 @@ export function FavoritesCard() {
     );
     return departed ? [{ player: departed, teamKey: null }] : [];
   });
+  const activeFavs = found.filter((f) => f.teamKey !== null).map((f) => f.player);
+  const tickerById = new Map(
+    buildFavoritePlayerTicker(activeFavs, game.leagueAccumulated).map((item) => [
+      item.playerId,
+      item.text,
+    ]),
+  );
 
   return (
     <Card ariaLabel="推し選手" className="favorites-card">
@@ -28,6 +41,7 @@ export function FavoritesCard() {
         <ul className="favorites-list">
           {found.map(({ player, teamKey }: { player: Player; teamKey: TeamKey | null }) => {
             const popularity = popularityOf(player);
+            const spotlight = tickerById.get(player.id);
             return (
               <li key={player.id}>
                 <button
@@ -65,6 +79,7 @@ export function FavoritesCard() {
                     人気 {popularity}・{popularityLabel(popularity)}
                   </span>
                 </button>
+                {spotlight && <div className="prose-favorite-spotlight">{spotlight}</div>}
               </li>
             );
           })}

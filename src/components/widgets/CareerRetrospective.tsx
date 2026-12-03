@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import type { Player } from '../../engine';
+import { buildRetirementSpeech, type Player, type TeamKey } from '../../engine';
 import { buildCareerRetrospective } from '../../narrative/careerRetrospective';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import type { ArticleSnapshot, Quality } from '../../narrative/protocol';
@@ -114,6 +114,26 @@ export function CareerRetrospective({ player }: { player: Player }) {
     };
   }, [retrospective, connection, worldId, stored, request, recordNarrativeArticle]);
 
+  const farewell = useMemo(() => {
+    if (!retrospective?.retired) return null;
+    const records = game.yearlyStats[player.id] ?? [];
+    const clubs: TeamKey[] = [];
+    for (const rec of records) {
+      if (!clubs.includes(rec.teamKey)) clubs.push(rec.teamKey);
+    }
+    const honorsCount =
+      game.honorHistory.filter((h) => h.playerId === player.id).length +
+      game.awardHistory.filter((a) => a.playerId === player.id).length;
+    return buildRetirementSpeech({
+      playerId: player.id,
+      playerName: player.name,
+      isPitcher: player.isP,
+      seasons: records.length,
+      clubs,
+      honorsCount,
+    });
+  }, [retrospective?.retired, game.yearlyStats, game.honorHistory, game.awardHistory, player]);
+
   if (!retrospective || !rendered) return null;
 
   function regenerate(quality: Quality) {
@@ -130,7 +150,15 @@ export function CareerRetrospective({ player }: { player: Player }) {
 
   return (
     <Card className="detail-card detail-card--wide" ariaLabel="キャリア回顧">
-      <SectionTitle>{retrospective.retired ? 'キャリア回顧' : 'ここまでの歩み'}</SectionTitle>
+      <SectionTitle>
+        {retrospective.retired ? 'キャリア回顧・引退惜別録' : 'ここまでの歩み'}
+      </SectionTitle>
+      {farewell && (
+        <div className="prose-farewell-box">
+          <p className="prose-farewell-box__narrative">{farewell.narrative}</p>
+          <blockquote className="prose-quote-card__text">{farewell.quote}</blockquote>
+        </div>
+      )}
       <div style={{ display: 'grid', gap: 8 }}>
         <ArticleDateLine article={rendered} />
         <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{rendered.headline}</h2>

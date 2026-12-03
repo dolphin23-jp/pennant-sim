@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import {
+  describeHonorSelectionReason,
   SEASON_HONOR_LABEL,
   type AwardLeague,
   type Player,
@@ -182,19 +183,24 @@ export function HonorsHistoryView({ source }: { source: HistorySource }) {
                     {majors.map((honor) => (
                       <div
                         key={`${honor.honorId}:${honor.playerId}`}
-                        className="honors-history__row"
+                        className="honors-history__row honors-history__row--prose"
                       >
-                        <span className="honors-history__badge">
-                          {SEASON_HONOR_LABEL[honor.honorId]}
-                        </span>
-                        <span
-                          className="honors-history__club"
-                          style={{ color: teamTextColor(TINFO[honor.teamKey].c) }}
-                        >
-                          {TINFO[honor.teamKey].ab}
-                        </span>
-                        {renderName(honor.playerId, honor.playerName)}
-                        <span className="honors-history__summary">{honor.summary}</span>
+                        <div className="honors-history__row-main">
+                          <span className="honors-history__badge">
+                            {SEASON_HONOR_LABEL[honor.honorId]}
+                          </span>
+                          <span
+                            className="honors-history__club"
+                            style={{ color: teamTextColor(TINFO[honor.teamKey].c) }}
+                          >
+                            {TINFO[honor.teamKey].ab}
+                          </span>
+                          {renderName(honor.playerId, honor.playerName)}
+                          <span className="honors-history__summary">{honor.summary}</span>
+                        </div>
+                        <div className="prose-honor-reason">
+                          {describeHonorSelectionReason(honor)}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -210,18 +216,23 @@ export function HonorsHistoryView({ source }: { source: HistorySource }) {
                     {bestNine.map((item, idx) => (
                       <div
                         key={`b9:${item.position ?? idx}:${item.playerId}`}
-                        className="honors-history__row"
+                        className="honors-history__row honors-history__row--prose"
                         style={{ '--team-color': TINFO[item.teamKey].c } as CSSProperties}
                       >
-                        <span className="honors-history__pos">{item.position ?? '-'}</span>
-                        <span
-                          className="honors-history__club"
-                          style={{ color: teamTextColor(TINFO[item.teamKey].c) }}
-                        >
-                          {TINFO[item.teamKey].ab}
-                        </span>
-                        {renderName(item.playerId, item.playerName)}
-                        <span className="honors-history__summary">{item.summary}</span>
+                        <div className="honors-history__row-main">
+                          <span className="honors-history__pos">{item.position ?? '-'}</span>
+                          <span
+                            className="honors-history__club"
+                            style={{ color: teamTextColor(TINFO[item.teamKey].c) }}
+                          >
+                            {TINFO[item.teamKey].ab}
+                          </span>
+                          {renderName(item.playerId, item.playerName)}
+                          <span className="honors-history__summary">{item.summary}</span>
+                        </div>
+                        <div className="prose-honor-reason">
+                          {describeHonorSelectionReason(item)}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -239,17 +250,22 @@ export function HonorsHistoryView({ source }: { source: HistorySource }) {
                     {goldenGlove.map((item, idx) => (
                       <div
                         key={`gg:${item.position ?? idx}:${item.playerId}`}
-                        className="honors-history__row"
+                        className="honors-history__row honors-history__row--prose"
                       >
-                        <span className="honors-history__pos">{item.position ?? '-'}</span>
-                        <span
-                          className="honors-history__club"
-                          style={{ color: teamTextColor(TINFO[item.teamKey].c) }}
-                        >
-                          {TINFO[item.teamKey].ab}
-                        </span>
-                        {renderName(item.playerId, item.playerName)}
-                        <span className="honors-history__summary">{item.summary}</span>
+                        <div className="honors-history__row-main">
+                          <span className="honors-history__pos">{item.position ?? '-'}</span>
+                          <span
+                            className="honors-history__club"
+                            style={{ color: teamTextColor(TINFO[item.teamKey].c) }}
+                          >
+                            {TINFO[item.teamKey].ab}
+                          </span>
+                          {renderName(item.playerId, item.playerName)}
+                          <span className="honors-history__summary">{item.summary}</span>
+                        </div>
+                        <div className="prose-honor-reason">
+                          {describeHonorSelectionReason(item)}
+                        </div>
                       </div>
                     ))}
                   </div>

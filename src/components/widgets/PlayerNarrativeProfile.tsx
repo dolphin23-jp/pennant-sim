@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
-import type { Player, TeamKey } from '../../engine';
+import {
+  buildContractRenewalNote,
+  buildPlayerDirectoryBlurb,
+  buildPlayerEpithet,
+  buildSabermetricsDiagnostic,
+  describeConversionStory,
+  type Player,
+  type TeamKey,
+} from '../../engine';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import { buildPlayerNarrativeProfile } from '../../narrative/playerProfile';
 import { narrativeArticleService } from '../../narrative/service';
@@ -121,6 +129,45 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
     };
   }, [profile, connection, worldId, stored, request, recordNarrativeArticle]);
 
+  const currentStats = game.leagueAccumulated[player.id] ?? null;
+  const honorsCount = useMemo(
+    () =>
+      game.honorHistory.filter((h) => h.playerId === player.id).length +
+      game.awardHistory.filter((a) => a.playerId === player.id).length,
+    [game.honorHistory, game.awardHistory, player.id],
+  );
+  const epithetInfo = useMemo(
+    () => buildPlayerEpithet(player, currentStats, honorsCount),
+    [player, currentStats, honorsCount],
+  );
+  const directoryBlurb = useMemo(
+    () =>
+      buildPlayerDirectoryBlurb(
+        player,
+        currentStats,
+        game.yearlyStats[player.id] ?? [],
+        honorsCount,
+      ),
+    [player, currentStats, game.yearlyStats, honorsCount],
+  );
+  const saberDiag = useMemo(
+    () => buildSabermetricsDiagnostic(player, currentStats),
+    [player, currentStats],
+  );
+  const conversionStory = useMemo(() => describeConversionStory(player), [player]);
+  const extensionNote = useMemo(
+    () =>
+      player.extension && player.salary
+        ? buildContractRenewalNote(
+            player,
+            player.salary,
+            player.extension.salary,
+            player.extension.agreedYear,
+          )
+        : null,
+    [player],
+  );
+
   if (!profile || !rendered) {
     return <EmptyState>この選手の名鑑プロフィールは現在作成できません。</EmptyState>;
   }
@@ -137,8 +184,28 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
 
   return (
     <Card className="detail-card detail-card--wide" ariaLabel="選手の人物像">
-      <SectionTitle>人物像</SectionTitle>
-      <div style={{ display: 'grid', gap: 8 }}>
+      <SectionTitle>人物像・選手名鑑寸評</SectionTitle>
+      <div className="prose-directory-box">
+        <div className="prose-directory-box__badges">
+          <span className="prose-epithet-badge">《{epithetInfo.epithet}》</span>
+          {epithetInfo.isSleeperStar && <span className="prose-sleeper-badge">叩き上げ列伝</span>}
+        </div>
+        <p className="prose-directory-box__blurb">{directoryBlurb}</p>
+        {saberDiag && (
+          <div className="prose-saber-diag">
+            <strong>セイバーメトリクス診断：</strong>
+            {saberDiag}
+          </div>
+        )}
+        {conversionStory && <p className="prose-conversion-note">{conversionStory}</p>}
+        {extensionNote && (
+          <div className="prose-mini-quote">
+            <strong>契約更改・{extensionNote.badge}</strong>
+            <span>{extensionNote.quote}</span>
+          </div>
+        )}
+      </div>
+      <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
         <ArticleDateLine article={rendered} />
         <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{rendered.headline}</h2>
         {rendered.dek && (

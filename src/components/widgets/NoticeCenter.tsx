@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { Player, Teams } from '../../engine';
+import { describeInjuryContext, type Player, type Teams } from '../../engine';
 import {
   IconBaseball,
   IconBolt,
@@ -147,6 +147,19 @@ export function NoticeCenter({
                       {notice.date && <span className="notice-card__date">{notice.date}</span>}
                     </div>
                     <div className="notice-card__body">{notice.body}</div>
+                    {isInjuryNotice(notice) && player && (
+                      <div className="prose-injury-note">
+                        {describeInjuryContext({
+                          teamKey: notice.teamKey ?? 'giants',
+                          playerId: player.id,
+                          name: player.name,
+                          isP: player.isP,
+                          severity: player.injurySeverity ?? 'mid',
+                          days: player.injuryDays ?? 10,
+                          permanentChanges: [],
+                        })}
+                      </div>
+                    )}
                     {((notice.gameId && onSelectGame) || (digest && onOpenGameResults)) && (
                       <div className="notice-card__links">
                         {notice.gameId && onSelectGame && (
