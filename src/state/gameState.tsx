@@ -238,7 +238,9 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     narrativeArticles: state.narrativeArticles,
     teams: state.teams,
     playerTeam: state.playerTeam,
-    viewTeam: state.viewTeam,
+    // Which club's roster is open is where the screen is, not part of the game: a reload
+    // opens the user's own club.
+    viewTeam: state.playerTeam,
     season: state.season,
     rotN: state.rotN,
     lineup: state.lineup,
@@ -451,6 +453,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             year: saved.season.year,
             gameBoxScores: saved.gameBoxScores ?? {},
           }),
+          // Older saves kept the club last browsed; a reload opens the user's own.
+          viewTeam: saved.playerTeam ?? saved.viewTeam,
           worldId: saved.worldId ?? crypto.randomUUID(),
           narrativeArticles: saved.narrativeArticles ?? {},
           narrativeEvents: saved.narrativeEvents ?? {},

@@ -30,6 +30,7 @@ import {
   describePlayerSplitsDiagnostic,
   describeSkillLabStory,
   describeSpecialAbilitySynergy,
+  calcOVR,
   displayOVRBreakdown,
   fieldingContextFromPlayer,
   FIRST_CAREER_MARK_LABELS,
@@ -92,6 +93,7 @@ import { PlayerNarrativeProfile } from './PlayerNarrativeProfile';
 import { useFocusTrap } from './useFocusTrap';
 import { ContractExtensionCard } from './ContractExtensionCard';
 import { TrainingPolicyControls } from './TrainingPolicyControls';
+import { OVR_DESCRIPTIONS, ovrKindClass } from '../ovrLabels';
 
 const TEAM_KEY_SET = new Set<string>(Object.keys(TINFO));
 
@@ -222,7 +224,7 @@ function GrowthChart({ player, overall }: { player: Player; overall: number }) {
       className="growth-chart"
       viewBox={`0 0 ${width} ${height}`}
       role="img"
-      aria-label={`年齢ごとのOVR推移。${displayed
+      aria-label={`年齢ごとの能力OVRの推移。${displayed
         .map((point) => `${point.age}歳 ${point.value}`)
         .join('、')}`}
     >
@@ -325,7 +327,6 @@ function ConversionControls({
 
 function BasicTab({
   player,
-  overall,
   seasonStats,
   seasonYear,
   canChangeJersey,
@@ -334,7 +335,6 @@ function BasicTab({
   onUpdatePlayer,
 }: {
   player: Player;
-  overall: number;
   seasonStats?: PlayerStats;
   seasonYear: number;
   canChangeJersey?: boolean;
@@ -495,10 +495,7 @@ function BasicTab({
           )}
           <div>
             <dt>
-              <TermTooltip
-                term="OVR"
-                description="基礎能力・守備適性・特殊能力を統合した選手の総合評価です。"
-              />
+              <TermTooltip term="OVR" description={OVR_DESCRIPTIONS.overall} />
             </dt>
             <dd>
               <DisplayOVRValue player={player} position={player.isP ? undefined : player.pos} />
@@ -506,12 +503,11 @@ function BasicTab({
           </div>
           <div>
             <dt>
-              <TermTooltip
-                term="潜在上限"
-                description="年齢・成長タイプ・潜在能力（pot）から推定した将来の最高到達OVRの目安です。"
-              />
+              <span className={ovrKindClass('potential')}>
+                <TermTooltip term="潜在OVR" description={OVR_DESCRIPTIONS.potential} />
+              </span>
             </dt>
-            <dd>潜在OVR {playerCeilingOVR(player)}</dd>
+            <dd className={ovrKindClass('potential')}>{playerCeilingOVR(player)}</dd>
           </div>
         </dl>
       </Card>
@@ -637,7 +633,13 @@ function BasicTab({
       )}
       <Card className="detail-card detail-card--wide" ariaLabel="能力値推移">
         <SectionTitle>成長の記録</SectionTitle>
-        <GrowthChart player={player} overall={overall} />
+        <p className="growth-chart__caption">
+          能力OVR（基礎能力だけの値。特殊能力は含みません）の年ごとの推移です。
+        </p>
+        <GrowthChart
+          player={player}
+          overall={calcOVR(player, player.isP ? undefined : player.pos)}
+        />
         {onUpdatePlayer && (
           <TrainingPolicyControls player={player} onUpdatePlayer={onUpdatePlayer} />
         )}
@@ -981,7 +983,6 @@ export function PlayerDetailModal({
             {activeTab === 'basic' && (
               <BasicTab
                 player={player}
-                overall={headline.total}
                 seasonStats={current}
                 seasonYear={game.season.year}
                 canChangeJersey={canChangeJersey}

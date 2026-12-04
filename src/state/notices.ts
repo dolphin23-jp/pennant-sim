@@ -2,7 +2,6 @@ import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
   buildForeignAdaptationNote,
-  calcOVR,
   describeInjuryReturnWelcome,
   displayOVR,
   featOrdinalText,
@@ -189,8 +188,9 @@ export function createOffseasonDevelopmentNotices(
     .map((player): Notice | null => {
       const original = originalById.get(player.id);
       if (!original) return null;
-      const before = calcOVR(original, original.pos);
-      const after = calcOVR(player, player.pos);
+      // The overall OVR, as the growth cards and every list show it.
+      const before = displayOVR(original, original.isP ? undefined : original.pos);
+      const after = displayOVR(player, player.isP ? undefined : player.pos);
       const delta = after - before;
       if (Math.abs(delta) < 3) return null;
       const latest = latestAnnualGrowth(player);
@@ -656,12 +656,18 @@ export function orderAdvanceNotices(parts: {
   const followed = (notice: Notice) =>
     notice.teamKey === parts.playerTeam ||
     (notice.playerId !== undefined && parts.favorites.includes(notice.playerId));
+  // Within a kind, the newest first, as across advances: a month's skip found its feats
+  // oldest first. A notice without a date is about now (the sort is stable).
+  const newestFirst = (notices: readonly Notice[]) =>
+    [...notices].sort((first, second) =>
+      (second.date ?? '9999').localeCompare(first.date ?? '9999'),
+    );
   return [
     ...parts.race,
     ...(parts.lineupRepair ? [parts.lineupRepair] : []),
-    ...parts.development,
-    ...parts.injuries,
-    ...parts.achievements.filter(followed),
+    ...newestFirst(parts.development),
+    ...newestFirst(parts.injuries),
+    ...newestFirst(parts.achievements.filter(followed)),
     ...(parts.interleague ? [parts.interleague] : []),
     ...(parts.allStar ?? []),
     ...(parts.digest ? [parts.digest] : [...parts.games].reverse()),

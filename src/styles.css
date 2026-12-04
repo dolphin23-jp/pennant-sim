@@ -1678,3 +1678,19 @@ input[type='checkbox'] {
   color: var(--color-success);
   font-size: var(--text-sm);
 }
+
+/* Which OVR a number is (components/ovrLabels.ts): the overall one in the text colour, one
+   at another position in the accent, the ceiling in the growth colour. */
+.ovr-kind--position {
+  color: var(--color-accent);
+}
+
+.ovr-kind--potential {
+  color: var(--color-growth);
+}
+
+.growth-chart__caption {
+  margin: 0 0 0.4rem;
+  font-size: var(--text-sm, 0.85rem);
+  color: var(--color-text-muted);
+}

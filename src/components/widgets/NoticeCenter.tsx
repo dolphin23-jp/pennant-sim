@@ -90,7 +90,7 @@ export function NoticeCenter({
         <div>
           <SectionTitle>チームのお知らせ</SectionTitle>
           <div className="notice-center__lead">
-            ペナントの動き、故障や覚醒、記録、試合結果など、自球団の出来事を新しい順に並べます。
+            ペナントの動き、故障や覚醒、記録、試合結果など、自球団の出来事を新しい順に並べます。同じ日程で進めた分は、大事な知らせから順に並べます。
           </div>
         </div>
         {notices.length > 0 && (

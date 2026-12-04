@@ -187,18 +187,23 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   );
 }
 
+/** The club's most recent played game, the one the latest-game card shows. */
+function latestOwnGame(schedule: readonly ScheduleGame[], team: TeamKey | null) {
+  if (!team) return undefined;
+  return [...schedule]
+    .filter(
+      (scheduled) => scheduled.played && (scheduled.homeKey === team || scheduled.awayKey === team),
+    )
+    .sort((first, second) => second.date.localeCompare(first.date))[0];
+}
+
 /** The user's latest game, whether played one at a time or skipped, with a way into its
  * box score and play-by-play. */
 function LatestGameCard() {
   const game = useGameState();
   const { schedule } = useSpoilerFreeSeason();
   const playerTeam = game.playerTeam;
-  const latest = [...schedule]
-    .filter(
-      (scheduled) =>
-        scheduled.played && (scheduled.homeKey === playerTeam || scheduled.awayKey === playerTeam),
-    )
-    .sort((first, second) => second.date.localeCompare(first.date))[0];
+  const latest = latestOwnGame(schedule, playerTeam);
   const box = latest ? (game.gameBoxScores[latest.id] ?? game.gameSummaries[latest.id]) : null;
   if (!latest || !box || !playerTeam) {
     return (
@@ -386,6 +391,7 @@ export function DashboardTab({
     ? game.season.year - 1
     : null;
 
+  const latestOwnGameId = latestOwnGame(spoilerFree.schedule, game.playerTeam)?.id ?? null;
   // Once every game is played, the season-end card takes the matchup's place.
   const seasonOver = game.isSeasonOver && !spoilerFree.hiddenGameId;
   const raceNarration = buildPennantRaceNarration({
@@ -402,22 +408,6 @@ export function DashboardTab({
   return (
     <div className="stack">
       <ExtraBanner />
-      <Card ariaLabel="ペナント戦況ナレーション" className="prose-narration-banner">
-        <div className="prose-narration-banner__top">
-          <span className="prose-kicker-pill">{raceNarration.tag}</span>
-          <strong className="prose-narration-banner__headline">{raceNarration.headline}</strong>
-        </div>
-        <p className="prose-narration-banner__detail">{raceNarration.detail}</p>
-        {titleDeadHeat.length > 0 && (
-          <div className="prose-deadheat-list">
-            {titleDeadHeat.map((line) => (
-              <div key={line} className="prose-deadheat-item">
-                {line}
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
       {seasonOver && <SeasonEndCard onSelectTeam={onSelectTeam} />}
       <div className={`dashboard-lead${seasonOver ? ' dashboard-lead--season-over' : ''}`}>
         {!seasonOver && <MatchupHero nextGame={nextGame} />}
@@ -429,6 +419,8 @@ export function DashboardTab({
         standings={spoilerFree.standings}
         team={game.playerTeam}
         manager={game.manager}
+        narration={raceNarration}
+        alerts={titleDeadHeat}
       />
       <RecordPaceBand />
       <AllStarCard />
@@ -448,11 +440,13 @@ export function DashboardTab({
       <FavoritesCard />
 
       <NoticeCenter
-        notices={
-          spoilerFree.hiddenGameId
-            ? game.notices.filter((notice) => notice.gameId !== spoilerFree.hiddenGameId)
-            : game.notices
-        }
+        notices={game.notices.filter(
+          (notice) =>
+            !notice.gameId ||
+            (notice.gameId !== spoilerFree.hiddenGameId &&
+              // The latest game has a card of its own above; its result notice would repeat it.
+              !(notice.kind === 'game' && notice.gameId === latestOwnGameId)),
+        )}
         teams={game.teams}
         onSelectPlayer={game.selectPlayer}
         onSelectGame={game.selectGame}

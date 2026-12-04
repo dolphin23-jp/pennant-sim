@@ -3,6 +3,7 @@ import type { AccumulatedStats, BatterStats, PitcherStats, Player } from '../../
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { availabilityDetail, availabilityFor } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
+import { OVR_DESCRIPTIONS, ovrKindClass, ovrLabelAt } from '../ovrLabels';
 
 function battingAverage(stats: BatterStats): string {
   return stats.ab > 0 ? (stats.h / stats.ab).toFixed(3).replace(/^0/, '') : '.---';
@@ -51,7 +52,9 @@ function FormationRow({
   onSelectPlayer(player: Player): void;
 }) {
   const workload = workloadLabel(player, restDate);
-  const ovr = displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos));
+  const at = player.isP ? undefined : (player._assignedPos ?? player.pos);
+  const ovr = displayOVR(player, at);
+  const ovrLabel = ovrLabelAt(player, at);
   return (
     <li className="formation-row">
       <strong aria-hidden="true" className="formation-row__index">
@@ -81,8 +84,13 @@ function FormationRow({
         </div>
       </div>
       <div className="formation-row__ovr">
-        <div className="formation-row__ovr-label">OVR</div>
-        <strong className="formation-row__ovr-value">{ovr}</strong>
+        <div
+          className={`formation-row__ovr-label ${ovrKindClass(ovrLabel.kind)}`}
+          title={OVR_DESCRIPTIONS[ovrLabel.kind]}
+        >
+          {ovrLabel.label}
+        </div>
+        <strong className={`formation-row__ovr-value ${ovrKindClass(ovrLabel.kind)}`}>{ovr}</strong>
       </div>
     </li>
   );

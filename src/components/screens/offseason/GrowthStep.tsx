@@ -4,7 +4,6 @@ import { sound } from '../../../audio/sound';
 import {
   availableSkillLabOptions,
   buildContractRenewalNote,
-  calcOVR,
   describeCoachTrainingComment,
   describeJerseyInheritancePress,
   eligibleApprentices,
@@ -88,7 +87,12 @@ function NoticeList({
                 </span>
               )}
             </div>
-            <div className="offseason-notice__body">{notice.body}</div>
+            <div className="offseason-notice__body">
+              {/* The OVR change is in the head already; the body goes on from there. */}
+              {ovrNow !== null && ovrBefore !== null && delta !== null && delta !== 0
+                ? notice.body.replace(/^OVR \d+ → \d+（[+-]?\d+）。?/, '')
+                : notice.body}
+            </div>
             {coachComment && <div className="prose-coach-comment">{coachComment}</div>}
             {renewalPresser && (
               <div className="prose-mini-quote">
@@ -186,10 +190,7 @@ export function GrowthStep({
       team
         ? [...team.fielders, ...team.pitchers]
             .filter((p) => !usedSkillLabIds.has(p.id))
-            .sort(
-              (a, b) =>
-                calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos),
-            )
+            .sort((a, b) => uiPlayerOverall(b) - uiPlayerOverall(a))
         : [],
     [team, usedSkillLabIds],
   );

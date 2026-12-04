@@ -2,6 +2,7 @@ import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
   batterWar,
   calcOVR,
+  displayOVR,
   describeAutoAdvanceProspectArc,
   fieldingContextFromRecord,
   GRADE_LABEL,
@@ -177,12 +178,12 @@ function buildWatchedPlayers(
         const bPrev = beforeMap.get(b.id);
         const aPrev = beforeMap.get(a.id);
         const bDelta = bPrev
-          ? calcOVR(b, b.isP ? undefined : b.pos) -
-            calcOVR(bPrev, bPrev.isP ? undefined : bPrev.pos)
+          ? displayOVR(b, b.isP ? undefined : b.pos) -
+            displayOVR(bPrev, bPrev.isP ? undefined : bPrev.pos)
           : 0;
         const aDelta = aPrev
-          ? calcOVR(a, a.isP ? undefined : a.pos) -
-            calcOVR(aPrev, aPrev.isP ? undefined : aPrev.pos)
+          ? displayOVR(a, a.isP ? undefined : a.pos) -
+            displayOVR(aPrev, aPrev.isP ? undefined : aPrev.pos)
           : 0;
         return (
           bDelta - aDelta ||
@@ -198,9 +199,10 @@ function buildWatchedPlayers(
   return candidates.slice(0, 5).map((afterP) => {
     const beforeP = beforeMap.get(afterP.id);
     const rec = recMap.get(afterP.id);
-    const ovrAfter = calcOVR(afterP, afterP.isP ? undefined : afterP.pos);
+    // The overall OVR, as every list shows it.
+    const ovrAfter = displayOVR(afterP, afterP.isP ? undefined : afterP.pos);
     const ovrBefore = beforeP
-      ? calcOVR(beforeP, beforeP.isP ? undefined : beforeP.pos)
+      ? displayOVR(beforeP, beforeP.isP ? undefined : beforeP.pos)
       : rec
         ? rec.ovr
         : ovrAfter;

@@ -3007,3 +3007,16 @@
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
+
+/* The home screen's race story, told inside the race card (it was a banner of its own). */
+.race-card__story-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.race-card__story-detail {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+}

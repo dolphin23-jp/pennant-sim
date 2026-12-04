@@ -46,6 +46,7 @@ import {
 } from './playerFilters';
 import { hasGoldSpecial } from './specialDisplay';
 import { BatterStatLine, PitcherStatLine } from './StatLine';
+import { OVR_DESCRIPTIONS, ovrKindClass } from '../ovrLabels';
 
 type SortKey =
   | 'name'
@@ -71,7 +72,7 @@ const TEAM_KEY_SET = new Set<string>(ALL_TEAM_KEYS);
 
 const BASE_SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
   { key: 'display', label: 'OVR' },
-  { key: 'potential', label: '潜在上限OVR' },
+  { key: 'potential', label: '潜在OVR' },
   { key: 'war', label: '今季WAR' },
   { key: 'uzr', label: '今季UZR（野手）' },
   { key: 'fip', label: '今季FIP（投手）' },
@@ -90,12 +91,14 @@ function playerOVR(player: Player): number {
   return calcOVR(player);
 }
 
+// The lists show every player at his own position: the overall OVR, the same number as
+// on every other list (a lineup's position OVRs are labelled where they are shown).
 function playerEffectiveOVR(player: Player): number {
-  return player.isP ? calcOVR(player) : effectiveOVR(player, player._assignedPos ?? player.pos);
+  return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
 }
 
 function playerDisplayOVR(player: Player): number {
-  return displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos));
+  return displayOVR(player, player.isP ? undefined : player.pos);
 }
 
 function resolveClubKey(player: Player, fallback: TeamKey): TeamKey {
@@ -272,7 +275,7 @@ function compactFigure(
   accumulated: AccumulatedStats,
 ): { label: string; value: string | number } {
   if (sortKey === 'potential') {
-    return { label: '潜在', value: playerCeilingOVR(player) };
+    return { label: '潜在OVR', value: playerCeilingOVR(player) };
   }
   if (sortKey === 'war') {
     return {
@@ -333,7 +336,7 @@ function RosterCompactRow({
     <CompactPlayerRow
       name={player.name}
       gold={hasGoldSpecial(player)}
-      meta={`${clubPrefix}${player.isP ? player.role : (player._assignedPos ?? player.pos)} ・ ${player.age}歳 ・ 潜在${playerCeilingOVR(player)}`}
+      meta={`${clubPrefix}${player.isP ? player.role : player.pos} ・ ${player.age}歳 ・ 潜在OVR ${playerCeilingOVR(player)}`}
       stats={
         player.isP
           ? `防${pitching.era} ・ ${pitching.record} ・ WAR ${formatWar(warVal)}`
@@ -763,10 +766,7 @@ export function RosterTable({
                       </th>
                       <th scope="col">役割</th>
                       <th scope="col">
-                        <TermTooltip
-                          term="OVR"
-                          description="基礎能力・守備適性・特殊能力を統合した選手の総合評価です。"
-                        />{' '}
+                        <TermTooltip term="OVR" description={OVR_DESCRIPTIONS.overall} />{' '}
                         <SortHeader
                           sortKey="display"
                           label="並替"
@@ -776,10 +776,9 @@ export function RosterTable({
                         />
                       </th>
                       <th scope="col">
-                        <TermTooltip
-                          term="潜在"
-                          description="年齢・成長タイプ・潜在能力（pot）から算出した将来到達しうる最高OVRの目安です。"
-                        />{' '}
+                        <span className={ovrKindClass('potential')}>
+                          <TermTooltip term="潜在OVR" description={OVR_DESCRIPTIONS.potential} />
+                        </span>{' '}
                         <SortHeader
                           sortKey="potential"
                           label="並替"
@@ -875,19 +874,17 @@ export function RosterTable({
                           </td>
                           <td className="roster-cell--center">{player.age}</td>
                           <td className="roster-cell--center roster-cell--muted">
-                            {player.isP ? player.role : (player._assignedPos ?? player.pos)}
+                            {player.isP ? player.role : player.pos}
                           </td>
                           <td className="roster-cell--center roster-cell--strong">
                             <DisplayOVRValue
                               player={player}
-                              position={
-                                player.isP ? undefined : (player._assignedPos ?? player.pos)
-                              }
+                              position={player.isP ? undefined : player.pos}
                               compact
                             />
                           </td>
                           <td
-                            className={`roster-cell--center roster-cell--strong${ceiling >= 80 ? ' metric-highlight' : ceiling - dispOvr >= 6 ? ' roster-cell--upside' : ''}`}
+                            className={`roster-cell--center roster-cell--strong${ceiling >= 80 ? ' metric-highlight' : ceiling - dispOvr >= 6 ? ' roster-cell--upside' : ` ${ovrKindClass('potential')}`}`}
                           >
                             {ceiling}
                           </td>

@@ -160,7 +160,9 @@ export function BenchPanel({
                     <PlayerStatusBadges player={player} compact />
                   </div>
                   <div className="pitcher-line__meta">
-                    {player.pos ?? '-'} ・ OVR {breakdown.base} → <strong>{breakdown.total}</strong>
+                    {player.pos ?? '-'} ・ OVR <strong>{breakdown.total}</strong>
+                    {breakdown.specialAdjustment !== 0 &&
+                      `（うち特殊能力 ${breakdown.specialAdjustment > 0 ? '+' : ''}${Math.round(breakdown.specialAdjustment)}）`}
                   </div>
                   <div className="pitcher-line__stats">{batterSeasonText(player, accumulated)}</div>
                 </div>
