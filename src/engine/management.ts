@@ -1,5 +1,6 @@
 import { CENTRAL, FINANCE_BALANCE, PACIFIC } from '../data';
 import { baseBudget, financeOf } from './contracts';
+import { difficultyRules, type Difficulty } from './difficulty';
 import { teamStrength } from './draft';
 import type { Team, TeamKey, Teams } from './types';
 
@@ -40,6 +41,8 @@ export interface ManagerRecord {
   trust: number;
   expectation: SeasonExpectation | null;
   history: ManagerSeason[];
+  /** The game's difficulty; a save from before it plays at ふつう. */
+  difficulty?: Difficulty;
 }
 
 export const INITIAL_TRUST = 60;
@@ -56,13 +59,22 @@ const GOALS: Record<number, { targetRank: number; label: string }> = {
 
 const leagueOf = (team: TeamKey) => (CENTRAL.includes(team) ? CENTRAL : PACIFIC);
 
-/** The owner's goal for the coming season, from how the roster ranks in its league. */
-export function seasonExpectation(teams: Teams, team: TeamKey, year: number): SeasonExpectation {
+/**
+ * The owner's goal for the coming season, from how the roster ranks in its league; at
+ * きびしい the owner asks one place higher, at やさしい one place lower.
+ */
+export function seasonExpectation(
+  teams: Teams,
+  team: TeamKey,
+  year: number,
+  difficulty?: Difficulty,
+): SeasonExpectation {
   const ranked = [...leagueOf(team)].sort(
     (first, second) => teamStrength(teams[second]) - teamStrength(teams[first]),
   );
   const strengthRank = ranked.indexOf(team) + 1;
-  const goal = GOALS[strengthRank] ?? GOALS[6]!;
+  const asked = Math.max(1, Math.min(6, strengthRank + difficultyRules(difficulty).goalShift));
+  const goal = GOALS[asked] ?? GOALS[6]!;
   return { year, strengthRank, ...goal };
 }
 
@@ -113,15 +125,19 @@ function ownerComment(
     : '期待を大きく裏切った。予算は削らせてもらう。';
 }
 
-/** The season's evaluation, and the owner's trust after it. */
+/** The season's evaluation, and the owner's trust after it, at the game's difficulty. */
 export function evaluateSeason(
   record: ManagerRecord,
   expectation: SeasonExpectation,
   finalRank: number,
   postseason: PostseasonReach,
 ): ManagerSeason {
+  const rules = difficultyRules(record.difficulty);
   const grade = gradeSeason(expectation, finalRank, postseason);
-  const trustAfter = Math.max(0, Math.min(100, record.trust + GRADE_TRUST[grade]));
+  const base = GRADE_TRUST[grade];
+  const moved = Math.round(base * (base >= 0 ? rules.trustGainScale : rules.trustLossScale));
+  const trustAfter = Math.max(0, Math.min(100, record.trust + moved));
+  const budgetChange = Math.round((GRADE_BUDGET[grade] + rules.budgetBias) * 1000) / 1000;
   return {
     year: expectation.year,
     targetRank: expectation.targetRank,
@@ -131,7 +147,7 @@ export function evaluateSeason(
     grade,
     trustBefore: record.trust,
     trustAfter,
-    budgetChange: GRADE_BUDGET[grade],
+    budgetChange,
     comment: ownerComment(grade, { finalRank, postseason }),
   };
 }

@@ -7,6 +7,7 @@ import {
 } from '../data';
 import { clubPlanFor } from './clubPlan';
 import { canAffordSalary, financeOf, roundSalary, type SeasonOutcome } from './contracts';
+import type { FaCompetition } from './difficulty';
 import { countForeignPlayers } from './foreign';
 import { marketBidScore, marketPlayerCost, marketView, winPctOf } from './market';
 import { hashSeed, seededRandom } from './random';
@@ -38,6 +39,11 @@ export interface NegotiationContext {
   /** The offseason's year: the player's decisions are fixed for it. */
   year: number;
   outcome?: SeasonOutcome;
+  /**
+   * How hard the CPU clubs compete (the difficulty): 'none' leaves the user alone at the
+   * table, 'fierce' adds a bidder and makes every bidder keener. 'normal' when missing.
+   */
+  competition?: FaCompetition;
 }
 
 export interface NegotiationOutlook {
@@ -153,7 +159,8 @@ export function suitorCount(player: Player, context: NegotiationContext): number
   const ovr = view.isP ? calcOVR(view) : effectiveOVR(view, view.pos);
   const expected =
     (ovr - balance.suitorBaseOvr) / balance.suitorOvrPerClub +
-    hashedGaussian(`suitors:${context.year}:${player.id}`) * balance.suitorSpread;
+    hashedGaussian(`suitors:${context.year}:${player.id}`) * balance.suitorSpread +
+    (context.competition === 'fierce' ? 1 : 0);
   return Math.max(0, Math.min(balance.maximumRivals, Math.round(expected)));
 }
 
@@ -166,6 +173,7 @@ export function rivalOffers(
   player: Player,
   context: NegotiationContext,
 ): ClubOffer[] {
+  if (context.competition === 'none') return [];
   const ask = askOf(player);
   const keen = [...CENTRAL, ...PACIFIC]
     .filter(
@@ -195,7 +203,12 @@ export function rivalOffers(
     FREE_AGENCY_BALANCE.maximumPremium,
     FREE_AGENCY_BALANCE.competitionPremium * keen.length,
   );
-  const { minimum, maximum } = balance.rivalEagerness;
+  const { maximum } = balance.rivalEagerness;
+  // A fierce market's bidders are at least middling keen.
+  const minimum =
+    context.competition === 'fierce'
+      ? (balance.rivalEagerness.minimum + maximum) / 2
+      : balance.rivalEagerness.minimum;
   return keen.map(({ teamKey }) => {
     const eagerness =
       minimum +

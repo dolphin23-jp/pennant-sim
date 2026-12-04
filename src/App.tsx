@@ -330,6 +330,8 @@ function GameRouter() {
                 debugMode={game.debugMode}
                 onToggleDebugMode={game.toggleDebugMode}
                 hasActiveGame={Boolean(game.teams && game.playerTeam)}
+                difficulty={game.manager.difficulty}
+                onChangeDifficulty={game.setDifficulty}
                 onSaveCurrent={game.saveCurrent}
                 onActiveSlotCleared={() => {
                   game.startNewGame();

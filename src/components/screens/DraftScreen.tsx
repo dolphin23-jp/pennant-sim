@@ -14,7 +14,9 @@ import {
   normalizeClubFacilitiesMap,
   resolveFirstRoundWave,
   scoutingRankLabel,
+  userScoutingPower as userScoutingAtDifficulty,
   type ClubFacilitiesMap,
+  type Difficulty,
   type DraftPick,
   type Player,
   type TeamKey,
@@ -157,6 +159,7 @@ export function DraftScreen({
   onSelectPlayer,
   narrativeYear,
   clubFacilities,
+  difficulty,
   resume = null,
   onProgress,
 }: {
@@ -167,6 +170,8 @@ export function DraftScreen({
   onSelectPlayer(player: Player): void;
   narrativeYear?: number;
   clubFacilities?: ClubFacilitiesMap;
+  /** The user's 難易度: it shifts how well the user's own scouts read the class. */
+  difficulty?: Difficulty;
   /** The draft as saved after its last pick; it resumes there with the same class and
    * lotteries instead of drawing new ones. */
   resume?: DraftProgressSnapshot | null;
@@ -179,7 +184,12 @@ export function DraftScreen({
   const scoutingByTeam: Record<TeamKey, number> = Object.fromEntries(
     ([...CENTRAL, ...PACIFIC] as TeamKey[]).map((tk) => [
       tk,
-      effectiveScoutingPower(teams[tk], normalizedFacilities[tk]),
+      tk === playerTeam
+        ? userScoutingAtDifficulty(
+            effectiveScoutingPower(teams[tk], normalizedFacilities[tk]),
+            difficulty,
+          )
+        : effectiveScoutingPower(teams[tk], normalizedFacilities[tk]),
     ]),
   ) as Record<TeamKey, number>;
   const userScoutingPower = scoutingByTeam[playerTeam];

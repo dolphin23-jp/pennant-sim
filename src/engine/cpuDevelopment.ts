@@ -217,15 +217,25 @@ export function applyAutoWinterCamps(
  */
 export function applyCpuWinterDevelopment(
   teams: Teams,
-  options: { year: number; playerTeam: TeamKey | null; campsForPlayerTeam?: boolean },
+  options: {
+    year: number;
+    playerTeam: TeamKey | null;
+    campsForPlayerTeam?: boolean;
+    /**
+     * Whether the CPU clubs train at all. Off at やさしい: the rival clubs then keep only
+     * what the season and their farm give them. The user's own おまかせ camps still run.
+     */
+    cpuClubs?: boolean;
+  },
 ): { teams: Teams; camps: WinterCampRecord[] } {
-  const { year, playerTeam, campsForPlayerTeam = false } = options;
+  const { year, playerTeam, campsForPlayerTeam = false, cpuClubs = true } = options;
   let next: Teams = teams;
   const camps: WinterCampRecord[] = [];
   for (const key of [...CENTRAL, ...PACIFIC]) {
     let team = next[key];
     if (!team) continue;
     const isUser = key === playerTeam;
+    if (!isUser && !cpuClubs) continue;
     if (!isUser) team = applyClubCoachingBonus(team, standardCoachingStaff(team, year), year).team;
     if (!isUser || campsForPlayerTeam) {
       const camped = applyAutoWinterCamps(team, year);

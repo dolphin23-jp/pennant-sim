@@ -18,6 +18,7 @@ import {
   ensureSpecialLevels,
   MONTHLY_MVP_PERIODS,
   foldGamesIntoMvpPeriods,
+  isDifficulty,
   normalizeClubFacilitiesMap,
   pruneFinishedMvpPeriods,
   settleSeries,
@@ -833,7 +834,12 @@ function migrateManager(value: unknown): ManagerRecord | undefined {
           GRADES.includes(season.grade),
       )
     : [];
-  return { trust: Math.max(0, Math.min(100, raw.trust)), expectation, history };
+  return {
+    trust: Math.max(0, Math.min(100, raw.trust)),
+    expectation,
+    history,
+    ...(isDifficulty(raw.difficulty) ? { difficulty: raw.difficulty } : {}),
+  };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -1,9 +1,23 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
-import type { TeamKey } from '../../engine';
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  DIFFICULTY_RULES,
+  type Difficulty,
+  type TeamKey,
+} from '../../engine';
 import { useGameState } from '../../state/gameState';
-import { BackToTitleButton, Button, PageShell, SectionTitle, teamTextColor } from '../ui';
+import {
+  BackToTitleButton,
+  Button,
+  Card,
+  PageShell,
+  SectionTitle,
+  SegmentedControl,
+  teamTextColor,
+} from '../ui';
 import { TeamCrest } from '../widgets/TeamCrest';
 
 const STRENGTH_MIN = 55;
@@ -47,7 +61,46 @@ function StrengthMeter({ value }: { value: number }) {
   );
 }
 
-function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKey[] }) {
+/** 難易度: picked before the club, kept for the whole career (changeable in the settings). */
+function DifficultyPicker({
+  value,
+  onChange,
+}: {
+  value: Difficulty;
+  onChange(value: Difficulty): void;
+}) {
+  const rules = DIFFICULTY_RULES[value];
+  return (
+    <Card ariaLabel="難易度の選択" className="team-select__difficulty">
+      <div className="team-select__difficulty-head">
+        <SectionTitle>難易度</SectionTitle>
+        <SegmentedControl
+          ariaLabel="難易度"
+          value={value}
+          onChange={onChange}
+          options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
+        />
+      </div>
+      <p className="team-select__difficulty-summary">{rules.summary}</p>
+      <ul className="team-select__difficulty-points">
+        {rules.points.map((point) => (
+          <li key={point}>{point}</li>
+        ))}
+      </ul>
+      <p className="team-select__difficulty-note">難易度はあとから設定画面で変えられます。</p>
+    </Card>
+  );
+}
+
+function LeagueChoices({
+  title,
+  teams,
+  difficulty,
+}: {
+  title: string;
+  teams: readonly TeamKey[];
+  difficulty: Difficulty;
+}) {
   const { chooseTeam } = useGameState();
   return (
     <section className="team-select__league" aria-label={`${title}の球団選択`}>
@@ -77,9 +130,9 @@ function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKe
               </div>
               <StrengthMeter value={team.bd} />
               <Button
-                onClick={() => chooseTeam(teamKey)}
+                onClick={() => chooseTeam(teamKey, difficulty)}
                 color={team.c}
-                ariaLabel={`${team.n}で新規ゲームを開始`}
+                ariaLabel={`${team.n}で新規ゲームを開始（難易度 ${DIFFICULTY_RULES[difficulty].label}）`}
               >
                 この球団で開始
               </Button>
@@ -93,6 +146,7 @@ function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKe
 
 export function TeamSelectScreen() {
   const game = useGameState();
+  const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   return (
     <PageShell ariaLabel="球団選択画面">
       <header className="team-select__header">
@@ -105,8 +159,9 @@ export function TeamSelectScreen() {
         </div>
         <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
       </header>
-      <LeagueChoices title="セ・リーグ" teams={CENTRAL} />
-      <LeagueChoices title="パ・リーグ" teams={PACIFIC} />
+      <DifficultyPicker value={difficulty} onChange={setDifficulty} />
+      <LeagueChoices title="セ・リーグ" teams={CENTRAL} difficulty={difficulty} />
+      <LeagueChoices title="パ・リーグ" teams={PACIFIC} difficulty={difficulty} />
     </PageShell>
   );
 }

@@ -54,7 +54,9 @@ import {
   applyOwnerBudget,
   cpuAutoUpgradeFacilities,
   DEPARTMENT_SHORT_LABELS,
+  difficultyRules,
   effectiveScoutingPower,
+  userScoutingPower,
   payFacilityUpkeep,
   restTeamsOverWinter,
   describeMidSeasonShiftReason,
@@ -921,7 +923,12 @@ export function applyOffseasonCompletion(
   const nextTeams = cpuFacResult.teams;
   const nextFacilities = cpuFacResult.facilitiesMap;
   const year = completedYear + 1;
-  const nextExpectation = seasonExpectation(nextTeams, current.playerTeam, year);
+  const nextExpectation = seasonExpectation(
+    nextTeams,
+    current.playerTeam,
+    year,
+    current.manager.difficulty,
+  );
   const schedule = generateSchedule(year);
   // Opening day starts unplayed: the first advance plays it whole, like any other day.
   const next: RuntimeState = {
@@ -1364,12 +1371,18 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     clubFacilities: state.clubFacilities,
     // おまかせ runs the user's 師弟自主トレ and skill lab as a CPU club runs its own.
     autoCamps: true,
+    cpuTraining: difficultyRules(state.manager.difficulty).cpuWinterTraining,
   };
   const facilities = normalizeClubFacilitiesMap(state.clubFacilities, teams);
   const scoutingByTeam = Object.fromEntries(
     (Object.keys(teams) as TeamKey[]).map((key) => [
       key,
-      effectiveScoutingPower(teams[key], facilities[key]),
+      key === playerTeam
+        ? userScoutingPower(
+            effectiveScoutingPower(teams[key], facilities[key]),
+            state.manager.difficulty,
+          )
+        : effectiveScoutingPower(teams[key], facilities[key]),
     ]),
   ) as Partial<Record<TeamKey, number>>;
   const developed: { value?: WinterDevelopment } = {};

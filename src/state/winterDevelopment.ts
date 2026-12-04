@@ -29,6 +29,8 @@ export interface WinterDevelopmentInput {
    * screen leaves them to the user.
    */
   autoCamps?: boolean;
+  /** Whether the CPU clubs train over the winter (難易度; on unless said otherwise). */
+  cpuTraining?: boolean;
 }
 
 export interface WinterDevelopment {
@@ -53,7 +55,8 @@ export function applyWinterDevelopment(
   teams: Teams,
   input: WinterDevelopmentInput,
 ): WinterDevelopment {
-  const { year, seasonStats, playerTeam, coachingStaff, clubFacilities, autoCamps } = input;
+  const { year, seasonStats, playerTeam, coachingStaff, clubFacilities, autoCamps, cpuTraining } =
+    input;
   const coached = applyClubCoachingBonus(teams[playerTeam], coachingStaff, year);
   const userCoached: Teams =
     coached.team === teams[playerTeam] ? teams : { ...teams, [playerTeam]: coached.team };
@@ -61,6 +64,7 @@ export function applyWinterDevelopment(
     year,
     playerTeam,
     campsForPlayerTeam: autoCamps,
+    cpuClubs: cpuTraining ?? true,
   });
   let developed = cpu.teams;
   if (clubFacilities && Object.keys(clubFacilities).length > 0)

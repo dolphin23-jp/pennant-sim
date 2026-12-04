@@ -148,6 +148,8 @@ export function openOffseasonProgress(input: {
   coachingStaff?: ClubCoachingStaff;
   retiredNumbers?: readonly RetiredJerseyRecord[];
   clubFacilities?: ClubFacilitiesMap;
+  /** Whether the CPU clubs train over the winter (難易度). On unless said otherwise. */
+  cpuTraining?: boolean;
 }): OffseasonProgress {
   const {
     teams,
@@ -159,6 +161,7 @@ export function openOffseasonProgress(input: {
     coachingStaff,
     retiredNumbers,
     clubFacilities,
+    cpuTraining,
   } = input;
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
@@ -171,7 +174,7 @@ export function openOffseasonProgress(input: {
 
   // The winter's training, on the rosters the screens show (growth) and the ones the
   // winter goes on with (opened); the same seeded draws on both.
-  const winter = { year, seasonStats, playerTeam, coachingStaff, clubFacilities };
+  const winter = { year, seasonStats, playerTeam, coachingStaff, clubFacilities, cpuTraining };
   const developedGrowth = applyWinterDevelopment(growth.teams, winter);
   const developed = applyWinterDevelopment(opened.teams, winter);
   const coachingNotes = winterCoachingNotes(developed, year);

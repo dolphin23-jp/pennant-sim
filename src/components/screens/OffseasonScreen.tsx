@@ -39,6 +39,7 @@ import {
   signPlayerToTeam,
   teamPayroll,
   contractTerms,
+  difficultyRules,
   negotiationOutlook,
   offerAt,
   resolveNegotiation,
@@ -52,6 +53,7 @@ import {
   postPlayerToMlb,
   refusePosting,
   takeCompensation,
+  userScoutingPower,
 } from '../../engine';
 import type {
   ClubOffer,
@@ -178,6 +180,7 @@ function OffseasonContent({
         coachingStaff: game.coachingStaff,
         retiredNumbers: game.retiredNumbers,
         clubFacilities: game.clubFacilities,
+        cpuTraining: difficultyRules(game.manager.difficulty).cpuWinterTraining,
       }),
   );
   const { opening } = initial;
@@ -319,13 +322,17 @@ function OffseasonContent({
   // What the club's scouts make of the players it can only estimate: new foreign players
   // (before they play in Japan) and draft prospects not yet picked. The detail shows these
   // estimates instead of the true abilities.
+  const difficulty = game.manager.difficulty;
   const scoutingPower = useMemo(
     () =>
-      effectiveScoutingPower(
-        workTeams[playerTeam],
-        normalizeClubFacilitiesMap(game.clubFacilities, workTeams)[playerTeam],
+      userScoutingPower(
+        effectiveScoutingPower(
+          workTeams[playerTeam],
+          normalizeClubFacilitiesMap(game.clubFacilities, workTeams)[playerTeam],
+        ),
+        difficulty,
       ),
-    [workTeams, playerTeam, game.clubFacilities],
+    [workTeams, playerTeam, game.clubFacilities, difficulty],
   );
   const foreignScouting = useMemo(() => {
     const views = new Map<string, ClubProspectScoutView>();
@@ -491,16 +498,33 @@ function OffseasonContent({
         : '予算が足りません';
   const foreignFull =
     countForeignPlayers(workTeams[playerTeam]) >= FOREIGN_PLAYER_BALANCE.registeredLimit;
-  const negotiationContext = (kind: MarketKind): NegotiationContext => ({ kind, year, outcome });
+  // How hard the other clubs bid for the players the user wants (難易度).
+  const competition = difficultyRules(difficulty).faCompetition;
+  const negotiationContext = (kind: MarketKind): NegotiationContext => ({
+    kind,
+    year,
+    outcome,
+    competition,
+  });
   const outlookFa = useCallback(
     (player: Player, offer: SigningOffer) =>
-      negotiationOutlook(workTeams, playerTeam, player, offer, { kind: 'fa', year, outcome }),
-    [workTeams, playerTeam, year, outcome],
+      negotiationOutlook(workTeams, playerTeam, player, offer, {
+        kind: 'fa',
+        year,
+        outcome,
+        competition,
+      }),
+    [workTeams, playerTeam, year, outcome, competition],
   );
   const outlookForeign = useCallback(
     (player: Player, offer: SigningOffer) =>
-      negotiationOutlook(workTeams, playerTeam, player, offer, { kind: 'foreign', year, outcome }),
-    [workTeams, playerTeam, year, outcome],
+      negotiationOutlook(workTeams, playerTeam, player, offer, {
+        kind: 'foreign',
+        year,
+        outcome,
+        competition,
+      }),
+    [workTeams, playerTeam, year, outcome, competition],
   );
   const removeFromMarket = (kind: MarketKind, player: Player) =>
     (kind === 'fa' ? setFaMarket : setForeignMarket)((market) =>
@@ -1009,6 +1033,7 @@ function OffseasonContent({
           order={draftOrder}
           narrativeYear={game.season.year}
           clubFacilities={game.clubFacilities}
+          difficulty={difficulty}
           onSelectPlayer={game.selectPlayer}
           resume={draft}
           onProgress={setDraft}

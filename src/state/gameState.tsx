@@ -21,6 +21,8 @@ import {
   recommendedLineup,
   repairLineup,
   calcStandings,
+  DEFAULT_DIFFICULTY,
+  DIFFICULTY_RULES,
   INITIAL_TRUST,
   seasonExpectation,
   createFictionalLeagueHistory,
@@ -50,6 +52,7 @@ import type {
   RetiredJerseyRecord,
   Team,
   TeamKey,
+  Difficulty,
   Teams,
 } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
@@ -179,7 +182,9 @@ interface GameContextValue extends RuntimeState {
   isSeasonOver: boolean;
   debugMode: boolean;
   startNewGame(targetSlot?: SaveSlot): void;
-  chooseTeam(teamKey: TeamKey): void;
+  chooseTeam(teamKey: TeamKey, difficulty?: Difficulty): void;
+  /** The game's difficulty from the next decision on (the season's goal stays as set). */
+  setDifficulty(difficulty: Difficulty): void;
   /** Play the user's next game. `managed` (采配モード): the game stops at each 勝負所 of the
    * user's club for the user's call (decideManagedMoment) while it is watched. */
   simulateNextGame(
@@ -585,64 +590,72 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const chooseTeam = useCallback((teamKey: TeamKey) => {
-    setState((current) => {
-      const world = current.teams
-        ? { teams: current.teams, overseas: current.overseasPlayers }
-        : initSettledWorld();
-      const initialTeams = world.teams;
-      // A fixed literal seed here would give every new game the same 20-year fictional
-      // history (same legends, same past champions); draw a fresh one per new game instead.
-      const history = createFictionalLeagueHistory(initialTeams, {
-        endYear: 2025,
-        seasons: 20,
-        seed: Math.floor(Date.now() % 2 ** 31),
-        legendsPerTeam: 2,
-      });
-      registerExistingNames(history.teams);
-      const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
-      const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026);
-      const schedule = generateSchedule(2026);
-      const rotations = createEmptyRotations();
-      // Opening day starts unplayed: the first advance plays it whole, like any other day.
-      return {
-        ...initialState,
-        worldId: current.worldId || crypto.randomUUID(),
-        loading: false,
-        screen: 'season',
-        teams: openingTeams,
-        playerTeam: teamKey,
-        viewTeam: teamKey,
-        lineup: recommendedLineup(openingTeams[teamKey]),
-        season: { year: 2026, schedule },
-        rotN: rotations,
-        standings: calcStandings(schedule),
-        leagueAccumulated: {},
-        careerAccumulated: history.careerStats,
-        leagueCareerAccumulated: history.careerStats,
-        yearlyStats: history.yearlyStats,
-        retiredPlayers: history.retiredPlayers,
-        overseasPlayers: world.overseas,
-        championHistory: history.championHistory,
-        clubFacilities: initAllClubFacilities(openingTeams),
-        monthlyMvpHistory: [],
-        manager: { trust: INITIAL_TRUST, expectation: openingExpectation, history: [] },
-        notices: [
-          expectationNotice(openingExpectation, teamKey, INITIAL_TRUST),
-          {
-            id: `system:2026:start:${teamKey}`,
-            kind: 'system',
-            title: `${history.teams[teamKey].ab}で新規開始`,
-            body: '新しいペナントレースが開幕しました。',
-            tone: 'good',
-            date: '2026年開幕',
-            teamKey,
+  const chooseTeam = useCallback(
+    (teamKey: TeamKey, difficulty: Difficulty = DEFAULT_DIFFICULTY) => {
+      setState((current) => {
+        const world = current.teams
+          ? { teams: current.teams, overseas: current.overseasPlayers }
+          : initSettledWorld();
+        const initialTeams = world.teams;
+        // A fixed literal seed here would give every new game the same 20-year fictional
+        // history (same legends, same past champions); draw a fresh one per new game instead.
+        const history = createFictionalLeagueHistory(initialTeams, {
+          endYear: 2025,
+          seasons: 20,
+          seed: Math.floor(Date.now() % 2 ** 31),
+          legendsPerTeam: 2,
+        });
+        registerExistingNames(history.teams);
+        const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
+        const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026, difficulty);
+        const schedule = generateSchedule(2026);
+        const rotations = createEmptyRotations();
+        // Opening day starts unplayed: the first advance plays it whole, like any other day.
+        return {
+          ...initialState,
+          worldId: current.worldId || crypto.randomUUID(),
+          loading: false,
+          screen: 'season',
+          teams: openingTeams,
+          playerTeam: teamKey,
+          viewTeam: teamKey,
+          lineup: recommendedLineup(openingTeams[teamKey]),
+          season: { year: 2026, schedule },
+          rotN: rotations,
+          standings: calcStandings(schedule),
+          leagueAccumulated: {},
+          careerAccumulated: history.careerStats,
+          leagueCareerAccumulated: history.careerStats,
+          yearlyStats: history.yearlyStats,
+          retiredPlayers: history.retiredPlayers,
+          overseasPlayers: world.overseas,
+          championHistory: history.championHistory,
+          clubFacilities: initAllClubFacilities(openingTeams),
+          monthlyMvpHistory: [],
+          manager: {
+            trust: INITIAL_TRUST,
+            expectation: openingExpectation,
+            history: [],
+            difficulty,
           },
-        ],
-        autosaveSeq: nextAutosaveSeq(),
-      };
-    });
-  }, []);
+          notices: [
+            expectationNotice(openingExpectation, teamKey, INITIAL_TRUST),
+            {
+              id: `system:2026:start:${teamKey}`,
+              kind: 'system',
+              title: `${history.teams[teamKey].ab}で新規開始`,
+              body: '新しいペナントレースが開幕しました。',
+              tone: 'good',
+              date: '2026年開幕',
+              teamKey,
+            },
+          ],
+          autosaveSeq: nextAutosaveSeq(),
+        };
+      });
+    },
+    [],
+  );
 
   // The next game goes through the same path as a skip: it plays whatever of the league
   // comes before the user's game, the game itself, and the rest of that day, so a single
@@ -936,6 +949,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
         retiredNumbers,
         ...(teams ? { teams } : {}),
         ...(offseason ? { offseason } : {}),
+        notices: mergeNotices(current.notices, [notice]),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
+  const setDifficulty = useCallback((difficulty: Difficulty) => {
+    setState((current) => {
+      if (!current.playerTeam || current.manager.difficulty === difficulty) return current;
+      const notice: Notice = {
+        id: `difficulty:${current.season.year}:${difficulty}:${current.notices.length}`,
+        kind: 'system',
+        title: `難易度を「${DIFFICULTY_RULES[difficulty].label}」に変更`,
+        body: `${DIFFICULTY_RULES[difficulty].summary} 今季の目標はそのまま。信頼度と予算の査定は次のシーズン終了時から、移籍交渉とスカウトの条件はすぐに、他球団の冬の練習は次のオフから切り替わります。`,
+        tone: 'info',
+        date: `${current.season.year}年`,
+        teamKey: current.playerTeam,
+      };
+      return {
+        ...current,
+        manager: { ...current.manager, difficulty },
         notices: mergeNotices(current.notices, [notice]),
         autosaveSeq: nextAutosaveSeq(),
       };
@@ -1304,6 +1338,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       debugMode,
       startNewGame,
       chooseTeam,
+      setDifficulty,
       simulateNextGame,
       managedGameId,
       decideManagedMoment,
@@ -1396,6 +1431,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       debugMode,
       startNewGame,
       chooseTeam,
+      setDifficulty,
       simulateNextGame,
       managedGameId,
       decideManagedMoment,

@@ -6,6 +6,12 @@ import {
   useSettings,
   type Theme,
 } from '../../state/settings';
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  DIFFICULTY_RULES,
+  type Difficulty,
+} from '../../engine/difficulty';
 import { Button, SectionTitle, SegmentedControl, Switch } from '../ui';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { storageUsage } from '../../state/storage';
@@ -83,6 +89,8 @@ export function SettingsSheet({
   debugMode,
   onToggleDebugMode,
   hasActiveGame,
+  difficulty,
+  onChangeDifficulty,
   onSaveCurrent,
   onActiveSlotCleared,
   onClose,
@@ -90,6 +98,9 @@ export function SettingsSheet({
   debugMode: boolean;
   onToggleDebugMode(): void;
   hasActiveGame: boolean;
+  /** The career's 難易度; shown with a game going. */
+  difficulty?: Difficulty;
+  onChangeDifficulty?(difficulty: Difficulty): void;
   onSaveCurrent?: () => Promise<boolean>;
   onActiveSlotCleared(): void;
   onClose(): void;
@@ -168,6 +179,23 @@ export function SettingsSheet({
               />
             </SettingRow>
           </section>
+
+          {hasActiveGame && onChangeDifficulty && (
+            <section className="settings-sheet__section">
+              <SectionTitle>ゲーム</SectionTitle>
+              <SettingRow
+                label="難易度"
+                description={DIFFICULTY_RULES[difficulty ?? DEFAULT_DIFFICULTY].summary}
+              >
+                <SegmentedControl
+                  options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
+                  value={difficulty ?? DEFAULT_DIFFICULTY}
+                  onChange={onChangeDifficulty}
+                  ariaLabel="難易度"
+                />
+              </SettingRow>
+            </section>
+          )}
 
           <section className="settings-sheet__section">
             <SectionTitle>サウンドと演出</SectionTitle>
