@@ -105,133 +105,133 @@
     "passed": true,
     "comparison": {
       "battingAverage": {
-        "value": 0.24311,
+        "value": 0.242933,
         "minimum": 0.232,
         "target": 0.244,
         "maximum": 0.257,
         "passed": true
       },
       "era": {
-        "value": 3.227715,
+        "value": 3.230379,
         "minimum": 2.21,
         "target": 3.01,
         "maximum": 3.6,
         "passed": true
       },
       "homeRuns": {
-        "value": 1159.99,
+        "value": 1161.4,
         "minimum": 1000,
         "target": 1096,
         "maximum": 1200,
         "passed": true
       },
       "doublesPerTeam": {
-        "value": 191.708,
+        "value": 191.353,
         "minimum": 165,
         "target": 193,
         "maximum": 225,
         "passed": true
       },
       "triplesPerTeam": {
-        "value": 22.843,
+        "value": 22.311,
         "minimum": 15,
         "target": 22,
         "maximum": 32,
         "passed": true
       },
       "walkRate": {
-        "value": 0.069227,
+        "value": 0.069358,
         "minimum": 0.064,
         "target": 0.071,
         "maximum": 0.078,
         "passed": true
       },
       "stolenBaseAttemptsPerTeamGame": {
-        "value": 0.70215,
+        "value": 0.687622,
         "minimum": 0.5,
         "target": 0.73,
         "maximum": 0.95,
         "passed": true
       },
       "stolenBaseSuccessRate": {
-        "value": 0.723228,
+        "value": 0.720028,
         "minimum": 0.62,
         "target": 0.71,
         "maximum": 0.8,
         "passed": true
       },
       "stolenBaseLeader": {
-        "value": 37.1,
+        "value": 37.32,
         "minimum": 15,
         "target": 35,
         "maximum": 60,
         "passed": true
       },
       "stolenBase20PlusCount": {
-        "value": 10.35,
+        "value": 9.9,
         "minimum": 4,
         "target": 11,
         "maximum": 20,
         "passed": true
       },
       "sacrificeBuntsPerTeam": {
-        "value": 60.732,
+        "value": 60.431,
         "minimum": 50,
         "target": 80,
         "maximum": 115,
         "passed": true
       },
       "battingAverage300PlusCount": {
-        "value": 6,
+        "value": 6.08,
         "minimum": 3,
         "target": 9,
         "maximum": 18,
         "passed": true
       },
       "hitsLeader": {
-        "value": 197.02,
+        "value": 197.11,
         "minimum": 155,
         "target": 185,
         "maximum": 225,
         "passed": true
       },
       "homeRuns30Plus": {
-        "value": 4.59,
+        "value": 4.25,
         "minimum": 2,
         "target": 6,
         "maximum": 14,
         "passed": true
       },
       "homeRuns40Plus": {
-        "value": 0.78,
+        "value": 0.75,
         "minimum": 0.2,
         "target": 1.4,
         "maximum": 4,
         "passed": true
       },
       "runsBattedIn100Plus": {
-        "value": 3.28,
+        "value": 3.37,
         "minimum": 0.8,
         "target": 3,
         "maximum": 7,
         "passed": true
       },
       "era200MinusCount": {
-        "value": 3.87,
+        "value": 3.79,
         "minimum": 1,
         "target": 5,
         "maximum": 10,
         "passed": true
       },
       "errorsPerTeam": {
-        "value": 67.114,
+        "value": 67.068,
         "minimum": 55,
         "target": 69,
         "maximum": 90,
         "passed": true
       },
       "unearnedRunShare": {
-        "value": 0.071347,
+        "value": 0.071599,
         "minimum": 0.04,
         "target": 0.09,
         "maximum": 0.13,
@@ -241,288 +241,288 @@
   },
   "summary": {
     "battingAverage": {
-      "mean": 0.24311,
-      "standardDeviation": 0.004479
+      "mean": 0.242933,
+      "standardDeviation": 0.005178
     },
     "era": {
-      "mean": 3.227715,
-      "standardDeviation": 0.157942
+      "mean": 3.230379,
+      "standardDeviation": 0.17086
     },
     "homeRuns": {
-      "mean": 1159.99,
-      "standardDeviation": 95.91
+      "mean": 1161.4,
+      "standardDeviation": 94.397
     },
     "homeRunLeader": {
-      "mean": 41.76,
-      "standardDeviation": 7.453
+      "mean": 41.16,
+      "standardDeviation": 6.776
     },
     "homeRuns30Plus": {
-      "mean": 4.59,
-      "standardDeviation": 1.97
+      "mean": 4.25,
+      "standardDeviation": 2.027
     },
     "battingAverage300PlusCount": {
-      "mean": 6,
-      "standardDeviation": 2.449
+      "mean": 6.08,
+      "standardDeviation": 3.081
     },
     "era200MinusCount": {
-      "mean": 3.87,
-      "standardDeviation": 2.226
+      "mean": 3.79,
+      "standardDeviation": 2.242
     },
     "errorsPerTeam": {
-      "mean": 67.114,
-      "standardDeviation": 2.811
+      "mean": 67.068,
+      "standardDeviation": 2.942
     },
     "unearnedRunShare": {
-      "mean": 0.071347,
-      "standardDeviation": 0.005399
+      "mean": 0.071599,
+      "standardDeviation": 0.005153
     },
     "homeRuns40Plus": {
-      "mean": 0.78,
-      "standardDeviation": 0.844
+      "mean": 0.75,
+      "standardDeviation": 0.865
     },
     "homeRuns50Plus": {
-      "mean": 0.1,
-      "standardDeviation": 0.3
+      "mean": 0.15,
+      "standardDeviation": 0.357
     },
     "homeRuns60Plus": {
-      "mean": 0.04,
-      "standardDeviation": 0.196
+      "mean": 0.01,
+      "standardDeviation": 0.099
     },
     "runsBattedInLeader": {
-      "mean": 119.43,
-      "standardDeviation": 14.155
+      "mean": 119.38,
+      "standardDeviation": 13.206
     },
     "runsBattedIn100Plus": {
-      "mean": 3.28,
-      "standardDeviation": 1.698
+      "mean": 3.37,
+      "standardDeviation": 1.896
     },
     "runsBattedIn120Plus": {
-      "mean": 0.56,
-      "standardDeviation": 0.739
+      "mean": 0.58,
+      "standardDeviation": 0.764
     },
     "stolenBaseSuccessRate": {
-      "mean": 0.723228,
-      "standardDeviation": 0.015408
+      "mean": 0.720028,
+      "standardDeviation": 0.018284
     },
     "stolenBaseAttemptsPerTeamGame": {
-      "mean": 0.70215,
-      "standardDeviation": 0.053364
+      "mean": 0.687622,
+      "standardDeviation": 0.056361
     },
     "stolenBaseLeader": {
-      "mean": 37.1,
-      "standardDeviation": 5.547
+      "mean": 37.32,
+      "standardDeviation": 5.848
     },
     "stolenBase20PlusCount": {
-      "mean": 10.35,
-      "standardDeviation": 2.555
+      "mean": 9.9,
+      "standardDeviation": 3.005
     },
     "sacrificeBuntsPerTeam": {
-      "mean": 60.732,
-      "standardDeviation": 4.636
-    },
-    "sacrificeFliesPerTeam": {
-      "mean": 14.984,
-      "standardDeviation": 1.205
-    },
-    "groundIntoDoublePlaysPerTeam": {
-      "mean": 73.529,
-      "standardDeviation": 3.135
-    },
-    "runsPerTeam": {
-      "mean": 498.727,
-      "standardDeviation": 23.402
-    },
-    "walkRate": {
-      "mean": 0.069227,
-      "standardDeviation": 0.002126
-    },
-    "babip": {
-      "mean": 0.289249,
-      "standardDeviation": 0.004922
-    },
-    "doublesPerTeam": {
-      "mean": 191.708,
-      "standardDeviation": 6.989
-    },
-    "triplesPerTeam": {
-      "mean": 22.843,
-      "standardDeviation": 2.195
-    },
-    "hitByPitchPerTeam": {
-      "mean": 50.943,
-      "standardDeviation": 2.102
-    },
-    "hitsLeader": {
-      "mean": 197.02,
-      "standardDeviation": 10.851
-    },
-    "hits200PlusCount": {
-      "mean": 0.47,
-      "standardDeviation": 0.793
-    },
-    "battingAverageLeader": {
-      "mean": 0.335246,
-      "standardDeviation": 0.017533
-    },
-    "qualifiedBabipLeader": {
-      "mean": 0.378604,
-      "standardDeviation": 0.017603
-    },
-    "qualifiedPitcherCount": {
-      "mean": 38.94,
-      "standardDeviation": 5.23
-    },
-    "qualifiedEraGap": {
-      "mean": 0.354352,
-      "standardDeviation": 0.115264
-    },
-    "savesLeader": {
-      "mean": 37,
-      "standardDeviation": 3.118
-    },
-    "holdsLeader": {
-      "mean": 25.89,
-      "standardDeviation": 2.81
-    },
-    "holdsPerTeam": {
-      "mean": 76.712,
+      "mean": 60.431,
       "standardDeviation": 4.473
     },
+    "sacrificeFliesPerTeam": {
+      "mean": 14.767,
+      "standardDeviation": 1.097
+    },
+    "groundIntoDoublePlaysPerTeam": {
+      "mean": 73.712,
+      "standardDeviation": 3.265
+    },
+    "runsPerTeam": {
+      "mean": 499.192,
+      "standardDeviation": 25.037
+    },
+    "walkRate": {
+      "mean": 0.069358,
+      "standardDeviation": 0.002193
+    },
+    "babip": {
+      "mean": 0.288693,
+      "standardDeviation": 0.005288
+    },
+    "doublesPerTeam": {
+      "mean": 191.353,
+      "standardDeviation": 7.555
+    },
+    "triplesPerTeam": {
+      "mean": 22.311,
+      "standardDeviation": 2.36
+    },
+    "hitByPitchPerTeam": {
+      "mean": 50.843,
+      "standardDeviation": 2.177
+    },
+    "hitsLeader": {
+      "mean": 197.11,
+      "standardDeviation": 11.949
+    },
+    "hits200PlusCount": {
+      "mean": 0.48,
+      "standardDeviation": 0.768
+    },
+    "battingAverageLeader": {
+      "mean": 0.33245,
+      "standardDeviation": 0.017474
+    },
+    "qualifiedBabipLeader": {
+      "mean": 0.375836,
+      "standardDeviation": 0.017164
+    },
+    "qualifiedPitcherCount": {
+      "mean": 39.16,
+      "standardDeviation": 4.789
+    },
+    "qualifiedEraGap": {
+      "mean": 0.320998,
+      "standardDeviation": 0.104878
+    },
+    "savesLeader": {
+      "mean": 37.41,
+      "standardDeviation": 3.274
+    },
+    "holdsLeader": {
+      "mean": 28.44,
+      "standardDeviation": 3.637
+    },
+    "holdsPerTeam": {
+      "mean": 89.204,
+      "standardDeviation": 4.174
+    },
     "completeGames": {
-      "mean": 47.35,
-      "standardDeviation": 11.345
+      "mean": 45.97,
+      "standardDeviation": 9.634
     },
     "completeGamesLeader": {
-      "mean": 4.93,
-      "standardDeviation": 1.366
+      "mean": 5.1,
+      "standardDeviation": 1.688
     },
     "noHitters": {
-      "mean": 1.01,
-      "standardDeviation": 1.015
+      "mean": 1.05,
+      "standardDeviation": 0.984
     },
     "noHitStartersLiftedAfter8": {
-      "mean": 0.1,
-      "standardDeviation": 0.3
+      "mean": 0.16,
+      "standardDeviation": 0.393
     },
     "reliefAppearanceLeader": {
-      "mean": 72.25,
-      "standardDeviation": 5.9
+      "mean": 71.26,
+      "standardDeviation": 4.841
     },
     "relief60PlusCount": {
-      "mean": 8.86,
-      "standardDeviation": 2.973
+      "mean": 8.45,
+      "standardDeviation": 2.628
     },
     "batterOvrStandardDeviation": {
-      "mean": 16.719959,
-      "standardDeviation": 0.659274
+      "mean": 16.717491,
+      "standardDeviation": 0.623703
     },
     "pitcherOvrStandardDeviation": {
-      "mean": 15.540387,
-      "standardDeviation": 0.834437
+      "mean": 15.558214,
+      "standardDeviation": 0.834284
     },
     "batterOvrTop1Percent": {
-      "mean": 100.5,
-      "standardDeviation": 2.385
+      "mean": 100.33,
+      "standardDeviation": 2.522
     },
     "batterOvrTop5Percent": {
-      "mean": 88.17,
-      "standardDeviation": 2.558
+      "mean": 88.37,
+      "standardDeviation": 2.203
     },
     "pitcherOvrTop1Percent": {
-      "mean": 98.66,
-      "standardDeviation": 3.054
+      "mean": 98.22,
+      "standardDeviation": 2.834
     },
     "pitcherOvrTop5Percent": {
-      "mean": 85.4,
-      "standardDeviation": 3.581
+      "mean": 85.47,
+      "standardDeviation": 3.788
     },
     "batterOvr85PlusCount": {
-      "mean": 28.22,
-      "standardDeviation": 5.155
+      "mean": 28.35,
+      "standardDeviation": 4.482
     },
     "pitcherOvr85PlusCount": {
-      "mean": 18.03,
-      "standardDeviation": 4.396
+      "mean": 17.91,
+      "standardDeviation": 4.236
     },
     "averageTeamOvr85PlusCount": {
-      "mean": 3.854,
-      "standardDeviation": 0.563
+      "mean": 3.855,
+      "standardDeviation": 0.453
     },
     "minimumTeamOvr85PlusCount": {
-      "mean": 2.02,
-      "standardDeviation": 0.812
+      "mean": 1.95,
+      "standardDeviation": 0.753
     },
     "latentFactorMaximumRate": {
-      "mean": 0.69705,
-      "standardDeviation": 0.014793
+      "mean": 0.695873,
+      "standardDeviation": 0.017252
     },
     "potentialGap40PlusRate": {
-      "mean": 0.112169,
-      "standardDeviation": 0.012719
+      "mean": 0.11172,
+      "standardDeviation": 0.011235
     },
     "meanMaximumPotentialGap": {
-      "mean": 27.281759,
-      "standardDeviation": 0.568066
+      "mean": 27.198082,
+      "standardDeviation": 0.535528
     },
     "meanAveragePotentialGap": {
-      "mean": 18.37507,
-      "standardDeviation": 0.322206
+      "mean": 18.351046,
+      "standardDeviation": 0.300656
     },
     "elitePotentialRate": {
-      "mean": 0.149484,
-      "standardDeviation": 0.015747
+      "mean": 0.147844,
+      "standardDeviation": 0.012533
     }
   },
   "leaderDistribution": {
     "homeRunLeader": {
-      "median": 40,
-      "p90": 49,
-      "maximum": 70
+      "median": 39,
+      "p90": 51,
+      "maximum": 65
     },
     "runsBattedInLeader": {
-      "median": 117,
-      "p90": 136,
-      "maximum": 174
+      "median": 118,
+      "p90": 134,
+      "maximum": 173
     },
     "hitsLeader": {
-      "median": 195,
-      "p90": 213,
-      "maximum": 235
+      "median": 197,
+      "p90": 215,
+      "maximum": 230
     },
     "battingAverageLeader": {
-      "median": 0.3328,
-      "p90": 0.3565,
-      "maximum": 0.39
+      "median": 0.3298,
+      "p90": 0.3555,
+      "maximum": 0.38
     },
     "qualifiedBabipLeader": {
-      "median": 0.3761,
-      "p90": 0.4039,
-      "maximum": 0.4388
+      "median": 0.3723,
+      "p90": 0.4009,
+      "maximum": 0.426
     },
     "stolenBaseLeader": {
       "median": 37,
       "p90": 44,
-      "maximum": 58
+      "maximum": 59
     },
     "savesLeader": {
       "median": 37,
-      "p90": 41,
-      "maximum": 45
+      "p90": 42,
+      "maximum": 47
     },
     "holdsLeader": {
-      "median": 25,
-      "p90": 29,
-      "maximum": 35
+      "median": 28,
+      "p90": 34,
+      "maximum": 41
     },
     "completeGamesLeader": {
       "median": 5,
       "p90": 7,
-      "maximum": 8
+      "maximum": 11
     },
     "reliefAppearanceLeader": {
       "median": 71,
-      "p90": 81,
-      "maximum": 87
+      "p90": 77,
+      "maximum": 95
     }
   }
 }

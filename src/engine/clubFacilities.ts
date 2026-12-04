@@ -1,6 +1,6 @@
 import { CENTRAL, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import { teamPayroll } from './contracts';
-import { clamp, hashSeed, seededRandom } from './random';
+import { clamp, hashSeed, seededRandom, shuffled } from './random';
 import type {
   ClubFacilities,
   ClubFacilitiesMap,
@@ -194,6 +194,8 @@ export function cpuAutoUpgradeFacilities(
   facilitiesMap: ClubFacilitiesMap,
   playerTeam: TeamKey | null,
   year: number,
+  /** Salts the draw so each save's clubs invest on their own, not in lockstep. */
+  worldId = '',
 ): { teams: Teams; facilitiesMap: ClubFacilitiesMap } {
   let nextTeams: Teams = { ...teams };
   const nextMap: ClubFacilitiesMap = { ...facilitiesMap };
@@ -202,7 +204,9 @@ export function cpuAutoUpgradeFacilities(
     const team = nextTeams[key];
     const current = nextMap[key] ?? defaultClubFacilities(team);
     const reserve = team.finance?.reserve ?? 0;
-    const rng = seededRandom(hashSeed(`cpu-facility:${year}:${key}`));
+    const rng = seededRandom(
+      hashSeed(`cpu-facility:${worldId ? `${worldId}:` : ''}${year}:${key}`),
+    );
     const candidates = FACILITY_DEPARTMENTS.filter((dept) => {
       const cost = facilityUpgradeCost(current[dept]);
       return cost !== null && reserve >= cost + 3500;
@@ -244,8 +248,8 @@ function boostYoungPlayerFromFarm(
   const count = farmLevel >= 4 && growable.length >= 2 && rng() < 0.5 ? 2 : 1;
   const nextP = { ...player.p };
   const maxRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.maximumRating;
-  const shuffled = [...growable].sort(() => rng() - 0.5).slice(0, count);
-  for (const param of shuffled) {
+  const picked = shuffled(growable, rng).slice(0, count);
+  for (const param of picked) {
     const cur = Number(nextP[param] ?? 0);
     const pot = Number(player.pot[param] ?? cur);
     const gain = farmLevel >= 5 && rng() < 0.45 ? 2 : 1;

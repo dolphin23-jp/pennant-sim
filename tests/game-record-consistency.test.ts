@@ -284,17 +284,26 @@ test('1プレーで複数の走者が生還したときは、先頭の走者か�
   resetRandom();
 });
 
-test('引き分け試合には勝利投手・敗戦投手・セーブを付けない', () => {
+test('引き分け試合には勝利投手・敗戦投手・セーブを付けず、ホールドは付ける', () => {
   // Ties are rare, so scan enough games to be sure at least one shows up.
   const games = simulateGames(858, 20260725);
   const ties = games.filter((game) => game.score.home === game.score.away);
   assert.ok(ties.length > 0, '検証に足りる引き分けが発生していること');
+  let holds = 0;
   for (const game of ties) {
     assert.equal(game.winnerPitcherId ?? null, null);
     assert.equal(game.loserPitcherId ?? null, null);
     assert.equal(game.savePitcherId ?? null, null);
-    assert.deepEqual(game.holdPitcherIds ?? [], []);
+    // NPBのホールドは試合の勝敗と無関係：同点を守って降板した中継ぎにも付く。
+    // 試合を投げ終えた投手（各チームの最後の投手）には付かない。
+    const appearances = game.appearances ?? [];
+    for (const side of ['home', 'away'] as const) {
+      const finisher = [...appearances].reverse().find((entry) => entry.side === side);
+      assert.ok(!(game.holdPitcherIds ?? []).includes(finisher?.pitcherId ?? ''));
+    }
+    holds += (game.holdPitcherIds ?? []).length;
   }
+  assert.ok(holds > 0, '引き分け試合でもホールドが記録されること');
   resetRandom();
 });
 

@@ -1,3 +1,4 @@
+import { PARAM_LABELS } from './paramLabels';
 import { PLAYER_DEVELOPMENT_BALANCE, SPECIAL_INDEX } from '../data';
 import { calcOVR, hasPositionAptitude } from './ratings';
 import { clamp, hashSeed, seededRandom } from './random';
@@ -7,22 +8,6 @@ import type { MentorHistoryEntry, Player, PlayerParams, SpecialAbility, Team } f
 export const MAX_MENTORSHIP_PAIRS_PER_OFFSEASON = 2;
 
 const NEGATIVE_SPECIAL_IDS = new Set(['px', 'ldx', 'cx', 'fbx']);
-
-const PARAM_LABELS: Partial<Record<keyof PlayerParams, string>> = {
-  vel: '球速',
-  ctrl: '制球',
-  stam: 'スタミナ',
-  nobi: 'ノビ',
-  fld: '投手守備',
-  cf: 'ミート直',
-  cb: 'ミート変',
-  pw: 'パワー',
-  dc: '選球眼',
-  sp: '走力',
-  df: '守備力',
-  arm: '肩力',
-  ld: 'リード',
-};
 
 function candidateParams(mentor: Player, apprentice: Player): Array<keyof PlayerParams> {
   if (mentor.isP) return ['ctrl', 'nobi', 'stam', 'fld', 'vel'];

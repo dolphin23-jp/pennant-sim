@@ -1,3 +1,4 @@
+import { paramLabel } from './paramLabels';
 import { emitGrowth } from './narrativeEvents';
 import type { NarrativeEventContext } from '../narrative/types';
 import {
@@ -19,6 +20,7 @@ import {
   randomChoice,
   randomInt,
   seededRandom,
+  shuffled,
   withRandomSource,
 } from './random';
 import { ensureSpecialLevels, syncSpecialsFromLevels } from './specials';
@@ -428,7 +430,7 @@ export function checkAwakening(player: Player, inSeason: boolean): AwakeningResu
   const params = { ...player.p },
     potential = { ...player.pot },
     parameterNames = growthParameters(player),
-    chosenParameters = parameterNames.sort(() => random() - 0.5).slice(0, random() < 0.25 ? 2 : 1),
+    chosenParameters = shuffled(parameterNames).slice(0, random() < 0.25 ? 2 : 1),
     isBreakthrough = random() < 0.22,
     events: AwakeningEvent[] = [];
   for (const parameter of chosenParameters) {
@@ -566,6 +568,8 @@ export function applyMidSeasonDevelopment(
   seasonStats: AccumulatedStats,
   year: number,
   checkpoint: 'interleague' | 'august',
+  /** Salts the stream so each save's midseason shifts are its own. */
+  worldId = '',
 ): { teams: Teams; shifts: MidSeasonShift[] } {
   const shifts: MidSeasonShift[] = [];
   const minBatterPa = checkpoint === 'interleague' ? 75 : 165;
@@ -575,7 +579,7 @@ export function applyMidSeasonDevelopment(
   const minRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.minimumRating;
 
   const nextTeams = withRandomSource(
-    seededRandom(hashSeed(`midseason:${year}:${checkpoint}`)),
+    seededRandom(hashSeed(`midseason:${worldId ? `${worldId}:` : ''}${year}:${checkpoint}`)),
     () => {
       const out = { ...teams };
       for (const teamKey of Object.keys(out) as TeamKey[]) {
@@ -594,24 +598,6 @@ export function applyMidSeasonDevelopment(
               : st.ip3 >= minPitcherOuts || st.g >= minPitcherGames);
 
           // 1. Young / prime player gaining from live NPB reps
-          const paramLabel = (k: keyof PlayerParams): string => {
-            const labels: Partial<Record<keyof PlayerParams, string>> = {
-              vel: '球速',
-              ctrl: '制球',
-              stam: 'スタミナ',
-              nobi: 'ノビ',
-              fld: '投手守備',
-              cf: 'ミート直',
-              cb: 'ミート変',
-              pw: 'パワー',
-              dc: '選球眼',
-              sp: '走力',
-              df: '守備力',
-              arm: '肩力',
-              ld: 'リード',
-            };
-            return labels[k] ?? String(k);
-          };
           const isLateBloomer = player.mat === '晩成' || player.mat === '超晩成';
           const midMaxAge = player.mat === '超晩成' ? 32 : player.mat === '晩成' ? 30 : 27;
           const midChance =

@@ -22,6 +22,7 @@ import {
   describeScoutUncertaintyNote,
   detectAchievements,
   detectCompletedMonthlyMvps,
+  foldGamesIntoMvpPeriods,
   detectCrossedIntermediateMilestones,
   displayOVR,
   effectiveScoutingPower,
@@ -425,7 +426,13 @@ test('club facilities, playing-time breakthroughs, monthly MVP, intermediate mil
       return [g.id, buildGameBoxScore(gs, g.id, g.date, 2026, {})];
     }),
   );
-  const mvps = detectCompletedMonthlyMvps(2026, sched, boxes, teams, []);
+  const mvps = detectCompletedMonthlyMvps(
+    2026,
+    sched,
+    foldGamesIntoMvpPeriods(null, 2026, Object.values(boxes)),
+    teams,
+    [],
+  );
   assert.equal(
     mvps.length,
     4,

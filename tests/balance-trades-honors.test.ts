@@ -109,14 +109,23 @@ test('WS-A1: overworked fatigued starting pitcher has higher injury rate than fi
   );
 });
 
-test('WS-A2: NPB hold decisions exclude W/L/SV, clear on ties, and credit middle relievers realistically', () => {
+test('WS-A2: NPB hold decisions exclude W/L/SV, count in ties, and credit middle relievers realistically', () => {
   withRandomSource(seededRandom(303), () => {
     const teams = initTeams();
     for (let i = 0; i < 60; i += 1) {
       const game = simulateGame('giants', 'tigers', teams, null, null, i % 6, i % 6);
       const holds = game.holdPitcherIds ?? [];
       if (game.score.home === game.score.away) {
-        assert.deepEqual(holds, []);
+        // A draw has no pitchers of record, but a hold is earned whatever the result:
+        // only a reliever who handed the game on (never the one who finished it) gets one.
+        assert.equal(game.winnerPitcherId ?? null, null);
+        const appearances = game.appearances ?? [];
+        const finishers = new Set(
+          (['home', 'away'] as const).map(
+            (side) => [...appearances].reverse().find((entry) => entry.side === side)?.pitcherId,
+          ),
+        );
+        for (const hId of holds) assert.ok(!finishers.has(hId));
       } else {
         for (const hId of holds) {
           assert.notEqual(hId, game.winnerPitcherId);
@@ -154,7 +163,9 @@ test('WS-A3 & WS-A4: catcher consecutive-start rest and youth RosterPolicy lineu
       f.id === mainCatcher!.id
         ? { ...f, catcherStreak: 6, injuryDays: 0 }
         : f.id === backupCatcher!.id
-          ? { ...f, catcherStreak: 0, injuryDays: 0 }
+          ? // A backup as good as the starter, so the rest rule decides, not a ratings gap
+            // that happens to come out of the seeded draw.
+            { ...f, p: { ...mainCatcher!.p }, catcherStreak: 0, injuryDays: 0 }
           : f,
     ),
   };

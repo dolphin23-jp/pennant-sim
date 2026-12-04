@@ -17,7 +17,9 @@ import {
   estimatedRunsAllowed,
   ensureSpecialLevels,
   MONTHLY_MVP_PERIODS,
+  foldGamesIntoMvpPeriods,
   normalizeClubFacilitiesMap,
+  pruneFinishedMvpPeriods,
   settleSeries,
   syncSpecialsFromLevels,
   withTeamContractDefaults,
@@ -38,6 +40,10 @@ import type {
   GameSummary,
   MonthlyMvpPeriod,
   MonthlyMvpRecord,
+  MvpPeriodAggregate,
+  MvpPeriodTotals,
+  PeriodBatterAgg,
+  PeriodPitcherAgg,
   Player,
   PlayerStats,
   PostseasonSeries,
@@ -196,6 +202,9 @@ export interface GameSaveData {
   clubFacilities?: ClubFacilitiesMap;
   /** Monthly MVP awards history across seasons. */
   monthlyMvpHistory?: MonthlyMvpRecord[];
+  /** The open monthly-MVP periods' running totals, from every game played (CPU games too).
+   * Missing on older saves: rebuilt from the box scores the save kept. */
+  mvpPeriodStats?: MvpPeriodAggregate;
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
@@ -1406,6 +1415,53 @@ function migrateMonthlyMvpHistory(value: unknown): MonthlyMvpRecord[] | undefine
   return records.length ? records : undefined;
 }
 
+const BATTER_AGG_FIELDS = ['g', 'ab', 'h', 'd', 't', 'hr', 'rbi', 'bb', 'hbp', 'sf', 'sb'] as const;
+const PITCHER_AGG_FIELDS = ['g', 'w', 'l', 'sv', 'hld', 'ip3', 'er', 'k', 'h', 'bb'] as const;
+
+function migratePeriodLines<T extends PeriodBatterAgg | PeriodPitcherAgg>(
+  value: unknown,
+  fields: readonly string[],
+): Record<string, T> {
+  const lines: Record<string, T> = {};
+  if (!isRecord(value)) return lines;
+  for (const [id, candidate] of Object.entries(value)) {
+    if (!isRecord(candidate)) continue;
+    if (typeof candidate.playerName !== 'string' || !isValidTeamKey(candidate.teamKey)) continue;
+    if (!fields.every((field) => Number.isFinite(candidate[field]))) continue;
+    const line: Record<string, unknown> = {
+      playerId: id,
+      playerName: candidate.playerName,
+      teamKey: candidate.teamKey,
+    };
+    for (const field of fields) line[field] = Number(candidate[field]);
+    lines[id] = line as unknown as T;
+  }
+  return lines;
+}
+
+/** The saved period totals, or (on saves before them) the ones the kept box scores give. */
+function migrateMvpPeriodStats(
+  value: unknown,
+  year: number,
+  schedule: readonly ScheduleGame[],
+  boxScores: Record<string, GameBoxScore>,
+): MvpPeriodAggregate {
+  if (isRecord(value) && value.year === year && isRecord(value.periods)) {
+    const periods: MvpPeriodAggregate['periods'] = {};
+    for (const period of MONTHLY_MVP_PERIODS) {
+      const totals = value.periods[period];
+      if (!isRecord(totals)) continue;
+      periods[period] = {
+        batters: migratePeriodLines<PeriodBatterAgg>(totals.batters, BATTER_AGG_FIELDS),
+        pitchers: migratePeriodLines<PeriodPitcherAgg>(totals.pitchers, PITCHER_AGG_FIELDS),
+      } satisfies MvpPeriodTotals;
+    }
+    return { year, periods };
+  }
+  const kept = Object.values(boxScores).filter((box) => box.seasonYear === year);
+  return pruneFinishedMvpPeriods(foldGamesIntoMvpPeriods(null, year, kept), schedule);
+}
+
 export function migrateSaveData(raw: unknown): GameSaveData | null {
   if (!raw || typeof raw !== 'object') return null;
   const legacy = raw as Partial<GameSaveData>;
@@ -1425,6 +1481,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
   };
   const playerTeam = isValidTeamKey(legacy.playerTeam) ? legacy.playerTeam : null;
   const viewTeam = isValidTeamKey(legacy.viewTeam) ? legacy.viewTeam : playerTeam;
+  const gameBoxScores = migrateGameBoxScores(legacy.gameBoxScores);
 
   return withEstimatedRunsForGeneratedSeasons({
     worldId:
@@ -1455,7 +1512,13 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     honorHistory: migrateHonorHistory(legacy.honorHistory),
     allStarHistory: migrateAllStarHistory(legacy.allStarHistory),
     gameSummaries: migrateGameSummaries(legacy.gameSummaries),
-    gameBoxScores: migrateGameBoxScores(legacy.gameBoxScores),
+    gameBoxScores,
+    mvpPeriodStats: migrateMvpPeriodStats(
+      legacy.mvpPeriodStats,
+      season.year,
+      season.schedule,
+      gameBoxScores,
+    ),
     recentPlayLogs: migratePlayLogs(legacy.recentPlayLogs),
     manager: migrateManager(legacy.manager),
     favorites: Array.isArray(legacy.favorites)

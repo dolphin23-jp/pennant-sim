@@ -226,6 +226,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     ...(state.retiredNumbers.length ? { retiredNumbers: state.retiredNumbers } : {}),
     ...(Object.keys(state.clubFacilities).length ? { clubFacilities: state.clubFacilities } : {}),
     ...(state.monthlyMvpHistory.length ? { monthlyMvpHistory: state.monthlyMvpHistory } : {}),
+    ...(state.mvpPeriodStats ? { mvpPeriodStats: state.mvpPeriodStats } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),

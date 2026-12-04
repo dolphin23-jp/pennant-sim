@@ -18,7 +18,16 @@ import {
   TINFO,
 } from '../data';
 import { foreignNameForOrigin } from './foreign';
-import { clamp, gaussian, random, randomChoice, randomInt, uid, weightedRandom } from './random';
+import {
+  clamp,
+  gaussian,
+  random,
+  randomChoice,
+  randomInt,
+  shuffled,
+  uid,
+  weightedRandom,
+} from './random';
 import { calcOVR } from './ratings';
 import { syncSpecialsFromLevels } from './specials';
 import type {
@@ -273,7 +282,7 @@ export function generatePitcher(
         : clamp(Math.round(gaussian(effectiveQuality * 0.65, 12)), 20, 95),
     movement = clamp(Math.round(gaussian(effectiveQuality * 0.8, 12)), 18, 112),
     fielding = clamp(Math.round(gaussian(effectiveQuality * 0.75, 10)), 15, 105);
-  const secondary = PITCH_TYPES.filter((type) => type !== '直球').sort(() => random() - 0.5),
+  const secondary = shuffled(PITCH_TYPES.filter((type) => type !== '直球')),
     pitches = [
       {
         type: '直球',
@@ -483,7 +492,7 @@ function ageDistribution(
   }
   while (ages.length > count) ages.splice(randomInt(0, ages.length - 1), 1);
   while (ages.length < count) ages.push(randomInt(minAge, maxAge));
-  return ages.sort(() => random() - 0.5);
+  return shuffled(ages);
 }
 function generateRosterQuality(baseDevelopment: number): number {
   const baseMean = baseDevelopment * 0.75,
@@ -551,9 +560,9 @@ export function initTeams(): Teams {
               : 'クローザー',
         ),
       );
-      const positionPool = FIELD_POSITIONS.flatMap(
-        (position) => Array(5).fill(position) as FieldPosition[],
-      ).sort(() => random() - 0.5);
+      const positionPool = shuffled(
+        FIELD_POSITIONS.flatMap((position) => Array(5).fill(position) as FieldPosition[]),
+      );
       const fielders = ageDistribution(35, 18, 37, 24, 29).map((age, index) =>
         generateBatter(
           teamKey,

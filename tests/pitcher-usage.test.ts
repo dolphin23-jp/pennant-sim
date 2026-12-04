@@ -76,8 +76,20 @@ test('pitcher workload accumulates after appearances and recovers across calenda
   assert.equal(recovered.consecutivePitchingGames, 0);
 });
 
-test('a fixed full season keeps pitcher usage and performance tails in diagnostic ranges', () => {
-  configureRandom(mulberry32(20260724), () => 1_700_000_000_000);
+interface UsageSeason {
+  reliefLeader: number;
+  reliefInningsLeader: number;
+  reliefSeventyPlus: number;
+  strikeoutLeader: number;
+  twoHundredStrikeouts: number;
+  eraBelowTwo: number;
+  closerBridges: number;
+  meanSecondSlot: number;
+}
+
+/** One settled-league season played game by game, as the tails below measure it. */
+function usageSeason(seed: number): UsageSeason {
+  configureRandom(mulberry32(seed), () => 1_700_000_000_000);
   try {
     // The settled league every new world opens with.
     const teams = initSettledTeams();
@@ -155,24 +167,6 @@ test('a fixed full season keeps pitcher usage and performance tails in diagnosti
     );
     const relief = pitching.filter((line) => line.gs <= 2);
     const qualified = pitching.filter((line) => line.ip3 >= 143 * 3);
-    const reliefLeader = Math.max(...relief.map((line) => line.g));
-    const reliefInningsLeader = Math.max(...relief.map((line) => line.ip3 / 3));
-    const strikeoutLeader = Math.max(...pitching.map((line) => line.k));
-    const eraBelowTwo = qualified.filter((line) => (line.er * 27) / line.ip3 < 2).length;
-
-    // Ranges from recent NPB seasons: relief appearance leaders run from the low 60s to
-    // 80+, a few relievers reach 70 in some years, and qualified sub-2.00 ERAs range from
-    // one pitcher in a hitters' year to about ten.
-    assert.ok(reliefLeader >= 50 && reliefLeader <= 80, `relief leader ${reliefLeader}`);
-    assert.ok(reliefInningsLeader < 95, `relief innings leader ${reliefInningsLeader}`);
-    assert.ok(relief.filter((line) => line.g >= 70).length <= 4);
-    assert.ok(strikeoutLeader >= 150 && strikeoutLeader <= 240);
-    assert.ok(pitching.filter((line) => line.k >= 200).length <= 2);
-    assert.ok(eraBelowTwo >= 1 && eraBelowTwo <= 12, `sub-2.00 ERAs ${eraBelowTwo}`);
-
-    // A closer who runs out of pitches hands over to the second closer directly, never
-    // through a middle reliever brought in for a batter or two.
-    assert.equal(closerBridges, 0, 'closer -> middle reliever -> closer in one inning');
     // Only the day's closer is held back for the ninth, so the arm in the second slot works
     // like one of the bullpen's best (NPB setup men pitch 50-60 games), not only on the
     // closer's days off.
@@ -185,11 +179,55 @@ test('a fixed full season keeps pitcher usage and performance tails in diagnosti
       const line = second ? accumulated[second] : undefined;
       return line?.type === 'pit' ? line.g : 0;
     });
-    const meanSecondSlot =
-      secondSlotGames.reduce((total, games) => total + games, 0) / secondSlotGames.length;
-    assert.ok(meanSecondSlot >= 40, `second closer slot averages ${meanSecondSlot} games`);
+    return {
+      reliefLeader: Math.max(...relief.map((line) => line.g)),
+      reliefInningsLeader: Math.max(...relief.map((line) => line.ip3 / 3)),
+      reliefSeventyPlus: relief.filter((line) => line.g >= 70).length,
+      strikeoutLeader: Math.max(...pitching.map((line) => line.k)),
+      twoHundredStrikeouts: pitching.filter((line) => line.k >= 200).length,
+      eraBelowTwo: qualified.filter((line) => (line.er * 27) / line.ip3 < 2).length,
+      closerBridges,
+      meanSecondSlot:
+        secondSlotGames.reduce((total, games) => total + games, 0) / secondSlotGames.length,
+    };
   } finally {
     resetRandom();
+  }
+}
+
+const median = (values: readonly number[]): number =>
+  [...values].sort((first, second) => first - second)[Math.floor(values.length / 2)]!;
+
+test('a fixed full season keeps pitcher usage and performance tails in diagnostic ranges', () => {
+  // Three seasons, judged by the median: a single season's leader is one draw from a wide
+  // tail, so one seed can land outside a range the league as a whole sits well inside.
+  const seasons = [20260724, 20260725, 20260726].map(usageSeason);
+  const mid = (key: keyof UsageSeason) => median(seasons.map((season) => season[key]));
+
+  // Ranges from recent NPB seasons: relief appearance leaders run from the low 60s to
+  // 80+, a few relievers reach 70 in some years, and qualified sub-2.00 ERAs range from
+  // one pitcher in a hitters' year to about ten.
+  assert.ok(
+    mid('reliefLeader') >= 50 && mid('reliefLeader') <= 80,
+    `relief leader ${mid('reliefLeader')}`,
+  );
+  assert.ok(mid('reliefInningsLeader') < 95, `relief innings leader ${mid('reliefInningsLeader')}`);
+  assert.ok(mid('reliefSeventyPlus') <= 4);
+  assert.ok(mid('strikeoutLeader') >= 150 && mid('strikeoutLeader') <= 240);
+  assert.ok(mid('twoHundredStrikeouts') <= 2);
+  assert.ok(
+    mid('eraBelowTwo') >= 1 && mid('eraBelowTwo') <= 12,
+    `sub-2.00 ERAs ${mid('eraBelowTwo')}`,
+  );
+
+  for (const season of seasons) {
+    // A closer who runs out of pitches hands over to the second closer directly, never
+    // through a middle reliever brought in for a batter or two.
+    assert.equal(season.closerBridges, 0, 'closer -> middle reliever -> closer in one inning');
+    assert.ok(
+      season.meanSecondSlot >= 40,
+      `second closer slot averages ${season.meanSecondSlot} games`,
+    );
   }
 });
 

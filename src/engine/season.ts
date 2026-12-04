@@ -730,6 +730,9 @@ export function skipGames(
   narrativeEvents: NarrativeEvent[];
   /** Play-by-play of the user's games in this run. */
   playLogs: Record<string, GamePlayLog>;
+  /** Every game's box score in this run, in order. Transient: the save keeps only
+   * `gameBoxScores`; this lets monthly awards and career firsts see every game. */
+  allGameBoxes: GameBoxScore[];
 } {
   const nextSchedule = [...schedule],
     nextRotations = { ...rotationNumbers };
@@ -739,6 +742,7 @@ export function skipGames(
   const gameBoxScores: Record<string, GameBoxScore> = {};
   const narrativeEvents: NarrativeEvent[] = [];
   const playLogs: Record<string, GamePlayLog> = {};
+  const allGameBoxes: GameBoxScore[] = [];
   const remaining = nextSchedule.filter(
       (game) => !game.played && (game.homeKey === playerTeam || game.awayKey === playerTeam),
     ),
@@ -823,6 +827,7 @@ export function skipGames(
       seasonStatsBeforeThisGame,
     );
     gameSummaries[game.id] = toSummary(box);
+    allGameBoxes.push(box);
     if (playerGame || isNotableGame(box)) gameBoxScores[game.id] = box;
     if (playerGame) {
       playLogs[game.id] = buildPlayLog(game.id, game.date, result);
@@ -842,5 +847,6 @@ export function skipGames(
     gameBoxScores,
     narrativeEvents,
     playLogs,
+    allGameBoxes,
   };
 }

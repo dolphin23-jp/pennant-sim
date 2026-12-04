@@ -590,7 +590,7 @@ export function describeLivePlay(
         `${key}:walkoffError`,
         [
           `ああっと、守備が乱れた！{batterName}の打球をさばききれず、その間に三塁走者が生還。相手のミスでサヨナラ決着！`,
-          `痛恨の失策でゲームセット！{batterName}の当たりに守備陣が乱れ、ホームを踏んだ走者をナインが手荒く迎える！`,
+          `痛恨の失策でサヨナラ！{batterName}の当たりに守備陣が乱れ、ホームを踏んだ走者をナインが手荒く迎える！`,
         ],
         { batterName },
       );

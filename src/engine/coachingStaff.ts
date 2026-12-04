@@ -1,5 +1,6 @@
+import { PARAM_LABELS } from './paramLabels';
 import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
-import { calcOVR } from './ratings';
+import { calcOVR, velocityToKmh } from './ratings';
 import { clamp, hashSeed, seededRandom } from './random';
 import type {
   ClubCoachingStaff,
@@ -16,22 +17,6 @@ export const COACH_ROLE_LABELS: Record<CoachRole, string> = {
   farm: '二軍育成チーフコーチ',
 };
 
-const PARAM_LABELS: Partial<Record<keyof PlayerParams, string>> = {
-  vel: '球速',
-  ctrl: '制球',
-  stam: 'スタミナ',
-  nobi: 'ノビ',
-  fld: '投手守備',
-  cf: 'ミート直',
-  cb: 'ミート変',
-  pw: 'パワー',
-  dc: '選球眼',
-  sp: '走力',
-  df: '守備力',
-  arm: '肩力',
-  ld: 'リード',
-};
-
 /** Builds a CoachAppointment profile for a retiring/retired club alumnus (#10). */
 export function buildCoachAppointment(
   player: Player,
@@ -44,7 +29,9 @@ export function buildCoachAppointment(
     ovr >= 78 || specialCount >= 4 ? 3 : ovr >= 64 || specialCount >= 2 ? 2 : 1;
 
   if (role === 'pitching') {
-    const vel = Number(player.p.vel ?? 144);
+    // vel is a rating; the 本格派 cut is a 150km/h arm, read through the same conversion
+    // the player card shows.
+    const kmh = velocityToKmh(player.p.vel);
     const ctrl = Number(player.p.ctrl ?? 55);
     const nobi = Number(player.p.nobi ?? 55);
     if (ctrl >= 68 && ctrl >= nobi) {
@@ -60,7 +47,7 @@ export function buildCoachAppointment(
         description: '制球力とマウンド捌きの基礎を徹底し、投手陣の四球減と安定感を高めます。',
       };
     }
-    if (vel >= 150 || nobi >= 68) {
+    if (kmh >= 150 || nobi >= 68) {
       return {
         role,
         playerId: player.id,

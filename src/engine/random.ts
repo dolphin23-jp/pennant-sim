@@ -50,6 +50,18 @@ export function withRandomSource<T>(source: RandomSource, body: () => T): T {
 }
 export const randomInt = (min: number, max: number): number =>
   Math.floor(random() * (max - min + 1)) + min;
+/**
+ * A uniformly shuffled copy (Fisher–Yates). `sort(() => rng() - 0.5)` is not uniform: the
+ * engine's sort compares unevenly, so items tend to stay near where they started.
+ */
+export function shuffled<T>(values: readonly T[], rng: RandomSource = random): T[] {
+  const items = [...values];
+  for (let index = items.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(rng() * (index + 1));
+    [items[index], items[swap]] = [items[swap] as T, items[index] as T];
+  }
+  return items;
+}
 export const randomChoice = <T>(values: readonly T[]): T =>
   values[Math.floor(random() * values.length)] as T;
 export const clamp = (value: number, min: number, max: number): number =>

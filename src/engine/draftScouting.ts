@@ -1,6 +1,6 @@
 import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import type { DraftPick } from './draft';
-import { clamp, hashSeed, seededRandom } from './random';
+import { clamp, hashSeed, seededRandom, shuffled } from './random';
 import { displayOVR, velocityToKmh } from './ratings';
 import { playerCeilingOVR } from './teamAnalysis';
 import type { Player, PlayerParams, TeamKey } from './types';
@@ -295,7 +295,7 @@ export function applyProEntryAdaptation(
 
     if (roll < wallThreshold) {
       const nextPot = { ...pick.pot };
-      const chosen = [...keys].sort(() => rng() - 0.5).slice(0, 2);
+      const chosen = shuffled(keys, rng).slice(0, 2);
       const delta = certainty >= 0.8 ? 3 : 4 + Math.floor(rng() * 4); // -3 .. -7 (moderate!)
       for (const k of chosen) {
         const cur = Number(pick.p[k] ?? 45);
@@ -316,7 +316,7 @@ export function applyProEntryAdaptation(
         pick.potentialClass === 'elite'
           ? PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.elite
           : PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.standard;
-      const chosen = [...keys].sort(() => rng() - 0.5).slice(0, 2);
+      const chosen = shuffled(keys, rng).slice(0, 2);
       for (const k of chosen) {
         const cur = Number(nextP[k] ?? 45);
         const pot = Number(nextPot[k] ?? cur);

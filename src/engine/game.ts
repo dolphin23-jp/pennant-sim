@@ -1062,19 +1062,8 @@ export function assignDecisions(gameState: GameState): void {
     gameState.winnerPitcherId = (effective ?? starter)?.pitcherId ?? null;
   }
 
-  // --- Save, hold and blown save ---
+  // --- Save ---
   const finisher = winners[winners.length - 1];
-  const lastBySide: Record<Side, (typeof appearances)[number] | undefined> = {
-    home: [...appearances].reverse().find((entry) => entry.side === 'home'),
-    away: [...appearances].reverse().find((entry) => entry.side === 'away'),
-  };
-  const isSaveSituationFor = (side: Side, entry: (typeof appearances)[number]): boolean => {
-    const leadOnEntry = leadFor(side, entry.scoreOnEntry);
-    if (leadOnEntry <= 0) return false;
-    // Ahead by no more than three, or the tying run already at bat or on deck.
-    if (leadOnEntry <= 3) return true;
-    return leadOnEntry - entry.enteredRunners <= 2;
-  };
   // Official save: finish a win without being the winning pitcher, and either (a) enter
   // with a lead of three or fewer and pitch at least an inning, (b) enter with the tying
   // run on base, at bat or on deck, or (c) pitch at least three innings.
@@ -1094,6 +1083,26 @@ export function assignDecisions(gameState: GameState): void {
     earnsSave(finisher)
       ? finisher.pitcherId
       : null;
+  assignHoldsAndBlownSaves(gameState);
+}
+
+/**
+ * Holds and blown saves, on either side. They do not depend on the game having a winner,
+ * so a drawn game credits them too (NPB counts a hold in a 引き分け).
+ */
+export function assignHoldsAndBlownSaves(gameState: GameState): void {
+  const appearances = gameState.appearances ?? [];
+  const lastBySide: Record<Side, (typeof appearances)[number] | undefined> = {
+    home: [...appearances].reverse().find((entry) => entry.side === 'home'),
+    away: [...appearances].reverse().find((entry) => entry.side === 'away'),
+  };
+  const isSaveSituationFor = (side: Side, entry: (typeof appearances)[number]): boolean => {
+    const leadOnEntry = leadFor(side, entry.scoreOnEntry);
+    if (leadOnEntry <= 0) return false;
+    // Ahead by no more than three, or the tying run already at bat or on deck.
+    if (leadOnEntry <= 3) return true;
+    return leadOnEntry - entry.enteredRunners <= 2;
+  };
   // NPB Official Hold rule: awarded to middle relievers on either side who record >= 1 out
   // without being the winning, losing, or save pitcher, and either:
   // (a) enter in a save situation and leave with the lead intact, or
@@ -1327,8 +1336,11 @@ export function simulateGame(
     gameState.winnerPitcherId = null;
     gameState.loserPitcherId = null;
     gameState.savePitcherId = null;
-    gameState.holdPitcherIds = [];
-    gameState.blownSavePitcherIds = [];
+    // Holds and blown saves still count in a draw: a reliever who held a tie through
+    // the eighth earned his hold whatever happened after him.
+    closeAppearance(gameState, 'home');
+    closeAppearance(gameState, 'away');
+    assignHoldsAndBlownSaves(gameState);
     return finalizeGame(gameState, teams, homeKey, awayKey, gameDate);
   }
   // Every pitcher still on the mound gets his exit score stamped.

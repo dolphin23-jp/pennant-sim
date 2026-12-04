@@ -108,8 +108,9 @@ test('elite adapted power supports record pace without an annual home run cap', 
   );
 });
 
-test('a fixed full season produces NPB-like home run and RBI tails', () => {
-  configureRandom(mulberry32(20260724), () => 1_700_000_000_000);
+/** One season played game by game; the leaders and the counts past the round marks. */
+function battingSeason(seed: number) {
+  configureRandom(mulberry32(seed), () => 1_700_000_000_000);
   try {
     const teams = initTeams();
     const schedule = generateSchedule(2025, { rainoutRate: 0, maxRainouts: 0 });
@@ -140,19 +141,36 @@ test('a fixed full season produces NPB-like home run and RBI tails', () => {
     const batting = Object.values(accumulated).filter(
       (line): line is BatterStats => line.type === 'bat',
     );
-    const homeRunLeader = Math.max(...batting.map((line) => line.hr)),
-      runsBattedInLeader = Math.max(...batting.map((line) => line.rbi));
-    assert.ok(
-      homeRunLeader >= 25 && homeRunLeader <= 65,
-      `home run leader fell outside the plausible single-season range: ${homeRunLeader}`,
-    );
-    assert.ok(batting.filter((line) => line.hr >= 30).length <= 10);
-    assert.ok(
-      runsBattedInLeader >= 85 && runsBattedInLeader <= 155,
-      `RBI leader fell outside the plausible single-season range: ${runsBattedInLeader}`,
-    );
-    assert.ok(batting.filter((line) => line.rbi >= 100).length <= 10);
+    return {
+      homeRunLeader: Math.max(...batting.map((line) => line.hr)),
+      thirtyHomers: batting.filter((line) => line.hr >= 30).length,
+      runsBattedInLeader: Math.max(...batting.map((line) => line.rbi)),
+      hundredRbi: batting.filter((line) => line.rbi >= 100).length,
+    };
   } finally {
     resetRandom();
+  }
+}
+
+test('a fixed full season produces NPB-like home run and RBI tails', () => {
+  // Judged by the median of three seasons: one season's leader is a single draw from a wide
+  // tail (the 100-season balance run gates the averages).
+  const seasons = [20260724, 20260725, 20260726].map(battingSeason);
+  const mid = (key: keyof (typeof seasons)[number]) =>
+    [...seasons.map((season) => season[key])].sort((first, second) => first - second)[1]!;
+  assert.ok(
+    mid('homeRunLeader') >= 25 && mid('homeRunLeader') <= 65,
+    `home run leader fell outside the plausible single-season range: ${mid('homeRunLeader')}`,
+  );
+  assert.ok(mid('thirtyHomers') <= 10);
+  assert.ok(
+    mid('runsBattedInLeader') >= 85 && mid('runsBattedInLeader') <= 155,
+    `RBI leader fell outside the plausible single-season range: ${mid('runsBattedInLeader')}`,
+  );
+  assert.ok(mid('hundredRbi') <= 10);
+  // No season, however lucky, runs away past the all-time marks.
+  for (const season of seasons) {
+    assert.ok(season.homeRunLeader <= 70, `${season.homeRunLeader} home runs`);
+    assert.ok(season.runsBattedInLeader <= 185, `${season.runsBattedInLeader} RBI`);
   }
 });

@@ -61,6 +61,8 @@ import {
   describeMidSeasonShiftReason,
   describeMonthlyMvpBlurb,
   detectCompletedMonthlyMvps,
+  foldGamesIntoMvpPeriods,
+  pruneFinishedMvpPeriods,
   detectCrossedIntermediateMilestones,
   ensureAllTeamsJerseyNumbers,
   evaluateSeason,
@@ -86,6 +88,7 @@ import type {
   GameState,
   GameSummary,
   MonthlyMvpRecord,
+  MvpPeriodAggregate,
   Player,
   PlayerStats,
   RetiredJerseyRecord,
@@ -189,6 +192,8 @@ export interface RuntimeState {
   clubFacilities: ClubFacilitiesMap;
   /** Monthly MVP awards history across seasons. */
   monthlyMvpHistory: MonthlyMvpRecord[];
+  /** The open monthly-MVP periods' running totals, built from every game played. */
+  mvpPeriodStats?: MvpPeriodAggregate;
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
   selectedGameId: string | null;
@@ -418,10 +423,12 @@ export function applySkip(
     recorded.added,
   );
 
-  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ) from played box scores (#6).
+  // Every game's box, CPU games included: the saved ones are only the user's and notable games.
+  const playedBoxes = result.allGameBoxes;
+  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ) on the day they happen.
   const firstMarkResult = applyFirstCareerMarksToTeams(
     evolvedTeams,
-    Object.values(result.gameBoxScores),
+    playedBoxes,
     current.leagueCareerAccumulated,
   );
   evolvedTeams = firstMarkResult.teams;
@@ -456,6 +463,7 @@ export function applySkip(
       leagueAccumulated,
       current.season.year,
       checkpoint,
+      current.worldId,
     );
     evolvedTeams = mid.teams;
     const ownShifts: MidSeasonShift[] = mid.shifts.filter((s) => s.teamKey === current.playerTeam);
@@ -520,10 +528,15 @@ export function applySkip(
   }
 
   const allBoxScores = { ...current.gameBoxScores, ...result.gameBoxScores };
+  const mvpPeriodTotals = foldGamesIntoMvpPeriods(
+    current.mvpPeriodStats,
+    current.season.year,
+    playedBoxes,
+  );
   const newMonthlyMvps = detectCompletedMonthlyMvps(
     current.season.year,
     result.sched,
-    allBoxScores,
+    mvpPeriodTotals,
     evolvedTeams,
     current.monthlyMvpHistory ?? [],
   );
@@ -582,6 +595,7 @@ export function applySkip(
     careerAccumulated: mergeStats(current.careerAccumulated, result.distStats),
     leagueCareerAccumulated,
     monthlyMvpHistory,
+    mvpPeriodStats: pruneFinishedMvpPeriods(mvpPeriodTotals, result.sched),
     achievementHistory: refreshCareerRecordValues(
       refreshSeasonRecordValues(
         recorded.history,
@@ -887,6 +901,7 @@ export function applyOffseasonCompletion(
     normalizedFac,
     current.playerTeam,
     completedYear,
+    current.worldId,
   );
   const nextTeams = cpuFacResult.teams;
   const nextFacilities = cpuFacResult.facilitiesMap;
@@ -1098,6 +1113,7 @@ export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
       leagueDistStats: {},
       gameSummaries: {},
       gameBoxScores: {},
+      allGameBoxes: [],
       narrativeEvents: [],
       playLogs: {},
     },
@@ -1151,6 +1167,7 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
       leagueDistStats: mergeStats(result.leagueDistStats, part.leagueDistStats),
       gameSummaries: { ...result.gameSummaries, ...part.gameSummaries },
       gameBoxScores: { ...result.gameBoxScores, ...part.gameBoxScores },
+      allGameBoxes: [...result.allGameBoxes, ...part.allGameBoxes],
       narrativeEvents: [...result.narrativeEvents, ...part.narrativeEvents],
       playLogs: { ...result.playLogs, ...part.playLogs },
     },

@@ -29,7 +29,7 @@ import {
 } from './foreign';
 import { claimForeignNameForOrigin, generateBatter, generatePitcher } from './players';
 import { bestLineup, calcOVR, effectiveOVR } from './ratings';
-import { clamp, gaussian, random, randomChoice, randomInt } from './random';
+import { clamp, gaussian, random, randomChoice, randomInt, shuffled } from './random';
 import type { FieldPosition, Player, Team, TeamKey, Teams } from './types';
 
 /** A cohort skewing old raises the value of a young reinforcement (and docks another
@@ -496,9 +496,7 @@ export function cpuAutoTradeBetweenTeams(
   outcome?: SeasonOutcome,
 ): Teams {
   const nextTeams = { ...teams };
-  const clubs = [...CENTRAL, ...PACIFIC]
-      .filter((teamKey) => teamKey !== playerTeam)
-      .sort(() => random() - 0.5),
+  const clubs = shuffled([...CENTRAL, ...PACIFIC].filter((teamKey) => teamKey !== playerTeam)),
     move = (team: Team, removed: Player, added: Player, teamKey: TeamKey): Team =>
       added.isP
         ? {

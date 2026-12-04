@@ -183,20 +183,19 @@ function AbilityBar({
 
 function GrowthChart({ player, overall }: { player: Player; overall: number }) {
   const points = useMemo<GrowthPoint[]>(() => {
-    const logs = (player.growthLog ?? []).slice(-8);
-    return logs
-      .map((entry, index) => {
-        const fromChanges = entry.changes?.length
-          ? entry.changes.reduce((total, change) => total + change.after, 0) / entry.changes.length
-          : undefined;
-        const value = entry.ovrAfter ?? entry.ovrBefore ?? fromChanges;
-        if (typeof value !== 'number') return null;
-        return {
-          age: player.age - (logs.length - 1 - index),
-          value: Math.round(value),
-        };
-      })
-      .filter((point): point is GrowthPoint => point !== null);
+    // Only the yearly growth entries carry an overall; awakening entries list rating changes
+    // and would put a raw rating on an overall chart (and shift every age by one).
+    const yearly = (player.growthLog ?? [])
+      .filter((entry) => typeof entry.ovrAfter === 'number')
+      .slice(-8);
+    return yearly.map((entry, index) => ({
+      // A yearly entry's year is the age of the season it closed; the overall is the next one's.
+      age:
+        entry.year > 0 && entry.year < 60
+          ? entry.year + 1
+          : player.age - (yearly.length - 1 - index),
+      value: Math.round(entry.ovrAfter as number),
+    }));
   }, [player]);
 
   const displayed = points.length === 1 ? [...points, { age: player.age, value: overall }] : points;
