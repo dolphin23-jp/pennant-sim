@@ -28,12 +28,15 @@ function NoticeList({
   previous,
   onSelectPlayer,
   variant,
+  year,
 }: {
   notices: Notice[];
   players: Map<string, Player>;
   previous?: Map<string, Player>;
   onSelectPlayer(player: Player): void;
   variant?: 'awakening';
+  /** The season the renewals follow; it seeds the presser's wording. */
+  year: number;
 }) {
   return (
     <div className="offseason-notices">
@@ -49,7 +52,7 @@ function NoticeList({
             : null;
         const renewalPresser =
           variant !== 'awakening' && player && before?.salary && player.salary
-            ? buildContractRenewalNote(player, before.salary, player.salary, 2026)
+            ? buildContractRenewalNote(player, before.salary, player.salary, year)
             : null;
         const tone =
           variant === 'awakening'
@@ -236,6 +239,7 @@ export function GrowthStep({
             players={players}
             previous={previous}
             onSelectPlayer={onSelectPlayer}
+            year={year}
           />
         ) : (
           <EmptyState>大きな能力変動はありません。</EmptyState>
@@ -251,6 +255,7 @@ export function GrowthStep({
             previous={previous}
             onSelectPlayer={onSelectPlayer}
             variant="awakening"
+            year={year}
           />
         ) : (
           <EmptyState>覚醒イベントはありません。</EmptyState>

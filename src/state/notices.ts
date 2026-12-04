@@ -246,7 +246,7 @@ export function createOffseasonDevelopmentNotices(
 }
 
 function achievementTitle(event: AchievementEvent): string {
-  const team = TINFO[event.teamKey].ab;
+  const team = TINFO[event.teamKey].press;
   const label = ACHIEVEMENT_KIND_LABEL[event.kind];
   if (event.kind === 'milestone') {
     return `【メモリアル達成】${team} ${event.playerName} ${event.metricLabel}${event.value}到達`;
@@ -269,7 +269,7 @@ function achievementBody(event: AchievementEvent): string {
   if (event.kind === 'feat') {
     const feat = event.feat;
     if (!feat) return `${event.metricLabel}を達成しました。`;
-    const opponent = TINFO[feat.opponentKey].ab;
+    const opponent = TINFO[feat.opponentKey].press;
     const how =
       feat.type === 'combinedNoHitter'
         ? `${(feat.pitcherNames ?? [event.playerName]).join('→')}の継投で${opponent}打線を${isCombinedPerfectGame(event) ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`
@@ -308,7 +308,7 @@ export function createGameResultNotice(box: GameBoxScore, playerTeam: TeamKey): 
   return {
     id: noticeId(['game', box.gameId]),
     kind: 'game',
-    title: `${TINFO[opponentKey].ab}戦 ${outcome}（${teamScore}-${opponentScore}）`,
+    title: `${TINFO[opponentKey].press}戦 ${outcome}（${teamScore}-${opponentScore}）`,
     body: box.headline || box.decisions.winnerText || '試合が終了しました。',
     tone,
     date: box.date,
@@ -356,8 +356,8 @@ function freeAgencyNotice(
   event: TransactionNarrativeEvent,
   playerTeam: TeamKey,
 ): Pick<Notice, 'title' | 'tone'> | null {
-  const from = event.fromTeamKey ? TINFO[event.fromTeamKey].ab : null;
-  const to = event.toTeamKey ? TINFO[event.toTeamKey].ab : null;
+  const from = event.fromTeamKey ? TINFO[event.fromTeamKey].press : null;
+  const to = event.toTeamKey ? TINFO[event.toTeamKey].press : null;
   if (event.transactionKind === 'faSigning') {
     if (event.fromTeamKey === playerTeam && event.toTeamKey === playerTeam)
       return { title: `${event.playerName}がFA宣言残留`, tone: 'good' };
@@ -554,11 +554,11 @@ function raceStandingText(
       .filter((key) => key !== playerTeam)
       .sort((first, other) => (standings[first]?.rank ?? 9) - (standings[other]?.rank ?? 9))[0];
     const gap = second ? standings[second]?.gb : undefined;
-    return second && gap && gap !== '-' ? `首位、2位${TINFO[second].ab}と${gap}差` : '首位タイ';
+    return second && gap && gap !== '-' ? `首位、2位${TINFO[second].press}と${gap}差` : '首位タイ';
   }
   const leader = byRank(1);
   return leader && record.gb && record.gb !== '-'
-    ? `首位${TINFO[leader].ab}と${record.gb}差`
+    ? `首位${TINFO[leader].press}と${record.gb}差`
     : null;
 }
 
@@ -681,7 +681,7 @@ export function createRaceNotices(
   date: string,
 ): Notice[] {
   if (!after) return [];
-  const team = TINFO[playerTeam].ab;
+  const team = TINFO[playerTeam].press;
   const notice = (key: string, title: string, body: string, tone: Notice['tone']): Notice => ({
     id: noticeId(['race', year, playerTeam, key]),
     title,

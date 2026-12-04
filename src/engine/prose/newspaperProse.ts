@@ -160,8 +160,8 @@ export function buildSportsPaperDeck(
   const homeWon = box.homeScore > box.awayScore;
   const winnerKey = box.tie ? box.homeKey : homeWon ? box.homeKey : box.awayKey;
   const loserKey = box.tie ? box.awayKey : homeWon ? box.awayKey : box.homeKey;
-  const winClub = TINFO[winnerKey].ab;
-  const loseClub = TINFO[loserKey].ab;
+  const winClub = TINFO[winnerKey].press;
+  const loseClub = TINFO[loserKey].press;
   const totalRuns = box.homeScore + box.awayScore;
   const totalHits = box.homeHits + box.awayHits;
   const margin = Math.abs(box.homeScore - box.awayScore);
@@ -846,10 +846,10 @@ export function buildPreseasonMediaForecast(teams: Teams, year: number): Editori
     const rival = ordered[1]!;
     const darkHorse = ordered[2]!;
     const favName = TINFO[fav.tk].n;
-    const rivalName = TINFO[rival.tk].ab;
-    const darkName = TINFO[darkHorse.tk].ab;
+    const rivalName = TINFO[rival.tk].press;
+    const darkName = TINFO[darkHorse.tk].press;
     const favKeyMan = fav.keyMan ? `大黒柱・${fav.keyMan.name}` : '主力陣';
-    const orderStr = ordered.map((x, idx) => `${idx + 1}位${TINFO[x.tk].ab}`).join('・');
+    const orderStr = ordered.map((x, idx) => `${idx + 1}位${TINFO[x.tk].press}`).join('・');
     return pickTemplate(
       `preseason:${year}:${seedTag}`,
       [
@@ -923,14 +923,14 @@ export function buildWeeklyPennantDigest(input: {
       ],
       {
         label,
-        leaderAb: TINFO[leader].ab,
-        secondAb: TINFO[second].ab,
-        thirdAb: TINFO[third].ab,
+        leaderAb: TINFO[leader].press,
+        secondAb: TINFO[second].press,
+        thirdAb: TINFO[third].press,
         gbText: gb === '-' ? '同率' : `${gb}差`,
-        hotAb: TINFO[hot.tk].ab,
+        hotAb: TINFO[hot.tk].press,
         hotW: hot.w,
         hotL: hot.l,
-        coldAb: TINFO[cold.tk].ab,
+        coldAb: TINFO[cold.tk].press,
         coldW: cold.w,
         coldL: cold.l,
         shortLg: lgKey === 'central' ? 'セ' : 'パ',
@@ -949,7 +949,7 @@ export function buildWeeklyPennantDigest(input: {
       if (!st || st.type !== 'bat' || st.pa < 30) continue;
       const wrc = wrcPlus(st) ?? 100;
       if (!bestBatter || wrc > bestBatter.wrc) {
-        bestBatter = { name: f.name, ab: TINFO[tk].ab, hr: st.hr, wrc };
+        bestBatter = { name: f.name, ab: TINFO[tk].press, hr: st.hr, wrc };
       }
     }
     for (const p of club.pitchers) {
@@ -957,7 +957,7 @@ export function buildWeeklyPennantDigest(input: {
       if (!st || st.type !== 'pit' || st.ip3 < 27) continue;
       const fv = fip(st) ?? 4.5;
       if (!bestPitcher || fv < bestPitcher.fipVal) {
-        bestPitcher = { name: p.name, ab: TINFO[tk].ab, w: st.w, fipVal: fv };
+        bestPitcher = { name: p.name, ab: TINFO[tk].press, w: st.w, fipVal: fv };
       }
     }
   }

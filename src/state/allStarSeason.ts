@@ -215,11 +215,11 @@ export function createAllStarNotices(
         record.games
           .map(
             (game) =>
-              `第${game.number}戦 ${allStarScoreText(game)}${game.mvp ? `（MVP ${game.mvp.name}・${TINFO[game.mvp.teamKey].ab}）` : ''}`,
+              `第${game.number}戦 ${allStarScoreText(game)}${game.mvp ? `（MVP ${game.mvp.name}・${TINFO[game.mvp.teamKey].press}）` : ''}`,
           )
           .join('、'),
         '。',
-        moments.length ? `${TINFO[playerTeam].ab}勢は${moments.join('、')}。` : '',
+        moments.length ? `${TINFO[playerTeam].press}勢は${moments.join('、')}。` : '',
       ].join(''),
       tone: 'info',
       date: lastDate,
@@ -230,7 +230,7 @@ export function createAllStarNotices(
     notices.push({
       id: `all-star:${year}:selected:${playerTeam}`,
       kind: 'achievement',
-      title: `オールスターに${TINFO[playerTeam].ab}から${own.length}人が出場`,
+      title: `オールスターに${TINFO[playerTeam].press}から${own.length}人が出場`,
       body: selectionBody(own),
       tone: 'good',
       date: record.games[0]?.date ?? lastDate,
@@ -248,7 +248,7 @@ export function createAllStarNotices(
       body: followed
         .map(
           (entry) =>
-            `${entry.name}（${TINFO[entry.teamKey].ab}・${ALL_STAR_SELECTION_LABEL[entry.kind]}）`,
+            `${entry.name}（${TINFO[entry.teamKey].press}・${ALL_STAR_SELECTION_LABEL[entry.kind]}）`,
         )
         .join('、'),
       tone: 'good',

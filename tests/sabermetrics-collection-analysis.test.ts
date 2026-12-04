@@ -255,6 +255,34 @@ test('teamAnalysis: evaluates all 12 clubs with valid ranks, 6 pillars, 11 posit
   assert.equal(overallRanks.size, 12);
 });
 
+test('teamAnalysis: slot ranks stay within 12 clubs and grades never contradict a low rank', () => {
+  const teams = withRandomSource(seededRandom(20260403), () => initTeams());
+  const allKeys: TeamKey[] = [...CENTRAL, ...PACIFIC];
+  for (const key of allKeys) {
+    const report = analyzeClubStrength(teams, key, {});
+    for (const slot of report.slots) {
+      assert.ok(
+        slot.leagueRank >= 1 && slot.leagueRank <= 12,
+        `${key} ${slot.label} rank ${slot.leagueRank}`,
+      );
+      if (slot.leagueRank >= 9) assert.notEqual(slot.grade, 'S', `${key} ${slot.label}`);
+      if (slot.leagueRank >= 11) assert.ok(['C', 'D'].includes(slot.grade), `${key} ${slot.label}`);
+    }
+    for (const pillar of report.pillars) {
+      assert.ok(pillar.rank >= 1 && pillar.rank <= 12);
+      if (pillar.rank >= 9) assert.notEqual(pillar.grade, 'S', `${key} ${pillar.label}`);
+    }
+  }
+  // Each slot's ranks across the league are a permutation-like set that starts at 1.
+  for (const slotIndex of [0, 5, 10]) {
+    const ranks = allKeys.map(
+      (key) => analyzeClubStrength(teams, key, {}).slots[slotIndex].leagueRank,
+    );
+    assert.ok(ranks.includes(1));
+    assert.ok(Math.max(...ranks) <= 12);
+  }
+});
+
 test('collection: starts cleanly at 0 unlocked badges for new career and unlocks badges & Dream Nine from records', () => {
   const teams = withRandomSource(seededRandom(20260402), () => initTeams());
   const emptySource: HistorySource = {

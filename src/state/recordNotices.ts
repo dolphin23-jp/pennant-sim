@@ -50,18 +50,18 @@ export function createInterleagueNotice(
   const overOwn = won ? null : tiebreak(champion, playerTeam);
   const sharedTitle =
     overRunnerUp && runnerUp
-      ? `勝率で並んだ${TINFO[runnerUp].ab}を${TIEBREAK_TEXT[overRunnerUp]}上回りました。`
+      ? `勝率で並んだ${TINFO[runnerUp].press}を${TIEBREAK_TEXT[overRunnerUp]}上回りました。`
       : '';
   return {
     id: `interleague:${year}`,
     kind: 'race',
-    title: won ? `${TINFO[champion].ab} 交流戦優勝！` : `交流戦優勝は${TINFO[champion].n}`,
+    title: won ? `${TINFO[champion].press} 交流戦優勝！` : `交流戦優勝は${TINFO[champion].n}`,
     body: won
       ? `${record.w}勝${record.l}敗${record.d}分で12球団の頂点に立ちました。${sharedTitle}`
-      : `${TINFO[champion].ab}が${record.w}勝${record.l}敗${record.d}分で制しました。${
+      : `${TINFO[champion].press}が${record.w}勝${record.l}敗${record.d}分で制しました。${
           overOwn
-            ? `${TINFO[playerTeam].ab}は勝率で並びましたが、${TIEBREAK_TEXT[overOwn]}及ばず${ownLine}。`
-            : `${sharedTitle}${TINFO[playerTeam].ab}は${ownLine}。`
+            ? `${TINFO[playerTeam].press}は勝率で並びましたが、${TIEBREAK_TEXT[overOwn]}及ばず${ownLine}。`
+            : `${sharedTitle}${TINFO[playerTeam].press}は${ownLine}。`
         }`,
     tone: won ? 'good' : 'info',
     date,
@@ -101,7 +101,7 @@ export function createPaceNotices(
     .map((entry) => ({
       id: paceNoticeId(year, entry.playerId, entry.metric),
       kind: 'achievement' as const,
-      title: `【記録ペース】${TINFO[entry.teamKey].ab} ${entry.playerName} ${entry.label}がシーズン最多記録ペース`,
+      title: `【記録ペース】${TINFO[entry.teamKey].press} ${entry.playerName} ${entry.label}がシーズン最多記録ペース`,
       body: `${entry.currentText}（${entry.teamGames}試合消化・ペース${entry.paceText}）。シーズン最多記録は${entry.record.holderName}の${entry.recordText}（${entry.record.year}年）。`,
       tone: 'good' as const,
       date,
@@ -128,7 +128,7 @@ export function withAnnouncedPace(
 const announce = (honor: SeasonHonorRecord, playerTeam: TeamKey, date: string): Notice => ({
   id: `honor:${honor.year}:${honor.honorId}:${honor.league}:${honor.playerId}`,
   kind: 'achievement',
-  title: `【${SEASON_HONOR_LABEL[honor.honorId]}】${TINFO[honor.teamKey].ab} ${honor.playerName}`,
+  title: `【${SEASON_HONOR_LABEL[honor.honorId]}】${TINFO[honor.teamKey].press} ${honor.playerName}`,
   body: honor.summary,
   tone: honor.teamKey === playerTeam ? 'good' : 'info',
   date,

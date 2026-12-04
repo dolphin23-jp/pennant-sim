@@ -293,6 +293,17 @@ function buildPitcherLines(
     .filter((line): line is PitcherLine => line !== null);
 }
 
+/** The pitcher's name from a decision text such as 「勝：山田（3勝1敗、防御率2.10）」, for
+ * prose that names him in a sentence instead of quoting the scorebook line. */
+export function decisionPitcherName(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const name = text
+    .replace(/^[^：]*：/, '')
+    .replace(/（[^（）]*）$/, '')
+    .trim();
+  return name || null;
+}
+
 function decisionText(label: string, line: PitcherLine | undefined): string | null {
   if (!line) return null;
   if (label === 'S')

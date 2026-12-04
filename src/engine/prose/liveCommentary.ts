@@ -1,23 +1,23 @@
-import { TINFO } from '../../data';
+import { ballparkFor, TINFO } from '../../data';
 import { displayOVR, velocityToKmh } from '../ratings';
 import type { PlayLogDecision, PlayLogPlay } from '../playLog';
 import type { AtBatResult, BattedBallType, Player, TeamKey } from '../types';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 export interface BallparkMeta {
+  /** The club's home park, from the same table the field diagrams and schedule use. */
   stadiumName: string;
   roof: 'dome' | 'retractable' | 'outdoor';
   styleLabel: string;
   flavors: readonly string[];
 }
 
-export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
+const BALLPARK_FLAVOR: Record<TeamKey, Omit<BallparkMeta, 'stadiumName'>> = {
   giants: {
-    stadiumName: '東京ドーム',
     roof: 'dome',
     styleLabel: '空調ドーム・右中間左中間が浅い空中戦仕様',
     flavors: [
-      '白い膜屋根に大歓声が反響する東京ドーム。上昇気流に乗れば一振りでスタンド中段まで届く。',
+      '白い膜屋根に大歓声が反響するビッグエッグ。上昇気流に乗れば一振りでスタンド中段まで届く。',
       '無風のドーム空間。左中間・右中間の膨らみが浅く、長距離砲の一発が試合を動かしやすい舞台だ。',
       '伝統の本拠地に独特の緊張感が漂う。緻密な継投と一発の攻防が勝敗を分ける。',
       'オレンジ色のタオルが揺れるスタンド。看板直撃弾も飛び出す華やかなアーチ合戦の聖地だ。',
@@ -28,7 +28,6 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   tigers: {
-    stadiumName: '阪神甲子園球場',
     roof: 'outdoor',
     styleLabel: '黒土と天然芝・浜風が吹く伝統の投手球場',
     flavors: [
@@ -43,22 +42,20 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   baystars: {
-    stadiumName: '横浜スタジアム',
     roof: 'outdoor',
     styleLabel: '港町の夜風・フェンスが近く打撃戦必至',
     flavors: [
-      '港町の夜風が吹き込むハマスタ。両翼・中堅ともにコンパクトで、中軸の一振りが一気に試合をひっくり返す。',
+      '港町の夜風が吹き込むベイサイドスタジアム。両翼・中堅ともにコンパクトで、中軸の一振りが一気に試合をひっくり返す。',
       '高いフェンスを越える放物線が名物の打撃戦パーク。終盤までリードが安全圏にならない空中戦の舞台だ。',
       '潮風を感じる開放的なスタンド。ライナー性の打球がそのままスタンドインするスリリングな球場。',
       '青く染まるウィング席から降り注ぐ歓声。ビッグイニングがいつ生まれてもおかしくない熱狂の箱庭だ。',
       '汽笛が遠くに響く横浜の夜空へ、次々と白球が舞い上がる。リリーフ陣の度胸と制球が試される。',
       'フェンス直撃の単打・二塁打も多く、外野手のクッションボール処理ひとつで展開が一変する。',
-      '3点差はセーフティリードにあらず。9回2死まで何が起きるか分からないハマスタ劇場が幕を開ける。',
+      '3点差はセーフティリードにあらず。9回2死まで何が起きるか分からないベイサイド劇場が幕を開ける。',
       '開放感あふれる都市型ボールパーク。思い切りの良いフルスイングが最大の魅力を放つ。',
     ],
   },
   dragons: {
-    stadiumName: 'バンテリンドーム ナゴヤ',
     roof: 'dome',
     styleLabel: '高いフェンスと広い外野・屈指の投手天国',
     flavors: [
@@ -73,7 +70,6 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   carp: {
-    stadiumName: 'MAZDA Zoom-Zoom スタジアム広島',
     roof: 'outdoor',
     styleLabel: '天然芝の非対称フィールド・機動力と強肩が映える',
     flavors: [
@@ -88,11 +84,10 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   swallows: {
-    stadiumName: '明治天皇記念神宮球場',
     roof: 'outdoor',
     styleLabel: '夜空にアーチが舞う都心の花火工場',
     flavors: [
-      '都心の夜空へ次々とアーチが吸い込まれる神宮球場。何点差あっても油断できない乱打戦の名所だ。',
+      '都心の夜空へ次々とアーチが吸い込まれる外苑のナイターパーク。何点差あっても油断できない乱打戦の名所だ。',
       '狭い外野と独特の風向きが重なり、打球がぐんぐん伸びるヒッターズパーク。リリーフ陣の制球力が試される。',
       '学生野球の聖地でもある伝統の杜。一発で空気が一変するスリル満点のナイター舞台。',
       'ビル群の向こうへ放物線が消えていく東京の原風景。夏場は打ち上げ花火とともにアーチが乱れ飛ぶ。',
@@ -103,7 +98,6 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   hawks: {
-    stadiumName: 'みずほPayPayドーム福岡',
     roof: 'retractable',
     styleLabel: 'テラス席を備える巨大ドーム・投打のバランス型',
     flavors: [
@@ -118,7 +112,6 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   eagles: {
-    stadiumName: '楽天モバイルパーク宮城',
     roof: 'outdoor',
     styleLabel: '東北の澄んだ空気と天然芝・観覧車が見守る球場',
     flavors: [
@@ -133,7 +126,6 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   marines: {
-    stadiumName: 'ZOZOマリンスタジアム',
     roof: 'outdoor',
     styleLabel: '名物・幕張の海風！フライと変化球が舞う魔境',
     flavors: [
@@ -148,7 +140,6 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   lions: {
-    stadiumName: 'ベルーナドーム',
     roof: 'dome',
     styleLabel: '自然の風が抜ける半屋外ドーム・長打が伸びる舞台',
     flavors: [
@@ -163,22 +154,20 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
   buffaloes: {
-    stadiumName: '京セラドーム大阪',
     roof: 'dome',
     styleLabel: '高いフェンスと広大なファウルゾーン・本格派投手陣の城',
     flavors: [
-      '高い外野フェンスと独特の多層リング天井を持つ京セラドーム。角度のつきすぎた飛球よりも鋭いライナーが生きる。',
+      '高い外野フェンスと独特の多層リング天井を持つスカイリングドーム。角度のつきすぎた飛球よりも鋭いライナーが生きる。',
       '天候に左右されない完全屋内空間。150キロ超の本格派右腕・左腕が真っ向勝負を挑む投手有利の舞台だ。',
       '落ち着いた照明の下で球威が際立つ大阪の本拠地。1点を守り抜く継投策が輝く。',
       '高いラバーフェンスに阻まれ本塁打は簡単に出ない。先発エース同士がゼロを並べる緊迫の投手戦が名物だ。',
       '硬めの人工芝でゴロの抜けが速く、二遊間の守備範囲とポジショニングの妙が存分に発揮される。',
-      '天井のスーパーリングを睨みながらのフライ捕球。本拠地を知り尽くした外野陣の経験値がものを言う。',
+      '天井のスカイリングを睨みながらのフライ捕球。本拠地を知り尽くした外野陣の経験値がものを言う。',
       '力勝負の真っ直ぐと鋭く落ちるフォークが映えるマウンド。奪三振ショーが堪能できる本格派の城だ。',
       'タオルダンスに彩られるスタンドの熱気。終盤の少ない好機を確実に仕留める集中力が勝敗を分ける。',
     ],
   },
   fighters: {
-    stadiumName: 'エスコンフィールドHOKKAIDO',
     roof: 'retractable',
     styleLabel: '巨大なガラス壁と天然芝・北の大地の次世代ボールパーク',
     flavors: [
@@ -193,6 +182,13 @@ export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = {
     ],
   },
 };
+
+export const BALLPARK_FLAVOR_BY_TEAM: Record<TeamKey, BallparkMeta> = Object.fromEntries(
+  (Object.keys(BALLPARK_FLAVOR) as TeamKey[]).map((teamKey) => [
+    teamKey,
+    { stadiumName: ballparkFor(teamKey).name, ...BALLPARK_FLAVOR[teamKey] },
+  ]),
+) as Record<TeamKey, BallparkMeta>;
 
 /** #43: Deterministic ballpark & park-factor atmospheric flavor line. */
 export function describeBallparkFlavor(homeKey: TeamKey, seedSuffix = ''): string {
@@ -347,14 +343,14 @@ export function describeAtBatLeadIn(input: {
     return pickTemplate(
       `${key}:loaded`,
       [
-        `塁上はすべて埋まった！{outs}死満塁の大チャンス、{trait}{batterName}の一振りにベンチの期待が集まる！`,
-        `絶体絶命か大量得点か――{outs}死満塁。マウンドの{pitcherName}が深呼吸ひとつ、{trait}{batterName}との勝負に入る！`,
-        `押し出しも許されない極限の{outs}死満塁！球場の空気が張り詰める中、{trait}{batterName}が甘い球を待つ！`,
-        `一打で試合が壊れかねない{outs}死満塁の攻防。{pitcherName}の勝負球か、{trait}{batterName}の走者一掃か！`,
-        `スタンドの応援音量が一段上がった！{outs}死満塁、ここで{trait}{batterName}が捉えれば一気にビッグイニングだ！`,
+        `塁上はすべて埋まった！{outsText}満塁の大チャンス、{trait}{batterName}の一振りにベンチの期待が集まる！`,
+        `絶体絶命か大量得点か――{outsText}満塁。マウンドの{pitcherName}が深呼吸ひとつ、{trait}{batterName}との勝負に入る！`,
+        `押し出しも許されない極限の{outsText}満塁！球場の空気が張り詰める中、{trait}{batterName}が甘い球を待つ！`,
+        `一打で試合が壊れかねない{outsText}満塁の攻防。{pitcherName}の勝負球か、{trait}{batterName}の走者一掃か！`,
+        `スタンドの応援音量が一段上がった！{outsText}満塁、ここで{trait}{batterName}が捉えれば一気にビッグイニングだ！`,
         `逃げ場のない満塁のプレッシャー！{pitcherName}がセットポジションに入り、{trait}{batterName}と真っ向勝負！`,
       ],
-      { outs, batterName, pitcherName, trait: basesLoadedTrait },
+      { outsText: outsLabel(outs), batterName, pitcherName, trait: basesLoadedTrait },
     );
   }
 
@@ -439,7 +435,7 @@ export function describeNinthInningDrama(input: {
   const pitcher = input.pitcherName ?? '守護神';
   // Top 9+, home team leads -> home crowd chants "あと一人！"
   if (!isBot && homeScore > awayScore && homeScore - awayScore <= 4) {
-    const homeAbbr = TINFO[homeKey].ab;
+    const homeAbbr = TINFO[homeKey].press;
     return pickTemplate(
       `ato1:home:${gameId}:${inning}`,
       [
@@ -483,12 +479,34 @@ export interface LivePlayContext {
   formerClubRevenge?: boolean;
 }
 
+/** 無死・一死・二死, the way a broadcast says the outs. */
+function outsLabel(outs: number): string {
+  return outs <= 0 ? '無死' : outs === 1 ? '一死' : '二死';
+}
+
+const OUTFIELD_AREA: Record<string, string> = {
+  左: 'レフト',
+  中: 'センター',
+  右: 'ライト',
+  左中: '左中間',
+  右中: '右中間',
+};
+
+/**
+ * Where a home run landed, as a noun the templates follow with 「スタンド」「の客席」 and the
+ * like: レフト, 右中間, センター. Without a scorebook direction, the spray alone cannot
+ * say which side, so a pulled or opposite-field drive is just 外野.
+ */
 function directionPhrase(spray?: 'pull' | 'center' | 'oppo', dir?: string | null): string {
-  if (dir) return `${dir}方向`;
-  if (spray === 'pull') return '引っ張った打球はレフト・ライト線際';
-  if (spray === 'center') return 'バックスクリーン方向';
-  if (spray === 'oppo') return '逆方向へ伸びた打球';
-  return '外野スタンド方向';
+  if (dir && OUTFIELD_AREA[dir]) return OUTFIELD_AREA[dir];
+  if (spray === 'center') return 'センター';
+  return '外野';
+}
+
+/** ソロ, 2ラン, 3ラン, 満塁: how the runs on a home run are named. */
+function homeRunRunsLabel(rbi: number): string {
+  if (rbi >= 4) return '満塁';
+  return rbi <= 1 ? 'ソロ' : `${rbi}ラン`;
 }
 
 function signatureBreakingPitch(pitcher?: Player | null, seedKey = ''): string | null {
@@ -547,6 +565,60 @@ export function describeLivePlay(
         { batterName },
       );
     }
+    // Only a hit is a サヨナラ打; a walk, an error or an out that brings the run home is
+    // called for what it was.
+    if (res === 'BB' || res === 'HBP') {
+      const pitchText = res === 'BB' ? '四球' : '死球';
+      return pickTemplate(
+        `${key}:walkoffForce`,
+        [
+          `押し出し${pitchText}でサヨナラ！満塁から{batterName}がじっくり選び、三塁走者がゆっくりとホームを踏んだ！`,
+          `まさかの幕切れ！{pitcherName}の制球が乱れ、押し出し${pitchText}で試合終了。{batterName}が一塁へ歩き出すと同時にベンチが飛び出した！`,
+          `最後は押し出し${pitchText}！粘った{batterName}が決着をもたらし、本拠地にサヨナラの歓声が響く！`,
+        ],
+        { batterName, pitcherName },
+      );
+    }
+    if (res === 'SF') {
+      return pickTemplate(
+        `${key}:walkoffSf`,
+        [
+          `サヨナラ犠牲フライ！{batterName}の大飛球を外野手が捕った瞬間、三塁走者がタッチアップでホームへ滑り込んだ！`,
+          `最低限以上の仕事！{batterName}の外野フライで三塁走者が生還、犠飛で劇的なサヨナラ勝ちだ！`,
+        ],
+        { batterName },
+      );
+    }
+    if (res === 'E') {
+      return pickTemplate(
+        `${key}:walkoffError`,
+        [
+          `ああっと、守備が乱れた！{batterName}の打球をさばききれず、その間に三塁走者が生還。相手のミスでサヨナラ決着！`,
+          `痛恨の失策でゲームセット！{batterName}の当たりに守備陣が乱れ、ホームを踏んだ走者をナインが手荒く迎える！`,
+        ],
+        { batterName },
+      );
+    }
+    if (res === 'SH') {
+      return pickTemplate(
+        `${key}:walkoffSqueeze`,
+        [
+          `サヨナラスクイズ成功！{batterName}が転がした打球の間に三塁走者が頭から滑り込み、劇的な幕切れ！`,
+          `奇襲的中！{batterName}のバントで三塁走者がホームイン、ベンチの采配が光るサヨナラ勝ちだ！`,
+        ],
+        { batterName },
+      );
+    }
+    if (res !== '1B' && res !== '2B' && res !== '3B') {
+      return pickTemplate(
+        `${key}:walkoffOut`,
+        [
+          `打球が転がる間に三塁走者がホームへ突入、セーフ！{batterName}の内野ゴロの間にサヨナラの1点がもぎ取られた！`,
+          `泥臭くつかんだサヨナラ！{batterName}の打球でアウトひとつと引き換えに、三塁走者が決勝のホームを踏んだ！`,
+        ],
+        { batterName },
+      );
+    }
     return pickTemplate(
       `${key}:walkoffHit`,
       [
@@ -577,12 +649,12 @@ export function describeLivePlay(
         pickTemplate(
           `${key}:grandslam`,
           [
-            `満塁の走者を一掃するグランドスラム！{batterName}の完璧な一撃が{dirText}へ突き刺さり、一気に4点が刻まれる！`,
-            `豪快すぎる満塁ホームラン！{batterName}がフルスイングで捉えた打球は{dirText}のスタンド深くへ消えた！`,
+            `満塁の走者を一掃するグランドスラム！{batterName}の完璧な一撃が{dirText}スタンドへ突き刺さり、一気に4点が刻まれる！`,
+            `豪快すぎる満塁ホームラン！{batterName}がフルスイングで捉えた打球は{dirText}スタンドの深くへ消えた！`,
             `試合を決定づける満塁弾！打った{batterName}も確信歩き、球場全体がどよめきに包まれている！`,
             `これ以上ない最高の答えはグランドスラム！{batterName}の快音一閃、満塁の走者全員が歓喜のホームを踏む！`,
             `スタンド総立ちの満塁アーチ！{pitcherName}の勝負球を完璧に粉砕した{batterName}、スコアボードに衝撃の「4」が灯る！`,
-            `電光石火の満塁本塁打！{batterName}が振り抜いた白球が{dirText}へ飛び込み、ベンチはお祭り騒ぎだ！`,
+            `電光石火の満塁本塁打！{batterName}が振り抜いた白球が{dirText}スタンドへ飛び込み、ベンチはお祭り騒ぎだ！`,
           ],
           { batterName, pitcherName, dirText },
         )
@@ -596,13 +668,13 @@ export function describeLivePlay(
           `${key}:lineHr`,
           [
             `鋭い弾丸ライナーがそのまま伸びてスタンドイン！{batterName}の驚異的な打球速度、あっという間にフェンスを越えた！`,
-            `低い弾道から失速しないレーザーアーチ！{batterName}が{dirText}へ突き刺す{rbi}点本塁打！`,
+            `低い弾道から失速しないレーザーアーチ！{batterName}が{dirText}スタンドへ突き刺す{runs}ホームラン！`,
             `外野手が一歩も動けない高速ライナー弾！{batterName}の強烈なスイングが{pitcherName}の勝負球を粉砕した！`,
             `糸を引くような一直線の弾道！{batterName}の超速ライナーが瞬く間に{dirText}の客席へ突き刺さった！`,
-            `滞空時間わずか数秒の衝撃弾！トップスピンも何のその、{batterName}がパワーでねじ込む{rbi}ラン！`,
+            `滞空時間わずか数秒の衝撃弾！トップスピンも何のその、{batterName}がパワーでねじ込む{runs}アーチ！`,
             `ピンポン球のように弾き返されたライナーがそのまま柵越え！{batterName}のリストの強さが光る一撃だ！`,
           ],
-          { batterName, pitcherName, dirText, rbi: Math.max(1, rbi) },
+          { batterName, pitcherName, dirText, runs: homeRunRunsLabel(rbi) },
         )
       );
     }
@@ -618,9 +690,9 @@ export function describeLivePlay(
             `外角球に逆らわず綺麗に乗せた！{batterName}の逆方向への一発が、切れずにポール際へ吸い込まれた！`,
             `「あそこまで届くのか！」とどよめく逆方向弾！懐深く呼び込んで押し込んだ{batterName}の高等技術だ！`,
             `風に負けず逆方向へひと伸び！好調のバロメーターともいえる美しい流し打ち本塁打を{batterName}が放った！`,
-            `体を開かず完璧に捉えた逆方向への{rbi}点アーチ！{batterName}の熟練のバットコントロールが冴え渡る！`,
+            `体を開かず完璧に捉えた逆方向への{runs}アーチ！{batterName}の熟練のバットコントロールが冴え渡る！`,
           ],
-          { batterName, pitcherName, rbi: Math.max(1, rbi) },
+          { batterName, pitcherName, runs: homeRunRunsLabel(rbi) },
         )
       );
     }
@@ -649,11 +721,11 @@ export function describeLivePlay(
         pickTemplate(
           `${key}:clutchHr`,
           [
-            `試合をひっくり返す値千金の一発！{batterName}の{rbi}点本塁打が{dirText}へ飛び込み、ベンチが総立ちで迎える！`,
+            `試合をひっくり返す値千金の一発！{batterName}の{runs}ホームランが{dirText}スタンドへ飛び込み、ベンチが総立ちで迎える！`,
             `土壇場で飛び出した殊勲のアーチ！{batterName}の一振りが重い空気を打ち破り、スコアボードを書き換えた！`,
-            `勝負所で最高の答えを出した{batterName}！{dirText}へ舞い上がる{rbi}ランにスタジアムが大揺れだ！`,
+            `勝負所で最高の答えを出した{batterName}！{dirText}へ舞い上がる{runs}アーチにスタジアムが大揺れだ！`,
           ],
-          { batterName, dirText, rbi: Math.max(1, rbi) },
+          { batterName, dirText, runs: homeRunRunsLabel(rbi) },
         )
       );
     }
@@ -663,14 +735,14 @@ export function describeLivePlay(
       pickTemplate(
         `${key}:stdHr`,
         [
-          `伸びる、伸びる、入った！{batterName}の会心の一打が{dirText}のフェンスを越える{rbi}点本塁打！`,
+          `伸びる、伸びる、入った！{batterName}の会心の一打が{dirText}のフェンスを越える{runs}ホームラン！`,
           `快音を残した打球がスタンドへ飛び込んだ！{batterName}の値千金の一発でベンチのムードが一気に跳ね上がる！`,
           `切れずにフェアゾーンのスタンドへ！{batterName}が思い切り振り抜き、鮮やかなアーチを描いた！`,
-          `甘いコースを一閃！{batterName}が迷いなく振り抜いた白球は{dirText}のファンのもとへ届いた！`,
-          `追い風に乗りグングン伸びて柵越え！{batterName}の嬉しい{rbi}点アーチで貴重な得点を刻む！`,
+          `甘いコースを一閃！{batterName}が迷いなく振り抜いた白球は{dirText}スタンドのファンのもとへ届いた！`,
+          `追い風に乗りグングン伸びて柵越え！{batterName}の嬉しい{runs}アーチで貴重な得点を刻む！`,
           `狙い澄ました一撃！{pitcherName}の初球・勝負球を完璧に捉えた{batterName}が力強く拳を握った！`,
         ],
-        { batterName, pitcherName, dirText, rbi: Math.max(1, rbi) },
+        { batterName, pitcherName, dirText, runs: homeRunRunsLabel(rbi) },
       )
     );
   }
@@ -1083,7 +1155,7 @@ export function describeBenchDecision(
   inning: number,
   idx: number,
 ): string {
-  const club = TINFO[decision.teamKey].ab;
+  const club = TINFO[decision.teamKey].press;
   const key = `bench:${gameId}:${inning}:${idx}:${decision.type}:${decision.playerName}`;
 
   if (decision.type === 'pitchingChange') {

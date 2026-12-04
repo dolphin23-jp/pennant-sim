@@ -172,7 +172,7 @@ export function evaluateUserTradeProposal(input: {
 
   if (partnerGive.some((p) => protectedIds.has(p.id))) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の主力プロテクト選手が含まれているため放出不可です。`);
+    reasons.push(`${TINFO[partnerTeam].press}の主力プロテクト選手が含まれているため放出不可です。`);
   }
 
   // Anti-fleece: in a 2-for-1 offer, the 2nd player cannot be low-OVR filler
@@ -192,7 +192,7 @@ export function evaluateUserTradeProposal(input: {
 
   if (!enoughRoster(partnerJudge.after)) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の投手・野手最低保有数を下回るため成立しません。`);
+    reasons.push(`${TINFO[partnerTeam].press}の投手・野手最低保有数を下回るため成立しません。`);
   }
   if (!enoughRoster(userJudge.after)) {
     hardBlocked = true;
@@ -202,7 +202,7 @@ export function evaluateUserTradeProposal(input: {
   }
   if (!tradeRespectsForeignLimit(partnerClub, partnerJudge.after)) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の外国人登録枠上限を超えるため成立しません。`);
+    reasons.push(`${TINFO[partnerTeam].press}の外国人登録枠上限を超えるため成立しません。`);
   }
   if (!tradeRespectsForeignLimit(userClub, userJudge.after)) {
     hardBlocked = true;
@@ -210,7 +210,9 @@ export function evaluateUserTradeProposal(input: {
   }
   if (!partnerJudge.affordable) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の予算上限を超過するため年俸負担を受け入れられません。`);
+    reasons.push(
+      `${TINFO[partnerTeam].press}の予算上限を超過するため年俸負担を受け入れられません。`,
+    );
   }
   if (!userJudge.affordable) {
     hardBlocked = true;
@@ -238,9 +240,9 @@ export function evaluateUserTradeProposal(input: {
 
   if (!hardBlocked) {
     if (needBonus >= 0.18) {
-      reasons.push(`${TINFO[partnerTeam].ab}の補強ポイントに合致しています。`);
+      reasons.push(`${TINFO[partnerTeam].press}の補強ポイントに合致しています。`);
     } else if (needBonus <= -0.15) {
-      reasons.push(`${TINFO[partnerTeam].ab}の手薄なポジションを放出させる提案になっています。`);
+      reasons.push(`${TINFO[partnerTeam].press}の手薄なポジションを放出させる提案になっています。`);
     }
 
     if (valueRatio < 0.94) {
@@ -249,10 +251,10 @@ export function evaluateUserTradeProposal(input: {
       );
     } else if (effectivePartnerGain < 0.08) {
       reasons.push(
-        `${TINFO[partnerTeam].ab}（${partnerView.plan.mode === 'rebuild' ? '再建方針：若手・年俸軽減重視' : partnerView.plan.mode === 'contend' ? '勝負方針：即戦力重視' : 'バランス方針'}）にとって戦力・将来性メリットが不足しています。`,
+        `${TINFO[partnerTeam].press}（${partnerView.plan.mode === 'rebuild' ? '再建方針：若手・年俸軽減重視' : partnerView.plan.mode === 'contend' ? '勝負方針：即戦力重視' : 'バランス方針'}）にとって戦力・将来性メリットが不足しています。`,
       );
     } else {
-      reasons.push(`${TINFO[partnerTeam].ab}側にも十分な編成メリットがあり、合意可能です。`);
+      reasons.push(`${TINFO[partnerTeam].press}側にも十分な編成メリットがあり、合意可能です。`);
     }
   }
 
@@ -264,7 +266,7 @@ export function evaluateUserTradeProposal(input: {
       : 'reject';
 
   const headline = accepted
-    ? `◎ 交渉成立見込み（${TINFO[partnerTeam].ab}GM：合意可能）`
+    ? `◎ 交渉成立見込み（${TINFO[partnerTeam].press}GM：合意可能）`
     : verdict === 'close'
       ? `△ 条件あと一歩（もう1ランク上の選手または補強ポイント合致が必要）`
       : `× 交渉不成立`;

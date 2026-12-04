@@ -15,7 +15,7 @@ import {
   woba,
   wrcPlus,
 } from '../sabermetrics';
-import { playerCeilingOVR } from '../teamAnalysis';
+import { playerCeilingOVR, prospectTalentTier } from '../teamAnalysis';
 import type {
   BatterStats,
   FieldPosition,
@@ -51,30 +51,58 @@ export function buildProspectEpithet(prospect: Player): string {
   const key = `epithet:prospect:${prospect.id}`;
   const armSide = prospect.hand?.th === '左' ? '左腕' : '右腕';
 
-  if (prospect.generationalTalent) {
+  const originArena = origin === '高卒' ? '高校' : origin === '大卒' ? '大学' : '社会人';
+  const tier = prospectTalentTier(prospect);
+  if (tier === 'onceADecade') {
     return prospect.isP
       ? pickVariant(`${key}:genP`, [
           '10年に1人の怪物剛腕',
-          '世代を統べる超高校級エース',
           '球史を塗り替える怪物プロスペクト',
-          '全12球団垂涎の超弩級ドクターK',
+          origin === '高卒' ? '世代を統べる超高校級エース' : `${originArena}球界を統べた怪物エース`,
         ])
       : pickVariant(`${key}:genB`, [
           '10年に1人の超逸材スラッガー',
-          '世代屈指の怪物バットマン',
           '球界の未来を背負う黄金スラッガー',
-          'アマ球界を席巻した怪物5ツール',
+          `${originArena}球界を席巻した怪物5ツール`,
+        ]);
+  }
+  if (tier === 'classHeadliner') {
+    return prospect.isP
+      ? pickVariant(`${key}:headP`, [
+          `今ドラフトの目玉と評される${originArena}No.1${armSide}`,
+          origin === '高卒'
+            ? `超高校級の本格派${armSide}`
+            : `${originArena}球界屈指の本格派${armSide}`,
+          '全12球団がマークする世代屈指の剛腕',
+        ])
+      : pickVariant(`${key}:headB`, [
+          `${originArena}No.1の呼び声高い強打者`,
+          '世代屈指の怪物バットマン',
+          origin === '高卒' ? '超高校級のスラッガー候補' : `${originArena}球界屈指のスラッガー`,
+        ]);
+  }
+  if (tier === 'national') {
+    return prospect.isP
+      ? pickVariant(`${key}:natP`, [
+          `全国区の評価を受ける${originArena}の大器${armSide}`,
+          `上位指名が確実視される${originArena}の本格派`,
+        ])
+      : pickVariant(`${key}:natB`, [
+          `全国区の評価を受ける${originArena}の大型野手`,
+          `上位指名が確実視される${originArena}の好打者`,
         ]);
   }
 
   if (prospect.isP) {
-    const kmh = velocityToKmh(Math.max(prospect.p.vel ?? 50, (prospect.pot.vel ?? 50) * 0.94));
+    // 「最速○キロ」 is what the pitcher throws now: the same figure his ability card shows.
+    const kmh = velocityToKmh(prospect.p.vel ?? 50);
+    const projectedKmh = velocityToKmh(Math.max(prospect.p.vel ?? 50, prospect.pot.vel ?? 50));
     const ctrl = Math.max(prospect.p.ctrl ?? 50, prospect.pot.ctrl ?? 50);
     const brk = bestBreakingBall(prospect.p);
     if (kmh >= 155) {
       return origin === '高卒'
         ? pickVariant(`${key}:hsVel`, [
-            `最速${kmh}キロのみちのく・剛腕原石`,
+            `最速${kmh}キロの剛腕原石`,
             `最速${kmh}キロを誇る超高校級剛腕`,
             `ロマン溢れる${kmh}キロの怪童${armSide}`,
           ])
@@ -89,6 +117,12 @@ export function buildProspectEpithet(prospect: Player): string {
               `都市対抗を唸らせた${kmh}キロのパワーアーム`,
               `社会人No.1出力を誇る${kmh}キロ${armSide}`,
             ]);
+    }
+    if (projectedKmh >= 155 && origin === '高卒') {
+      return pickVariant(`${key}:hsVelProj`, [
+        `将来の${projectedKmh}キロも夢ではない剛腕原石`,
+        `球速の伸びしろに期待が集まる本格派${armSide}`,
+      ]);
     }
     if (brk >= 72) {
       return origin === '大卒'
@@ -105,7 +139,7 @@ export function buildProspectEpithet(prospect: Player): string {
             ])
           : pickVariant(`${key}:hsBrk`, [
               '切れ味鋭い変化球の申し子',
-              '高校生離れしたスピンの変化球左腕・右腕',
+              `高校生離れしたスピンの変化球${armSide}`,
               '指先の感覚が光る技巧派原石',
             ]);
     }
@@ -147,11 +181,16 @@ export function buildProspectEpithet(prospect: Player): string {
   const df = Math.max(prospect.p.df ?? 50, prospect.pot.df ?? 50);
 
   if (hrHighlight?.value && hrHighlight.value >= 35) {
-    return pickVariant(`${key}:hsHr`, [
-      `高校通算${hrHighlight.value}発のスラッガー`,
-      `高校通算${hrHighlight.value}本塁打の超高校級大砲`,
-      `アーチ量産・通算${hrHighlight.value}発の怪物候補`,
-    ]);
+    return origin === '高卒'
+      ? pickVariant(`${key}:hsHr`, [
+          `高校通算${hrHighlight.value}発のスラッガー`,
+          `高校通算${hrHighlight.value}本塁打の超高校級大砲`,
+          `アーチ量産・通算${hrHighlight.value}発の怪物候補`,
+        ])
+      : pickVariant(`${key}:hsHrLater`, [
+          `高校通算${hrHighlight.value}発の実績を持つ${originArena}の大砲`,
+          `高校時代から${hrHighlight.value}発を放った${originArena}のスラッガー`,
+        ]);
   }
   if (pw >= 80) {
     return origin === '大卒'
@@ -174,8 +213,8 @@ export function buildProspectEpithet(prospect: Player): string {
   }
   if (prospect.pos === '捕手' && (df >= 72 || (prospect.p.arm ?? 50) >= 75)) {
     return pickVariant(`${key}:c`, [
-      `${origin}No.1の強肩扇の要`,
-      `強肩と頭脳を兼ね備える${origin}司令塔`,
+      `${originArena}No.1の強肩捕手`,
+      `強肩と頭脳を兼ね備える${originArena}球界の司令塔`,
       `二塁送球タイム抜群の次世代正捕手候補`,
     ]);
   }
@@ -595,7 +634,7 @@ export function describeDraftLotteryDrama(input: {
   wave: number;
 }): string {
   const count = input.bidderKeys.length;
-  const clubs = input.bidderKeys.map((k) => TINFO[k].ab).join('・');
+  const clubs = input.bidderKeys.map((k) => TINFO[k].press).join('・');
   const winner = TINFO[input.winnerKey].n;
   const key = `lottery:${input.year}:${input.wave}:${input.prospectName}`;
 
@@ -631,7 +670,7 @@ export function describeDraftWaiverPivot(input: {
   lostProspectName: string;
   pickedProspect: Player;
 }): string {
-  const club = TINFO[input.teamKey].ab;
+  const club = TINFO[input.teamKey].press;
   const picked = input.pickedProspect.name;
   const roleLabel = input.pickedProspect.isP
     ? (input.pickedProspect.role ?? '投手')
@@ -928,7 +967,7 @@ export function buildRetirementSpeech(input: {
   const key = `retire:${input.playerId}`;
   const isOneClub = input.clubs.length <= 1;
   const mainClub = input.clubs[0] ? TINFO[input.clubs[0]].n : '球団';
-  const clubList = input.clubs.map((c) => TINFO[c].ab).join('・');
+  const clubList = input.clubs.map((c) => TINFO[c].press).join('・');
   const seasonsCount = Math.max(1, input.seasons);
   const statNote = input.careerHeadlineStat ? `（${input.careerHeadlineStat}）` : '';
 
@@ -1012,7 +1051,7 @@ export function buildHallOfFamePlaque(entry: {
 
 /** #42: Best Nine, Golden Glove & Rookie of the Year selection reason one-liners. */
 export function describeHonorSelectionReason(honor: SeasonHonorRecord): string {
-  const club = TINFO[honor.teamKey].ab;
+  const club = TINFO[honor.teamKey].press;
   const label = SEASON_HONOR_LABEL[honor.honorId];
   const key = `honor:${honor.year}:${honor.league}:${honor.honorId}:${honor.playerId}:${honor.position ?? ''}`;
 

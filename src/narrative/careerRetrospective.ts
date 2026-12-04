@@ -544,7 +544,7 @@ export function buildCareerRetrospective(
     claims: [...primaryClaims, ...contextClaims],
     entities: [
       player.name,
-      ...article.teamKeys.flatMap((teamKey) => [TINFO[teamKey].n, TINFO[teamKey].ab]),
+      ...article.teamKeys.flatMap((teamKey) => [TINFO[teamKey].n, TINFO[teamKey].press]),
       ...achievements.flatMap((achievement) =>
         achievement.previousHolderName ? [achievement.previousHolderName] : [],
       ),

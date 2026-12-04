@@ -134,7 +134,7 @@ test("the user's line says where the club starts and how far it went", () => {
   for (const done of [null, results]) {
     const out = ownPostseasonFate(done, 'baystars', 4);
     assert.equal(out.tone, 'out');
-    assert.equal(line(out), 'De：レギュラーシーズン4位（ポストシーズン進出ならず）');
+    assert.equal(line(out), 'DeNA：レギュラーシーズン4位（ポストシーズン進出ならず）');
   }
   const champion = ownPostseasonFate(results, 'eagles', 1);
   assert.equal(champion.tone, 'champion');
@@ -151,7 +151,7 @@ test("the user's line says where the club starts and how far it went", () => {
   );
   assert.equal(
     line(ownPostseasonFate(results, 'fighters', 3)),
-    '日ハム：CSファーストステージ敗退（ロッテに0勝2敗）',
+    '日本ハム：CSファーストステージ敗退（ロッテに0勝2敗）',
   );
 });
 

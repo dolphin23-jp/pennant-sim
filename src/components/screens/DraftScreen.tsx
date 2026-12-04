@@ -536,7 +536,7 @@ export function DraftScreen({
         </div>
       )}
       {lottery && !finished && !ceremony && (
-        <LotteryBanner key={`${lottery.wave}`} outcome={lottery} />
+        <LotteryBanner key={`${lottery.wave}`} outcome={lottery} year={draftYear} />
       )}
       {firstRoundMessage && !finished && (
         <div className="draft-message" role="status">

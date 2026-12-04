@@ -58,12 +58,32 @@ const SLOT_LABEL: Record<string, string> = {
   右翼手: '右',
 };
 
+/** How an infield hit is written: 「遊撃内野安打」「投手内野安打」. */
+const INFIELD_HIT_LABEL: Record<string, string> = {
+  投手: '投手内野',
+  捕手: '捕手内野',
+  一塁手: '一塁内野',
+  二塁手: '二塁内野',
+  三塁手: '三塁内野',
+  遊撃手: '遊撃内野',
+};
+
+/** The outfield a single reaches after getting past (or over) an infielder. */
+function singleThroughTo(slot: FieldingSlot, direction: BattedBallDirection): string {
+  if (slot === '三塁手') return '左';
+  if (slot === '遊撃手') return direction === 'center' ? '中' : '左';
+  if (slot === '二塁手') return direction === 'center' ? '中' : '右';
+  if (slot === '一塁手') return '右';
+  return '中';
+}
+
 /** Build the Japanese play description fragment, e.g. 「遊ゴ」「左飛」「右中」. */
 function describeContact(
   result: SimulatedPlateAppearanceResult,
   battedBall: BattedBallType,
   slot: FieldingSlot,
   direction: BattedBallDirection,
+  infieldHit = false,
 ): string {
   const label = SLOT_LABEL[slot] ?? '中';
   if (result === 'HR') return label;
@@ -72,7 +92,13 @@ function describeContact(
     if (direction === 'center') return slot === '左翼手' ? '左中' : '右中';
     return label;
   }
-  if (result === '1B') return label;
+  if (result === '1B') {
+    // A single on a ball an infielder could reach either beat the throw or went through
+    // to the outfield; only the first is written at the infield position.
+    if (isOutfieldSlot(slot)) return label;
+    if (infieldHit) return INFIELD_HIT_LABEL[slot] ?? `${label}内野`;
+    return singleThroughTo(slot, direction);
+  }
   if (battedBall === 'ground') return `${label}ゴ`;
   if (battedBall === 'line') return `${label}直`;
   if (battedBall === 'popup') return `${label}飛`;
@@ -89,11 +115,12 @@ function finishContact(
   slot: FieldingSlot,
   direction: BattedBallDirection,
   errorFielderId: string | null,
+  infieldHit = false,
 ): AtBatOutcome {
   return {
     result,
     pc: pitchCountFor(result),
-    dir: describeContact(result, battedBall, slot, direction),
+    dir: describeContact(result, battedBall, slot, direction, infieldHit),
     battedBall,
     fieldingSlot: slot,
     spray: direction,
@@ -458,6 +485,15 @@ function hitChanceOnContact(input: {
   return clamp(chance, config.minRate, config.maxRate);
 }
 
+/**
+ * The share of ground-ball singles that are infield hits: about one in six for an average
+ * runner, more for a fast one. A comebacker the pitcher could reach seldom is one.
+ */
+export function infieldHitShare(adjustedSpeed: number, slot: FieldingSlot): number {
+  const base = slot === '投手' ? 0.1 : 0.17;
+  return clamp(base + (adjustedSpeed - 50) / 200, 0.05, 0.4);
+}
+
 /** Stage 5 — single, double or triple. */
 export function resolveHitType(
   battedBall: BattedBallType,
@@ -711,7 +747,8 @@ export function simAB(
       aceShield,
     ),
   });
-  if (random() >= hitChance) {
+  const contactRoll = random();
+  if (contactRoll >= hitChance) {
     // An out. A ground ball with a force at first and room for two outs can be doubled up,
     // or the fielder can settle for the lead runner at second.
     if (battedBall === 'ground' && Boolean(situation.bases[0]) && situation.outs < 2) {
@@ -725,7 +762,13 @@ export function simAB(
 
   // ---- Stage 5: how far the batter got ----
   const hitType = resolveHitType(battedBall, direction, adjustedSpeed, fielder);
-  return finishContact(hitType, battedBall, slot, direction, null);
+  // On a hit the contact roll is uniform below hitChance, so its position there decides
+  // whether a ground-ball single beat the throw: no extra draw shifts the random stream.
+  const infieldHit =
+    hitType === '1B' &&
+    battedBall === 'ground' &&
+    contactRoll / Math.max(hitChance, Number.EPSILON) < infieldHitShare(adjustedSpeed, slot);
+  return finishContact(hitType, battedBall, slot, direction, null, infieldHit);
 }
 
 // Whether a runner takes the extra base is a property of that runner, not of whoever

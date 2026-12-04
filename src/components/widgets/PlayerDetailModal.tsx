@@ -79,6 +79,7 @@ import { CareerDualChart } from './CareerDualChart';
 import { DisplayOVRValue } from './DisplayOVRValue';
 import { CareerRetrospective } from './CareerRetrospective';
 import { PeerComparisonCard } from './PeerComparisonCard';
+import { PitchArsenalCard } from './PitchArsenalCard';
 import { PlayerEditTab } from './PlayerEditTab';
 import { PlayerPortrait } from './PlayerPortrait';
 import { PlayerRoleSilhouette } from './PlayerRoleSilhouette';
@@ -531,6 +532,7 @@ function BasicTab({
           </div>
         </div>
       </Card>
+      {player.isP && <PitchArsenalCard player={player} />}
       {!inMlb && (expGauge.isYouthEligible || player.age <= 27) && (
         <Card className="detail-card detail-card--wide" ariaLabel="一軍実戦経験ゲージ">
           <div className="exp-gauge-card__head">

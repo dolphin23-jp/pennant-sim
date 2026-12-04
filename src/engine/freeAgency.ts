@@ -149,7 +149,7 @@ export function advanceOverseasPlayers(
       staying.push(grown);
       continue;
     }
-    const home = grown.homeTeam ? TINFO[grown.homeTeam].ab : null;
+    const home = grown.homeTeam ? TINFO[grown.homeTeam].press : null;
     returning.push({
       ...grown,
       mlbSeasons: yearsAbroad,

@@ -29,7 +29,7 @@ export function buildGmTradeDialogue(input: {
   userGiveNames: readonly string[];
   partnerGiveNames: readonly string[];
 }): string {
-  const club = TINFO[input.partnerTeam].ab;
+  const club = TINFO[input.partnerTeam].press;
   const giveStr = input.userGiveNames.join('・') || '提示選手';
   const askStr = input.partnerGiveNames.join('・') || '対象選手';
   const key = `gm:${input.partnerTeam}:${input.verdict}:${giveStr}:${askStr}`;
@@ -105,7 +105,7 @@ export function buildIncomingOfferPitch(offer: {
   plan?: ClubPlanMode;
   reason?: string;
 }): string {
-  const club = TINFO[offer.fromTeam].ab;
+  const club = TINFO[offer.fromTeam].press;
   const giveNames = offer.give.map((p) => p.name).join('・');
   const recvNames = offer.receive.map((p) => p.name).join('・');
   const planTone =
@@ -378,7 +378,7 @@ export function buildAllStarSelectionBlurb(
   selection: AllStarSelection,
   player?: Player | null,
 ): string {
-  const club = TINFO[selection.teamKey].ab;
+  const club = TINFO[selection.teamKey].press;
   const kindLabel = ALL_STAR_SELECTION_LABEL[selection.kind];
   const key = `as:${selection.playerId}:${selection.kind}:${selection.position}`;
   if (selection.kind === 'fan') {
@@ -526,7 +526,7 @@ export function buildPennantRaceNarration(input: {
 }): { tag: string; headline: string; detail: string } {
   const { playerTeam, standings, schedule, year } = input;
   const club = TINFO[playerTeam].n;
-  const clubAb = TINFO[playerTeam].ab;
+  const clubAb = TINFO[playerTeam].press;
   const leagueKeys = CENTRAL.includes(playerTeam) ? CENTRAL : PACIFIC;
   const leagueLabel = CENTRAL.includes(playerTeam) ? 'セ・リーグ' : 'パ・リーグ';
   const playedCount = schedule.filter(
@@ -540,7 +540,7 @@ export function buildPennantRaceNarration(input: {
   const leaderKey =
     [...leagueKeys].sort((a, b) => (standings[a]?.rank ?? 6) - (standings[b]?.rank ?? 6))[0] ??
     playerTeam;
-  const leaderAb = TINFO[leaderKey].ab;
+  const leaderAb = TINFO[leaderKey].press;
   const leaderRace = raceMap?.[leaderKey];
   const gb = st.gb && st.gb !== '-' ? `${st.gb}ゲーム` : '0.0ゲーム';
   const seedKey = `nar:${year}:${playerTeam}:${playedCount}:${st.w}:${st.l}:${rank}`;
@@ -594,6 +594,27 @@ export function buildPennantRaceNarration(input: {
     };
   }
 
+  const ownRemaining = schedule.filter(
+    (g) => !g.played && (g.homeKey === playerTeam || g.awayKey === playerTeam),
+  ).length;
+  if (ownRemaining === 0) {
+    // The club's own games are done while others still play: nothing is 「最終盤へ」 any more.
+    return {
+      tag: `${year}年 全日程終了`,
+      headline: pickTemplate(
+        `${seedKey}:ownEndH`,
+        [
+          `{club}は全日程を終えて{w}勝{l}敗{d}分の{rank}位――他球団の残り試合を見守る`,
+          `143試合を戦い終えた{clubAb}、現在{rank}位で最終順位の確定を待つ`,
+        ],
+        { club, clubAb, w: st.w, l: st.l, d: st.d, rank },
+      ),
+      detail: myRace?.clinchedPennant
+        ? 'リーグ優勝はすでに確定。他球団の消化試合が終わればポストシーズンが始まる。'
+        : '自力で順位を動かす試合はもうない。残る他球団の結果で最終順位が決まる。',
+    };
+  }
+
   const month = Number(nextGame.date.slice(5, 7));
 
   if (myRace?.clinchedPennant) {
@@ -609,7 +630,7 @@ export function buildPennantRaceNarration(input: {
         { club, clubAb, rem: myRace.remaining },
       ),
       detail: pickVariant(`${seedKey}:clinchD`, [
-        `現在${st.w}勝${st.l}敗。主力の疲労抜きと個人タイトル争いの後押しを両立しながら10月の決戦に備えたい。`,
+        `現在${st.w}勝${st.l}敗。主力の疲労抜きと個人タイトル争いの後押しを両立しながらポストシーズンの決戦に備えたい。`,
         `優勝決定後の消化試合こそ若手の絶好のテスト機会。層の厚さをさらに磨いてポストシーズンへ臨もう。`,
         `本拠地のファンへ勝利を届けつつ、先発陣のローテーションを短期決戦仕様へ整えていく段階だ。`,
       ]),
@@ -803,8 +824,8 @@ export function describeRaceCardCommentary(input: {
   year: number;
 }): string {
   const { team, rank, record, status, leaderKey, leaderStatus, year } = input;
-  const clubAb = TINFO[team].ab;
-  const leaderAb = TINFO[leaderKey].ab;
+  const clubAb = TINFO[team].press;
+  const leaderAb = TINFO[leaderKey].press;
   const played = record.g;
   const diff = record.w - record.l;
   const chokinText = diff > 0 ? `貯金${diff}` : diff < 0 ? `借金${Math.abs(diff)}` : '勝率5割';
@@ -1003,6 +1024,9 @@ export function buildTitleDeadHeatAlerts(input: {
 }): string[] {
   const played = input.schedule.filter((g) => g.played);
   if (played.length < 480) return []; // Show from mid/late August onward (~80+ games per club)
+  // Once every game is in, the races are decided: the titles panel reports the winners,
+  // and a 「最終盤へ」 alert would describe a race that is already over.
+  if (played.length >= input.schedule.length) return [];
 
   const alerts: string[] = [];
   const checkLeague = (lgName: string, leagueKeys: readonly TeamKey[]) => {
@@ -1044,7 +1068,7 @@ export function buildTitleDeadHeatAlerts(input: {
         const qual = qualifiesForRate(st, teamGamesPlayed);
         batters.push({
           name: f.name,
-          ab: TINFO[tk].ab,
+          ab: TINFO[tk].press,
           avg: st.h / st.ab,
           hr: st.hr,
           rbi: st.rbi,
@@ -1057,7 +1081,7 @@ export function buildTitleDeadHeatAlerts(input: {
         const qual = qualifiesForRate(st, teamGamesPlayed);
         pitchers.push({
           name: p.name,
-          ab: TINFO[tk].ab,
+          ab: TINFO[tk].press,
           w: st.w,
           sv: st.sv,
           k: st.k,

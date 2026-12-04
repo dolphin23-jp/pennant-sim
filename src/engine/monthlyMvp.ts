@@ -1,6 +1,6 @@
 import { CENTRAL } from '../data';
 import type { GameBoxScore } from './boxScore';
-import { averageText } from './statsFormat';
+import { averageText, inningsTextJa } from './statsFormat';
 import type { MonthlyMvpPeriod, MonthlyMvpRecord, ScheduleGame, TeamKey, Teams } from './types';
 
 export const MONTHLY_MVP_PERIODS: readonly MonthlyMvpPeriod[] = [
@@ -58,11 +58,7 @@ interface PeriodPitcherAgg {
   bb: number;
 }
 
-function formatIpText(ip3: number): string {
-  const whole = Math.floor(ip3 / 3);
-  const rem = ip3 % 3;
-  return rem === 0 ? `${whole}回` : `${whole}回${rem}/3`;
-}
+const formatIpText = inningsTextJa;
 
 /**
  * Evaluates newly completed Monthly MVP periods from box scores without touching RNG.

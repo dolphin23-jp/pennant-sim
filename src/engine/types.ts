@@ -51,7 +51,10 @@ export interface ParkFactors {
 }
 export interface TeamInfo {
   n: string;
+  /** Compact label for tables and scoreboards (De, SB, Orix). */
   ab: string;
+  /** The name newspapers and broadcasts use in a sentence (DeNA, ソフトバンク, オリックス). */
+  press: string;
   lg: League;
   c: string;
   bd: number;

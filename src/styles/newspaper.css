@@ -66,13 +66,14 @@
 .paper {
   --paper-ink: #1b1712;
   --paper-red: #b3261e;
+  --paper-bg: #f2ecdf;
   display: grid;
   gap: 14px;
   padding: 22px 26px 16px;
   border-radius: 4px;
   background:
     radial-gradient(ellipse at 50% 45%, rgb(255 255 255 / 0%) 55%, rgb(120 90 40 / 14%) 100%),
-    #f2ecdf;
+    var(--paper-bg);
   box-shadow:
     0 20px 50px rgb(0 0 0 / 50%),
     inset 0 0 0 1px rgb(0 0 0 / 8%);

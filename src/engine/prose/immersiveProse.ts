@@ -1,6 +1,6 @@
 import { SPECIAL_INDEX, TINFO } from '../../data';
 import type { BreakthroughEventRecord } from '../awakeningBreakthrough';
-import type { GameSummary } from '../boxScore';
+import { decisionPitcherName, type GameSummary } from '../boxScore';
 import {
   DEPARTMENT_SHORT_LABELS,
   effectiveScoutingPower,
@@ -12,7 +12,7 @@ import { displayOVR, velocityToKmh } from '../ratings';
 import { formatWar } from '../sabermetrics';
 import { specialLevel } from '../specials';
 import { formatRate } from '../statsFormat';
-import { playerCeilingOVR } from '../teamAnalysis';
+import { playerCeilingOVR, prospectTalentTier } from '../teamAnalysis';
 import type {
   AccumulatedStats,
   ClubFacilities,
@@ -299,13 +299,13 @@ export function describePostseasonStageOutlook(
 
   if (js?.finished && js.winner) {
     const champ = TINFO[js.winner].n;
-    const loser = TINFO[js.winner === js.first ? js.second : js.first].ab;
+    const loser = TINFO[js.winner === js.first ? js.second : js.first].press;
     return {
       tag: `${state.year}年 秋の頂上決戦・閉幕`,
       body: pickTemplate(
         `${key}:done:${js.winner}:${js.games.length}`,
         [
-          `10月を駆け抜けたポストシーズンは、{champ}が{loser}との日本シリーズを制して歓喜の日本一で幕を閉じた。短期決戦ならではの1球のドラマが今年も球史に刻まれた。`,
+          `秋の短期決戦を駆け抜けたポストシーズンは、{champ}が{loser}との日本シリーズを制して歓喜の日本一で幕を閉じた。短期決戦ならではの1球のドラマが今年も球史に刻まれた。`,
           `セ・パの代表が激突した頂上決戦は{champ}に軍配！ペナントの激闘から続いた{year}年シーズンのすべてが結実し、ストーブリーグへと季節が移り変わる。`,
         ],
         { champ, loser, year: state.year },
@@ -379,7 +379,7 @@ export function describeSeriesCelebrationProse(
 ): string {
   const club = TINFO[winnerTeam].n;
   const loserKey = series.first === winnerTeam ? series.second : series.first;
-  const loser = TINFO[loserKey].ab;
+  const loser = TINFO[loserKey].press;
   const wasUnderdog = series.second === winnerTeam && series.id !== 'japanSeries';
   const key = `cel:${year}:${series.id}:${winnerTeam}:${series.games.length}`;
 
@@ -575,19 +575,22 @@ export function describeDraftPoolOverview(
     .sort((a, b) => (b.p.vel ?? 0) - (a.p.vel ?? 0))[0];
   const maxKmh = fastestPit ? velocityToKmh(fastestPit.p.vel) : 150;
 
+  const decadeTalents = prospects.filter((p) => prospectTalentTier(p) === 'onceADecade').length;
   const badge =
-    genCount >= 1
-      ? '10年に1度の超豊作ドラフト'
-      : eliteCount >= 8
-        ? '1位候補ひしめく豊作年'
-        : uniCount + socCount > hsCount * 1.3
-          ? '大卒・社会人即戦力充実年'
-          : '高卒ロマン型＆粒揃いクラス';
+    decadeTalents >= 1
+      ? '10年に1人の逸材が現れたドラフト'
+      : genCount >= 6
+        ? '怪物候補がひしめく豊作年'
+        : eliteCount >= 8
+          ? '1位候補ひしめく豊作年'
+          : uniCount + socCount > hsCount * 1.3
+            ? '大卒・社会人即戦力充実年'
+            : '高卒ロマン型＆粒揃いクラス';
 
   const summary = pickTemplate(
     `draft-pool:${year}:${prospects.length}:${topProspect.id}`,
     [
-      `チーフスカウト総括：「{year}年ドラフト候補（全{total}名：高卒{hs}・大卒{uni}・社会人{soc}）の目玉は{topName}を筆頭とする上位{elite}名の特Aクラス。投手は最速{kmh}キロ右腕・左腕が揃い、1位入札の重複抽選と外れ1位戦略が明暗を分けます」`,
+      `チーフスカウト総括：「{year}年ドラフト候補（全{total}名：高卒{hs}・大卒{uni}・社会人{soc}）の目玉は{topName}を筆頭とする上位{elite}名の特Aクラス。投手は最速{kmh}キロの{fastestArm}を筆頭に本格派が揃い、1位入札の重複抽選と外れ1位戦略が明暗を分けます」`,
       `スカウト会議最終報告：「{year}年クラスの市場は高卒{hs}名・大卒{uni}名・社会人{soc}名の計{total}名。看板候補の{topName}には複数球団の競合が必至です。上位でコア候補（将来上限78超が{elite}名）を押さえつつ、中位以降で自球団の手薄ポジションを補う指名が有効です」`,
     ],
     {
@@ -599,6 +602,7 @@ export function describeDraftPoolOverview(
       topName: topProspect.name,
       elite: Math.max(1, eliteCount),
       kmh: maxKmh,
+      fastestArm: fastestPit?.hand?.th === '左' ? '左腕' : '右腕',
     },
   );
 
@@ -732,10 +736,10 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
   const ownScore = isHome ? summary.homeScore : summary.awayScore;
   const oppScore = isHome ? summary.awayScore : summary.homeScore;
   const oppKey = isHome ? summary.awayKey : summary.homeKey;
-  const oppAb = TINFO[oppKey].ab;
+  const oppAb = TINFO[oppKey].press;
   const margin = Math.abs(ownScore - oppScore);
-  const winPit = summary.decisions.winnerText;
-  const svPit = summary.decisions.saveText;
+  const winPit = decisionPitcherName(summary.decisions.winnerText);
+  const svPit = decisionPitcherName(summary.decisions.saveText);
   const key = `latest1:${summary.gameId}:${playerTeam}`;
 
   if (summary.tie) {
@@ -935,8 +939,8 @@ export function describeMonthlyMvpBlurb(record: MonthlyMvpRecord): string {
       `圧巻の月間スタッツを記録した{club}・{name}が{period}の{lgLabel}{kindLabel}MVPを受賞！`,
     ],
     [
-      `期間成績「{summary}」という驚異的な働きでチームの勝利を牽引した。`,
-      `「{summary}」と他を寄せ付けぬ数字を叩き出し、選考委員からも満場一致級の評価を集めた。`,
+      `期間成績「{summary}」の働きでチームの勝利を牽引した。`,
+      `「{summary}」の数字で、同部門の候補たちを上回る評価を集めた。`,
       `好調を維持して「{summary}」をマーク、スタンドのファンを連日熱狂させた勲章だ。`,
     ],
     {
@@ -953,7 +957,7 @@ export function describeMonthlyMvpBlurb(record: MonthlyMvpRecord): string {
 // ── #57 若手・中堅の「大覚醒（ブレイクスルー）」ドキュメンタリー寸評 ────────────────
 
 export function describeBreakthroughAwakeningProse(record: BreakthroughEventRecord): string {
-  const club = TINFO[record.teamKey].ab;
+  const club = TINFO[record.teamKey].press;
   const key = `brk-prose:${record.playerId}:${record.age}:${record.newCeilingOvr}`;
   return pickCombo2(
     key,

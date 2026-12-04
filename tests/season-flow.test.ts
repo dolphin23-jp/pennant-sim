@@ -548,7 +548,7 @@ test('a winter of moves reads as one line per kind for the club', () => {
     } as never),
   ];
   assert.deepEqual(clubMoves(events, 'tigers'), [
-    { label: 'FA加入', names: ['甲（SBから）'] },
+    { label: 'FA加入', names: ['甲（ソフトバンクから）'] },
     { label: 'FA流出', names: ['乙（巨人へ）'] },
     { label: '新外国人', names: ['ハント'] },
     { label: 'ドラフト1位', names: ['己'] },

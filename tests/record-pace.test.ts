@@ -324,7 +324,7 @@ test('交流戦 is announced on the skip that plays its last game, once', () => 
   const notice = createInterleagueNotice(before, after, 2026, 'giants', '2026-06-15');
   assert.equal(notice?.id, 'interleague:2026');
   assert.equal(notice?.title, '交流戦優勝は福岡ソフトバンクホークス');
-  assert.match(notice?.body ?? '', /^SBが18勝0敗0分で制しました。/);
+  assert.match(notice?.body ?? '', /^ソフトバンクが18勝0敗0分で制しました。/);
   assert.equal(createInterleagueNotice(after, after, 2026, 'giants', '2026-06-20'), null);
   assert.equal(createInterleagueNotice(schedule, before, 2026, 'giants', '2026-06-10'), null);
 });
@@ -373,7 +373,7 @@ test('交流戦 on equal win percentage: more wins, then the games between them,
   assert.equal(standings.giants.gb, '0.5');
   const notice = (playerTeam: TeamKey) =>
     createInterleagueNotice(lastGameUnplayed(byWins), byWins, 2026, playerTeam, '2026-06-20');
-  assert.equal(notice('hawks')?.title, 'SB 交流戦優勝！');
+  assert.equal(notice('hawks')?.title, 'ソフトバンク 交流戦優勝！');
   assert.equal(
     notice('hawks')?.body,
     '12勝6敗0分で12球団の頂点に立ちました。勝率で並んだ巨人を勝利数で上回りました。',
@@ -381,11 +381,11 @@ test('交流戦 on equal win percentage: more wins, then the games between them,
   assert.equal(notice('giants')?.title, '交流戦優勝は福岡ソフトバンクホークス');
   assert.equal(
     notice('giants')?.body,
-    'SBが12勝6敗0分で制しました。巨人は勝率で並びましたが、勝利数で及ばず2位（10勝5敗3分）。',
+    'ソフトバンクが12勝6敗0分で制しました。巨人は勝率で並びましたが、勝利数で及ばず2位（10勝5敗3分）。',
   );
   assert.equal(
     notice('tigers')?.body,
-    'SBが12勝6敗0分で制しました。勝率で並んだ巨人を勝利数で上回りました。阪神は3位（14勝12敗0分）。',
+    'ソフトバンクが12勝6敗0分で制しました。勝率で並んだ巨人を勝利数で上回りました。阪神は3位（14勝12敗0分）。',
   );
 
   // Identical records: 巨人 took two of three from ソフトバンク.
@@ -403,7 +403,7 @@ test('交流戦 on equal win percentage: more wins, then the games between them,
   assert.match(
     createInterleagueNotice(lastGameUnplayed(byHeadToHead), byHeadToHead, 2026, 'hawks', 'x')
       ?.body ?? '',
-    /SBは勝率で並びましたが、直接対戦の成績で及ばず2位（12勝6敗0分）。$/,
+    /ソフトバンクは勝率で並びましたが、直接対戦の成績で及ばず2位（12勝6敗0分）。$/,
   );
 
   // Two Central clubs never meet in 交流戦: the run differential decides, then the club order.

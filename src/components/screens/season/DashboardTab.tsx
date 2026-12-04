@@ -10,6 +10,7 @@ import {
   earnedRunAverage,
   probableStarter,
   recommendedLineup,
+  repairLineup,
 } from '../../../engine';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
@@ -105,6 +106,15 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
       );
     return { home: pick(nextGame.homeKey), away: pick(nextGame.awayKey) };
   }, [nextGame, game.teams, game.pitcherPlan, game.rotN, game.leagueAccumulated, game.playerTeam]);
+  // The 4番 the game will actually bat: the user's saved order, or the lineup the CPU plays.
+  const cleanupHitters = useMemo(() => {
+    if (!nextGame || !game.teams) return null;
+    const fourth = (teamKey: TeamKey) =>
+      (teamKey === game.playerTeam
+        ? repairLineup(game.teams![teamKey], game.lineup).lineup
+        : recommendedLineup(game.teams![teamKey]))[3] ?? null;
+    return { home: fourth(nextGame.homeKey), away: fourth(nextGame.awayKey) };
+  }, [nextGame, game.teams, game.lineup, game.playerTeam]);
 
   if (!nextGame) {
     return (
@@ -166,8 +176,8 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
             homeKey: nextGame.homeKey,
             awayStarter: starters?.away ?? null,
             homeStarter: starters?.home ?? null,
-            awayCleanup: game.teams[nextGame.awayKey].fielders[0] ?? null,
-            homeCleanup: game.teams[nextGame.homeKey].fielders[0] ?? null,
+            awayCleanup: cleanupHitters?.away ?? null,
+            homeCleanup: cleanupHitters?.home ?? null,
             isOpeningGame: preOpening,
           })}
         </p>

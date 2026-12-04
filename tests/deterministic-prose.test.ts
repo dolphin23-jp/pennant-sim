@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { ballparkFor } from '../src/data';
+
 import {
   analyzeClubStrength,
   BALLPARK_FLAVOR_BY_TEAM,
@@ -271,7 +273,8 @@ test('live commentary covers home runs, strikeouts, fine plays, walk-offs, 9th i
     },
     () => {
       const park = describeBallparkFlavor('tigers', 'g-1');
-      assert.ok(park.includes('甲子園'));
+      // The commentary names the same fictional park as the field diagram and schedule.
+      assert.ok(park.includes(ballparkFor('tigers').name));
 
       const intro = describeOpeningDayIntro({
         gameId: 'g-open',
@@ -639,7 +642,7 @@ test('front office negotiations, season narration, injury return, analyst summar
         receive: [slugger],
         plan: 'contend',
       });
-      assert.ok(pitch.includes('SBGM「'));
+      assert.ok(pitch.includes('ソフトバンクGM「'));
 
       const faQuote = buildFaPressQuote({
         player: slugger,

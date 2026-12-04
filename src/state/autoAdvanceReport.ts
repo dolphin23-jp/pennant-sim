@@ -91,7 +91,7 @@ export function clubMoves(events: readonly NarrativeEvent[], team: TeamKey): Aut
   const moves = new Map<string, string[]>();
   const add = (label: string, name: string) =>
     moves.set(label, [...(moves.get(label) ?? []), name]);
-  const ab = (key: TeamKey | null | undefined) => (key ? TINFO[key].ab : null);
+  const ab = (key: TeamKey | null | undefined) => (key ? TINFO[key].press : null);
   for (const event of events) {
     if (event.type === 'draft') {
       if (event.teamKey === team && event.round === 1) add('ドラフト1位', event.playerName);

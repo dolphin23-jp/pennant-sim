@@ -294,7 +294,7 @@ export function generateTradeOffers(
         give: deal.give,
         receive: deal.receive,
         cash: 0,
-        summary: `${TINFO[teamKey].ab}が ${receiveNames} ↔ ${giveNames} を提示`,
+        summary: `${TINFO[teamKey].press}が ${receiveNames} ↔ ${giveNames} を提示`,
         plan: view.plan.mode,
         reason: dealReason(view, deal),
       } satisfies TradeOffer;

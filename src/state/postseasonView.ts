@@ -70,7 +70,7 @@ export function championLead(results: PostseasonResults): LeadLine {
   const champion = series.winner;
   return {
     headline: `日本一：${TINFO[champion].n}`,
-    detail: `（日本シリーズ ${seriesRecordText(series, champion)} vs ${TINFO[opponentIn(series, champion)].ab}）`,
+    detail: `（日本シリーズ ${seriesRecordText(series, champion)} vs ${TINFO[opponentIn(series, champion)].press}）`,
   };
 }
 
@@ -92,7 +92,7 @@ export function ownPostseasonFate(
   rank: number,
   firstStageOpponent: TeamKey | null = null,
 ): PostseasonFate {
-  const name = TINFO[team].ab;
+  const name = TINFO[team].press;
   if (rank > 3)
     return {
       tone: 'out',
@@ -106,7 +106,7 @@ export function ownPostseasonFate(
         headline: `${name}：リーグ優勝。CSファイナルステージから登場します`,
         detail: '（1勝のアドバンテージ）',
       };
-    const opponent = firstStageOpponent ? `${TINFO[firstStageOpponent].ab}と` : '';
+    const opponent = firstStageOpponent ? `${TINFO[firstStageOpponent].press}と` : '';
     return {
       tone: 'waiting',
       headline: `${name}：レギュラーシーズン${rank}位。CSファーストステージで${opponent}対戦します`,
@@ -117,7 +117,7 @@ export function ownPostseasonFate(
   const finalStage = central ? results.centralFinal : results.pacificFinal;
   const japan = results.japanSeries;
   const against = (series: SeriesResult) =>
-    `${TINFO[opponentIn(series, team)].ab}に${seriesRecordText(series, team)}`;
+    `${TINFO[opponentIn(series, team)].press}に${seriesRecordText(series, team)}`;
   const played = (series: SeriesResult) => series.first === team || series.second === team;
   if (japan.winner === team) {
     // The header lead already names the champion; this line tells the road there.
@@ -193,7 +193,7 @@ export function ownPostseasonProgress(
 ): PostseasonFate {
   const results = postseasonResults(state);
   if (results || rank > 3) return ownPostseasonFate(results, team, rank, firstStageOpponent);
-  const name = TINFO[team].ab;
+  const name = TINFO[team].press;
   const route = CLUB_ROUTE[CENTRAL.includes(team) ? 'central' : 'pacific'].slice(
     rank === 1 ? 1 : 0,
   );
@@ -206,7 +206,7 @@ export function ownPostseasonProgress(
   }
   if (!last) return ownPostseasonFate(null, team, rank, firstStageOpponent);
   const label = SERIES_LABEL[last.id];
-  const opponent = TINFO[opponentIn(last, team)].ab;
+  const opponent = TINFO[opponentIn(last, team)].press;
   const record = seriesRecordText(last, team);
   if (last.finished && last.winner !== team)
     return {

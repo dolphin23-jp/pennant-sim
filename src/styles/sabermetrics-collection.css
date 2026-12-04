@@ -937,6 +937,23 @@
   color: var(--color-gold);
 }
 
+/* An honor's summary (「打率.321 28本 95打点」) is long: it wraps instead of pushing the
+ * row past a phone's width, and drops under the name on narrow screens. */
+.postseason-titles__row--honor .postseason-titles__team {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .postseason-titles__row--honor {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .postseason-titles__row--honor .postseason-titles__team {
+    grid-column: 1 / -1;
+  }
+}
+
 .postseason-titles__awards-details {
   display: grid;
   gap: var(--space-2);
@@ -1874,7 +1891,8 @@
   border-radius: 999px;
   font-size: var(--text-2xs);
   font-weight: 700;
-  color: #f59e0b;
+  /* The theme's amber: #f59e0b on the light theme's pale surfaces fell below 3:1. */
+  color: var(--color-warning);
   background: color-mix(in srgb, #f59e0b 15%, var(--color-surface-raised));
   border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--color-border));
 }
@@ -2020,7 +2038,8 @@
 }
 
 .career-dual__legend-item--peak {
-  color: #f59e0b;
+  /* The theme's amber: #f59e0b on the light theme's pale surfaces fell below 3:1. */
+  color: var(--color-warning);
   font-weight: 700;
 }
 
@@ -2220,7 +2239,8 @@
 }
 
 .coach-slot-card__stars {
-  color: #f59e0b;
+  /* The theme's amber: #f59e0b on the light theme's pale surfaces fell below 3:1. */
+  color: var(--color-warning);
   letter-spacing: 1px;
 }
 

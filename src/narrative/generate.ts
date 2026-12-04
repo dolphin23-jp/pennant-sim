@@ -339,7 +339,7 @@ export function articleFromSeasonAwards(
       `${label}：${rows
         .map(
           (record) =>
-            `${record.titleLabel} ${record.playerName}（${TINFO[record.teamKey].ab}、${record.displayValue}）`,
+            `${record.titleLabel} ${record.playerName}（${TINFO[record.teamKey].press}、${record.displayValue}）`,
         )
         .join(' / ')}`,
       rows.map((record) =>
@@ -564,7 +564,7 @@ function articleFromPennantClinch(event: PennantClinchNarrativeEvent): Narrative
     const { opponentKey, runsFor, runsAgainst } = event.clinchingGame;
     const outcome = runsFor > runsAgainst ? '勝利' : runsFor < runsAgainst ? '敗戦' : '引き分け';
     segments.push(
-      factual(`この日は${TINFO[opponentKey].ab}戦で${runsFor}対${runsAgainst}の${outcome}。`, [
+      factual(`この日は${TINFO[opponentKey].press}戦で${runsFor}対${runsAgainst}の${outcome}。`, [
         clinchRef,
       ]),
     );
