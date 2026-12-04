@@ -16,7 +16,12 @@ test('the drift diagnostic runs several worlds by default and still takes a sing
     years: 4,
     seeds: [11, 12, 13],
     output: 'baseline/franchise-drift.json',
+    winter: 'game',
   });
+  // The winter is run as the game runs it unless asked otherwise.
+  assert.equal(parseArguments(['--winter', 'off']).winter, 'off');
+  assert.equal(parseArguments(['--winter', 'user-only']).winter, 'user-only');
+  assert.throws(() => parseArguments(['--winter', 'cpu']), /one of game, user-only, off/);
   assert.throws(() => parseArguments(['--seeds', '1,1']), /twice/);
   assert.throws(() => parseArguments(['--seeds', '1,x']), /positive integer/);
   assert.throws(() => parseArguments(['--seeds']), /requires a value/);

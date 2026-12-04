@@ -7,6 +7,19 @@ import type { MentorHistoryEntry, Player, PlayerParams, SpecialAbility, Team } f
 
 export const MAX_MENTORSHIP_PAIRS_PER_OFFSEASON = 2;
 
+export const MENTORSHIP_LIMITS = {
+  mentorMinimumAge: 30,
+  mentorMinimumOvr: 60,
+  apprenticeMaximumAge: 25,
+} as const;
+
+const overallOf = (player: Player): number => calcOVR(player, player.isP ? undefined : player.pos);
+
+/** Whether the player already trained under a mentor in the winter after the given season. */
+export function hadMentorshipIn(player: Player, year: number): boolean {
+  return (player.mentorHistory ?? []).some((entry) => entry.year === year);
+}
+
 const NEGATIVE_SPECIAL_IDS = new Set(['px', 'ldx', 'cx', 'fbx']);
 
 function candidateParams(mentor: Player, apprentice: Player): Array<keyof PlayerParams> {
@@ -33,19 +46,46 @@ function findTransferableSpecials(mentor: Player, apprentice: Player): SpecialAb
   return out;
 }
 
+function canMentor(player: Player): boolean {
+  return (
+    player.age >= MENTORSHIP_LIMITS.mentorMinimumAge &&
+    overallOf(player) >= MENTORSHIP_LIMITS.mentorMinimumOvr
+  );
+}
+
 /** Veterans aged >= 30 with OVR >= 60 who can lead an offseason joint-training camp (#2). */
 export function eligibleMentors(team: Team): Player[] {
   return [...team.fielders, ...team.pitchers]
-    .filter((p) => p.age >= 30 && calcOVR(p, p.isP ? undefined : p.pos) >= 60)
-    .sort((a, b) => calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos));
+    .filter(canMentor)
+    .sort((a, b) => overallOf(b) - overallOf(a));
 }
 
-/** Young players aged <= 25 matching the mentor's pitcher/fielder side. */
-export function eligibleApprentices(team: Team, mentor: Player): Player[] {
+/**
+ * Young players aged <= 25 matching the mentor's pitcher/fielder side; given the season,
+ * only those who have not trained under a mentor this winter.
+ */
+export function eligibleApprentices(team: Team, mentor: Player, year?: number): Player[] {
   const pool = mentor.isP ? team.pitchers : team.fielders;
   return pool
-    .filter((p) => p.id !== mentor.id && p.age <= 25)
+    .filter((p) => (year === undefined ? true : !hadMentorshipIn(p, year)))
+    .filter((p) => p.id !== mentor.id && p.age <= MENTORSHIP_LIMITS.apprenticeMaximumAge)
     .sort((a, b) => a.age - b.age || calcOVR(b, b.pos) - calcOVR(a, a.pos));
+}
+
+/**
+ * Why the pair cannot train together this winter, or null when it can: a veteran of 30 or
+ * more with OVR 60, an apprentice of 25 or less on the same side, one camp an apprentice a
+ * winter.
+ */
+export function mentorshipBlock(mentor: Player, apprentice: Player, year: number): string | null {
+  if (mentor.id === apprentice.id) return '同じ選手どうしでは組めません';
+  if (!canMentor(mentor))
+    return `師匠は${MENTORSHIP_LIMITS.mentorMinimumAge}歳以上・OVR${MENTORSHIP_LIMITS.mentorMinimumOvr}以上`;
+  if (apprentice.age > MENTORSHIP_LIMITS.apprenticeMaximumAge)
+    return `弟子は${MENTORSHIP_LIMITS.apprenticeMaximumAge}歳以下`;
+  if (mentor.isP !== apprentice.isP) return '投手と野手の組み合わせは不可';
+  if (hadMentorshipIn(apprentice, year)) return '今オフは師弟自主トレ済み';
+  return null;
 }
 
 export interface MentorshipPreview {
@@ -80,14 +120,16 @@ export interface MentorshipResult {
 }
 
 /**
- * Executes an offseason veteran-apprentice joint training camp (#2).
+ * Executes an offseason veteran-apprentice joint training camp (#2), or null when the pair
+ * cannot train together (see mentorshipBlock).
  * Uses `seededRandom(hashSeed(...))` so main game RNG is 100% untouched.
  */
 export function applyMentorshipPair(
   mentor: Player,
   apprentice: Player,
   year: number,
-): MentorshipResult {
+): MentorshipResult | null {
+  if (mentorshipBlock(mentor, apprentice, year)) return null;
   const rng = seededRandom(hashSeed(`mentorship:v1:${year}:${mentor.id}:${apprentice.id}`));
   const maxRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.maximumRating;
   const maxPot = PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.elite;

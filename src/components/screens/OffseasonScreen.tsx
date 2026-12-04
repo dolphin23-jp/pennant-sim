@@ -717,6 +717,7 @@ function OffseasonContent({
     const apprentice = all.find((p) => p.id === apprenticeId);
     if (!mentor || !apprentice) return;
     const result = applyMentorshipPair(mentor, apprentice, year);
+    if (!result) return;
     const prose = describeMentorshipStory(mentor.name, apprentice.name, result.entry);
     updateWorkPlayer(result.apprentice);
     setMentorshipLogs((cur) => [
@@ -742,6 +743,7 @@ function OffseasonContent({
     const target = [...club.fielders, ...club.pitchers].find((p) => p.id === playerId);
     if (!target) return;
     const result = applySkillLabChallenge(target, optionId, year);
+    if (!result) return;
     const prose = describeSkillLabStory(result.player, result.entry);
     updateWorkPlayer(result.player);
     setSkillLabLogs((cur) => [

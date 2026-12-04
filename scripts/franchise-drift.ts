@@ -6,10 +6,15 @@ import { pathToFileURL } from 'node:url';
 import { AT_BAT_BALANCE, CENTRAL, PACIFIC, PITCHER_USAGE_BALANCE } from '../src/data';
 import {
   accumulateStatsAll,
+  applyAutoWinterCamps,
+  applyClubCoachingBonus,
+  applyFarmFacilityOffseasonBonus,
+  applyPlayingTimeBreakthroughs,
   manageActiveRosters,
   calcInterleagueStandings,
   calcOVR,
   calcStandings,
+  cpuAutoUpgradeFacilities,
   draftOrderFromStandings,
   configureRandom,
   countForeignPlayers,
@@ -17,14 +22,23 @@ import {
   generateSchedule,
   isForeignPlayer,
   financeOf,
+  FACILITY_DEPARTMENTS,
+  facilityUpgradeCost,
+  facilityUpkeep,
+  initAllClubFacilities,
   initSettledWorld,
+  payFacilityUpkeep,
   postseasonRunnerUp,
   resetRandom,
   runFullOffseason,
   runPostseason,
+  standardCoachingStaff,
   teamPayroll,
+  upgradeClubFacility,
   simulateGame,
   type AccumulatedStats,
+  type ClubCoachingStaff,
+  type ClubFacilitiesMap,
   type DraftPick,
   type PitcherStats,
   type Player,
@@ -34,6 +48,7 @@ import {
   type TeamKey,
   type Teams,
 } from '../src/engine/index';
+import { applyWinterDevelopment } from '../src/state/winterDevelopment';
 import { evaluateNpbScoringTargets, NPB_SCORING_TARGETS } from './npb-targets.mjs';
 import { babip, earnedRunAverage, eraUnderTwoCount } from './season-metrics';
 
@@ -48,6 +63,21 @@ const DRAFT_ROUNDS = 6;
 // Tail counts are small whole numbers (a league averaging 0.5 40-HR hitters has none in most
 // seasons), so they are judged on rolling means rather than season by season.
 const ROLLING_WINDOW_YEARS = 5;
+// The club run as the user's: managed by the same AI as the rest, and in the game winter
+// developed as greedily as a user can (see greedyUserStaff and greedyUserUpgrades).
+const USER_TEAM: TeamKey = 'giants';
+
+/**
+ * How the winter's training is run. 'game': as the game runs it, every CPU club with its
+ * standard coaching staff, 師弟自主トレ and skill lab, every club's facilities kept up from
+ * its own money, and the user's club as greedy as a user can be (the best coaches, every
+ * camp, every facility upgrade it can afford). 'user-only': the same greedy user's club,
+ * with the CPU clubs neither training nor paying upkeep, as the game ran before every
+ * club trained alike; it measures how much the user's winter was worth then. 'off':
+ * growth alone, as the diagnostic ran before the winter training was measured.
+ */
+export type WinterMode = 'game' | 'user-only' | 'off';
+const WINTER_MODES: readonly WinterMode[] = ['game', 'user-only', 'off'];
 
 type RosterCaps = Record<TeamKey, { pitchers: number; fielders: number; total: number }>;
 
@@ -56,12 +86,14 @@ export interface CliOptions {
   years: number;
   seeds: number[];
   output: string;
+  winter: WinterMode;
 }
 
 interface FranchiseRunOptions {
   startYear: number;
   years: number;
   seed: number;
+  winter: WinterMode;
 }
 
 function mulberry32(seed: number): () => number {
@@ -94,6 +126,7 @@ export function parseArguments(argv: string[]): CliOptions {
     years: DEFAULT_YEARS,
     seeds: [...DEFAULT_SEEDS],
     output: DEFAULT_OUTPUT,
+    winter: 'game',
   };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -114,6 +147,11 @@ export function parseArguments(argv: string[]): CliOptions {
     } else if (argument === '--seeds') {
       if (!next) throw new Error(`${argument} requires a value.`);
       options.seeds = parseSeedList(next, argument);
+      index += 1;
+    } else if (argument === '--winter') {
+      const mode = WINTER_MODES.find((candidate) => candidate === next);
+      if (!mode) throw new Error(`${argument} must be one of ${WINTER_MODES.join(', ')}.`);
+      options.winter = mode;
       index += 1;
     } else if (argument === '--output' || argument === '-o') {
       if (!next) throw new Error(`${argument} requires a value.`);
@@ -138,6 +176,15 @@ function standardDeviation(values: number[]): number {
 
 function playerOvr(player: Player): number {
   return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
+}
+
+const PITCHER_POTENTIAL_KEYS = ['vel', 'ctrl', 'stam', 'nobi', 'fld'] as const;
+const FIELDER_POTENTIAL_KEYS = ['cf', 'cb', 'pw', 'dc', 'sp', 'df', 'arm'] as const;
+
+/** The mean of a player's potential ratings: the ceiling the winter training works toward. */
+function playerPotential(player: Player): number {
+  const keys = player.isP ? PITCHER_POTENTIAL_KEYS : FIELDER_POTENTIAL_KEYS;
+  return average(keys.map((key) => Number(player.pot?.[key] ?? player.p[key] ?? 0)));
 }
 
 function teamKeys(teams: Teams): TeamKey[] {
@@ -200,6 +247,7 @@ function rosterSnapshot(teams: Teams) {
     averageAge: round(average(players.map((player) => player.age)), 3),
     oldestAge: Math.max(...players.map((player) => player.age)),
     elitePotentialPlayers: players.filter((player) => player.potentialClass === 'elite').length,
+    averagePotential: round(average(players.map(playerPotential)), 3),
     ovr85Plus: players.filter((player) => playerOvr(player) >= 85).length,
     foreignPlayers: {
       total: foreignPlayers.length,
@@ -437,6 +485,53 @@ interface YearReport {
     };
   };
   closingRoster: RosterSnapshot;
+  /** The game winter's training and facilities; null with --winter off. */
+  winter: WinterReport | null;
+}
+
+interface WinterReport {
+  camps: number;
+  facilityLevelCounts: Record<string, number>;
+  averageFacilityLevel: number;
+  userFacilities: ClubFacilitiesMap[TeamKey];
+  upkeepPaid: number;
+  downgrades: number;
+  reserve: { mean: number; minimum: number; maximum: number };
+}
+
+/** The user's club as greedy as a user can be: the best coaches in every role. */
+function greedyUserStaff(teams: Teams, year: number): ClubCoachingStaff {
+  return Object.fromEntries(
+    Object.entries(standardCoachingStaff(teams[USER_TEAM], year)).map(([role, coach]) => [
+      role,
+      { ...coach, boostLevel: 3 },
+    ]),
+  ) as ClubCoachingStaff;
+}
+
+/** Every facility upgrade the user's club can afford while keeping two years of upkeep. */
+function greedyUserUpgrades(
+  teams: Teams,
+  facilities: ClubFacilitiesMap,
+): { teams: Teams; facilitiesMap: ClubFacilitiesMap } {
+  let team = teams[USER_TEAM];
+  let own = facilities[USER_TEAM];
+  for (;;) {
+    const affordable = FACILITY_DEPARTMENTS.filter((dept) => {
+      const cost = facilityUpgradeCost(own[dept]);
+      if (cost === null) return false;
+      const upkeepAfter = facilityUpkeep({ ...own, [dept]: own[dept] + 1 });
+      return (financeOf(team).reserve ?? 0) >= cost + upkeepAfter * 2;
+    }).sort((a, b) => own[a] - own[b]);
+    const upgraded = affordable[0] ? upgradeClubFacility(team, own, affordable[0]) : null;
+    if (!upgraded) break;
+    team = upgraded.team;
+    own = upgraded.facilities;
+  }
+  return {
+    teams: { ...teams, [USER_TEAM]: team },
+    facilitiesMap: { ...facilities, [USER_TEAM]: own },
+  };
 }
 
 const LONG_TERM_ENDPOINT_METRICS = [
@@ -603,6 +698,42 @@ function longTermEndpointPassed(evaluation: YearReport['targetEvaluation']): boo
   );
 }
 
+/** How the club run as the user's fared: with --winter game, the greedy user's club. */
+function userClubSummary(years: YearReport[]) {
+  const winPcts = years.map((year) => year.competition.winPct[USER_TEAM] ?? 0);
+  const rankOf = (year: YearReport) =>
+    1 +
+    Object.values(year.competition.winPct).filter(
+      (pct) => pct > (year.competition.winPct[USER_TEAM] ?? 0),
+    ).length;
+  return {
+    teamKey: USER_TEAM,
+    meanWinPct: round(average(winPcts), 4),
+    meanWinPctFinalTen: round(average(winPcts.slice(-10)), 4),
+    meanLeagueRank: round(average(years.map(rankOf)), 2),
+    pennants: years.filter((year) => year.competition.pennants.central === USER_TEAM).length,
+    championships: years.filter((year) => year.competition.champion === USER_TEAM).length,
+    finalClosingOvr:
+      years.at(-1)?.closingRoster.teams.find((team) => team.teamKey === USER_TEAM)?.averageOvr ??
+      null,
+  };
+}
+
+function winterSummary(years: YearReport[]) {
+  const reports = years.map((year) => year.winter).filter((w): w is WinterReport => Boolean(w));
+  const last = reports.at(-1);
+  if (!last) return null;
+  return {
+    averageCampsPerWinter: round(average(reports.map((w) => w.camps)), 2),
+    finalFacilityLevelCounts: last.facilityLevelCounts,
+    finalAverageFacilityLevel: last.averageFacilityLevel,
+    finalUserFacilities: last.userFacilities,
+    totalDowngrades: reports.reduce((total, w) => total + w.downgrades, 0),
+    averageUpkeepPaid: round(average(reports.map((w) => w.upkeepPaid)), 0),
+    averageReserve: round(average(reports.map((w) => w.reserve.mean)), 0),
+  };
+}
+
 function driftSummary(years: YearReport[]) {
   const first = years[0];
   const last = years.at(-1);
@@ -636,6 +767,12 @@ function driftSummary(years: YearReport[]) {
       homeRuns: last.season.homeRuns - first.season.homeRuns,
     },
     largestClosingTeamOvrGap: largestGap,
+    openingToFinalClosingPotentialChange: round(
+      last.closingRoster.averagePotential - first.openingRoster.averagePotential,
+      3,
+    ),
+    userClub: userClubSummary(years),
+    winter: winterSummary(years),
     parity: paritySummary(years),
     freeAgency: {
       averageDeclared: round(average(years.map((y) => y.offseason.freeAgency.declared)), 2),
@@ -676,6 +813,7 @@ async function simulateFranchise(options: FranchiseRunOptions) {
     const world = initSettledWorld(options.startYear);
     let teams = world.teams;
     let overseas = world.overseas;
+    let facilities = options.winter === 'off' ? null : initAllClubFacilities(teams);
     const caps = initialRosterCaps(teams);
     const years: YearReport[] = [];
     for (let seasonIndex = 0; seasonIndex < options.years; seasonIndex += 1) {
@@ -725,6 +863,8 @@ async function simulateFranchise(options: FranchiseRunOptions) {
       teams = postseasonTeams;
       const competition = competitionSnapshot(played, postseason.japanSeries.winner);
       // The production offseason: standings-order draft and CPU trades included.
+      let camps = 0;
+      const clubFacilities = facilities;
       const offseason = runFullOffseason(teams, {
         year,
         seasonStats: accumulated,
@@ -736,9 +876,81 @@ async function simulateFranchise(options: FranchiseRunOptions) {
           runnerUp: postseasonRunnerUp(postseason),
         },
         overseas,
+        develop: !clubFacilities
+          ? undefined
+          : options.winter === 'user-only'
+            ? (opened) => {
+                // Only the user's club trains: its coaches and camps, every club's farm
+                // facility, then the breakthroughs every club has.
+                const coached = applyClubCoachingBonus(
+                  opened[USER_TEAM],
+                  greedyUserStaff(opened, year),
+                  year,
+                );
+                const camped = applyAutoWinterCamps(coached.team, year);
+                camps = camped.camps.length;
+                const farmed = applyFarmFacilityOffseasonBonus(
+                  { ...opened, [USER_TEAM]: camped.team },
+                  clubFacilities,
+                  year,
+                );
+                return applyPlayingTimeBreakthroughs(farmed, accumulated, year).teams;
+              }
+            : (opened) => {
+                const developed = applyWinterDevelopment(opened, {
+                  year,
+                  seasonStats: accumulated,
+                  playerTeam: USER_TEAM,
+                  coachingStaff: greedyUserStaff(opened, year),
+                  clubFacilities,
+                  autoCamps: true,
+                });
+                camps = developed.camps.length;
+                return developed.teams;
+              },
       });
       teams = offseason.teams;
       overseas = offseason.overseas;
+      let winter: WinterReport | null = null;
+      if (facilities) {
+        // As the season opens: upkeep, then the CPU clubs' and the user's investment.
+        const upkeep =
+          options.winter === 'game'
+            ? payFacilityUpkeep(teams, facilities)
+            : { teams, facilitiesMap: facilities, records: [] };
+        const cpu = cpuAutoUpgradeFacilities(
+          upkeep.teams,
+          upkeep.facilitiesMap,
+          USER_TEAM,
+          year,
+          `drift-${options.seed}`,
+        );
+        const greedy = greedyUserUpgrades(cpu.teams, cpu.facilitiesMap);
+        teams = greedy.teams;
+        facilities = greedy.facilitiesMap;
+        const levels = teamKeys(teams).flatMap((teamKey) =>
+          FACILITY_DEPARTMENTS.map((dept) => facilities![teamKey][dept]),
+        );
+        const reserves = teamKeys(teams).map((teamKey) => financeOf(teams[teamKey]).reserve ?? 0);
+        winter = {
+          camps,
+          facilityLevelCounts: Object.fromEntries(
+            [1, 2, 3, 4, 5].map((level) => [
+              String(level),
+              levels.filter((value) => value === level).length,
+            ]),
+          ),
+          averageFacilityLevel: round(average(levels), 3),
+          userFacilities: facilities[USER_TEAM],
+          upkeepPaid: upkeep.records.reduce((total, record) => total + record.paid, 0),
+          downgrades: upkeep.records.reduce((total, record) => total + record.downgraded.length, 0),
+          reserve: {
+            mean: round(average(reserves), 0),
+            minimum: Math.min(...reserves),
+            maximum: Math.max(...reserves),
+          },
+        };
+      }
       const payrolls = teamKeys(teams).map((teamKey) => teamPayroll(teams[teamKey]));
       const closingRoster = rosterSnapshot(teams);
       if (closingRoster.players !== openingRoster.players)
@@ -777,6 +989,7 @@ async function simulateFranchise(options: FranchiseRunOptions) {
           },
         },
         closingRoster,
+        winter,
       });
       console.log(
         `[seed ${options.seed}] ${year}: AVG ${season.battingAverage.toFixed(3)}, ` +
@@ -790,7 +1003,12 @@ async function simulateFranchise(options: FranchiseRunOptions) {
           `moved ${offseason.freeAgentMoves}, MLB ${offseason.mlbDepartures.length}), ` +
           `foreign ${offseason.foreignSignings} ` +
           `| ${competition.pennants.central}/${competition.pennants.pacific} → ${competition.champion}, ` +
-          `win% SD ${competition.winPctStandardDeviation.toFixed(3)}`,
+          `win% SD ${competition.winPctStandardDeviation.toFixed(3)}, ` +
+          `${USER_TEAM} ${(competition.winPct[USER_TEAM] ?? 0).toFixed(3)}` +
+          (winter
+            ? ` | facilities avg ${winter.averageFacilityLevel.toFixed(2)}, ` +
+              `downgrades ${winter.downgrades}, reserve ${winter.reserve.mean}`
+            : ''),
       );
     }
     return { seed: options.seed, initialRosterCaps: caps, summary: driftSummary(years), years };
@@ -803,7 +1021,12 @@ export async function runFranchiseDrift(options: CliOptions) {
   const runs = [];
   for (const seed of options.seeds)
     runs.push(
-      await simulateFranchise({ startYear: options.startYear, years: options.years, seed }),
+      await simulateFranchise({
+        startYear: options.startYear,
+        years: options.years,
+        seed,
+        winter: options.winter,
+      }),
     );
   const rolling = runs.map((run) => ({
     seed: run.seed,
@@ -833,6 +1056,8 @@ export async function runFranchiseDrift(options: CliOptions) {
       seeds: options.seeds,
       rollingWindowYears: ROLLING_WINDOW_YEARS,
       weather: 'disabled to isolate roster and growth drift',
+      winter: options.winter,
+      userTeam: USER_TEAM,
       draftRounds: DRAFT_ROUNDS,
       pitcherUsage: {
         fatigue: PITCHER_USAGE_BALANCE.fatigue,

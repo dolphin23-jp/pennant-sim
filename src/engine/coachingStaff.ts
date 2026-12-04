@@ -1,7 +1,7 @@
 import { PARAM_LABELS } from './paramLabels';
 import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import { calcOVR, velocityToKmh } from './ratings';
-import { clamp, hashSeed, seededRandom } from './random';
+import { hashSeed, seededRandom } from './random';
 import type {
   ClubCoachingStaff,
   CoachAppointment,
@@ -138,7 +138,8 @@ export interface CoachingBonusSummary {
 }
 
 /**
- * Applies the user's club coaching staff training bonus during offseason opening (#10).
+ * A club's coaching staff works with its players over the winter (#10): the user's staff,
+ * or the standard staff every CPU club has (see cpuDevelopment.ts).
  * Uses `seededRandom(hashSeed(...))` so zero draws are taken from the main game RNG stream!
  */
 export function applyClubCoachingBonus(
@@ -157,85 +158,69 @@ export function applyClubCoachingBonus(
   const pitchers = [...team.pitchers];
   const fielders = [...team.fielders];
   const summaries: CoachingBonusSummary[] = [];
+  // Coaching brings players up toward their potential, never past it: the room is what is
+  // left between a rating and the lower of its potential and the rating cap.
+  const roomIn = (player: Player, key: keyof PlayerParams): number => {
+    const current = Number(player.p[key] ?? 50);
+    const ceiling = Math.min(maxRating, Number(player.pot?.[key] ?? current));
+    return Math.max(0, ceiling - current);
+  };
 
   for (const coach of activeCoaches) {
     const rng = seededRandom(
-      hashSeed(`coach-bonus:v1:${year}:${team.key}:${coach.role}:${coach.playerId}`),
+      hashSeed(`coach-bonus:v2:${year}:${team.key}:${coach.role}:${coach.playerId}`),
     );
     const targetCount = coach.boostLevel + 2; // 3 to 5 beneficiaries per coach
     const beneficiaries: CoachingBonusSummary['beneficiaries'] = [];
+    const train = (
+      roster: Player[],
+      index: number,
+      keys: ReadonlyArray<keyof PlayerParams>,
+      extraChance: number,
+    ): void => {
+      const player = roster[index]!;
+      const open = keys.filter((key) => roomIn(player, key) > 0);
+      if (!open.length) return;
+      const key = open[Math.floor(rng() * open.length)]!;
+      const before = Number(player.p[key] ?? 50);
+      const rawGain = key === 'vel' ? 1 : 1 + (rng() < extraChance ? 1 : 0);
+      const after = before + Math.min(rawGain, roomIn(player, key));
+      roster[index] = { ...player, p: { ...player.p, [key]: after } };
+      beneficiaries.push({
+        playerId: player.id,
+        playerName: player.name,
+        detail: `${PARAM_LABELS[key] ?? String(key)}+${after - before}`,
+      });
+    };
 
-    if (coach.role === 'pitching') {
-      const indices = pitchers.map((_, idx) => idx);
+    if (coach.role === 'pitching' || coach.role === 'batting') {
+      const roster = coach.role === 'pitching' ? pitchers : fielders;
+      const indices = roster
+        .map((_, idx) => idx)
+        .filter((idx) => coach.focusParams.some((key) => roomIn(roster[idx]!, key) > 0));
       for (let n = 0; n < targetCount && indices.length > 0; n += 1) {
-        const pick = Math.floor(rng() * indices.length);
-        const pIdx = indices.splice(pick, 1)[0]!;
-        const p = pitchers[pIdx]!;
-        const key = coach.focusParams[Math.floor(rng() * coach.focusParams.length)] ?? 'ctrl';
-        const before = Number(p.p[key] ?? 50);
-        const rawGain = key === 'vel' ? 1 : 1 + (rng() < coach.boostLevel * 0.28 ? 1 : 0);
-        const after = clamp(before + rawGain, 1, maxRating);
-        if (after > before) {
-          const nextParams = { ...p.p, [key]: after };
-          pitchers[pIdx] = { ...p, p: nextParams };
-          beneficiaries.push({
-            playerId: p.id,
-            playerName: p.name,
-            detail: `${PARAM_LABELS[key] ?? String(key)}+${after - before}`,
-          });
-        }
-      }
-    } else if (coach.role === 'batting') {
-      const indices = fielders.map((_, idx) => idx);
-      for (let n = 0; n < targetCount && indices.length > 0; n += 1) {
-        const pick = Math.floor(rng() * indices.length);
-        const fIdx = indices.splice(pick, 1)[0]!;
-        const f = fielders[fIdx]!;
-        const key = coach.focusParams[Math.floor(rng() * coach.focusParams.length)] ?? 'cf';
-        const before = Number(f.p[key] ?? 50);
-        const rawGain = 1 + (rng() < coach.boostLevel * 0.28 ? 1 : 0);
-        const after = clamp(before + rawGain, 1, maxRating);
-        if (after > before) {
-          const nextParams = { ...f.p, [key]: after };
-          fielders[fIdx] = { ...f, p: nextParams };
-          beneficiaries.push({
-            playerId: f.id,
-            playerName: f.name,
-            detail: `${PARAM_LABELS[key] ?? String(key)}+${after - before}`,
-          });
-        }
+        const [index] = indices.splice(Math.floor(rng() * indices.length), 1);
+        train(roster, index!, coach.focusParams, coach.boostLevel * 0.28);
       }
     } else {
       // 'farm' coach boosts U23 players across pitchers & fielders
+      const pitcherKeys: Array<keyof PlayerParams> = ['ctrl', 'stam', 'nobi'];
+      const fielderKeys: Array<keyof PlayerParams> = ['cf', 'pw', 'df', 'sp'];
       const youngPool: Array<{ isP: boolean; idx: number }> = [
-        ...pitchers.map((p, idx) => ({ p, isP: true, idx })).filter((x) => x.p.age <= 23),
-        ...fielders.map((p, idx) => ({ p, isP: false, idx })).filter((x) => x.p.age <= 23),
+        ...pitchers
+          .map((p, idx) => ({ p, isP: true, idx }))
+          .filter((x) => x.p.age <= 23 && pitcherKeys.some((key) => roomIn(x.p, key) > 0)),
+        ...fielders
+          .map((p, idx) => ({ p, isP: false, idx }))
+          .filter((x) => x.p.age <= 23 && fielderKeys.some((key) => roomIn(x.p, key) > 0)),
       ].map(({ isP, idx }) => ({ isP, idx }));
 
       for (let n = 0; n < targetCount + 1 && youngPool.length > 0; n += 1) {
-        const pick = Math.floor(rng() * youngPool.length);
-        const target = youngPool.splice(pick, 1)[0]!;
-        const player = target.isP ? pitchers[target.idx]! : fielders[target.idx]!;
-        const validKeys: Array<keyof PlayerParams> = target.isP
-          ? ['ctrl', 'stam', 'nobi']
-          : ['cf', 'pw', 'df', 'sp'];
-        const key = validKeys[Math.floor(rng() * validKeys.length)]!;
-        const before = Number(player.p[key] ?? 50);
-        const rawGain = 1 + (rng() < coach.boostLevel * 0.32 ? 1 : 0);
-        const after = clamp(before + rawGain, 1, maxRating);
-        if (after > before) {
-          const updated: Player = { ...player, p: { ...player.p, [key]: after } };
-          if (target.isP) pitchers[target.idx] = updated;
-          else fielders[target.idx] = updated;
-          beneficiaries.push({
-            playerId: player.id,
-            playerName: player.name,
-            detail: `${PARAM_LABELS[key] ?? String(key)}+${after - before}`,
-          });
-        }
+        const [target] = youngPool.splice(Math.floor(rng() * youngPool.length), 1);
+        if (target!.isP) train(pitchers, target!.idx, pitcherKeys, coach.boostLevel * 0.32);
+        else train(fielders, target!.idx, fielderKeys, coach.boostLevel * 0.32);
       }
     }
-
     if (beneficiaries.length > 0) {
       summaries.push({
         role: coach.role,

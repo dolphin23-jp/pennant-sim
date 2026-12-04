@@ -1,4 +1,4 @@
-import { CENTRAL, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../data';
+import { CENTRAL, FINANCE_BALANCE, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import { teamPayroll } from './contracts';
 import { clamp, hashSeed, seededRandom, shuffled } from './random';
 import type {
@@ -168,17 +168,7 @@ export function upgradeClubFacility(
   const check = canUpgradeFacility(team, facilities, dept);
   if (!check.ok || check.cost === null || !team.finance) return null;
   const cost = check.cost;
-  const currentReserve = Math.max(0, team.finance.reserve ?? 0);
-  const fromReserve = Math.min(currentReserve, cost);
-  const fromBudget = cost - fromReserve;
-  const nextTeam: Team = {
-    ...team,
-    finance: {
-      ...team.finance,
-      reserve: currentReserve - fromReserve,
-      budget: Math.max(0, team.finance.budget - fromBudget),
-    },
-  };
+  const nextTeam = spendFacilityFunds(team, cost);
   const nextFacilities: ClubFacilities = {
     ...facilities,
     [dept]: clamp((facilities[dept] ?? 1) + 1, 1, MAX_FACILITY_LEVEL),
@@ -187,7 +177,108 @@ export function upgradeClubFacility(
 }
 
 /**
- * CPU clubs with ample carryover reserve invest in at most one facility upgrade per winter.
+ * What one department costs to keep running for a year at each level (万円). A level-1
+ * department is the club's baseline and costs nothing extra; each level above it costs
+ * more to keep than the last, so a club holds the top levels only while its money lasts.
+ */
+export const FACILITY_UPKEEP_BY_LEVEL: Readonly<Record<number, number>> = {
+  1: 0,
+  2: 600,
+  3: 1500,
+  4: 2800,
+  5: 4500,
+};
+
+export function departmentUpkeep(level: number): number {
+  return FACILITY_UPKEEP_BY_LEVEL[clamp(Math.floor(level), 1, MAX_FACILITY_LEVEL)] ?? 0;
+}
+
+/** The club's yearly facility upkeep (万円), all three departments together. */
+export function facilityUpkeep(facilities: ClubFacilities): number {
+  return FACILITY_DEPARTMENTS.reduce(
+    (total, dept) => total + departmentUpkeep(facilities[dept]),
+    0,
+  );
+}
+
+export interface FacilityUpkeepRecord {
+  teamKey: TeamKey;
+  /** The upkeep the club paid this winter (万円), after any downgrade. */
+  paid: number;
+  /** Departments the club could not keep up, each down one level per step. */
+  downgraded: Array<{ dept: FacilityDepartment; from: number; to: number }>;
+}
+
+/** Take an amount from the reserve first, then from the operating budget. */
+function spendFacilityFunds(team: Team, amount: number): Team {
+  if (!team.finance || amount <= 0) return team;
+  const reserve = Math.max(0, team.finance.reserve ?? 0);
+  const fromReserve = Math.min(reserve, amount);
+  const fromBudget = amount - fromReserve;
+  return {
+    ...team,
+    finance: {
+      ...team.finance,
+      reserve: reserve - fromReserve,
+      budget: Math.max(0, team.finance.budget - fromBudget),
+    },
+  };
+}
+
+/**
+ * What a club can put toward its upkeep: the reserve, the budget left over after payroll,
+ * and the small overspend a club is allowed to complete a signing (the shortfall comes out
+ * of the operating budget).
+ */
+export function upkeepFunds(team: Team): number {
+  if (!team.finance) return 0;
+  return availableFacilityFunds(team) + team.finance.budget * FINANCE_BALANCE.overspendAllowance;
+}
+
+/**
+ * Every club pays its facilities' upkeep each winter, from the reserve and then the
+ * operating budget. A club that cannot pay (see upkeepFunds) lets its dearest department
+ * slip a level (the highest; scouting, farm, medical in that order on a tie) until it can.
+ */
+export function payFacilityUpkeep(
+  teams: Teams,
+  facilitiesMap: ClubFacilitiesMap,
+): { teams: Teams; facilitiesMap: ClubFacilitiesMap; records: FacilityUpkeepRecord[] } {
+  let nextTeams: Teams = teams;
+  const nextMap: ClubFacilitiesMap = { ...facilitiesMap };
+  const records: FacilityUpkeepRecord[] = [];
+  for (const key of [...CENTRAL, ...PACIFIC]) {
+    const team = nextTeams[key];
+    if (!team?.finance) continue;
+    let facilities = nextMap[key] ?? defaultClubFacilities(team);
+    const funds = upkeepFunds(team);
+    const downgraded: FacilityUpkeepRecord['downgraded'] = [];
+    while (facilityUpkeep(facilities) > funds) {
+      const dept = FACILITY_DEPARTMENTS.reduce((best, candidate) =>
+        facilities[candidate] > facilities[best] ? candidate : best,
+      );
+      const from = facilities[dept];
+      if (from <= 1) break;
+      facilities = { ...facilities, [dept]: from - 1 };
+      downgraded.push({ dept, from, to: from - 1 });
+    }
+    const paid = facilityUpkeep(facilities);
+    nextMap[key] = facilities;
+    if (paid > 0) nextTeams = { ...nextTeams, [key]: spendFacilityFunds(team, paid) };
+    if (paid > 0 || downgraded.length) records.push({ teamKey: key, paid, downgraded });
+  }
+  return { teams: nextTeams, facilitiesMap: nextMap, records };
+}
+
+/** Upkeep the next level would add to the club's yearly bill. */
+export function upkeepIncreaseOfUpgrade(currentLevel: number): number {
+  if (currentLevel >= MAX_FACILITY_LEVEL) return 0;
+  return departmentUpkeep(currentLevel + 1) - departmentUpkeep(currentLevel);
+}
+
+/**
+ * CPU clubs with ample carryover reserve invest in at most one facility upgrade per winter,
+ * keeping enough back for the next two years of the higher upkeep.
  * Uses an isolated deterministic PRNG so main simulation RNG is untouched.
  */
 export function cpuAutoUpgradeFacilities(
@@ -210,7 +301,9 @@ export function cpuAutoUpgradeFacilities(
     );
     const candidates = FACILITY_DEPARTMENTS.filter((dept) => {
       const cost = facilityUpgradeCost(current[dept]);
-      return cost !== null && reserve >= cost + 3500;
+      if (cost === null) return false;
+      const upkeepAfter = facilityUpkeep({ ...current, [dept]: current[dept] + 1 });
+      return reserve >= cost + Math.max(3500, upkeepAfter * 2);
     });
     if (!candidates.length || rng() > 0.55) continue;
     const chosen = candidates[Math.floor(rng() * candidates.length)]!;

@@ -62,6 +62,7 @@ export * from './jerseyNumbers';
 export * from './coachingStaff';
 export * from './careerMilestones';
 export * from './clubFacilities';
+export * from './cpuDevelopment';
 export * from './draftScouting';
 export * from './awakeningBreakthrough';
 export * from './monthlyMvp';

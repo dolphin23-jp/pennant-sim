@@ -53,7 +53,9 @@ import {
   applyInSeasonPopularity,
   applyOwnerBudget,
   cpuAutoUpgradeFacilities,
+  DEPARTMENT_SHORT_LABELS,
   effectiveScoutingPower,
+  payFacilityUpkeep,
   restTeamsOverWinter,
   describeMidSeasonShiftReason,
   describeMonthlyMvpBlurb,
@@ -82,6 +84,7 @@ import type {
   AllStarRecord,
   ClubCoachingStaff,
   ClubFacilitiesMap,
+  FacilityUpkeepRecord,
   GameBoxScore,
   GamePlayLog,
   GameState,
@@ -902,9 +905,15 @@ export function applyOffseasonCompletion(
   });
   const baseTeams = ensureAllTeamsJerseyNumbers(popularity.teams, current.retiredNumbers);
   const normalizedFac = normalizeClubFacilitiesMap(current.clubFacilities, baseTeams);
+  // Every club keeps its facilities running first; the CPU clubs invest from what is left.
+  const upkeep = payFacilityUpkeep(baseTeams, normalizedFac);
+  const upkeepNotice = facilityUpkeepNotice(
+    upkeep.records.find((record) => record.teamKey === current.playerTeam),
+    completedYear,
+  );
   const cpuFacResult = cpuAutoUpgradeFacilities(
-    baseTeams,
-    normalizedFac,
+    upkeep.teams,
+    upkeep.facilitiesMap,
     current.playerTeam,
     completedYear,
     current.worldId,
@@ -971,6 +980,7 @@ export function applyOffseasonCompletion(
       expectationNotice(nextExpectation, current.playerTeam, current.manager.trust),
       ...createPopularityNotices(popularity.changes, current.playerTeam, completedYear),
       ...developmentNotices,
+      ...(upkeepNotice ? [upkeepNotice] : []),
       {
         id: `active-roster:${year}:${current.playerTeam}`,
         kind: 'system',
@@ -987,6 +997,38 @@ export function applyOffseasonCompletion(
   // A new season: the oldest season with every box score kept moves on by one.
   const gameBoxScores = retainedBoxScores({ ...next, year });
   return gameBoxScores === next.gameBoxScores ? next : { ...next, gameBoxScores };
+}
+
+/** What the user's club paid to keep its facilities running, and what it let slip. */
+export function facilityUpkeepNotice(
+  record: FacilityUpkeepRecord | undefined,
+  year: number,
+): Notice | null {
+  if (!record) return null;
+  const paid = `${record.paid.toLocaleString('ja-JP')}万円`;
+  if (record.downgraded.length) {
+    const slipped = record.downgraded
+      .map((step) => `${DEPARTMENT_SHORT_LABELS[step.dept]} Lv${step.from}→Lv${step.to}`)
+      .join('、');
+    return {
+      id: `facility-upkeep:${year}:${record.teamKey}`,
+      kind: 'system',
+      title: '資金不足で球団施設を縮小',
+      body: `維持費をまかなえず、${slipped}に縮小しました（支払った維持費 ${paid}）。`,
+      tone: 'warn',
+      date: `${year}年オフ`,
+      teamKey: record.teamKey,
+    };
+  }
+  return {
+    id: `facility-upkeep:${year}:${record.teamKey}`,
+    kind: 'system',
+    title: `球団施設の維持費 ${paid}`,
+    body: `スカウト網・二軍施設・メディカルの年間維持費 ${paid}を、内部留保から優先して支払いました。`,
+    tone: 'info',
+    date: `${year}年オフ`,
+    teamKey: record.teamKey,
+  };
 }
 
 /** The owner's verdict on a finished season, for the season-review article. */
@@ -1320,6 +1362,8 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     playerTeam,
     coachingStaff: state.coachingStaff,
     clubFacilities: state.clubFacilities,
+    // おまかせ runs the user's 師弟自主トレ and skill lab as a CPU club runs its own.
+    autoCamps: true,
   };
   const facilities = normalizeClubFacilitiesMap(state.clubFacilities, teams);
   const scoutingByTeam = Object.fromEntries(
@@ -1355,7 +1399,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
   const grown = applyWinterDevelopment(offseason.growth.teams, winter).teams[playerTeam];
   const winterNotices = developed.value
     ? winterDevelopmentNotices(developed.value, winter)
-    : { breakthroughs: [], coaching: [] };
+    : { breakthroughs: [], coaching: [], camps: [] };
   const developmentNotices = [
     ...winterNotices.breakthroughs,
     ...createOffseasonDevelopmentNotices(
@@ -1366,6 +1410,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
       year,
     ),
     ...winterNotices.coaching,
+    ...winterNotices.camps,
     ...createForeignLifecycleNotices(offseason.foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
     clubPlanNotice(state.teams?.[playerTeam], seasonOutcome(state), year),
