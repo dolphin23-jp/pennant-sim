@@ -12,6 +12,7 @@ import {
   raceTimeline,
   trustLabel,
   isDismissalRisk,
+  MID_TERM_LABEL,
   difficultyRules,
   type ManagerRecord,
   type ScheduleGame,
@@ -227,6 +228,20 @@ export function RaceCard({
             信頼度 {manager.trust}・{trustLabel(manager.trust)}
             {isDismissalRisk(manager.trust, manager.difficulty) &&
               `（解任ライン${difficultyRules(manager.difficulty).dismissalTrust}）`}
+          </span>
+        </div>
+      )}
+      {manager?.midTerm && manager.midTerm.teamKey === team && (
+        <div className="race-card__goal race-card__goal--plan">
+          <span className="race-card__goal-label">中期計画</span>
+          <strong>{MID_TERM_LABEL[manager.midTerm.kind]}</strong>
+          <span className="race-card__goal-status">
+            {manager.midTerm.fromYear}〜{manager.midTerm.toYear}年
+            {(() => {
+              const year = schedule[0] ? Number(schedule[0].date.slice(0, 4)) : null;
+              const left = year === null ? null : manager.midTerm.toYear - year + 1;
+              return left !== null && left > 0 ? `（今季を含めあと${left}季）` : '';
+            })()}
           </span>
         </div>
       )}

@@ -572,13 +572,15 @@ export function initTeams(): Teams {
         ),
       );
       const starredRoster = ensureMinimumRosterStars(teamKey, pitchers, fielders);
+      // The opening rosters are the clubs' own: 生え抜き there.
+      const own = (player: Player): Player => ({ ...player, originTeam: teamKey });
       return [
         teamKey,
         {
           ...TINFO[teamKey],
           key: teamKey,
-          pitchers: starredRoster.pitchers,
-          fielders: starredRoster.fielders,
+          pitchers: starredRoster.pitchers.map(own),
+          fielders: starredRoster.fielders.map(own),
           rotSize: 6,
         },
       ];

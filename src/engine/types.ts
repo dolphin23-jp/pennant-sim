@@ -170,6 +170,9 @@ export interface Player {
   ask?: number;
   note?: string;
   signedVia?: string;
+  /** The club that drafted or first signed the player (生え抜き there). Missing on players
+   * from saves before it was kept: see isHomegrown. */
+  originTeam?: TeamKey;
   draftOrigin?: DraftOrigin;
   /** ドラフトで指名されたルーキーがデビューする1シーズンだけ立つフラグ。翌年の成長フェーズで自動的に外れる。 */
   rookieSeason?: boolean;

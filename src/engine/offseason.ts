@@ -502,6 +502,7 @@ function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosi
   const promoted: Player = {
     ...generated,
     tk: teamKey,
+    originTeam: teamKey,
     draftOrigin: age <= 20 ? '高卒' : '大卒',
     signedVia: '育成から支配下登録',
     serviceYears: 0,

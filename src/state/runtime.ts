@@ -71,7 +71,15 @@ import {
   isDismissalRisk,
   jobOffers,
   managerTenures,
+  MID_TERM_BALANCE,
+  MID_TERM_LABEL,
+  midTermDetail,
+  midTermGoalFor,
+  midTermTrustChange,
   REHIRE_TRUST,
+  settleMidTermGoal,
+  type ManagerSeason,
+  type MidTermGoal,
   FIRST_CAREER_MARK_LABELS,
   normalizeClubFacilitiesMap,
   seasonExpectation,
@@ -704,8 +712,61 @@ function managerEvaluation(
   const postseason = postseasonReach(current, team, champion, runnerUp, finalRank);
   const difficulty = current.manager.difficulty;
   const graded = evaluateSeason(current.manager, expectation, finalRank, postseason);
-  const dismissed = isDismissal(graded.trustAfter, difficulty);
-  const season = { ...graded, teamKey: team, ...(dismissed ? { dismissed: true } : {}) };
+  // The three-year plan: met this season, missed at its last, or still running. Its end
+  // moves trust (and a plan met, the budget) on top of the season's grade.
+  const plan = current.manager.midTerm?.teamKey === team ? current.manager.midTerm : undefined;
+  const planResult = plan
+    ? settleMidTermGoal(
+        plan,
+        { year: graded.year, finalRank, champion: postseason === 'champion' },
+        current.teams[team],
+        current.leagueAccumulated,
+      )
+    : null;
+  const planTrust = planResult ? midTermTrustChange(planResult, difficulty) : 0;
+  const trustAfter = Math.max(0, Math.min(100, graded.trustAfter + planTrust));
+  const dismissed = isDismissal(trustAfter, difficulty);
+  const season: ManagerSeason = {
+    ...graded,
+    trustAfter,
+    budgetChange:
+      planResult === 'achieved'
+        ? Math.round((graded.budgetChange + MID_TERM_BALANCE.achievedBudget) * 1000) / 1000
+        : graded.budgetChange,
+    teamKey: team,
+    ...(dismissed ? { dismissed: true } : {}),
+    ...(plan && planResult
+      ? { midTerm: { kind: plan.kind, result: planResult, trust: planTrust } }
+      : {}),
+  };
+  // A plan that ends now goes to the record; a dismissal cuts a running one short.
+  const endedPlan: MidTermGoal | null = plan
+    ? planResult
+      ? { ...plan, result: planResult, settledYear: season.year }
+      : dismissed
+        ? { ...plan, result: 'abandoned', settledYear: season.year }
+        : null
+    : null;
+  const planNotice: Notice[] =
+    plan && planResult
+      ? [
+          {
+            id: `manager:mid-term:${plan.fromYear}:${team}`,
+            kind: 'race',
+            title:
+              planResult === 'achieved'
+                ? `中期計画「${MID_TERM_LABEL[plan.kind]}」を達成`
+                : `中期計画「${MID_TERM_LABEL[plan.kind]}」は未達`,
+            body:
+              planResult === 'achieved'
+                ? `${plan.fromYear}年からの3年計画（${midTermDetail(plan)}）を${season.year}年に達成した。オーナーの信頼度${planTrust >= 0 ? '+' : ''}${planTrust}、来季予算に+${Math.round(MID_TERM_BALANCE.achievedBudget * 100)}%。来季から新しい計画が始まる。`
+                : `${plan.fromYear}〜${plan.toYear}年の3年計画（${midTermDetail(plan)}）は届かなかった。オーナーの信頼度${planTrust}。来季から新しい計画が始まる。`,
+            tone: planResult === 'achieved' ? 'good' : 'warn',
+            date: `${season.year}年オフ`,
+            teamKey: team,
+          },
+        ]
+      : [];
   const budgetText =
     season.budgetChange > 0
       ? `来季の予算は${Math.round(season.budgetChange * 100)}%増額。`
@@ -758,9 +819,15 @@ function managerEvaluation(
           )
         : tenures,
       ...(dismissal ? { dismissal } : {}),
+      ...(endedPlan
+        ? {
+            midTerm: undefined,
+            midTermHistory: [...(current.manager.midTermHistory ?? []), endedPlan],
+          }
+        : {}),
     },
     teams: { ...current.teams, [team]: applyOwnerBudget(current.teams[team], season.budgetChange) },
-    notices: mergeNotices(current.notices, [evaluationNotice, ...dismissalNotice]),
+    notices: mergeNotices(current.notices, [evaluationNotice, ...planNotice, ...dismissalNotice]),
   };
 }
 
@@ -1009,6 +1076,13 @@ export function applyOffseasonCompletion(
     year,
     current.manager.difficulty,
   );
+  // A new three-year plan when none runs for the club: the first winter of a save from
+  // before plans, after one ends, or at a new club.
+  const runningPlan = current.manager.midTerm;
+  const nextPlan =
+    runningPlan?.teamKey === current.playerTeam && !runningPlan.result
+      ? null
+      : midTermGoalFor(nextTeams, current.playerTeam, year);
   const schedule = generateSchedule(year);
   // Opening day starts unplayed: the first advance plays it whole, like any other day.
   const next: RuntimeState = {
@@ -1061,10 +1135,15 @@ export function applyOffseasonCompletion(
         ? { ...record, vacantHonors: vacantHonors.length ? [...vacantHonors] : undefined }
         : record,
     ),
-    manager: { ...current.manager, expectation: nextExpectation },
+    manager: {
+      ...current.manager,
+      expectation: nextExpectation,
+      ...(nextPlan ? { midTerm: nextPlan } : {}),
+    },
     notices: mergeNotices(current.notices, [
       ...createCrownNotices(seasonHonors, vacantHonors, current.playerTeam, completedYear),
       expectationNotice(nextExpectation, current.playerTeam, current.manager.trust),
+      ...(nextPlan ? [midTermNotice(nextPlan)] : []),
       ...createPopularityNotices(popularity.changes, current.playerTeam, completedYear),
       ...developmentNotices,
       ...(upkeepNotice ? [upkeepNotice] : []),
@@ -1131,6 +1210,19 @@ function ownerReviewFor(current: RuntimeState, year: number) {
 }
 
 /** The owner's goal for the new season, announced on opening day. */
+/** The owner sets a three-year plan. */
+export function midTermNotice(plan: MidTermGoal): Notice {
+  return {
+    id: `manager:mid-term-set:${plan.fromYear}:${plan.teamKey}`,
+    kind: 'race',
+    title: `中期計画「${MID_TERM_LABEL[plan.kind]}」`,
+    body: `オーナーは${plan.fromYear}〜${plan.toYear}年の3年計画として「${midTermDetail(plan)}」を掲げた。期間中に一度でも果たせば信頼度と予算が上がり、届かなければ信頼度が下がる。`,
+    tone: 'info',
+    date: `${plan.fromYear}年開幕`,
+    teamKey: plan.teamKey,
+  };
+}
+
 export function expectationNotice(
   expectation: SeasonExpectation,
   playerTeam: TeamKey,

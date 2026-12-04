@@ -29,6 +29,8 @@ import type {
   ManagerRecord,
   ManagerSeason,
   ManagerTenure,
+  MidTermGoal,
+  MidTermGoalKind,
   AccumulatedStats,
   AchievementEvent,
   AllStarRecord,
@@ -815,6 +817,14 @@ function migrateHonorHistory(value: unknown): SeasonHonorRecord[] {
 
 const GRADES = ['S', 'A', 'B', 'C', 'D'];
 
+const MID_TERM_KINDS: readonly MidTermGoalKind[] = [
+  'climax',
+  'pennant',
+  'japanSeries',
+  'homegrownCore',
+  'youthCore',
+];
+
 function migrateManager(value: unknown): ManagerRecord | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Partial<ManagerRecord>;
@@ -853,6 +863,17 @@ function migrateManager(value: unknown): ManagerRecord | undefined {
     Array.isArray(raw.dismissal.offers)
       ? { ...raw.dismissal, offers: raw.dismissal.offers.filter(isClub) }
       : null;
+  const isPlan = (plan: unknown): plan is MidTermGoal => {
+    const candidate = plan as Partial<MidTermGoal> | null;
+    return Boolean(
+      candidate &&
+      MID_TERM_KINDS.includes(candidate.kind as MidTermGoalKind) &&
+      isClub(candidate.teamKey) &&
+      typeof candidate.fromYear === 'number' &&
+      typeof candidate.toYear === 'number',
+    );
+  };
+  const midTermHistory = Array.isArray(raw.midTermHistory) ? raw.midTermHistory.filter(isPlan) : [];
   return {
     trust: Math.max(0, Math.min(100, raw.trust)),
     expectation,
@@ -860,6 +881,8 @@ function migrateManager(value: unknown): ManagerRecord | undefined {
     ...(isDifficulty(raw.difficulty) ? { difficulty: raw.difficulty } : {}),
     ...(tenures.length ? { tenures } : {}),
     ...(dismissal && dismissal.offers.length ? { dismissal } : {}),
+    ...(isPlan(raw.midTerm) ? { midTerm: raw.midTerm } : {}),
+    ...(midTermHistory.length ? { midTermHistory } : {}),
   };
 }
 

@@ -24,6 +24,7 @@ import {
   DEFAULT_DIFFICULTY,
   DIFFICULTY_RULES,
   INITIAL_TRUST,
+  midTermGoalFor,
   seasonExpectation,
   createFictionalLeagueHistory,
   generateSchedule,
@@ -97,6 +98,7 @@ import {
   autoSeasonDone,
   autoSeasonNextDate,
   expectationNotice,
+  midTermNotice,
   finishAutoSeason,
   initialState,
   nextAutosaveSeq,
@@ -611,6 +613,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         registerExistingNames(history.teams);
         const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
         const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026, difficulty);
+        const openingPlan = midTermGoalFor(openingTeams, teamKey, 2026);
         const schedule = generateSchedule(2026);
         const rotations = createEmptyRotations();
         // Opening day starts unplayed: the first advance plays it whole, like any other day.
@@ -640,9 +643,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
             expectation: openingExpectation,
             history: [],
             difficulty,
+            tenures: [{ teamKey, fromYear: 2026 }],
+            midTerm: openingPlan,
           },
           notices: [
             expectationNotice(openingExpectation, teamKey, INITIAL_TRUST),
+            midTermNotice(openingPlan),
             {
               id: `system:2026:start:${teamKey}`,
               kind: 'system',

@@ -2,6 +2,7 @@ import { CENTRAL, FINANCE_BALANCE, PACIFIC } from '../data';
 import { baseBudget, financeOf } from './contracts';
 import { difficultyRules, type Difficulty } from './difficulty';
 import { teamStrength } from './draft';
+import type { MidTermGoal, MidTermGoalKind, MidTermResult } from './midTermPlan';
 import { hashSeed, seededRandom } from './random';
 import type { Team, TeamKey, Teams } from './types';
 
@@ -40,6 +41,9 @@ export interface ManagerSeason {
   teamKey?: TeamKey;
   /** The owner dismissed the manager after this season. */
   dismissed?: boolean;
+  /** The three-year plan that ended with this season, and the trust its end moved (already
+   * in trustAfter). */
+  midTerm?: { kind: MidTermGoalKind; result: Exclude<MidTermResult, 'abandoned'>; trust: number };
 }
 
 /** One club the manager has led: from the first season to the last (open while still there). */
@@ -70,6 +74,11 @@ export interface ManagerRecord {
   tenures?: ManagerTenure[];
   /** Set while the manager, just dismissed, has not yet taken a new job. */
   dismissal?: ManagerDismissal;
+  /** The three-year plan running now; missing between one plan's end and the next one's
+   * start (set with the coming season's goal), and on saves from before plans. */
+  midTerm?: MidTermGoal;
+  /** Plans ended, oldest first. */
+  midTermHistory?: MidTermGoal[];
 }
 
 export const INITIAL_TRUST = 60;
