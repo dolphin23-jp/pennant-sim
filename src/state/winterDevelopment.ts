@@ -3,9 +3,11 @@ import {
   applyCpuWinterDevelopment,
   applyFarmFacilityOffseasonBonus,
   applyPlayingTimeBreakthroughs,
+} from '../engine';
+import {
   describeBreakthroughAwakeningProse,
   describeCoachingImpactNote,
-} from '../engine';
+} from '../presentation/prose';
 import type {
   AccumulatedStats,
   BreakthroughEventRecord,

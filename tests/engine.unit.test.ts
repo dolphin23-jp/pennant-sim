@@ -188,7 +188,9 @@ test('platoon, park and prior-matchup context can benefit the batter', () => {
 test('growPlayer records a non-zero change when normal development rounds to zero', () => {
   const player = makePlayer('flat-growth', false);
   player.age = 31;
-  player.pot = { ...player.p };
+  // The potential mirrors the fielder's current ratings exactly.
+  const { cf, cb, pw, dc, sp, stam } = player.p;
+  player.pot = { cf, cb, pw, dc, sp, stam };
   configureRandom(
     () => 0.5,
     () => Date.UTC(2026, 0, 1),

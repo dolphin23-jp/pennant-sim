@@ -586,10 +586,9 @@
   white-space: nowrap;
 }
 
-/* Fingers get a taller target than the one-line name links. */
+/* Fingers get a taller target than the one-line name link. */
 @media (pointer: coarse) {
-  .trade-side__name,
-  .retire-table__player .roster-player-button {
+  .trade-side__name {
     min-height: 32px;
   }
 }

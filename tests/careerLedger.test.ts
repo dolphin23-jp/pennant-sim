@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createPlayerSeasonRecords, initTeams } from '../src/engine/index.ts';
+import { createBatterStats, createPlayerSeasonRecords, initTeams } from '../src/engine/index.ts';
 import type { BatterStats } from '../src/engine/index.ts';
 import { migrateSaveData } from '../src/state/storage.ts';
 
 const batterLine = (name: string): BatterStats => ({
-  type: 'bat',
-  name,
+  ...createBatterStats(name),
   g: 143,
   pa: 600,
   ab: 540,

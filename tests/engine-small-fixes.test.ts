@@ -70,7 +70,7 @@ test('a pitching coach reads as 本格派 from a 150km/h arm, not a rating of 15
   const teams = seededTeams(9102);
   const base = Object.values(teams)
     .flatMap((team) => team.pitchers)
-    .find((pitcher) => pitcher.p.ctrl < 60)!;
+    .find((pitcher) => pitcher.p.ctrl !== undefined && pitcher.p.ctrl < 60)!;
   const power: Player = {
     ...base,
     p: { ...base.p, vel: kmhToVelocity(152), ctrl: 50, nobi: 50 },

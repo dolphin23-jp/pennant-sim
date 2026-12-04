@@ -1,8 +1,12 @@
-import type { CareerArcPoint, PeerRivalEntry, SeasonBreakoutHighlight } from '../careerMilestones';
-import type { CoachingBonusSummary } from '../coachingStaff';
-import type { ExperienceGaugeInfo } from '../experienceGauge';
-import type { FarmPlayerLine, FarmPromotionCandidate } from '../farmStats';
-import type { JerseyInheritanceSuggestion } from '../jerseyNumbers';
+import type {
+  CareerArcPoint,
+  PeerRivalEntry,
+  SeasonBreakoutHighlight,
+} from '../../engine/careerMilestones';
+import type { CoachingBonusSummary } from '../../engine/coachingStaff';
+import type { ExperienceGaugeInfo } from '../../engine/experienceGauge';
+import type { FarmPlayerLine, FarmPromotionCandidate } from '../../engine/farmStats';
+import type { JerseyInheritanceSuggestion } from '../../engine/jerseyNumbers';
 import type {
   CoachAppointment,
   FirstCareerMark,
@@ -10,7 +14,7 @@ import type {
   Player,
   RetiredJerseyRecord,
   SkillLabHistoryEntry,
-} from '../types';
+} from '../../engine/types';
 import { pickTemplate } from './templateEngine';
 
 /**

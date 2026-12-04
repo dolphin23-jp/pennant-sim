@@ -8,15 +8,8 @@ import test from 'node:test';
 import {
   accumulateStatsAll,
   buildGameBoxScore,
-  buildHeroInterview,
-  buildManagerPostGameQuotes,
   buildPlayLog,
-  buildProspectScoutReport,
-  buildSportsPaperDeck,
   configureRandom,
-  describeDraftPoolOverview,
-  describeLatestGameOneLiner,
-  describeLivePlay,
   generateDraftProspects,
   generateSchedule,
   initTeams,
@@ -27,6 +20,15 @@ import {
   toSummary,
   velocityToKmh,
 } from '../src/engine';
+import {
+  buildHeroInterview,
+  buildManagerPostGameQuotes,
+  buildProspectScoutReport,
+  buildSportsPaperDeck,
+  describeDraftPoolOverview,
+  describeLatestGameOneLiner,
+  describeLivePlay,
+} from '../src/presentation/prose';
 import type { AccumulatedStats, GameBoxScore, GamePlayLog, Player, TeamKey } from '../src/engine';
 import { articleFromGameBoxScore } from '../src/narrative/generate';
 

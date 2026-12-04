@@ -18,8 +18,6 @@ import {
   countForeignPlayers,
   cpuAutoSignMarketRounds,
   cpuAutoTradeBetweenTeams,
-  describeMentorshipStory,
-  describeSkillLabStory,
   draftOrderFromStandings,
   effectiveBudget,
   effectiveScoutingPower,
@@ -55,6 +53,7 @@ import {
   takeCompensation,
   userScoutingPower,
 } from '../../engine';
+import { describeMentorshipStory, describeSkillLabStory } from '../../presentation/prose';
 import type {
   ClubOffer,
   MarketKind,

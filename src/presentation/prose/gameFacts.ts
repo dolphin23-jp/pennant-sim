@@ -1,8 +1,8 @@
 // 事実のまとめ: what a finished game's box score says, worked out once per game. Prose that
 // states a fact (先制, 継投, 終盤の逆転, 貯金) is chosen only when these facts hold, so a
 // template's color never contradicts the line score.
-import type { GameBoxScore } from '../boxScore';
-import type { StandingRecord, TeamKey } from '../types';
+import type { GameBoxScore } from '../../engine/boxScore';
+import type { StandingRecord, TeamKey } from '../../engine/types';
 
 export interface GameFacts {
   winnerKey: TeamKey | null;

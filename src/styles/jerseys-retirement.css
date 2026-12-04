@@ -1,0 +1,219 @@
+/* 背番号 and retirement honors: numbers on the squad board and in the player modal, retired
+   numbers (ClubCoachingStaffCard, CollectionView), numbers handed down in the offseason
+   (GrowthStep), and the farewell for a retiring player (RetirementStep). */
+
+/* ---- Jersey numbers ---- */
+.squad-row__title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jersey-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.player-modal__jersey {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface-raised));
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+}
+
+.jersey-select-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.jersey-inline-select {
+  width: auto;
+  min-width: 78px;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+}
+
+/* ---- Retired numbers and legend candidates ---- */
+.retired-jerseys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.retired-jersey-plaque {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, #d97706 42%, var(--color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #b45309 12%, var(--color-surface-raised)),
+    var(--color-surface-muted)
+  );
+  min-width: 0;
+}
+
+.retired-jersey-plaque__num {
+  font-size: 1.45rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #d97706;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+:root[data-theme='dark'] .retired-jersey-plaque__num {
+  color: #fbbf24;
+}
+
+.retired-jersey-plaque__info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.retired-jersey-plaque__meta {
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+}
+
+.retired-jersey-plaque__prose {
+  margin: 3px 0 0;
+  font-size: var(--text-2xs);
+  line-height: 1.55;
+}
+
+.legend-retire-candidates {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.legend-retire-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  font-size: var(--text-xs);
+}
+
+/* ---- Numbers handed down (GrowthStep) ---- */
+.jersey-inherit-list {
+  display: grid;
+  gap: 8px;
+}
+
+.jersey-inherit-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.jersey-inherit-item__main {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.jersey-inherit-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.jersey-inherit-item__prose {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+/* ---- Retirement honors and the legend memorial (RetirementStep) ---- */
+/* The farewell box is also a .prose-mini-quote: main.tsx imports this file after prose.css,
+   so the box's gap and the memorial's background win over the quote's. */
+.retire-honor-box {
+  display: grid;
+  gap: 6px;
+}
+
+.retire-honor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.retire-memorial-card {
+  border: 1.5px solid color-mix(in srgb, #f59e0b 62%, var(--color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #f59e0b 12%, var(--color-surface-muted)),
+    var(--color-surface-muted)
+  );
+}
+
+.retire-memorial-card__banner {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed color-mix(in srgb, #f59e0b 45%, var(--color-border));
+}
+
+.retire-memorial-card__badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  background: color-mix(in srgb, #f59e0b 24%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.retire-memorial-card__headline {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.retire-memorial-card__body {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}

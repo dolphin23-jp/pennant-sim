@@ -1,7 +1,7 @@
 import { TINFO } from '../../data';
-import { SEASON_HONOR_LABEL, type SeasonHonorRecord } from '../honors';
-import { createPreProHistory, type PreProHighlight } from '../preProHistory';
-import { aptitudeFor, bestBreakingBall, displayOVR, velocityToKmh } from '../ratings';
+import { SEASON_HONOR_LABEL, type SeasonHonorRecord } from '../../engine/honors';
+import { createPreProHistory, type PreProHighlight } from '../../engine/preProHistory';
+import { aptitudeFor, bestBreakingBall, displayOVR, velocityToKmh } from '../../engine/ratings';
 import {
   batterWar,
   fieldingContextFromPlayer,
@@ -14,8 +14,8 @@ import {
   uzr,
   woba,
   wrcPlus,
-} from '../sabermetrics';
-import { playerCeilingOVR, prospectTalentTier } from '../teamAnalysis';
+} from '../../engine/sabermetrics';
+import { playerCeilingOVR, prospectTalentTier } from '../../engine/teamAnalysis';
 import type {
   BatterStats,
   FieldPosition,
@@ -24,7 +24,7 @@ import type {
   PlayerSeasonRecord,
   PlayerStats,
   TeamKey,
-} from '../types';
+} from '../../engine/types';
 import { pickTemplate, pickVariant } from './templateEngine';
 
 export interface ScoutEvaluationReport {

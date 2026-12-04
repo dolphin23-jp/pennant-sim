@@ -15,7 +15,6 @@ import {
 import type {
   AccumulatedStats,
   AchievementEvent,
-  FieldPosition,
   ManagerSeason,
   ManagerTenure,
   MidTermGoal,
@@ -27,6 +26,7 @@ import type {
   Teams,
   YearlyPlayerRecords,
 } from '../engine';
+import type { FieldPosition } from '../presentation/prose';
 import { buildHallOfFame, type HistorySource } from './history';
 import type { ChampionRecord } from './storage';
 

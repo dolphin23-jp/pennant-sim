@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-import { describeInjuryContext, type Player, type Teams } from '../../engine';
+import { type Player, type Teams } from '../../engine';
+import { describeInjuryContext } from '../../presentation/prose';
 import {
   IconBaseball,
   IconBolt,

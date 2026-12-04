@@ -5,13 +5,13 @@ import {
   detectRivalries,
   formerClubsByPlayer,
   isPostseasonGameId,
-  type DeckStory,
   type FormerClubIndex,
   type Rivalry,
   type ScheduleGame,
   type TeamKey,
   type YearlyPlayerRecords,
 } from '../engine';
+import { type DeckStory } from '../presentation/prose';
 import type { ChampionRecord } from './storage';
 
 export interface MeetingSource {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { buildRetirementSpeech, type Player, type TeamKey } from '../../engine';
+import { type Player, type TeamKey } from '../../engine';
+import { buildRetirementSpeech } from '../../presentation/prose';
 import { buildCareerRetrospective } from '../../narrative/careerRetrospective';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import type { ArticleSnapshot, Quality } from '../../narrative/protocol';

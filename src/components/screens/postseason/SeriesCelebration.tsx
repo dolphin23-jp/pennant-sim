@@ -1,11 +1,8 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
-import {
-  describeSeriesCelebrationProse,
-  type PostseasonSeries,
-  type TeamKey,
-} from '../../../engine';
+import { type PostseasonSeries, type TeamKey } from '../../../engine';
+import { describeSeriesCelebrationProse } from '../../../presentation/prose';
 import { sound } from '../../../audio/sound';
 import { seriesRecordText } from '../../../state/postseasonView';
 import { useSettings } from '../../../state/settings';

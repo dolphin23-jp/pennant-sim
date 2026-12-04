@@ -1,0 +1,251 @@
+/* コレクション (HistoryTab → widgets/CollectionView.tsx): the achievement badges with the
+   progress toward all of them, and each club's all-time Dream Nine. */
+
+/* ---- Achievement badges ---- */
+.collection-progress {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--space-2);
+  max-width: 440px;
+}
+
+.collection-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.collection-progress__bar {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 18%);
+  border: 1px solid rgb(255 255 255 / 22%);
+}
+
+.collection-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffa733, #ffd166);
+  transition: width 240ms ease;
+}
+
+.collection-badges__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: var(--space-3);
+}
+
+.collection-badge {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  transition: border-color 160ms ease;
+}
+
+.collection-badge--locked {
+  opacity: 0.72;
+  background: var(--color-surface);
+}
+
+.collection-badge--unlocked.collection-badge--gold {
+  border-color: color-mix(in srgb, var(--color-gold) 62%, var(--color-border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--color-gold) 12%, var(--color-surface-raised)) 0%,
+    var(--color-surface-raised) 70%
+  );
+}
+
+.collection-badge--unlocked.collection-badge--emerald {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+}
+
+.collection-badge--unlocked.collection-badge--silver {
+  border-color: color-mix(in srgb, var(--color-accent) 50%, var(--color-border));
+}
+
+.collection-badge__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-2xs);
+}
+
+.collection-badge__cat {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.collection-badge__status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-faint);
+  font-weight: 800;
+}
+
+.collection-badge--unlocked .collection-badge__status {
+  color: var(--color-gold);
+  background: color-mix(in srgb, var(--color-gold) 15%, transparent);
+}
+
+.collection-badge__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-base);
+}
+
+.collection-badge__medal {
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+.collection-badge__cond {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.collection-badge__holder {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+/* ---- Franchise Dream Nine ---- */
+.collection-dream__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.collection-dream__title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.collection-dream__note {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.collection-dream__select {
+  min-width: 210px;
+}
+
+.dream-nine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3);
+}
+
+.dream-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--team-color, var(--color-accent));
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.dream-card__slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.dream-card__years {
+  color: var(--color-text-faint);
+  font-weight: 600;
+}
+
+.dream-card__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dream-card__info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dream-card__name {
+  text-align: left;
+  font-size: var(--text-base);
+  font-weight: 800;
+}
+
+.dream-card__war {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
+
+.dream-card__war-chip {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-leader) 15%, transparent);
+  color: var(--color-leader);
+  font-weight: 700;
+}
+
+.dream-card__submetric {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.dream-card__stats {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 480px) {
+  .collection-grid,
+  .dream-nine-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .collection-dream__select {
+    width: 100%;
+    min-width: 0;
+  }
+}

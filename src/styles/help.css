@@ -67,6 +67,13 @@
 }
 
 /* 用語集 */
+/* The glossary opens from a term anywhere, often from inside another modal (a player's detail,
+   the live viewer, the newspaper): it sits above every modal so it is the one on top, which is
+   also the one Escape closes first. Tooltips (.term-tip) stay above it. */
+.player-modal-backdrop.glossary-sheet-backdrop {
+  z-index: 220;
+}
+
 .glossary-sheet__lead {
   margin: 2px 0 0;
   color: var(--color-text-muted);

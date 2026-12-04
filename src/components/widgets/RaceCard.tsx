@@ -4,7 +4,6 @@ import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   CLIMAX_SERIES_SPOTS,
   deriveTeamForm,
-  describeRaceCardCommentary,
   lossesUntilOut,
   MAGIC_SHOWN_FROM_REMAINING,
   magicLit,
@@ -19,6 +18,7 @@ import {
   type StandingRecord,
   type TeamKey,
 } from '../../engine';
+import { describeRaceCardCommentary } from '../../presentation/prose';
 import { Card, SectionTitle } from '../ui';
 import { Term } from './Term';
 import { RaceChart } from './RaceChart';

@@ -68,16 +68,12 @@ function makePitcherStats(overrides: Partial<PitcherStats> = {}): PitcherStats {
     sv: 0,
     hld: 0,
     bs: 0,
-    cg: 2,
-    sho: 1,
-    qs: 20,
     ip3: 540, // 180.0 IP
     bf: 710,
     h: 138,
     hr: 11,
     bb: 36,
     hbp: 4,
-    wp: 3,
     k: 185,
     r: 44,
     er: 40,
@@ -297,7 +293,7 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
     ],
     awardHistory: [],
     honorHistory: [],
-    narrativeEvents: [],
+    narrativeEvents: {},
   };
 
   const initialBadges = buildCollectionBadges({
@@ -369,7 +365,6 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
           hr: 7,
           er: 28,
           r: 30,
-          sho: 3,
         }),
       },
     ],
@@ -402,7 +397,6 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
         teamKey: 'giants',
         playerId: 'g-ace',
         playerName: '菅野テスト',
-        metric: 'noHitter',
         metricLabel: 'ノーヒットノーラン',
         value: 1,
       },

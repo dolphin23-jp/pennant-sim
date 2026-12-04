@@ -1,0 +1,438 @@
+/* A player's development and career: the squad board's farm report, the player modal's
+   cards (widgets/PlayerDetailModal.tsx, CareerDualChart, PeerComparisonCard), the offseason
+   growth step's history and the year review's breakouts. */
+
+/* ---- Farm report (widgets/SquadBoard.tsx) and farm appeal chips ---- */
+.farm-report-banner {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border-left: 4px solid var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-muted));
+}
+
+.farm-report-banner__text {
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.farm-report-banner__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.farm-report-banner__chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--text-2xs);
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+}
+
+.farm-report-banner__chip:hover {
+  border-color: var(--color-accent);
+}
+
+.farm-appeal-dot {
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+.farm-appeal-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  /* The theme's amber: #f59e0b on the light theme's pale surfaces fell below 3:1. */
+  color: var(--color-warning);
+  background: color-mix(in srgb, #f59e0b 15%, var(--color-surface-raised));
+  border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--color-border));
+}
+
+/* ---- Player modal card heads ---- */
+.farm-modal-card__head,
+.exp-gauge-card__head,
+.career-dual__head,
+.peer-comp__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* ---- Experience gauge ---- */
+.exp-gauge-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface-raised));
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+}
+
+.exp-gauge-chip--cleared {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 15%, var(--color-surface-raised));
+  border-color: color-mix(in srgb, var(--color-success) 40%, var(--color-border));
+}
+
+.exp-gauge-bars {
+  display: grid;
+  gap: 10px;
+}
+
+.exp-gauge-row {
+  display: grid;
+  gap: 4px;
+}
+
+.exp-gauge-row__label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--text-xs);
+}
+
+.exp-gauge-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+}
+
+.exp-gauge-track__fill {
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.exp-gauge-track__fill--gold {
+  background: linear-gradient(90deg, #d97706, #f59e0b);
+}
+
+/* ---- Development history (GrowthStep, PlayerDetailModal) ---- */
+.dev-history-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dev-history-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  display: grid;
+  gap: 4px;
+}
+
+.dev-history-item p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.dev-history-badge {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.dev-history-badge--mentor {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 15%, var(--color-surface-raised));
+}
+
+.dev-history-badge--lab {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 15%, var(--color-surface-raised));
+}
+
+/* ---- Career chart: OVR line over WAR bars (widgets/CareerDualChart.tsx) ---- */
+.career-dual__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+}
+
+.career-dual__legend-item--ovr {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.career-dual__legend-item--war {
+  color: var(--color-success);
+  font-weight: 700;
+}
+
+.career-dual__legend-item--peak {
+  /* The theme's amber: #f59e0b on the light theme's pale surfaces fell below 3:1. */
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+.career-dual-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.career-dual-svg__baseline {
+  stroke: var(--color-border);
+  stroke-dasharray: 3 3;
+}
+
+.career-dual-svg__axis-label {
+  font-size: 9px;
+  fill: var(--color-text-muted);
+}
+
+.career-dual-svg__axis-label--right {
+  text-anchor: end;
+}
+
+.career-dual-svg__bar {
+  fill: color-mix(in srgb, var(--color-success) 48%, transparent);
+}
+
+.career-dual-svg__bar--peak {
+  fill: color-mix(in srgb, #f59e0b 75%, transparent);
+}
+
+.career-dual-svg__bar--neg {
+  fill: color-mix(in srgb, var(--color-danger) 45%, transparent);
+}
+
+.career-dual-svg__line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2.2;
+}
+
+.career-dual-svg__dot {
+  fill: var(--color-accent);
+}
+
+.career-dual-svg__dot--peak {
+  fill: #f59e0b;
+  stroke: var(--color-surface-raised);
+  stroke-width: 1.5;
+}
+
+.career-dual-svg__ovr-val {
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: var(--color-text);
+  text-anchor: middle;
+}
+
+.career-dual-svg__peak-star {
+  font-size: 9.5px;
+  font-weight: 800;
+  fill: #f59e0b;
+  text-anchor: middle;
+}
+
+.career-dual-svg__age {
+  font-size: 9.5px;
+  fill: var(--color-text);
+  text-anchor: middle;
+}
+
+.career-dual-svg__year {
+  font-size: 8.5px;
+  fill: var(--color-text-muted);
+  text-anchor: middle;
+}
+
+/* ---- Career highs and first marks ---- */
+.career-high-box {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--color-border));
+  background: color-mix(in srgb, #f59e0b 10%, var(--color-surface-raised));
+}
+
+.career-high-box__headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.career-high-box__marks {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.career-high-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  color: #b45309;
+  background: color-mix(in srgb, #fbbf24 28%, var(--color-surface-raised));
+  border: 1px solid color-mix(in srgb, #f59e0b 50%, var(--color-border));
+}
+
+:root[data-theme='dark'] .career-high-badge {
+  color: #fde68a;
+}
+
+.career-high-badge--fresh {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 16%, var(--color-surface-raised));
+  border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border));
+}
+
+.detail-card--career-high {
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--color-border));
+}
+
+.first-marks-list {
+  display: grid;
+  gap: 8px;
+}
+
+.first-mark-plaque {
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  display: grid;
+  gap: 4px;
+}
+
+.first-mark-plaque__tag {
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  color: var(--color-accent);
+}
+
+.first-mark-plaque p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+/* ---- Peer comparison (widgets/PeerComparisonCard.tsx) ---- */
+.peer-comp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  margin-top: 8px;
+}
+
+.peer-comp-table th,
+.peer-comp-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.peer-comp-table__target {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-raised));
+}
+
+/* ---- Situational splits ---- */
+.splits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.split-box {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.split-box--risp {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface-muted));
+}
+
+.split-box__label {
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.split-box__rate {
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.split-box__sub {
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Year review breakouts (screens/season/YearReviewTab.tsx) ---- */
+.breakout-spotlight-list {
+  display: grid;
+  gap: 8px;
+}
+
+.breakout-spotlight-card {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  display: grid;
+  gap: 4px;
+}
+
+.breakout-spotlight-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.breakout-spotlight-card__prose {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}

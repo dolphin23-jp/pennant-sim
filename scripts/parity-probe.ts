@@ -165,7 +165,7 @@ function main() {
   const seasons = option('--seasons', 16);
   const seed = option('--seed', 20260801);
   const started = Date.now();
-  const seasonsOut = [];
+  const seasonsOut: ReturnType<typeof simulateSeason>[] = [];
   try {
     for (let index = 0; index < seasons; index += 1) seasonsOut.push(simulateSeason(seed + index));
   } finally {

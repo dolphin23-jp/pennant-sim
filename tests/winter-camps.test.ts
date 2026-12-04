@@ -223,10 +223,11 @@ test('an apprentice trains under a mentor once a winter, and only a young one on
 test('coaching brings players up to their potential, never past it', () => {
   const teams = seededTeams(3505);
   const staff = standardCoachingStaff(teams.giants, 2026);
+  // Every rating at its potential (the pitch list is not a rating, so it has none).
   const atCeiling: Team = {
     ...teams.giants,
-    pitchers: teams.giants.pitchers.map((p) => ({ ...p, pot: { ...p.p } })),
-    fielders: teams.giants.fielders.map((p) => ({ ...p, pot: { ...p.p } })),
+    pitchers: teams.giants.pitchers.map((p) => ({ ...p, pot: { ...p.p, pitches: undefined } })),
+    fielders: teams.giants.fielders.map((p) => ({ ...p, pot: { ...p.p, pitches: undefined } })),
   };
   const none = applyClubCoachingBonus(atCeiling, staff, 2026);
   assert.equal(none.summaries.length, 0);

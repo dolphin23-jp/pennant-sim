@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
+import { type Player, type TeamKey } from '../../engine';
 import {
   buildContractRenewalNote,
   buildPlayerDirectoryBlurb,
   buildPlayerEpithet,
   buildSabermetricsDiagnostic,
   describeConversionStory,
-  type Player,
-  type TeamKey,
-} from '../../engine';
+} from '../../presentation/prose';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import { buildPlayerNarrativeProfile } from '../../narrative/playerProfile';
 import { narrativeArticleService } from '../../narrative/service';

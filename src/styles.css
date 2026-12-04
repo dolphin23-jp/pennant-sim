@@ -1704,3 +1704,9 @@ input[type='checkbox'] {
   font-size: var(--text-sm, 0.85rem);
   color: var(--color-text-muted);
 }
+
+.settings-sheet__seed {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  user-select: all;
+}

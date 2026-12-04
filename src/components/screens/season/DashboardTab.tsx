@@ -3,15 +3,17 @@ import { useMemo, useState, type CSSProperties } from 'react';
 
 import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
-  buildPennantRaceNarration,
-  buildTitleDeadHeatAlerts,
-  describeLatestGameOneLiner,
-  describeOpeningDayIntro,
   earnedRunAverage,
   probableStarter,
   recommendedLineup,
   repairLineup,
 } from '../../../engine';
+import {
+  buildPennantRaceNarration,
+  buildTitleDeadHeatAlerts,
+  describeLatestGameOneLiner,
+  describeOpeningDayIntro,
+} from '../../../presentation/prose';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useAdvanceProgress, useGameState, useSkipProgress } from '../../../state/gameState';
 import { meetingRivalries } from '../../../state/meetingStory';

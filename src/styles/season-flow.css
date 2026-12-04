@@ -182,25 +182,6 @@
   }
 }
 
-/* ---- 号外 banner on phones: the headline gets the row, 紙面を開く wraps under it ---- */
-@media (max-width: 640px) {
-  .extra-banner {
-    flex-wrap: wrap;
-    gap: 4px 10px;
-  }
-
-  .extra-banner__headline {
-    flex: 1 1 calc(100% - 72px);
-    min-width: 0;
-  }
-
-  .extra-banner__open {
-    flex: 1 1 100%;
-    font-size: var(--text-sm);
-    text-align: right;
-  }
-}
-
 /* ---- Postseason: series status and game bar ---- */
 .postseason-series__heading {
   display: flex;
@@ -580,4 +561,62 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
+}
+
+/* 注目若手・推し選手: how each watched player grew over the stretch, under the report's lines. */
+.auto-report__prospects {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--color-border);
+  display: grid;
+  gap: 8px;
+}
+
+.auto-report__prospects-title {
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: var(--color-accent);
+}
+
+.auto-report__prospects-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.auto-prospect-card {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  display: grid;
+  gap: 3px;
+}
+
+.auto-prospect-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+}
+
+.auto-prospect-card__age {
+  color: var(--color-text-muted);
+}
+
+.auto-prospect-card__ovr {
+  margin-left: auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-prospect-card__ovr--up {
+  color: var(--color-success);
+}
+
+.auto-prospect-card__prose {
+  margin: 0;
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
 }

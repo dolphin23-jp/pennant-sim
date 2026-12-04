@@ -1,5 +1,6 @@
 import { displayOVR } from '../../engine';
-import type { FieldPosition, Player } from '../../engine';
+import type { Player } from '../../engine';
+import type { FieldPosition } from '../../presentation/prose';
 
 export function DisplayOVRValue({
   player,

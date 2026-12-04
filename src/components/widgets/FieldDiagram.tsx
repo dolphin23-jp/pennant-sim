@@ -7,7 +7,8 @@ import {
   displayOVRBreakdown,
   effectiveOVR,
 } from '../../engine';
-import type { FieldPosition, Player } from '../../engine';
+import type { Player } from '../../engine';
+import type { FieldPosition } from '../../presentation/prose';
 import { Card, LampFigure, SectionTitle, TermTooltip } from '../ui';
 import { aptitudeToneColor } from './aptitudeDisplay';
 import { OVR_DESCRIPTIONS, ovrKindClass, ovrLabelAt } from '../ovrLabels';

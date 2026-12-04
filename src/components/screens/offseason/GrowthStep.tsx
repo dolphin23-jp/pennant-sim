@@ -3,9 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { sound } from '../../../audio/sound';
 import {
   availableSkillLabOptions,
-  buildContractRenewalNote,
-  describeCoachTrainingComment,
-  describeJerseyInheritancePress,
   eligibleApprentices,
   eligibleMentors,
   MAX_MENTORSHIP_PAIRS_PER_OFFSEASON,
@@ -20,6 +17,11 @@ import {
   type RetiredJerseyRecord,
   type Team,
 } from '../../../engine';
+import {
+  buildContractRenewalNote,
+  describeCoachTrainingComment,
+  describeJerseyInheritancePress,
+} from '../../../presentation/prose';
 import type { MentorshipSessionLog, SkillLabSessionLog } from '../../../state/offseasonProgress';
 import { uiPlayerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';

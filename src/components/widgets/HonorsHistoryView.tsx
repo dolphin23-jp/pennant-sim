@@ -2,13 +2,13 @@ import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import {
-  describeHonorSelectionReason,
   SEASON_HONOR_LABEL,
   type AwardLeague,
   type Player,
   type SeasonHonorId,
   type SeasonHonorRecord,
 } from '../../engine';
+import { describeHonorSelectionReason } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import type { HistorySource } from '../../state/history';
 import { Card, EmptyState, PageIntro, SectionTitle, teamTextColor } from '../ui';

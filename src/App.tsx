@@ -354,6 +354,7 @@ function GameRouter() {
                   hasActiveGame={Boolean(game.teams && game.playerTeam)}
                   difficulty={game.manager.difficulty}
                   onChangeDifficulty={game.setDifficulty}
+                  worldSeed={game.worldSeed}
                   onSaveCurrent={game.saveCurrent}
                   onActiveSlotCleared={() => {
                     game.startNewGame();
@@ -390,7 +391,6 @@ function GameRouter() {
               <GameDetailModal
                 box={selectedGameBox}
                 playLog={game.selectedGameId ? game.recentPlayLogs[game.selectedGameId] : null}
-                yielding={resolvedPlayer !== null}
                 onSelectPlayer={selectBoxScorePlayer}
                 onClose={() => game.selectGame(null)}
                 onWatchLive={
@@ -408,15 +408,10 @@ function GameRouter() {
                 careerAccumulated={
                   ownTotals ? game.careerAccumulated : game.leagueCareerAccumulated
                 }
-                yearlyStats={game.yearlyStats}
-                awardHistory={game.awardHistory}
-                honorHistory={game.honorHistory}
-                achievementHistory={game.achievementHistory}
                 initialTab={game.selectedPlayerTab ?? undefined}
                 roster={modalRoster}
                 onSelect={game.selectPlayer}
                 onClose={() => game.selectPlayer(null)}
-                debugMode={game.debugMode}
                 onUpdatePlayer={
                   workspace
                     ? (updated) => {
@@ -426,7 +421,6 @@ function GameRouter() {
                     : game.updatePlayer
                 }
                 isOwnTeam={isPlayerTeam}
-                isFavorite={Boolean(resolvedPlayer && game.favorites.includes(resolvedPlayer.id))}
                 onToggleFavorite={game.toggleFavorite}
                 scouting={
                   resolvedPlayer ? (workspace?.scoutingFor?.(resolvedPlayer) ?? null) : null

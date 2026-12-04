@@ -11,9 +11,7 @@ import type {
 } from '../../../engine';
 import {
   averageText,
-  buildRetirementSpeech,
   COACH_ROLE_LABELS,
-  describeLegendRetirementMemorial,
   earnedRunAverage,
   evaluateRetiredNumberEligibility,
   fieldingContextFromPlayer,
@@ -21,6 +19,10 @@ import {
   holdPoints,
   playerWar,
 } from '../../../engine';
+import {
+  buildRetirementSpeech,
+  describeLegendRetirementMemorial,
+} from '../../../presentation/prose';
 import {
   contractStatus,
   roleLabel,

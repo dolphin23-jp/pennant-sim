@@ -178,6 +178,56 @@ function DifficultyPicker({
   );
 }
 
+/** 乱数シード: the number the world is made from. The same seed makes the same players and
+ * the same twenty years of history, so a world can be shared or played again. */
+function SeedSettings({ seed, onReseed }: { seed: number | null; onReseed(seed: number): void }) {
+  const [draft, setDraft] = useState('');
+  const parsed = /^\d{1,10}$/.test(draft.trim()) ? Number(draft.trim()) : null;
+  const valid = parsed !== null && parsed <= 0xffffffff;
+  return (
+    <Card ariaLabel="乱数シード" className="team-select__seed">
+      <div className="team-select__seed-head">
+        <SectionTitle>乱数シード</SectionTitle>
+        <span className="team-select__seed-value">
+          この世界のシード：<strong>{seed ?? '―'}</strong>
+        </span>
+      </div>
+      <p className="team-select__difficulty-note">
+        同じシードで始めると、同じ選手と同じ過去20年の歴史の世界になります。シードは設定画面でも確かめられます。
+      </p>
+      <form
+        className="team-select__seed-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) onReseed(parsed);
+        }}
+      >
+        <label className="team-select__seed-input">
+          <span className="visually-hidden">シードの数字</span>
+          <input
+            className="ui-input"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            placeholder="0〜4294967295"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-invalid={draft !== '' && !valid}
+          />
+        </label>
+        <Button onClick={() => valid && onReseed(parsed)} disabled={!valid}>
+          このシードで作る
+        </Button>
+        <Button
+          color="var(--color-surface-muted)"
+          onClick={() => onReseed(Math.floor(Math.random() * 4294967296))}
+        >
+          別の世界にする
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
 function LeagueChoices({
   title,
   teams,
@@ -237,13 +287,18 @@ function LeagueChoices({
 export function TeamSelectScreen() {
   const game = useGameState();
   const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
-  const [world, setWorld] = useState<Teams | null>(null);
-  const { prepareOpeningWorld } = game;
-  // Built after the screen has painted (it takes a moment): the cards fill in when it is.
+  const [built, setBuilt] = useState<{ seed: number | null; teams: Teams } | null>(null);
+  const { prepareOpeningWorld, worldSeed } = game;
+  // Built after the screen has painted (it takes a moment): the cards fill in when it is,
+  // and again for a world made from another seed.
   useEffect(() => {
-    const timer = window.setTimeout(() => setWorld(prepareOpeningWorld().openingTeams), 50);
+    const timer = window.setTimeout(
+      () => setBuilt({ seed: worldSeed, teams: prepareOpeningWorld().openingTeams }),
+      50,
+    );
     return () => window.clearTimeout(timer);
-  }, [prepareOpeningWorld]);
+  }, [prepareOpeningWorld, worldSeed]);
+  const world = built && built.seed === worldSeed ? built.teams : null;
   return (
     <PageShell ariaLabel="球団選択画面">
       <header className="team-select__header">
@@ -257,6 +312,7 @@ export function TeamSelectScreen() {
         <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
       </header>
       <DifficultyPicker value={difficulty} onChange={setDifficulty} />
+      <SeedSettings seed={worldSeed} onReseed={game.reseedNewGame} />
       <LeagueChoices title="セ・リーグ" teams={CENTRAL} difficulty={difficulty} world={world} />
       <LeagueChoices title="パ・リーグ" teams={PACIFIC} difficulty={difficulty} world={world} />
     </PageShell>

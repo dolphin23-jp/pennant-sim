@@ -1,14 +1,8 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import {
-  buildDreamNineCaption,
-  buildRetiredNumberPlaque,
-  formatWar,
-  managerTenures,
-  type Player,
-  type TeamKey,
-} from '../../engine';
+import { formatWar, managerTenures, type Player, type TeamKey } from '../../engine';
+import { buildDreamNineCaption, buildRetiredNumberPlaque } from '../../presentation/prose';
 import {
   BADGE_CATEGORY_LABEL,
   buildCollectionBadges,

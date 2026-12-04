@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   analyzeClubStrength,
-  buildGmTradeDialogue,
   CLUB_PLAN_LABEL,
   clubPlanFor,
   financeOf,
@@ -15,6 +14,7 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
+import { buildGmTradeDialogue } from '../../presentation/prose';
 import type { TradeOffer } from '../../state/offseason';
 import { uiPlayerOverall, roleLabel } from '../../state/offseasonView';
 import {

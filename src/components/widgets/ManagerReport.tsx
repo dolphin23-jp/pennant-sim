@@ -1,6 +1,5 @@
 import { TINFO } from '../../data';
 import {
-  buildOwnerVerdictQuote,
   difficultyRules,
   GRADE_LABEL,
   isDismissalRisk,
@@ -16,6 +15,7 @@ import {
   type MidTermGoal,
   type TeamKey,
 } from '../../engine';
+import { buildOwnerVerdictQuote } from '../../presentation/prose';
 import { useOptionalGameState } from '../../state/gameState';
 import { Card, SectionTitle } from '../ui';
 import { Term } from './Term';

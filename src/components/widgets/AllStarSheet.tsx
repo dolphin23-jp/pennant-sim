@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import {
@@ -30,7 +30,7 @@ import {
   teamGamesPlayed,
   votesText,
 } from './allStarView';
-import { useDialog } from './useDialog';
+import { ModalShell } from './ModalShell';
 
 type SheetView = 'games' | 'rosters' | 'ballot';
 
@@ -257,7 +257,6 @@ function BallotList({ league, ballots }: { league: League; ballots: AllStarBallo
  */
 export function AllStarSheet({ year, onClose }: { year: number; onClose(): void }) {
   const game = useGameState();
-  const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const record: AllStarRecord | null =
     game.allStarHistory.find((entry) => entry.year === year) ?? null;
@@ -284,28 +283,6 @@ export function AllStarSheet({ year, onClose }: { year: number; onClose(): void 
     : [{ id: 'ballot', label: 'ファン投票' }];
   const [view, setView] = useState<SheetView>(record ? 'games' : 'ballot');
   const shown = views.some((entry) => entry.id === view) ? view : views[0]!.id;
-  // The player dialog opens over this one; it takes the keyboard while it is open.
-  const yielding = game.selectedPlayer !== null;
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.requestAnimationFrame(() => dialogRef.current?.focus());
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (yielding) return;
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, yielding]);
-
-  useDialog(dialogRef, { active: !yielding, onClose });
 
   const ballots = record
     ? { central: record.leagues.central.ballot, pacific: record.leagues.pacific.ballot }
@@ -317,95 +294,86 @@ export function AllStarSheet({ year, onClose }: { year: number; onClose(): void 
     : [];
 
   return (
-    <div
-      className="player-modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) onClose();
-      }}
+    // The player dialog opens over this one and takes the keyboard while it is open.
+    <ModalShell
+      onClose={onClose}
+      backdropClassName="player-modal-backdrop"
+      className="player-modal all-star-sheet"
+      labelledBy="all-star-sheet-title"
     >
-      <div
-        className="player-modal all-star-sheet"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="all-star-sheet-title"
-        tabIndex={-1}
-      >
-        <header className="player-modal__header all-star-sheet__header">
-          <div>
-            <h1 className="player-modal__title" id="all-star-sheet-title">
-              {year}年 オールスターゲーム
-            </h1>
-            <div className="player-modal__meta">
-              {record
-                ? `${allStarSeriesText(record)}${own.length && game.playerTeam ? ` ・ ${TINFO[game.playerTeam].ab}から${own.length}人出場` : ''}`
-                : days
-                  ? `${allStarDatesText(days)}に開催 ・ ${allStarVenuesText(year)}`
-                  : '開催の記録はありません'}
-            </div>
+      <header className="player-modal__header all-star-sheet__header">
+        <div>
+          <h1 className="player-modal__title" id="all-star-sheet-title">
+            {year}年 オールスターゲーム
+          </h1>
+          <div className="player-modal__meta">
+            {record
+              ? `${allStarSeriesText(record)}${own.length && game.playerTeam ? ` ・ ${TINFO[game.playerTeam].ab}から${own.length}人出場` : ''}`
+              : days
+                ? `${allStarDatesText(days)}に開催 ・ ${allStarVenuesText(year)}`
+                : '開催の記録はありません'}
           </div>
-          <div className="player-modal__actions">
-            <Button
-              onClick={onClose}
-              color="var(--color-surface-muted)"
-              ariaLabel="オールスターの画面を閉じる"
-            >
-              閉じる
-            </Button>
-          </div>
-        </header>
-        {views.length > 1 && (
-          <div className="game-modal__views">
-            <SegmentedControl
-              options={views}
-              value={shown}
-              onChange={(next) => {
-                setView(next);
-                bodyRef.current?.scrollTo?.({ top: 0 });
-              }}
-              ariaLabel="オールスターの表示内容"
-            />
+        </div>
+        <div className="player-modal__actions">
+          <Button
+            onClick={onClose}
+            color="var(--color-surface-muted)"
+            ariaLabel="オールスターの画面を閉じる"
+          >
+            閉じる
+          </Button>
+        </div>
+      </header>
+      {views.length > 1 && (
+        <div className="game-modal__views">
+          <SegmentedControl
+            options={views}
+            value={shown}
+            onChange={(next) => {
+              setView(next);
+              bodyRef.current?.scrollTo?.({ top: 0 });
+            }}
+            ariaLabel="オールスターの表示内容"
+          />
+        </div>
+      )}
+      <div className="player-modal__body" ref={bodyRef}>
+        {shown === 'games' && record && (
+          <div className="all-star-games">
+            {record.games.map((entry) => (
+              <GameCard key={entry.number} game={entry} />
+            ))}
           </div>
         )}
-        <div className="player-modal__body" ref={bodyRef}>
-          {shown === 'games' && record && (
-            <div className="all-star-games">
-              {record.games.map((entry) => (
-                <GameCard key={entry.number} game={entry} />
-              ))}
-            </div>
-          )}
-          {shown === 'rosters' && record && (
-            <div className="all-star-columns">
-              {ALL_STAR_LEAGUES.map((league) => (
-                <RosterList key={league} league={league} roster={record.leagues[league].roster} />
-              ))}
-            </div>
-          )}
-          {shown === 'ballot' && (
-            <>
-              {!record && (
-                <p className="all-star-lead">
-                  ファン投票の中間発表です。人気と前半戦の調子で票が集まり、各ポジションの1位（外野手は上位3人）が先発出場します。残りの選手は前半戦の成績から選手間投票と監督推薦で選ばれ、どの球団からも1人以上が出場します。
-                </p>
-              )}
-              {ballots ? (
-                <div className="all-star-columns">
-                  {ALL_STAR_LEAGUES.map((league) => (
-                    <BallotList key={league} league={league} ballots={ballots[league]} />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState>この年のファン投票の記録はありません。</EmptyState>
-              )}
-            </>
-          )}
-          <p className="all-star-note">
-            オールスターの成績はシーズン・通算の記録に含みません。選出と試合のMVPは、シーズン終了時の人気に少し加わります。
-          </p>
-        </div>
+        {shown === 'rosters' && record && (
+          <div className="all-star-columns">
+            {ALL_STAR_LEAGUES.map((league) => (
+              <RosterList key={league} league={league} roster={record.leagues[league].roster} />
+            ))}
+          </div>
+        )}
+        {shown === 'ballot' && (
+          <>
+            {!record && (
+              <p className="all-star-lead">
+                ファン投票の中間発表です。人気と前半戦の調子で票が集まり、各ポジションの1位（外野手は上位3人）が先発出場します。残りの選手は前半戦の成績から選手間投票と監督推薦で選ばれ、どの球団からも1人以上が出場します。
+              </p>
+            )}
+            {ballots ? (
+              <div className="all-star-columns">
+                {ALL_STAR_LEAGUES.map((league) => (
+                  <BallotList key={league} league={league} ballots={ballots[league]} />
+                ))}
+              </div>
+            ) : (
+              <EmptyState>この年のファン投票の記録はありません。</EmptyState>
+            )}
+          </>
+        )}
+        <p className="all-star-note">
+          オールスターの成績はシーズン・通算の記録に含みません。選出と試合のMVPは、シーズン終了時の人気に少し加わります。
+        </p>
       </div>
-    </div>
+    </ModalShell>
   );
 }

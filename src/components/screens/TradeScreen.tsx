@@ -1,7 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { buildIncomingOfferPitch, CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { buildIncomingOfferPitch } from '../../presentation/prose';
 import type { Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
 import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';

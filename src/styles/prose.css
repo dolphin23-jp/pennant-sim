@@ -1,0 +1,698 @@
+/* Generated prose: the commentary, columns, quotes and scouting notes the game writes (the
+   prose-* classes), in one place so they read alike on every screen. Grouped by where they
+   are shown; the layout around them stays in each screen's own file. */
+
+/* ---- Shared: kicker pill, quote cards and short quotes ---- */
+.prose-kicker-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.prose-quote-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.prose-quote-card--compact {
+  padding: 8px 10px;
+}
+
+.prose-quote-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: var(--text-xs);
+}
+
+.prose-quote-card__badge {
+  font-weight: 800;
+}
+
+.prose-quote-card__meta {
+  color: var(--color-text-muted);
+}
+
+.prose-quote-card__text {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--color-text);
+}
+
+.prose-mini-quote {
+  display: grid;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.prose-mini-quote--muted {
+  opacity: 0.92;
+}
+
+/* ---- Games: live viewer, play-by-play and the box score ---- */
+.prose-live-subline {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.prose-pbp-commentary {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.prose-park-banner {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--color-text-muted);
+}
+
+.prose-postgame-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-3);
+}
+
+.prose-manager-quotes {
+  display: grid;
+  gap: 8px;
+}
+
+/* ---- Newspaper and the news tab ---- */
+.prose-paper-deck {
+  margin: 8px 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  display: grid;
+  gap: 4px;
+}
+
+.prose-paper-deck--inline {
+  margin: 6px 0 8px;
+}
+
+.prose-paper-deck__lead {
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: var(--color-accent);
+}
+
+.prose-paper-deck__subhead {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text);
+}
+
+/* Facts from the record (season series, last October, a former club) above the color. */
+.prose-paper-deck__facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.prose-paper-deck__facts li::before {
+  content: '▶ ';
+  color: var(--color-accent);
+}
+
+.prose-paper-deck__color {
+  display: grid;
+  gap: 4px;
+}
+
+/* 彩り: template prose, marked apart from what the record says. */
+.prose-color-tag {
+  justify-self: start;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
+.prose-article-quotes {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+  display: grid;
+  gap: 6px;
+}
+
+.prose-paper-quotes-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-top: 1px solid rgba(0, 0, 0, 0.2);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  display: grid;
+  gap: 4px;
+}
+
+.prose-columns-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: var(--space-3);
+  margin-top: 8px;
+}
+
+.prose-editorial-col {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.prose-editorial-col__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.prose-editorial-col__p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.prose-narration-banner {
+  border-left: 4px solid var(--color-accent);
+}
+
+.prose-narration-banner__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.prose-narration-banner__headline {
+  font-size: var(--text-base);
+}
+
+.prose-narration-banner__detail {
+  margin: 6px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--color-text-muted);
+}
+
+.prose-deadheat-list {
+  margin-top: 8px;
+  display: grid;
+  gap: 4px;
+}
+
+.prose-deadheat-item {
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* ---- Column banners atop a screen: lineup, rotation, postseason, market, draft ---- */
+.prose-staff-banner,
+.prose-postseason-outlook,
+.prose-market-overview,
+.prose-draft-pool-overview {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-accent);
+  background: var(--color-surface-muted);
+  display: grid;
+  gap: 6px;
+}
+
+.prose-market-overview {
+  margin-bottom: 12px;
+  border-left-color: var(--market-accent, var(--color-accent));
+}
+
+.prose-draft-pool-overview {
+  margin-bottom: 12px;
+  border-left-color: var(--draft-team-color, var(--color-accent));
+}
+
+.prose-staff-banner__badge,
+.prose-postseason-outlook__tag,
+.prose-market-overview__badge,
+.prose-draft-pool-overview__badge {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+}
+
+.prose-staff-banner__text,
+.prose-postseason-outlook__body,
+.prose-market-overview__text,
+.prose-draft-pool-overview__text {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+/* ---- Season: dashboard, race card, clinch and season end ---- */
+.prose-matchup-preview {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.prose-favorite-spotlight {
+  padding: 3px 10px 6px 26px;
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.prose-clinch-doc {
+  margin: 8px auto;
+  max-width: 54ch;
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  opacity: 0.94;
+}
+
+.prose-owner-quote {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.prose-series-celebration {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface-muted) 85%, transparent);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  color: var(--color-text);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.prose-finance-narrative {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.prose-latest-oneliner {
+  margin: 8px 0 4px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.prose-race-card-commentary {
+  margin: 6px 0 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface-muted) 88%, transparent);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+/* ---- Players: profile, player modal and notices ---- */
+.prose-directory-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  display: grid;
+  gap: 8px;
+}
+
+.prose-directory-box__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.prose-epithet-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+  color: var(--color-accent);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.prose-sleeper-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, #f59e0b 20%, transparent);
+  color: var(--color-text);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+
+.prose-directory-box__blurb {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+}
+
+.prose-saber-diag {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.prose-conversion-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+.prose-farewell-box {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  display: grid;
+  gap: 6px;
+}
+
+.prose-farewell-box__narrative {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
+.prose-farm-appeal,
+.prose-exp-advice,
+.prose-career-arc,
+.prose-peer-summary {
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
+
+.prose-special-synergy {
+  margin: 6px 0 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.prose-splits-diag {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.prose-injury-note {
+  margin-top: 3px;
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+/* ---- Draft and scouting ---- */
+.prose-scout-report {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  display: grid;
+  gap: 8px;
+}
+
+.prose-scout-report__bio {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text);
+}
+
+.prose-scout-report__grid {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.prose-scout-report__grid dt {
+  font-weight: 800;
+  color: var(--color-accent);
+}
+
+.prose-scout-report__grid dd {
+  margin: 2px 0 0;
+  color: var(--color-text);
+}
+
+.prose-prospect-epithet {
+  display: block;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.prose-lottery-drama {
+  margin: 4px 0;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.prose-analyst-summary,
+.prose-draft-verdict {
+  margin: 8px 0 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
+
+.prose-scout-uncertainty {
+  margin: 2px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+/* ---- Front office and offseason ---- */
+.prose-gm-bubble {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.prose-press-quote {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.08);
+  border-left: 3px solid var(--team-color, var(--color-accent));
+  font-size: var(--text-sm);
+  line-height: 1.65;
+}
+
+.prose-coach-comment {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.prose-retire-speeches {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.prose-coach-quote {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-size: var(--text-2xs);
+  line-height: 1.55;
+}
+
+.prose-market-pitch {
+  margin: 4px 0 0;
+  font-size: var(--text-2xs);
+  line-height: 1.55;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.prose-facility-status {
+  margin: 0 0 12px;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  border-left: 3px solid var(--color-accent);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* ---- History and honors ---- */
+.prose-dream-caption {
+  margin: 4px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.prose-champion-doc {
+  margin: 8px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.prose-hof-plaque {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #b45309 14%, var(--color-surface-muted)),
+    var(--color-surface-muted)
+  );
+  border: 1px solid color-mix(in srgb, #d97706 38%, var(--color-border));
+  font-size: var(--text-xs);
+  line-height: 1.7;
+}
+
+.prose-honor-reason {
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.prose-allstar-spotlight {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.prose-era-chronicle {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border-left: 4px solid var(--color-accent);
+  display: grid;
+  gap: 4px;
+}
+
+.prose-era-chronicle p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}

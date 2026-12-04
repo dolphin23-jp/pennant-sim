@@ -1,7 +1,7 @@
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
-import type { BatterLine, GameBoxScore, PitcherLine } from '../boxScore';
-import { displayOVR } from '../ratings';
-import { fip, wrcPlus } from '../sabermetrics';
+import type { BatterLine, GameBoxScore, PitcherLine } from '../../engine/boxScore';
+import { displayOVR } from '../../engine/ratings';
+import { fip, wrcPlus } from '../../engine/sabermetrics';
 import type {
   AccumulatedStats,
   League,
@@ -10,8 +10,13 @@ import type {
   StandingRecord,
   TeamKey,
   Teams,
-} from '../types';
-import { detectRivalries, formerClubFact, type FormerClubIndex, type Rivalry } from '../rivalries';
+} from '../../engine/types';
+import {
+  detectRivalries,
+  formerClubFact,
+  type FormerClubIndex,
+  type Rivalry,
+} from '../../engine/rivalries';
 import { applicable, buildGameFacts } from './gameFacts';
 import { pickTemplate, pickVariant } from './templateEngine';
 

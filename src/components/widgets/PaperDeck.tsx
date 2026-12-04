@@ -1,4 +1,4 @@
-import type { SportsPaperDeck } from '../../engine';
+import type { SportsPaperDeck } from '../../presentation/prose';
 
 /**
  * 彩り: wording from templates, written to suit the game but not a report of it. Facts come

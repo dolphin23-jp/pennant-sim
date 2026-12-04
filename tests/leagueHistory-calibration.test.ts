@@ -64,7 +64,7 @@ function batterWithPower(power: number, hand: '右' | '左'): Player {
     pos: '一塁手',
     mat: '通常',
     hand: { bat: hand },
-    p: { cf: 50, cb: 50, pw: power, dc: 50, sp: 50, df: 50, arm: 50 },
+    p: { cf: 50, cb: 50, pw: power, dc: 50, sp: 50, df: 50, arm: 50, stam: 50 },
     pot: {},
     specials: [],
     specialLevels: {},

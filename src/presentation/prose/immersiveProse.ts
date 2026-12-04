@@ -1,18 +1,18 @@
 import { SPECIAL_INDEX, TINFO } from '../../data';
-import type { BreakthroughEventRecord } from '../awakeningBreakthrough';
-import { decisionPitcherName, type GameSummary } from '../boxScore';
+import type { BreakthroughEventRecord } from '../../engine/awakeningBreakthrough';
+import { decisionPitcherName, type GameSummary } from '../../engine/boxScore';
 import {
   DEPARTMENT_SHORT_LABELS,
   effectiveScoutingPower,
   scoutingRankLabel,
-} from '../clubFacilities';
-import type { ClubProspectScoutView } from '../draftScouting';
-import type { PostseasonSeries, PostseasonState } from '../postseason';
-import { displayOVR, velocityToKmh } from '../ratings';
-import { formatWar } from '../sabermetrics';
-import { specialLevel } from '../specials';
-import { formatRate } from '../statsFormat';
-import { playerCeilingOVR, prospectTalentTier } from '../teamAnalysis';
+} from '../../engine/clubFacilities';
+import type { ClubProspectScoutView } from '../../engine/draftScouting';
+import type { PostseasonSeries, PostseasonState } from '../../engine/postseason';
+import { displayOVR, velocityToKmh } from '../../engine/ratings';
+import { formatWar } from '../../engine/sabermetrics';
+import { specialLevel } from '../../engine/specials';
+import { formatRate } from '../../engine/statsFormat';
+import { playerCeilingOVR, prospectTalentTier } from '../../engine/teamAnalysis';
 import type {
   AccumulatedStats,
   ClubFacilities,
@@ -21,7 +21,7 @@ import type {
   PlayerStats,
   Team,
   TeamKey,
-} from '../types';
+} from '../../engine/types';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /**

@@ -4,11 +4,10 @@ import { TINFO } from '../../../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
   achievementValueText,
-  buildHallOfFamePlaque,
-  buildPennantClinchDocumentary,
   dedupeAchievements,
   SEASON_HONOR_LABEL,
 } from '../../../engine';
+import { buildHallOfFamePlaque, buildPennantClinchDocumentary } from '../../../presentation/prose';
 import type { AchievementEvent, SeasonHonorRecord, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import {

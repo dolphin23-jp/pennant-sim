@@ -5,6 +5,7 @@ import {
   accumulateStatsAll,
   configureRandom,
   generateSchedule,
+  initSettledTeams,
   initTeams,
   orderBattingLineup,
   resetRandom,
@@ -108,11 +109,13 @@ test('elite adapted power supports record pace without an annual home run cap', 
   );
 });
 
-/** One season played game by game; the leaders and the counts past the round marks. */
+/** One season played game by game on the league a new game opens on (the settled world, as
+ * the game and the 100-season baseline use: the raw initTeams league has several maxed-out
+ * sluggers no played world keeps); the leaders and the counts past the round marks. */
 function battingSeason(seed: number) {
   configureRandom(mulberry32(seed), () => 1_700_000_000_000);
   try {
-    const teams = initTeams();
+    const teams = initSettledTeams(2025);
     const schedule = generateSchedule(2025, { rainoutRate: 0, maxRainouts: 0 });
     const rotations = Object.fromEntries(
       Object.keys(teams).map((teamKey) => [teamKey, 0]),

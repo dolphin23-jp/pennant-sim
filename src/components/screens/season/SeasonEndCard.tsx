@@ -2,7 +2,6 @@ import { useMemo, type CSSProperties } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
-  buildOwnerVerdictQuote,
   CLIMAX_SERIES_SPOTS,
   completeGamesByPitcher,
   GRADE_LABEL,
@@ -14,6 +13,7 @@ import {
   type StandingRecord,
   type TeamKey,
 } from '../../../engine';
+import { buildOwnerVerdictQuote } from '../../../presentation/prose';
 import { useGameState } from '../../../state/gameState';
 import { seasonEndAction, seasonEndSummary } from '../../../state/seasonEnd';
 import { Button, Card, SectionTitle } from '../../ui';

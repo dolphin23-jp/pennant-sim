@@ -1,4 +1,5 @@
-import type { FieldPosition, Player } from '../engine';
+import type { Player } from '../engine';
+import type { FieldPosition } from '../presentation/prose';
 
 /**
  * The three OVRs a screen can show, each with its own label and colour, so a player never

@@ -1,5 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 
+import { bodyScrollLock, modalStack } from './modalStack';
 import { useFocusTrap } from './useFocusTrap';
 
 // The browser's back button closes the top layer (a dialog, or a screen opened over the home
@@ -100,10 +108,33 @@ export function useReturnFocus(containerRef: RefObject<HTMLElement | null>, open
   }, [open, containerRef]);
 }
 
+/** While `open`, the dialog is on the modal stack; true while it is the one on top. One that
+ * is `yielding` keeps its place but lets the next one down (or up) be the top. */
+export function useModalStack(open: boolean, yielding = false): boolean {
+  const [id] = useState(modalStack.createId);
+  const top = useSyncExternalStore(modalStack.subscribe, modalStack.top, modalStack.top);
+  // Layout effects, so the stack is right before the dialogs' own effects (focus, Escape) run.
+  useLayoutEffect(() => {
+    if (!open) return;
+    modalStack.push(id);
+    return () => modalStack.remove(id);
+  }, [open, id]);
+  useLayoutEffect(() => {
+    modalStack.setYielding(id, yielding);
+  }, [open, id, yielding]);
+  return open && top === id;
+}
+
+/** Keeps the page behind still while `locked`, however many dialogs are stacked. */
+export function useScrollLock(locked: boolean): void {
+  useEffect(() => (locked ? bodyScrollLock.acquire() : undefined), [locked]);
+}
+
 /**
- * What every dialog does: keeps Tab inside it while it is the top layer (`active`; false while
- * another dialog is stacked over it), gives focus back to its opener once it closes, and lets
- * the browser's back button close it (`onClose`; a dialog that must be answered leaves it out).
+ * What every dialog does: keeps Tab inside it while it is the top layer, gives focus back to its
+ * opener once it closes, and lets the browser's back button close it (`onClose`; a dialog that
+ * must be answered leaves it out). The top layer is the last dialog opened, unless it passes
+ * `active: false` because it knows another one is above it. Returns whether it is on top.
  */
 export function useDialog(
   containerRef: RefObject<HTMLElement | null>,
@@ -116,8 +147,10 @@ export function useDialog(
     active?: boolean;
     onClose?: () => boolean | void | Promise<boolean | void>;
   },
-): void {
-  useFocusTrap(containerRef, active);
+): boolean {
+  const onTop = useModalStack(open, !active);
+  useFocusTrap(containerRef, onTop);
   useReturnFocus(containerRef, open);
   useBackButton(open, onClose);
+  return onTop;
 }

@@ -43,8 +43,14 @@ import {
   registerExistingNames,
   upgradeClubFacility,
   choicesWith,
+  freshSeed,
+  mainRandomState,
+  random,
+  restoreMainRandom,
+  seedMainRandom,
   seededRandom,
   withRandomSource,
+  type RandomState,
 } from '../engine';
 import type {
   CoachRole,
@@ -157,7 +163,8 @@ interface ManagedRun {
   result: RuntimeState;
 }
 
-const newManagedSeed = (): number => Math.floor(Math.random() * 4_294_967_296);
+// From the game's own stream, so a reload plays a managed game from the same seed.
+const newManagedSeed = (): number => Math.floor(random() * 4_294_967_296);
 
 /** The season after the user's next game, played from `seed` with `choices`: the same
  * seed and calls always play the same game (and the same rest of the day). */
@@ -186,6 +193,8 @@ interface GameContextValue extends RuntimeState {
   isSeasonOver: boolean;
   debugMode: boolean;
   startNewGame(targetSlot?: SaveSlot): void;
+  /** On the team select screen: make the new game's world again from `seed`. */
+  reseedNewGame(seed: number): void;
   /** The world a new game will open on (built on first call, then kept until a club is
    * chosen), for the team select screen's cards. */
   prepareOpeningWorld(): OpeningWorld;
@@ -305,7 +314,12 @@ interface GameStores {
 }
 
 const GameStoresContext = createContext<GameStores | null>(null);
-function snapshotFromState(state: RuntimeState): GameSaveData | null {
+/** The save of `state`. `rng` is where the random stream was when the state was made (taken
+ * as the state is handed to the save, before anything else draws). */
+function snapshotFromState(
+  state: RuntimeState,
+  rng: RandomState | null = mainRandomState(),
+): GameSaveData | null {
   // Never persist an unfinished team-select state (`playerTeam === null`) over a save slot.
   if (!state.teams || !state.playerTeam) return null;
   return {
@@ -353,6 +367,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     ...(state.rosterReviewDates ? { rosterReviewDates: state.rosterReviewDates } : {}),
     ...(state.farm ? { farm: state.farm } : {}),
     ...(state.streaks ? { streaks: state.streaks } : {}),
+    ...(rng ? { rng } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
@@ -370,8 +385,9 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
 async function persistState(
   next: RuntimeState,
   pendingSlot?: SaveSlot | null,
+  rng: RandomState | null = mainRandomState(),
 ): Promise<SaveOutcome> {
-  const snapshot = snapshotFromState(next);
+  const snapshot = snapshotFromState(next, rng);
   if (!snapshot) return { ok: true };
   try {
     if (pendingSlot) await setActiveSaveSlot(pendingSlot);
@@ -428,11 +444,12 @@ function buildOpeningWorld(current: Pick<RuntimeState, 'teams' | 'overseasPlayer
     ? { teams: current.teams, overseas: current.overseasPlayers }
     : initSettledWorld();
   // A fixed literal seed here would give every new game the same 20-year fictional
-  // history (same legends, same past champions); draw a fresh one per new game instead.
+  // history (same legends, same past champions); it comes from the game's own stream, so
+  // each world seed has its own history and the same seed makes the same one again.
   const history = createFictionalLeagueHistory(world.teams, {
     endYear: 2025,
     seasons: 20,
-    seed: Math.floor(Date.now() % 2 ** 31),
+    seed: Math.floor(random() * 2 ** 31),
     legendsPerTeam: 2,
   });
   registerExistingNames(history.teams);
@@ -506,8 +523,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const autosaves = useRef(
-    createAutosaveQueue<{ state: RuntimeState; slot: SaveSlot | null }>(
-      ({ state: next, slot }) => persistState(next, slot),
+    createAutosaveQueue<{ state: RuntimeState; slot: SaveSlot | null; rng: RandomState | null }>(
+      ({ state: next, slot, rng }) => persistState(next, slot, rng),
       (seq, outcome) => noteOutcome(seq, outcome),
       // A new game's slot is kept even when its first state is replaced by a later one.
       (older, newer) => ({ ...newer, slot: newer.slot ?? older.slot }),
@@ -522,6 +539,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     autosaves.current.request(seq, {
       state,
       slot: targetSlot && state.playerTeam ? targetSlot : null,
+      // Now, while the stream is where this state left it (a save waiting its turn would
+      // otherwise take a later one).
+      rng: mainRandomState(),
     });
   }, [state, writeAccess]);
   const unsaved = state.teams !== null && state.playerTeam !== null && state.autosaveSeq > savedSeq;
@@ -546,6 +566,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           return;
         }
         registerExistingNames(saved.teams);
+        // The stream picks up where the save left it; an older save starts a fresh one.
+        if (saved.rng) restoreMainRandom(saved.rng);
+        else seedMainRandom(freshSeed());
         const lineup =
           saved.lineup.length || !saved.playerTeam
             ? saved.lineup
@@ -562,6 +585,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           // Older saves kept the club last browsed; a reload opens the user's own.
           viewTeam: saved.playerTeam ?? saved.viewTeam,
           worldId: saved.worldId ?? crypto.randomUUID(),
+          worldSeed: saved.rng?.seed ?? null,
           narrativeArticles: saved.narrativeArticles ?? {},
           narrativeEvents: saved.narrativeEvents ?? {},
           overseasPlayers: saved.overseasPlayers ?? [],
@@ -612,15 +636,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const startNewGame = useCallback((targetSlot?: SaveSlot) => {
-    pendingSlotRef.current = targetSlot ?? null;
+  /** A new world from `seed`: the world, its twenty years of history and the game that
+   * follows all come from it, so the same seed makes the same league. */
+  const newWorld = useCallback((seed: number) => {
     openingWorld.current = null;
+    seedMainRandom(seed);
     // Rosters after twenty silent offseasons, so the first decades play at the same talent
     // level as the rest of the world's history (see initSettledTeams).
     const world = initSettledWorld();
     setState((current) => ({
       ...initialState,
       worldId: crypto.randomUUID(),
+      worldSeed: seed >>> 0,
       loading: false,
       screen: 'teamSelect',
       teams: ensureAllTeamsJerseyNumbers(world.teams, []),
@@ -630,6 +657,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
       autosaveSeq: current.autosaveSeq,
     }));
   }, []);
+
+  const startNewGame = useCallback(
+    (targetSlot?: SaveSlot) => {
+      pendingSlotRef.current = targetSlot ?? null;
+      newWorld(freshSeed());
+    },
+    [newWorld],
+  );
+
+  /** The team select screen's 乱数シード: the same new game, on another world (the slot it
+   * was started for is kept). */
+  const reseedNewGame = useCallback((seed: number) => newWorld(seed), [newWorld]);
 
   const prepareOpeningWorld = useCallback((): OpeningWorld => {
     openingWorld.current ??= buildOpeningWorld(latest.current);
@@ -650,6 +689,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return {
           ...initialState,
           worldId: current.worldId || crypto.randomUUID(),
+          worldSeed: current.worldSeed,
           loading: false,
           screen: 'season',
           teams: openingTeams,
@@ -1406,6 +1446,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         state.season.schedule.length > 0 && state.season.schedule.every((game) => game.played),
       debugMode,
       startNewGame,
+      reseedNewGame,
       prepareOpeningWorld,
       chooseTeam,
       setDifficulty,
@@ -1508,6 +1549,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       recordNarrativeArticle,
       debugMode,
       startNewGame,
+      reseedNewGame,
       prepareOpeningWorld,
       chooseTeam,
       setDifficulty,

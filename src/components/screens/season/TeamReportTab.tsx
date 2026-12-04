@@ -8,7 +8,6 @@ import {
   CLUB_PLAN_LABEL,
   clubPlanFor,
   deriveTeamForm,
-  describeClubFinanceNarrative,
   displayOVR,
   effectiveBudget,
   financeOf,
@@ -23,6 +22,7 @@ import {
   teamStrategyFor,
   yearsUntilFreeAgency,
 } from '../../../engine';
+import { describeClubFinanceNarrative } from '../../../presentation/prose';
 import type {
   Player,
   ScheduleGame,

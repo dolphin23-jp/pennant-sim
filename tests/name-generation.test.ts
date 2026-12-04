@@ -37,8 +37,8 @@ test('Japanese name pools are weighted, broad, and free of contaminated fragment
   assert.ok(JAPANESE_GIVEN_NAMES.length >= 70);
   assert.ok(SN.length > JAPANESE_SURNAMES.length);
   assert.ok(GN.length > JAPANESE_GIVEN_NAMES.length);
-  const surnames = new Set(JAPANESE_SURNAMES.map((entry) => entry.value));
-  const givenNames = new Set(JAPANESE_GIVEN_NAMES.map((entry) => entry.value));
+  const surnames = new Set<string>(JAPANESE_SURNAMES.map((entry) => entry.value));
+  const givenNames = new Set<string>(JAPANESE_GIVEN_NAMES.map((entry) => entry.value));
   for (const invalid of ['田中将', '高橋光', 'バウアー'])
     assert.equal(surnames.has(invalid), false);
   assert.equal(givenNames.has('ノーラン'), false);

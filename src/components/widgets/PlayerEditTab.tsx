@@ -23,13 +23,13 @@ import {
   velocityToKmh,
 } from '../../engine';
 import type {
-  FieldPosition,
   PitchDefinition,
   PitcherRole,
   Player,
   PlayerParams,
   SpecialAbility,
 } from '../../engine';
+import type { FieldPosition } from '../../presentation/prose';
 import { Button, Card, SectionTitle } from '../ui';
 import {
   DEBUG_POTENTIAL_MAX,

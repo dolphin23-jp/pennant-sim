@@ -10,9 +10,7 @@ import {
   availableSkillLabOptions,
   buildCareerArcPoints,
   buildCoachAppointment,
-  buildFarmManagerReport,
   buildPeerComparison,
-  buildRetiredNumberPlaque,
   calcStandings,
   ceilingBreakthroughMaxAge,
   computeExperienceGauge,
@@ -20,18 +18,6 @@ import {
   farmPlayerLine,
   playFarmDay,
   deriveCareerHighSummary,
-  describeAutoAdvanceProspectArc,
-  describeCareerArcCommentary,
-  describeCareerHighBreakout,
-  describeCoachAppointmentQuote,
-  describeCoachingImpactNote,
-  describeExperienceGaugeAdvice,
-  describeFarmPlayerAppeal,
-  describeFirstMarkMemorial,
-  describeJerseyInheritancePress,
-  describeMentorshipStory,
-  describePeerRivalrySummary,
-  describeSkillLabStory,
   eligibleApprentices,
   eligibleMentors,
   ensureAllTeamsJerseyNumbers,
@@ -54,6 +40,22 @@ import {
   type PlayerSeasonRecord,
   type RetiredJerseyRecord,
 } from '../src/engine';
+import {
+  buildFarmManagerReport,
+  buildRetiredNumberPlaque,
+  describeAutoAdvanceProspectArc,
+  describeCareerArcCommentary,
+  describeCareerHighBreakout,
+  describeCoachAppointmentQuote,
+  describeCoachingImpactNote,
+  describeExperienceGaugeAdvice,
+  describeFarmPlayerAppeal,
+  describeFirstMarkMemorial,
+  describeJerseyInheritancePress,
+  describeMentorshipStory,
+  describePeerRivalrySummary,
+  describeSkillLabStory,
+} from '../src/presentation/prose';
 import { summarizeAutoYear } from '../src/state/autoAdvanceReport';
 import { migrateSaveData } from '../src/state/storage';
 
@@ -235,6 +237,7 @@ test('#2 Mentorship boosts apprentice attributes/specials and #3 Skill Lab remod
     applyMentorshipPair(mentor, apprentice, 2026),
   );
   assert.equal(draws, 0);
+  assert.ok(mentorRes);
   assert.equal(mentorRes.apprentice.mentorHistory?.length, 1);
   assert.ok(mentorRes.entry.boostedParams.length >= 1);
   const mentorStory = describeMentorshipStory(mentor.name, apprentice.name, mentorRes.entry);
@@ -250,6 +253,7 @@ test('#2 Mentorship boosts apprentice attributes/specials and #3 Skill Lab remod
     applySkillLabChallenge(pitcher, newPitchOpt.id, 2026),
   );
   assert.equal(draws, 0);
+  assert.ok(pitLab);
   assert.equal((pitLab.player.p.pitches ?? []).length, (pitcher.p.pitches ?? []).length + 1);
   assert.equal(pitLab.player.skillLabHistory?.length, 1);
   const pitStory = describeSkillLabStory(pitLab.player, pitLab.entry);
@@ -259,6 +263,7 @@ test('#2 Mentorship boosts apprentice attributes/specials and #3 Skill Lab remod
     applySkillLabChallenge(apprentice, 'powerRemodel', 2026),
   );
   assert.equal(draws, 0);
+  assert.ok(batLab);
   assert.ok((batLab.player.p.pw ?? 0) > (apprentice.p.pw ?? 0));
 
   const teams = withRandomSource(seededRandom(42), () => initTeams());

@@ -1,8 +1,8 @@
 import { ballparkFor, TINFO } from '../../data';
-import { displayOVR, velocityToKmh } from '../ratings';
-import { outsLabelJa } from '../statsFormat';
-import type { PlayLogDecision, PlayLogPlay } from '../playLog';
-import type { AtBatResult, BattedBallType, Player, TeamKey } from '../types';
+import { displayOVR, velocityToKmh } from '../../engine/ratings';
+import { outsLabelJa } from '../../engine/statsFormat';
+import type { PlayLogDecision, PlayLogPlay } from '../../engine/playLog';
+import type { AtBatResult, BattedBallType, Player, TeamKey } from '../../engine/types';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 export interface BallparkMeta {

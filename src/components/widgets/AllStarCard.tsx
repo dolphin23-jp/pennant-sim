@@ -5,11 +5,11 @@ import {
   ALL_STAR_LEAGUE_LABEL,
   ALL_STAR_LEAGUES,
   allStarBallots,
-  buildAllStarSelectionBlurb,
   type AllStarBallot,
   type League,
   type TeamKey,
 } from '../../engine';
+import { buildAllStarSelectionBlurb } from '../../presentation/prose';
 import { allStarScoreText, allStarSeriesText } from '../../state/allStarSeason';
 import { useGameState } from '../../state/gameState';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';

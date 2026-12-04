@@ -7,7 +7,6 @@ import {
   applyDraftPicks,
   applyProEntryAdaptation,
   cpuDraftPick,
-  describeDraftPoolOverview,
   draftRoundOrder,
   effectiveScoutingPower,
   generateDraftProspects,
@@ -22,6 +21,7 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
+import { describeDraftPoolOverview } from '../../presentation/prose';
 import { userAutoDraftPick } from '../../state/draftPick';
 import {
   DRAFT_ROUNDS,

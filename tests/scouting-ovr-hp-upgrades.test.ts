@@ -9,17 +9,12 @@ import {
   applyPlayingTimeBreakthroughs,
   applyProEntryAdaptation,
   buildGameBoxScore,
-  buildPennantRaceNarration,
   buildUpcomingCareerMilestoneWatch,
   calcStandings,
   configureRandom,
   cpuDraftPick,
   createBatterStats,
   createPitcherStats,
-  describeLegendRetirementMemorial,
-  describePlayerSplitsDiagnostic,
-  describeRaceCardCommentary,
-  describeScoutUncertaintyNote,
   detectAchievements,
   detectCompletedMonthlyMvps,
   foldGamesIntoMvpPeriods,
@@ -33,8 +28,6 @@ import {
   initTeams,
   magicLit,
   pennantRace,
-  pickCombo2,
-  pickCombo3,
   playerMonthlyMvpRecords,
   playerReachedMilestoneBadges,
   resetRandom,
@@ -47,6 +40,15 @@ import {
   type ScheduleGame,
   type TeamKey,
 } from '../src/engine';
+import {
+  buildPennantRaceNarration,
+  describeLegendRetirementMemorial,
+  describePlayerSplitsDiagnostic,
+  describeRaceCardCommentary,
+  describeScoutUncertaintyNote,
+  pickCombo2,
+  pickCombo3,
+} from '../src/presentation/prose';
 import { migrateSaveData } from '../src/state/storage';
 
 let gameSerial = 0;

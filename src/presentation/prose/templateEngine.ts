@@ -1,4 +1,4 @@
-import { hashSeed } from '../random';
+import { hashSeed } from '../../engine/random';
 
 /**
  * Pure deterministic prose selection engine (#45).

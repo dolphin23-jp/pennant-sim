@@ -8,6 +8,7 @@ import {
   committedPayroll,
   configureRandom,
   CONTRACT_EXTENSION_BALANCE,
+  createBatterStats,
   declareFreeAgents,
   extensionBudget,
   extensionDemand,
@@ -29,6 +30,7 @@ import {
   roundSalary,
   teamPayroll,
   withTeamContractDefaults,
+  type BatterStats,
   type Player,
   type Team,
   type TeamKey,
@@ -348,9 +350,8 @@ test('an extension never pays a declining veteran less than his renewal could (æ
   const limit = reductionLimit(player.salary!);
   assert.equal(floor, roundSalary(player.salary! * (1 - limit)));
   // The worst renewal this winter, a dreadful season at a club over budget, pays the floor.
-  const dreadful = {
-    type: 'bat',
-    name: player.name,
+  const dreadful: BatterStats = {
+    ...createBatterStats(player.name),
     g: 120,
     pa: 420,
     ab: 400,
@@ -366,7 +367,7 @@ test('an extension never pays a declining veteran less than his renewal could (æ
     cs: 0,
     bnt: 0,
     sf: 0,
-  } as const;
+  };
   assert.equal(renewalSalary(player, dreadful, FINANCE_BALANCE.minimumRenewalFactor), floor);
 
   const demand = extensionDemand(team, player, 0.5, 2);
@@ -397,7 +398,7 @@ test('a veteran paid above his market value signs at his floor, and not below it
   const floorPercent = percentReaching(player, floor);
   const fromFactors = demand.factors
     .filter((entry) => entry.id !== 'currentSalary')
-    .reduce(
+    .reduce<number>(
       (total, entry) => total + entry.percent,
       CONTRACT_EXTENSION_BALANCE.baseRequiredPercent,
     );

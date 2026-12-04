@@ -463,6 +463,25 @@
   }
 }
 
+/* Phones: the headline gets the row, 紙面を開く wraps under it */
+@media (max-width: 640px) {
+  .extra-banner {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .extra-banner__headline {
+    flex: 1 1 calc(100% - 72px);
+    min-width: 0;
+  }
+
+  .extra-banner__open {
+    flex: 1 1 100%;
+    font-size: var(--text-sm);
+    text-align: right;
+  }
+}
+
 /* News tab (season screen: NarrativeTab) */
 .news-tab {
   display: grid;

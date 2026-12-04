@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { sound } from '../../audio/sound';
 import { TINFO } from '../../data';
-import { buildHeroInterview, buildManagerPostGameQuotes } from '../../engine';
+import { buildHeroInterview, buildManagerPostGameQuotes } from '../../presentation/prose';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useOptionalGameState } from '../../state/gameState';
-import { useDialog } from '../widgets/useDialog';
+import { ModalShell } from '../widgets/ModalShell';
 import { newspaperBlob } from './newspaperCanvas';
 import { frontImageSrc } from './frontImages';
 import { newspaperFront } from './newspaperLayout';
@@ -41,7 +41,6 @@ export function NewspaperFrontModal({
 }) {
   const ctx = useOptionalGameState();
   const front = useMemo(() => newspaperFront(article), [article]);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
   const imageSrc = frontImageSrc(front.image);
   const recapQuotes = useMemo(() => {
@@ -54,22 +53,10 @@ export function NewspaperFrontModal({
       mgr: buildManagerPostGameQuotes(box),
     };
   }, [article, ctx]);
-  useDialog(dialogRef, { onClose });
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.requestAnimationFrame(() => dialogRef.current?.focus());
     if (front.edition === '号外') sound.play('fanfare');
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [front.edition, onClose]);
+  }, [front.edition]);
 
   const save = async () => {
     setSaving(true);
@@ -92,81 +79,70 @@ export function NewspaperFrontModal({
   };
 
   return (
-    <div
-      className="paper-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) onClose();
-      }}
+    <ModalShell
+      onClose={onClose}
+      backdropClassName="paper-backdrop"
+      className="paper-dialog"
+      label={`${front.edition} ${article.headline}`}
     >
-      <div
-        ref={dialogRef}
-        className="paper-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${front.edition} ${article.headline}`}
-        tabIndex={-1}
-      >
-        <button type="button" className="paper-close" onClick={onClose} aria-label="紙面を閉じる">
-          ✕
-        </button>
-        <article className="paper" style={{ '--paper-team': front.teamColor } as CSSProperties}>
-          <header className="paper__masthead">
-            <div>
-              <div className="paper__title">{front.masthead}</div>
-              <div className="paper__date">{front.dateLine}</div>
-            </div>
-            <div className="paper__edition">{front.edition}</div>
-          </header>
-          <div className="paper__front">
-            <h2 className="paper__banner">
-              <span className="paper__kicker">{vertical(front.kicker)}</span>
-              <span className="paper__banner-text">{vertical(front.banner)}</span>
-            </h2>
-            <p className="paper__subhead">{vertical(front.subhead)}</p>
-            <figure className="paper__photo">
-              {imageSrc ? (
-                <img src={imageSrc} alt="" />
-              ) : (
-                <div className="paper__plate">{front.teamName}</div>
-              )}
-            </figure>
+      <button type="button" className="paper-close" onClick={onClose} aria-label="紙面を閉じる">
+        ✕
+      </button>
+      <article className="paper" style={{ '--paper-team': front.teamColor } as CSSProperties}>
+        <header className="paper__masthead">
+          <div>
+            <div className="paper__title">{front.masthead}</div>
+            <div className="paper__date">{front.dateLine}</div>
           </div>
-          <div className="paper__body">
-            <p className="paper__lead">{vertical(front.lead)}</p>
-            {front.body.map((text, index) => (
-              <p key={index}>{vertical(text)}</p>
-            ))}
-          </div>
-          {recapQuotes && (recapQuotes.hero || recapQuotes.mgr) && (
-            <aside className="prose-paper-quotes-box" aria-label="談話・お立ち台">
-              {recapQuotes.hero && (
-                <div>
-                  <strong>【お立ち台・{recapQuotes.hero.heroName}】</strong>{' '}
-                  {recapQuotes.hero.quote}
-                </div>
-              )}
-              {recapQuotes.mgr && (
-                <div>
-                  <strong>【{TINFO[recapQuotes.mgr.winnerTeamKey].ab}監督】</strong>{' '}
-                  {recapQuotes.mgr.winnerQuote}
-                </div>
-              )}
-            </aside>
-          )}
-          <footer className="paper__footer">
-            ペナントシミュレーター内の架空の新聞です。記事はゲーム内の記録にもとづきます。
-          </footer>
-        </article>
-        <div className="paper-dialog__actions">
-          <button type="button" className="live__button" onClick={save} disabled={saving}>
-            {saving ? '保存中…' : '画像で保存'}
-          </button>
-          <button type="button" className="live__button" onClick={onClose}>
-            閉じる
-          </button>
+          <div className="paper__edition">{front.edition}</div>
+        </header>
+        <div className="paper__front">
+          <h2 className="paper__banner">
+            <span className="paper__kicker">{vertical(front.kicker)}</span>
+            <span className="paper__banner-text">{vertical(front.banner)}</span>
+          </h2>
+          <p className="paper__subhead">{vertical(front.subhead)}</p>
+          <figure className="paper__photo">
+            {imageSrc ? (
+              <img src={imageSrc} alt="" />
+            ) : (
+              <div className="paper__plate">{front.teamName}</div>
+            )}
+          </figure>
         </div>
+        <div className="paper__body">
+          <p className="paper__lead">{vertical(front.lead)}</p>
+          {front.body.map((text, index) => (
+            <p key={index}>{vertical(text)}</p>
+          ))}
+        </div>
+        {recapQuotes && (recapQuotes.hero || recapQuotes.mgr) && (
+          <aside className="prose-paper-quotes-box" aria-label="談話・お立ち台">
+            {recapQuotes.hero && (
+              <div>
+                <strong>【お立ち台・{recapQuotes.hero.heroName}】</strong> {recapQuotes.hero.quote}
+              </div>
+            )}
+            {recapQuotes.mgr && (
+              <div>
+                <strong>【{TINFO[recapQuotes.mgr.winnerTeamKey].ab}監督】</strong>{' '}
+                {recapQuotes.mgr.winnerQuote}
+              </div>
+            )}
+          </aside>
+        )}
+        <footer className="paper__footer">
+          ペナントシミュレーター内の架空の新聞です。記事はゲーム内の記録にもとづきます。
+        </footer>
+      </article>
+      <div className="paper-dialog__actions">
+        <button type="button" className="live__button" onClick={save} disabled={saving}>
+          {saving ? '保存中…' : '画像で保存'}
+        </button>
+        <button type="button" className="live__button" onClick={onClose}>
+          閉じる
+        </button>
       </div>
-    </div>
+    </ModalShell>
   );
 }

@@ -4,8 +4,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  buildGameFacts,
-  buildSportsPaperDeck,
   buildStorylines,
   createFictionalLeagueHistory,
   detectFeatAchievements,
@@ -25,6 +23,7 @@ import {
   type ScheduleGame,
   type TeamKey,
 } from '../src/engine';
+import { buildGameFacts, buildSportsPaperDeck } from '../src/presentation/prose';
 import { migrateSaveData } from '../src/state/storage';
 import { batter, box, pitcher } from './featFixtures';
 

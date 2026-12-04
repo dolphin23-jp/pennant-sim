@@ -59,6 +59,41 @@
   line-height: 1.7;
 }
 
+.team-select__seed {
+  margin-bottom: var(--space-5);
+}
+
+.team-select__seed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.team-select__seed-value {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-select__seed-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.team-select__seed-input {
+  flex: 1 1 12em;
+  max-width: 16em;
+}
+
+.team-select__seed-input .ui-input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
 .team-select__difficulty-note {
   margin: 4px 0 0;
   color: var(--color-text-muted);

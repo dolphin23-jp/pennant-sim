@@ -2,13 +2,12 @@ import { useMemo, useState } from 'react';
 
 import { SPECIAL_INDEX } from '../../../data';
 import {
-  buildProspectEpithet,
-  describeScoutUncertaintyNote,
   scoutProspectForClub,
   type ClubProspectScoutView,
   type Player,
   type TeamKey,
 } from '../../../engine';
+import { buildProspectEpithet, describeScoutUncertaintyNote } from '../../../presentation/prose';
 import { filterProspects, type OriginFilter, type ProspectSort } from '../../../state/draftBoard';
 import { POSITION_GROUP_LABEL, roleLabel, type PositionGroup } from '../../../state/offseasonView';
 import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../../ui';

@@ -1,0 +1,524 @@
+/* Club strength (球団情報 → 戦力分析, screens/season/TeamReportTab.tsx): the user's club
+   graded by pillar and position with what to reinforce (widgets/TeamStrengthAnalysis.tsx),
+   and all twelve clubs side by side (widgets/LeagueStrengthComparison.tsx). */
+
+/* ---- Own club: overall grade and pillars ---- */
+.strength-analysis {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.strength-analysis__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.strength-analysis__lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.strength-overall {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.strength-overall__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.strength-overall__rank {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+/* S-D grade chip, shared by both views. */
+.strength-grade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 24px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font-family: var(--font-display);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* The overall grade is only taller: width and type stay those of the compact chip. */
+.strength-grade--lg {
+  height: 32px;
+}
+
+.strength-grade--s {
+  color: var(--color-gold);
+  background: color-mix(in srgb, var(--color-gold) 18%, transparent);
+}
+
+.strength-grade--a {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+}
+
+.strength-grade--b {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+.strength-grade--c {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.strength-grade--d {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+.strength-pillars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: var(--space-2);
+}
+
+.strength-pillar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.strength-pillar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.strength-pillar__label {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.strength-pillar__rank {
+  color: var(--color-text-faint);
+  font-weight: 700;
+}
+
+.strength-pillar__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.strength-pillar__bar {
+  flex: 1;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.strength-pillar__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.strength-pillar__score {
+  min-width: 24px;
+  text-align: right;
+  font-size: var(--text-sm);
+}
+
+/* ---- Reinforcement points ---- */
+.reinforce-box {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reinforce-box__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: 800;
+}
+
+.reinforce-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-2);
+}
+
+.reinforce-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.reinforce-item--urgent {
+  border-left-color: var(--color-danger);
+}
+
+.reinforce-item--future {
+  border-left-color: var(--color-warning);
+}
+
+.reinforce-item--depth {
+  border-left-color: var(--color-accent);
+}
+
+.reinforce-item--strength,
+.reinforce-item--surplus {
+  border-left-color: var(--color-success);
+}
+
+.reinforce-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.reinforce-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+
+.reinforce-badge--urgent {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+.reinforce-badge--future {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+.reinforce-badge--depth {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+.reinforce-badge--strength,
+.reinforce-badge--surplus {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+}
+
+.reinforce-item__detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .reinforce-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- Positional table and diagnosis chips ---- */
+.strength-table th,
+.strength-table td {
+  vertical-align: middle;
+}
+
+.strength-table__left {
+  text-align: left;
+}
+
+.strength-table__rank {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.strength-table__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.strength-table__metric {
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.strength-table__submetric {
+  color: var(--color-text-muted);
+}
+
+.future-mark {
+  display: inline-block;
+  min-width: 18px;
+  text-align: center;
+  font-weight: 900;
+}
+
+.future-mark--◎ {
+  color: var(--color-gold);
+}
+
+.future-mark--○ {
+  color: var(--color-success);
+}
+
+.future-mark--△ {
+  color: var(--color-text-muted);
+}
+
+.future-mark--× {
+  color: var(--color-danger);
+}
+
+.slot-diag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.slot-diag--strong,
+.slot-diag--surplus {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 15%, transparent);
+}
+
+.slot-diag--ok {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.slot-diag--thin {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+}
+
+.slot-diag--aging {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+.slot-diag--urgent {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+/* ---- Phones: one card per position ---- */
+.strength-mobile-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.strength-mobile-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.strength-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.strength-mobile-card__rank {
+  margin-left: auto;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.strength-mobile-card__body {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+
+.strength-mobile-card__label {
+  color: var(--color-text-muted);
+}
+
+.strength-mobile-card__sub {
+  color: var(--color-text-muted);
+}
+
+/* ---- All twelve clubs ---- */
+.team-report-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.league-strength {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.league-strength__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.league-strength__lead {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.league-strength__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.league-strength__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.league-strength__table-wrap {
+  overflow-x: auto;
+}
+
+.league-strength__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+}
+
+.league-strength__table th,
+.league-strength__table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.league-strength__th-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.league-strength__tr--own {
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+
+.league-strength__num,
+.league-strength__score {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.league-strength__room--ok {
+  color: var(--color-success);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.league-strength__room--over {
+  color: var(--color-warning);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.league-strength__need {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.league-strength__need-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.league-strength__cards {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.league-strength__card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.league-strength__card--own {
+  border-color: var(--color-accent);
+}
+
+.league-strength__card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.league-strength__card-pillars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+}
+
+.league-strength__card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--text-2xs);
+}

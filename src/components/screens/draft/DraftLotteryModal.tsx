@@ -10,7 +10,7 @@ import { Button, teamTextColor } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
 import { PlayerPortrait } from '../../widgets/PlayerPortrait';
 import { TeamCrest } from '../../widgets/TeamCrest';
-import { useDialog } from '../../widgets/useDialog';
+import { ModalShell } from '../../widgets/ModalShell';
 
 type CeremonyPhase = 'choose' | 'opening' | 'revealed';
 
@@ -49,31 +49,13 @@ export function DraftLotteryModal({
   const roundLabel =
     outcome.wave === 1 ? '第1巡選択希望選手' : `外れ1位（第${outcome.wave}回入札）`;
 
-  useDialog(dialogRef, { onClose });
-
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     sound.play('chime');
     window.requestAnimationFrame(() => {
       if (firstEnvelopeRef.current) firstEnvelopeRef.current.focus();
       else dialogRef.current?.focus();
     });
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
   }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   useEffect(() => {
     if (phase !== 'opening') return;
@@ -110,181 +92,176 @@ export function DraftLotteryModal({
   };
 
   return (
-    <div
-      className="ceremony-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && phase === 'revealed') onClose();
-      }}
+    // A press beside the card closes it only once the envelope is open; Escape at any time.
+    <ModalShell
+      onClose={onClose}
+      backdropClassName="ceremony-backdrop"
+      className={[
+        'draft-ceremony',
+        `draft-ceremony--${phase}`,
+        phase === 'revealed' && (outcome.won ? 'draft-ceremony--won' : 'draft-ceremony--lost'),
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      labelledBy="draft-ceremony-title"
+      style={{ '--team-color': ownInfo.c, '--winner-color': winnerInfo.c } as CSSProperties}
+      dialogRef={dialogRef}
+      closeOnBackdrop={phase === 'revealed'}
+      autoFocus={false}
+      backdropContent={
+        phase === 'revealed' && outcome.won && !reduceEffects && <Confetti pieces={56} />
+      }
     >
-      {phase === 'revealed' && outcome.won && !reduceEffects && <Confetti pieces={56} />}
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="draft-ceremony-title"
-        className={[
-          'draft-ceremony',
-          `draft-ceremony--${phase}`,
-          phase === 'revealed' && (outcome.won ? 'draft-ceremony--won' : 'draft-ceremony--lost'),
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        style={{ '--team-color': ownInfo.c, '--winner-color': winnerInfo.c } as CSSProperties}
-      >
-        <header className="draft-ceremony__header">
-          <div>
-            <p className="draft-ceremony__eyebrow">NPB DRAFT CONFERENCE · {roundLabel}</p>
-            <h2 id="draft-ceremony-title" className="draft-ceremony__title">
-              {envelopeCount}球団競合 抽選
-            </h2>
-          </div>
-          {phase !== 'revealed' && (
-            <button
-              type="button"
-              className="draft-ceremony__skip"
-              onClick={onClose}
-              aria-label="抽選演出をスキップして結果へ進む"
-            >
-              スキップ
-            </button>
-          )}
-        </header>
+      <header className="draft-ceremony__header">
+        <div>
+          <p className="draft-ceremony__eyebrow">NPB DRAFT CONFERENCE · {roundLabel}</p>
+          <h2 id="draft-ceremony-title" className="draft-ceremony__title">
+            {envelopeCount}球団競合 抽選
+          </h2>
+        </div>
+        {phase !== 'revealed' && (
+          <button
+            type="button"
+            className="draft-ceremony__skip"
+            onClick={onClose}
+            aria-label="抽選演出をスキップして結果へ進む"
+          >
+            スキップ
+          </button>
+        )}
+      </header>
 
-        <div className="draft-ceremony__prospect">
-          <div className="draft-ceremony__prospect-head">
-            {prospect && <PlayerPortrait player={prospect} teamKey={playerTeam} size={62} />}
-            <div className="draft-ceremony__prospect-main">
-              <span className="draft-ceremony__prospect-tag">選択希望選手</span>
-              <strong className="draft-ceremony__prospect-name">{prospectName}</strong>
-              {prospect && (
-                <span className="draft-ceremony__prospect-meta">
-                  {roleLabel(prospect)} ・ {prospect.age}歳 ・{' '}
-                  {prospect.draftOrigin ?? 'アマチュア'} ・ 総合 {playerOverall(prospect)} ／ 潜在{' '}
-                  {potentialOverall(prospect)}
-                </span>
+      <div className="draft-ceremony__prospect">
+        <div className="draft-ceremony__prospect-head">
+          {prospect && <PlayerPortrait player={prospect} teamKey={playerTeam} size={62} />}
+          <div className="draft-ceremony__prospect-main">
+            <span className="draft-ceremony__prospect-tag">選択希望選手</span>
+            <strong className="draft-ceremony__prospect-name">{prospectName}</strong>
+            {prospect && (
+              <span className="draft-ceremony__prospect-meta">
+                {roleLabel(prospect)} ・ {prospect.age}歳 ・ {prospect.draftOrigin ?? 'アマチュア'}{' '}
+                ・ 総合 {playerOverall(prospect)} ／ 潜在 {potentialOverall(prospect)}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="draft-ceremony__bidders" aria-label="競合球団">
+          {bidders.map((teamKey) => {
+            const info = TINFO[teamKey];
+            const isOwn = teamKey === playerTeam;
+            const isWinner = phase === 'revealed' && teamKey === winnerKey;
+            return (
+              <span
+                key={teamKey}
+                className={[
+                  'draft-ceremony__club',
+                  isOwn && 'draft-ceremony__club--own',
+                  isWinner && 'draft-ceremony__club--winner',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                style={{ '--club-color': info.c, color: teamTextColor(info.c) } as CSSProperties}
+              >
+                <TeamCrest teamKey={teamKey} size={18} />
+                {info.ab}
+                {isOwn && <small>自軍</small>}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      {phase === 'choose' ? (
+        <div className="draft-ceremony__box-area">
+          <p className="draft-ceremony__prompt" role="status">
+            抽選箱から封筒を1つ選んで引いてください（当たりくじ 1枚 ／ 全{envelopeCount}枚）
+          </p>
+          <div className="draft-ceremony__box" role="group" aria-label="抽選箱の封筒">
+            <div className="draft-ceremony__box-rim" aria-hidden="true">
+              LOTTERY BOX
+            </div>
+            <div className="draft-ceremony__envelopes">
+              {Array.from({ length: envelopeCount }, (_, index) => (
+                <button
+                  key={index}
+                  ref={index === 0 ? firstEnvelopeRef : undefined}
+                  type="button"
+                  className="draft-envelope"
+                  onClick={() => pickEnvelope(index)}
+                  aria-label={`${index + 1}番目の抽選封筒を引く`}
+                >
+                  <span className="draft-envelope__flap" aria-hidden="true" />
+                  <span className="draft-envelope__seal" aria-hidden="true">
+                    NPB
+                  </span>
+                  <span className="draft-envelope__num">くじ {index + 1}</span>
+                  <span className="draft-envelope__cta">引く</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="draft-ceremony__stage" role="status" aria-live="polite">
+          <div
+            className={[
+              'draft-slip-stage',
+              phase === 'opening' && 'draft-slip-stage--opening',
+              phase === 'revealed' && 'draft-slip-stage--revealed',
+              phase === 'revealed' &&
+                (outcome.won ? 'draft-slip-stage--won' : 'draft-slip-stage--lost'),
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <div className="draft-slip-stage__envelope" aria-hidden="true">
+              <span className="draft-slip-stage__flap" />
+              <span className="draft-slip-stage__label">
+                {chosenIndex !== null ? `くじ ${chosenIndex + 1}` : '抽選封筒'}
+              </span>
+            </div>
+
+            <div className="draft-slip">
+              {phase === 'opening' ? (
+                <span className="draft-slip__suspense">開封中…</span>
+              ) : outcome.won ? (
+                <div className="draft-slip__stamp">
+                  <span className="draft-slip__stamp-sub">NPB DRAFT OFFICIAL</span>
+                  <strong className="draft-slip__stamp-main">交渉権確定</strong>
+                </div>
+              ) : (
+                <div className="draft-slip__blank">
+                  <span className="draft-slip__blank-mark">― 白 紙 ―</span>
+                </div>
               )}
             </div>
           </div>
-          <div className="draft-ceremony__bidders" aria-label="競合球団">
-            {bidders.map((teamKey) => {
-              const info = TINFO[teamKey];
-              const isOwn = teamKey === playerTeam;
-              const isWinner = phase === 'revealed' && teamKey === winnerKey;
-              return (
-                <span
-                  key={teamKey}
-                  className={[
-                    'draft-ceremony__club',
-                    isOwn && 'draft-ceremony__club--own',
-                    isWinner && 'draft-ceremony__club--winner',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={{ '--club-color': info.c, color: teamTextColor(info.c) } as CSSProperties}
+
+          {phase === 'revealed' && (
+            <div className="draft-ceremony__verdict">
+              <strong className="draft-ceremony__verdict-headline">
+                {outcome.won
+                  ? `${ownInfo.n}が${prospectName}の交渉権を獲得！`
+                  : `無念… 交渉権は${winnerInfo.n}が獲得`}
+              </strong>
+              <p className="draft-ceremony__verdict-detail">{outcome.detail}</p>
+              {outcome.others.length > 0 && (
+                <p className="draft-ceremony__others">
+                  他球団の競合結果：{outcome.others.join(' ／ ')}
+                </p>
+              )}
+              <div className="draft-ceremony__actions" ref={actionsRef}>
+                <Button
+                  onClick={onClose}
+                  color={outcome.won ? ownInfo.c : 'var(--color-surface-muted)'}
                 >
-                  <TeamCrest teamKey={teamKey} size={18} />
-                  {info.ab}
-                  {isOwn && <small>自軍</small>}
-                </span>
-              );
-            })}
-          </div>
+                  {outcome.won ? '第2巡指名へ進む' : '外れ1位指名へ進む'}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-
-        {phase === 'choose' ? (
-          <div className="draft-ceremony__box-area">
-            <p className="draft-ceremony__prompt" role="status">
-              抽選箱から封筒を1つ選んで引いてください（当たりくじ 1枚 ／ 全{envelopeCount}枚）
-            </p>
-            <div className="draft-ceremony__box" role="group" aria-label="抽選箱の封筒">
-              <div className="draft-ceremony__box-rim" aria-hidden="true">
-                LOTTERY BOX
-              </div>
-              <div className="draft-ceremony__envelopes">
-                {Array.from({ length: envelopeCount }, (_, index) => (
-                  <button
-                    key={index}
-                    ref={index === 0 ? firstEnvelopeRef : undefined}
-                    type="button"
-                    className="draft-envelope"
-                    onClick={() => pickEnvelope(index)}
-                    aria-label={`${index + 1}番目の抽選封筒を引く`}
-                  >
-                    <span className="draft-envelope__flap" aria-hidden="true" />
-                    <span className="draft-envelope__seal" aria-hidden="true">
-                      NPB
-                    </span>
-                    <span className="draft-envelope__num">くじ {index + 1}</span>
-                    <span className="draft-envelope__cta">引く</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="draft-ceremony__stage" role="status" aria-live="polite">
-            <div
-              className={[
-                'draft-slip-stage',
-                phase === 'opening' && 'draft-slip-stage--opening',
-                phase === 'revealed' && 'draft-slip-stage--revealed',
-                phase === 'revealed' &&
-                  (outcome.won ? 'draft-slip-stage--won' : 'draft-slip-stage--lost'),
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
-              <div className="draft-slip-stage__envelope" aria-hidden="true">
-                <span className="draft-slip-stage__flap" />
-                <span className="draft-slip-stage__label">
-                  {chosenIndex !== null ? `くじ ${chosenIndex + 1}` : '抽選封筒'}
-                </span>
-              </div>
-
-              <div className="draft-slip">
-                {phase === 'opening' ? (
-                  <span className="draft-slip__suspense">開封中…</span>
-                ) : outcome.won ? (
-                  <div className="draft-slip__stamp">
-                    <span className="draft-slip__stamp-sub">NPB DRAFT OFFICIAL</span>
-                    <strong className="draft-slip__stamp-main">交渉権確定</strong>
-                  </div>
-                ) : (
-                  <div className="draft-slip__blank">
-                    <span className="draft-slip__blank-mark">― 白 紙 ―</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {phase === 'revealed' && (
-              <div className="draft-ceremony__verdict">
-                <strong className="draft-ceremony__verdict-headline">
-                  {outcome.won
-                    ? `${ownInfo.n}が${prospectName}の交渉権を獲得！`
-                    : `無念… 交渉権は${winnerInfo.n}が獲得`}
-                </strong>
-                <p className="draft-ceremony__verdict-detail">{outcome.detail}</p>
-                {outcome.others.length > 0 && (
-                  <p className="draft-ceremony__others">
-                    他球団の競合結果：{outcome.others.join(' ／ ')}
-                  </p>
-                )}
-                <div className="draft-ceremony__actions" ref={actionsRef}>
-                  <Button
-                    onClick={onClose}
-                    color={outcome.won ? ownInfo.c : 'var(--color-surface-muted)'}
-                  >
-                    {outcome.won ? '第2巡指名へ進む' : '外れ1位指名へ進む'}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </ModalShell>
   );
 }

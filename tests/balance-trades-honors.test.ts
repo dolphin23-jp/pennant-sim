@@ -251,6 +251,8 @@ test('WS-C: surplus carryover reserve and merchandise revenue support powerhouse
         w: k === 'hawks' ? 88 : 68,
         l: k === 'hawks' ? 52 : 72,
         d: 3,
+        rs: 0,
+        ra: 0,
         g: 143,
         pct: k === 'hawks' ? 88 / 140 : 68 / 140,
         rank: k === 'hawks' ? 1 : 3,
@@ -362,12 +364,34 @@ test('WS-E & WS-F: trade proposal protections, package discount, July 31 deadlin
   assert.ok(overCapAttempt);
   assert.equal(overCapAttempt.accepted, false);
 
+  const leagueGame = { hs: null, as: null, seriesType: 'league', isInterleague: false } as const;
   const schedBefore: ScheduleGame[] = [
-    { id: 'g1', date: '2026-07-31', homeKey: 'giants', awayKey: 'tigers', played: false },
+    {
+      id: 'g1',
+      date: '2026-07-31',
+      homeKey: 'giants',
+      awayKey: 'tigers',
+      played: false,
+      ...leagueGame,
+    },
   ];
   const schedAfter: ScheduleGame[] = [
-    { id: 'g1', date: '2026-07-31', homeKey: 'giants', awayKey: 'tigers', played: true },
-    { id: 'g2', date: '2026-08-01', homeKey: 'giants', awayKey: 'tigers', played: false },
+    {
+      id: 'g1',
+      date: '2026-07-31',
+      homeKey: 'giants',
+      awayKey: 'tigers',
+      played: true,
+      ...leagueGame,
+    },
+    {
+      id: 'g2',
+      date: '2026-08-01',
+      homeKey: 'giants',
+      awayKey: 'tigers',
+      played: false,
+      ...leagueGame,
+    },
   ];
   assert.equal(tradeDeadlineStatus(schedBefore, 2026).open, true);
   assert.equal(tradeDeadlineStatus(schedAfter, 2026).open, false);

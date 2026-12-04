@@ -62,8 +62,6 @@ import {
   userScoutingPower,
   payFacilityUpkeep,
   restTeamsOverWinter,
-  describeMidSeasonShiftReason,
-  describeMonthlyMvpBlurb,
   detectCompletedMonthlyMvps,
   foldGamesIntoMvpPeriods,
   pruneFinishedMvpPeriods,
@@ -100,6 +98,7 @@ import {
   type PostseasonState,
   type SeasonExpectation,
 } from '../engine';
+import { describeMidSeasonShiftReason, describeMonthlyMvpBlurb } from '../presentation/prose';
 import type {
   AccumulatedStats,
   AchievementEvent,
@@ -177,6 +176,9 @@ export type GameScreen = 'welcome' | 'teamSelect' | 'season' | 'postseason' | 'o
 
 export interface RuntimeState {
   worldId: string;
+  /** The seed the game's world and its random stream started from (乱数シード), shown so a
+   * world can be shared or made again. Null before a game, and on saves from before it. */
+  worldSeed: number | null;
   narrativeArticles: ArticleArchive;
   loading: boolean;
   loadError: string | null;
@@ -255,6 +257,7 @@ export interface RuntimeState {
 
 export const initialState: RuntimeState = {
   worldId: '',
+  worldSeed: null,
   narrativeArticles: {},
   loading: true,
   loadError: null,

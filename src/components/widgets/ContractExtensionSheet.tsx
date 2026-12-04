@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import {
   CONTRACT_EXTENSION_BALANCE,
@@ -28,7 +28,7 @@ import {
   latestOwnPlayer,
   useExtensionNegotiation,
 } from './contractExtensionModel';
-import { useDialog } from './useDialog';
+import { ModalShell } from './ModalShell';
 
 const YEAR_OPTIONS = Array.from(
   {
@@ -201,90 +201,63 @@ export function ContractExtensionOffer({
 export function ContractExtensionSheet({ player, onClose }: { player: Player; onClose(): void }) {
   const game = useGameState();
   const negotiation = useExtensionNegotiation();
-  const dialogRef = useRef<HTMLDivElement>(null);
   const current = latestOwnPlayer(negotiation.team, player);
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.requestAnimationFrame(() => dialogRef.current?.focus());
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-
-  useDialog(dialogRef, { onClose });
-
   return (
-    <div
-      className="player-modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) onClose();
-      }}
+    <ModalShell
+      onClose={onClose}
+      backdropClassName="player-modal-backdrop"
+      className="player-modal contract-sheet"
+      labelledBy="contract-sheet-title"
     >
-      <div
-        className="player-modal contract-sheet"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="contract-sheet-title"
-        tabIndex={-1}
-      >
-        <header className="player-modal__header contract-sheet__header">
-          <div className="player-modal__identity">
-            <PlayerPortrait player={current} teamKey={game.playerTeam} size={56} />
-            <div>
-              <p className="contract-sheet__eyebrow">CONTRACT EXTENSION · 契約交渉テーブル</p>
-              <h1 className="player-modal__title" id="contract-sheet-title">
-                契約延長の提示
-              </h1>
-              <div className="player-modal__meta">
-                <button
-                  type="button"
-                  className="roster-player-button"
-                  onClick={() => {
-                    onClose();
-                    game.selectPlayer(current);
-                  }}
-                >
-                  {current.name}
-                </button>
-                <span className="contract-sheet__meta">
-                  {current.age}歳・{current.isP ? current.role : current.pos}
-                </span>
-              </div>
+      <header className="player-modal__header contract-sheet__header">
+        <div className="player-modal__identity">
+          <PlayerPortrait player={current} teamKey={game.playerTeam} size={56} />
+          <div>
+            <p className="contract-sheet__eyebrow">CONTRACT EXTENSION · 契約交渉テーブル</p>
+            <h1 className="player-modal__title" id="contract-sheet-title">
+              契約延長の提示
+            </h1>
+            <div className="player-modal__meta">
+              <button
+                type="button"
+                className="roster-player-button"
+                onClick={() => {
+                  onClose();
+                  game.selectPlayer(current);
+                }}
+              >
+                {current.name}
+              </button>
+              <span className="contract-sheet__meta">
+                {current.age}歳・{current.isP ? current.role : current.pos}
+              </span>
             </div>
           </div>
-          <Button
-            onClick={onClose}
-            color="var(--color-surface-muted)"
-            ariaLabel="契約延長の提示を閉じる"
-          >
-            閉じる
-          </Button>
-        </header>
-        <div className="player-modal__body">
-          {negotiation.team && negotiation.open ? (
-            <ContractExtensionOffer
-              player={current}
-              team={negotiation.team}
-              year={negotiation.year}
-              winPct={negotiation.winPct}
-              onUpdatePlayer={game.updatePlayer}
-            />
-          ) : (
-            <p className="contract-offer__status">
-              契約延長はシーズン中（ポストシーズンまで）に提示できます。
-            </p>
-          )}
         </div>
+        <Button
+          onClick={onClose}
+          color="var(--color-surface-muted)"
+          ariaLabel="契約延長の提示を閉じる"
+        >
+          閉じる
+        </Button>
+      </header>
+      <div className="player-modal__body">
+        {negotiation.team && negotiation.open ? (
+          <ContractExtensionOffer
+            player={current}
+            team={negotiation.team}
+            year={negotiation.year}
+            winPct={negotiation.winPct}
+            onUpdatePlayer={game.updatePlayer}
+          />
+        ) : (
+          <p className="contract-offer__status">
+            契約延長はシーズン中（ポストシーズンまで）に提示できます。
+          </p>
+        )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

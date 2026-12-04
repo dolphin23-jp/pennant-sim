@@ -411,3 +411,39 @@
   color: var(--color-text-faint);
   font-size: 0.7rem;
 }
+
+/* 球団情報's FA watch on phones: name over OVR and salary, with the status and 延長を提示
+   beside them instead of wrapping under the name. */
+@media (max-width: 640px) {
+  .extension-candidates__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'name status offer'
+      'detail status offer';
+    gap: 2px 8px;
+  }
+
+  .extension-candidates__name {
+    grid-area: name;
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .extension-candidates__detail {
+    grid-area: detail;
+  }
+
+  .extension-candidates__status {
+    grid-area: status;
+    margin-left: 0;
+  }
+
+  .extension-candidates__offer {
+    grid-area: offer;
+    min-height: 40px;
+  }
+}

@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
-import { describeDraftLotteryDrama } from '../../../engine';
+import { describeDraftLotteryDrama } from '../../../presentation/prose';
 import type { LotteryOutcome } from '../../../state/draftBoard';
 import { teamTextColor } from '../../ui';
 

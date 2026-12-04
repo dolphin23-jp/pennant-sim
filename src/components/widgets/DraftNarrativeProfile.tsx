@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { buildProspectScoutReport, type Player } from '../../engine';
+import { type Player } from '../../engine';
+import { buildProspectScoutReport } from '../../presentation/prose';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import { buildDraftNarrativeProfile } from '../../narrative/draftProfile';
 import type { ArticleSnapshot, Quality } from '../../narrative/protocol';

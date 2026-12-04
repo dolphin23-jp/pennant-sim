@@ -1,8 +1,6 @@
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
-  buildForeignAdaptationNote,
-  describeInjuryReturnWelcome,
   displayOVR,
   farmPlayerLine,
   featOrdinalText,
@@ -10,6 +8,7 @@ import {
   isCombinedPerfectGame,
   magicLit,
 } from '../engine';
+import { buildForeignAdaptationNote, describeInjuryReturnWelcome } from '../presentation/prose';
 import type {
   ForeignLifecycleEvent,
   LineupSubstitution,

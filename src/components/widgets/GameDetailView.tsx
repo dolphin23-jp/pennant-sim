@@ -1,16 +1,18 @@
 import { useMemo, type ReactNode } from 'react';
 import { TINFO } from '../../data';
 import {
-  buildHeroInterview,
-  buildManagerPostGameQuotes,
-  buildSportsPaperDeck,
-  describeBallparkFlavor,
   type BatterLine,
   type GameBoxScore,
   type GameSummary,
   type PitcherLine,
   type Player,
 } from '../../engine';
+import {
+  buildHeroInterview,
+  buildManagerPostGameQuotes,
+  buildSportsPaperDeck,
+  describeBallparkFlavor,
+} from '../../presentation/prose';
 import { useOptionalGameState } from '../../state/gameState';
 import { deckStoryFor } from '../../state/meetingStory';
 import { Card, EmptyState, SectionTitle, teamTextColor } from '../ui';

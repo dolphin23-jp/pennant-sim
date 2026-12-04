@@ -244,6 +244,13 @@
   margin-left: 6px;
 }
 
+/* Fingers get a taller target than the one-line name link. */
+@media (pointer: coarse) {
+  .retire-table__player .roster-player-button {
+    min-height: 32px;
+  }
+}
+
 .retire-table__role,
 .retire-table__age,
 .retire-table__line {

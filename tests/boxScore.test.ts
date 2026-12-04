@@ -51,6 +51,7 @@ function makeTeam(key: TeamKey, fielders: Player[], pitchers: Player[]): Team {
     key,
     n: key,
     ab: key,
+    press: key,
     lg: 'central',
     c: '#000000',
     bd: 70,

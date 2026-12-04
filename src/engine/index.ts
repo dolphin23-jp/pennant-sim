@@ -73,5 +73,4 @@ export * from './draftScouting';
 export * from './awakeningBreakthrough';
 export * from './monthlyMvp';
 export * from './intermediateMilestones';
-export * from './prose';
 export * from './types';

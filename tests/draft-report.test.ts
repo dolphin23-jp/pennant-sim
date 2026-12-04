@@ -10,7 +10,6 @@ import {
   pitcherValue,
   resetRandom,
   type BatterStats,
-  type FieldPosition,
   type PitcherStats,
   type Player,
   type PlayerSeasonRecord,
@@ -20,6 +19,7 @@ import {
   type TeamKey,
   type Teams,
 } from '../src/engine';
+import { type FieldPosition } from '../src/presentation/prose';
 import {
   HONOR_BASELINE,
   batterRunsAboveAverage,

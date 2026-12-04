@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 
 import { CENTRAL, FIELD_POSITIONS, PACIFIC, SPECIAL_INDEX, TINFO } from '../../data';
 import {
@@ -14,15 +14,13 @@ import {
   formatWar,
   holdPoints,
   inningsText,
-  isForeignPlayer,
   ops,
   playerCeilingOVR,
   playerWar,
   uzr,
   whip,
-  yearsUntilFreeAgency,
 } from '../../engine';
-import type { AccumulatedStats, PitcherRole, Player, Team, TeamKey, Teams } from '../../engine';
+import type { AccumulatedStats, Player, Team, TeamKey, Teams } from '../../engine';
 import {
   Button,
   Card,
@@ -38,14 +36,19 @@ import { PlayerCompareModal } from './PlayerCompareModal';
 import { availabilityDetail, availabilityFor } from './playerLines';
 import { getPlayerStatuses, PlayerStatusBadges } from './PlayerStatusBadges';
 import { PHONE_PAGE_SIZE, PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
+import type { AgeFilter, PositionFilter } from './playerFilters';
 import {
-  matchesAge,
-  matchesPositionFilter,
-  type AgeFilter,
-  type PositionFilter,
-} from './playerFilters';
+  matchesRosterFilters,
+  NO_ROSTER_FILTERS,
+  rosterFiltersReducer,
+  type ClubScopeFilter,
+  type KindFilter,
+  type RoleFilter,
+  type TraitFilter,
+} from './rosterFilters';
 import { hasGoldSpecial } from './specialDisplay';
 import { BatterStatLine, PitcherStatLine } from './StatLine';
+import { sortComparator, useTableSort, type SortDirection, type SortValue } from './useTableSort';
 import { OVR_DESCRIPTIONS, ovrKindClass } from '../ovrLabels';
 
 type SortKey =
@@ -61,11 +64,6 @@ type SortKey =
   | 'fip'
   | 'salary'
   | 'status';
-type SortDirection = 'asc' | 'desc';
-type KindFilter = 'all' | 'fielder' | 'pitcher';
-type ClubScopeFilter = 'all' | 'central' | 'pacific' | TeamKey;
-type RoleFilter = 'all' | PitcherRole;
-type TraitFilter = 'all' | 'u25prospect' | 'faSoon' | 'foreign' | 'farm';
 
 const ALL_TEAM_KEYS: TeamKey[] = [...CENTRAL, ...PACIFIC];
 const TEAM_KEY_SET = new Set<string>(ALL_TEAM_KEYS);
@@ -91,7 +89,7 @@ function playerOVR(player: Player): number {
   return calcOVR(player);
 }
 
-// The lists show every player at his own position: the overall OVR, the same number as
+// The lists show every player at their own position: the overall OVR, the same number as
 // on every other list (a lineup's position OVRs are labelled where they are shown).
 function playerEffectiveOVR(player: Player): number {
   return player.isP ? calcOVR(player) : effectiveOVR(player, player.pos);
@@ -119,13 +117,18 @@ function statusText(player: Player, restDate: string | null): string {
   return availability ? availabilityDetail(availability) : '特記事項なし';
 }
 
+/** Names, clubs and FIP read best low to high; the rest high to low. */
+function firstDirection(key: SortKey): SortDirection {
+  return key === 'name' || key === 'team' || key === 'fip' ? 'asc' : 'desc';
+}
+
+/** The entry's value in a sort column; null (listed last) without this season's figure. */
 function sortValue(
   entry: RosterEntry,
   key: SortKey,
   accumulated: AccumulatedStats,
   restDate: string | null,
-  direction: SortDirection,
-): number | string {
+): SortValue {
   const { player, teamKey } = entry;
   if (key === 'name') return player.name;
   if (key === 'team') return TINFO[teamKey].ab;
@@ -136,35 +139,22 @@ function sortValue(
   if (key === 'potential') return playerCeilingOVR(player);
   if (key === 'salary') return player.salary ?? 0;
   if (key === 'war') {
-    const val = playerWar(accumulated[player.id], fieldingContextFromPlayer(player));
-    return val ?? (direction === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+    return playerWar(accumulated[player.id], fieldingContextFromPlayer(player));
   }
   if (key === 'uzr') {
     const stats = accumulated[player.id];
-    if (!stats || stats.type !== 'bat') {
-      return direction === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
-    }
+    if (!stats || stats.type !== 'bat') return null;
     return uzr(stats, fieldingContextFromPlayer(player));
   }
   if (key === 'fip') {
     const stats = accumulated[player.id];
-    const val = stats && stats.type === 'pit' ? fip(stats) : null;
-    return val ?? (direction === 'asc' ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+    return stats && stats.type === 'pit' ? fip(stats) : null;
   }
   return statusScore(player, restDate);
 }
 
-function compareValues(
-  first: number | string,
-  second: number | string,
-  direction: SortDirection,
-): number {
-  const comparison =
-    typeof first === 'string' && typeof second === 'string'
-      ? first.localeCompare(second, 'ja')
-      : Number(first) - Number(second);
-  return direction === 'asc' ? comparison : -comparison;
-}
+const byName = (first: RosterEntry, second: RosterEntry) =>
+  first.player.name.localeCompare(second.player.name, 'ja');
 
 function batterValues(player: Player, accumulated: AccumulatedStats) {
   const stats = accumulated[player.id];
@@ -194,19 +184,6 @@ function pitcherValues(player: Player, accumulated: AccumulatedStats) {
     innings: inningsText(stats.ip3),
     whip: walksHitsPerInning === null ? '-.--' : walksHitsPerInning.toFixed(2),
   };
-}
-
-function matchesTrait(player: Player, trait: TraitFilter): boolean {
-  if (trait === 'all') return true;
-  if (trait === 'u25prospect') return player.age <= 25 && playerCeilingOVR(player) >= 72;
-  if (trait === 'faSoon') {
-    if (isForeignPlayer(player) || player.serviceYears == null) return false;
-    const yearsLeft = yearsUntilFreeAgency(player);
-    return yearsLeft !== null && yearsLeft <= 1;
-  }
-  if (trait === 'foreign') return isForeignPlayer(player);
-  if (trait === 'farm') return player.squad === 'farm';
-  return true;
 }
 
 function SpecialSummary({ player }: { player: Player }) {
@@ -379,17 +356,11 @@ export function RosterTable({
 }) {
   const isAllClubs = Boolean(teams);
   const phone = useMediaQuery(PHONE_TABLE_QUERY);
-  const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({
-    key: 'display',
-    direction: 'desc',
+  const { sort, toggle, choose, reverse, ariaSort } = useTableSort<SortKey>({
+    initial: { key: 'display', direction: 'desc' },
+    firstDirection,
   });
-  const [searchQuery, setSearchQuery] = useState('');
-  const [clubFilter, setClubFilter] = useState<ClubScopeFilter>('all');
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
-  const [positionFilter, setPositionFilter] = useState<PositionFilter>('all');
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
-  const [ageFilter, setAgeFilter] = useState<AgeFilter>('all');
-  const [traitFilter, setTraitFilter] = useState<TraitFilter>('all');
+  const [filters, changeFilter] = useReducer(rosterFiltersReducer, NO_ROSTER_FILTERS);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -419,52 +390,18 @@ export function RosterTable({
     setCompareOpen(false);
   }, [scopeResetKey]);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
   const filteredEntries = useMemo(
     () =>
       entries
-        .filter(({ player, teamKey }) => {
-          if (normalizedQuery && !player.name.toLowerCase().includes(normalizedQuery)) {
-            return false;
-          }
-          if (isAllClubs && clubFilter !== 'all') {
-            if (clubFilter === 'central' && !CENTRAL.includes(teamKey)) return false;
-            if (clubFilter === 'pacific' && !PACIFIC.includes(teamKey)) return false;
-            if (clubFilter !== 'central' && clubFilter !== 'pacific' && teamKey !== clubFilter) {
-              return false;
-            }
-          }
-          if (kindFilter === 'fielder' && player.isP) return false;
-          if (kindFilter === 'pitcher' && !player.isP) return false;
-          if (!matchesPositionFilter(player, positionFilter)) return false;
-          if (roleFilter !== 'all' && (!player.isP || player.role !== roleFilter)) return false;
-          if (!matchesAge(player, ageFilter)) return false;
-          return matchesTrait(player, traitFilter);
-        })
-        .sort((first, second) => {
-          const comparison = compareValues(
-            sortValue(first, sort.key, accumulated, restDate, sort.direction),
-            sortValue(second, sort.key, accumulated, restDate, sort.direction),
-            sort.direction,
-          );
-          return comparison || first.player.name.localeCompare(second.player.name, 'ja');
-        }),
-    [
-      accumulated,
-      ageFilter,
-      clubFilter,
-      entries,
-      isAllClubs,
-      kindFilter,
-      normalizedQuery,
-      positionFilter,
-      restDate,
-      roleFilter,
-      sort.direction,
-      sort.key,
-      traitFilter,
-    ],
+        .filter(({ player, teamKey }) => matchesRosterFilters(player, teamKey, filters, isAllClubs))
+        .sort(
+          sortComparator(
+            sort,
+            (entry: RosterEntry, key: SortKey) => sortValue(entry, key, accumulated, restDate),
+            byName,
+          ),
+        ),
+    [accumulated, entries, filters, isAllClubs, restDate, sort],
   );
 
   const pageSize = phone ? PHONE_PAGE_SIZE : 80;
@@ -472,13 +409,13 @@ export function RosterTable({
     filteredEntries,
     [
       scopeResetKey,
-      normalizedQuery,
-      clubFilter,
-      kindFilter,
-      positionFilter,
-      roleFilter,
-      ageFilter,
-      traitFilter,
+      filters.query.trim().toLowerCase(),
+      filters.club,
+      filters.kind,
+      filters.position,
+      filters.role,
+      filters.age,
+      filters.trait,
       sort.key,
       sort.direction,
       pageSize,
@@ -502,16 +439,6 @@ export function RosterTable({
     return opts;
   }, [isAllClubs]);
 
-  const handleSort = (key: SortKey) => {
-    setSort((current) => {
-      if (current.key === key) {
-        return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
-      }
-      const ascByDefault = key === 'name' || key === 'team' || key === 'fip';
-      return { key, direction: ascByDefault ? 'asc' : 'desc' };
-    });
-  };
-
   const toggleCompare = (playerId: string) => {
     setSelectedIds((current) => {
       if (current.includes(playerId)) return current.filter((id) => id !== playerId);
@@ -534,8 +461,8 @@ export function RosterTable({
               type="search"
               aria-label="選手名で検索"
               placeholder="名前の一部を入力"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              value={filters.query}
+              onChange={(event) => changeFilter({ filter: 'query', value: event.target.value })}
               className="roster-filters__search"
             />
           </label>
@@ -544,8 +471,10 @@ export function RosterTable({
               球団・リーグ
               <select
                 aria-label="球団・リーグで絞り込む"
-                value={clubFilter}
-                onChange={(event) => setClubFilter(event.target.value as ClubScopeFilter)}
+                value={filters.club}
+                onChange={(event) =>
+                  changeFilter({ filter: 'club', value: event.target.value as ClubScopeFilter })
+                }
                 className="roster-filters__select"
               >
                 <option value="all">全球団（12球団）</option>
@@ -564,13 +493,10 @@ export function RosterTable({
             投打
             <select
               aria-label="投手と野手で絞り込む"
-              value={kindFilter}
-              onChange={(event) => {
-                const next = event.target.value as KindFilter;
-                setKindFilter(next);
-                if (next === 'pitcher') setPositionFilter('all');
-                if (next === 'fielder') setRoleFilter('all');
-              }}
+              value={filters.kind}
+              onChange={(event) =>
+                changeFilter({ filter: 'kind', value: event.target.value as KindFilter })
+              }
               className="roster-filters__select"
             >
               <option value="all">すべて</option>
@@ -578,20 +504,15 @@ export function RosterTable({
               <option value="pitcher">投手</option>
             </select>
           </label>
-          {kindFilter !== 'pitcher' && (
+          {filters.kind !== 'pitcher' && (
             <label className="roster-filters__field">
               守備位置
               <select
                 aria-label="守備位置で絞り込む"
-                value={positionFilter}
-                onChange={(event) => {
-                  const next = event.target.value as PositionFilter;
-                  setPositionFilter(next);
-                  if (next !== 'all') {
-                    setKindFilter('fielder');
-                    setRoleFilter('all');
-                  }
-                }}
+                value={filters.position}
+                onChange={(event) =>
+                  changeFilter({ filter: 'position', value: event.target.value as PositionFilter })
+                }
                 className="roster-filters__select"
               >
                 <option value="all">すべて</option>
@@ -603,20 +524,15 @@ export function RosterTable({
               </select>
             </label>
           )}
-          {kindFilter !== 'fielder' && (
+          {filters.kind !== 'fielder' && (
             <label className="roster-filters__field">
               投手起用
               <select
                 aria-label="投手の起用法で絞り込む"
-                value={roleFilter}
-                onChange={(event) => {
-                  const next = event.target.value as RoleFilter;
-                  setRoleFilter(next);
-                  if (next !== 'all') {
-                    setKindFilter('pitcher');
-                    setPositionFilter('all');
-                  }
-                }}
+                value={filters.role}
+                onChange={(event) =>
+                  changeFilter({ filter: 'role', value: event.target.value as RoleFilter })
+                }
                 className="roster-filters__select"
               >
                 <option value="all">すべて</option>
@@ -630,8 +546,10 @@ export function RosterTable({
             年齢帯
             <select
               aria-label="年齢帯で絞り込む"
-              value={ageFilter}
-              onChange={(event) => setAgeFilter(event.target.value as AgeFilter)}
+              value={filters.age}
+              onChange={(event) =>
+                changeFilter({ filter: 'age', value: event.target.value as AgeFilter })
+              }
               className="roster-filters__select"
             >
               <option value="all">すべて</option>
@@ -644,8 +562,10 @@ export function RosterTable({
             特徴・条件
             <select
               aria-label="特徴・契約条件で絞り込む"
-              value={traitFilter}
-              onChange={(event) => setTraitFilter(event.target.value as TraitFilter)}
+              value={filters.trait}
+              onChange={(event) =>
+                changeFilter({ filter: 'trait', value: event.target.value as TraitFilter })
+              }
               className="roster-filters__select"
             >
               <option value="all">すべて</option>
@@ -670,11 +590,7 @@ export function RosterTable({
                 <select
                   aria-label="ロスターの並び順"
                   value={sort.key}
-                  onChange={(event) => {
-                    const key = event.target.value as SortKey;
-                    const ascByDefault = key === 'name' || key === 'team' || key === 'fip';
-                    setSort({ key, direction: ascByDefault ? 'asc' : 'desc' });
-                  }}
+                  onChange={(event) => choose(event.target.value as SortKey)}
                 >
                   {sortOptions.map((option) => (
                     <option key={option.key} value={option.key}>
@@ -686,12 +602,7 @@ export function RosterTable({
               <button
                 type="button"
                 aria-label={`現在${sort.direction === 'asc' ? '昇順' : '降順'}。順序を反転`}
-                onClick={() =>
-                  setSort((current) => ({
-                    ...current,
-                    direction: current.direction === 'asc' ? 'desc' : 'asc',
-                  }))
-                }
+                onClick={reverse}
               >
                 {sort.direction === 'asc' ? '昇順 ↑' : '降順 ↓'}
               </button>
@@ -736,46 +647,46 @@ export function RosterTable({
                     <tr>
                       <th scope="col">比較</th>
                       {isAllClubs && (
-                        <th scope="col">
+                        <th scope="col" aria-sort={ariaSort('team')}>
                           <SortHeader
                             sortKey="team"
                             label="球団"
                             activeKey={sort.key}
                             direction={sort.direction}
-                            onSort={handleSort}
+                            onSort={toggle}
                           />
                         </th>
                       )}
-                      <th scope="col" className="roster-cell--left">
+                      <th scope="col" aria-sort={ariaSort('name')} className="roster-cell--left">
                         <SortHeader
                           sortKey="name"
                           label="選手"
                           activeKey={sort.key}
                           direction={sort.direction}
-                          onSort={handleSort}
+                          onSort={toggle}
                         />
                       </th>
-                      <th scope="col">
+                      <th scope="col" aria-sort={ariaSort('age')}>
                         <SortHeader
                           sortKey="age"
                           label="年齢"
                           activeKey={sort.key}
                           direction={sort.direction}
-                          onSort={handleSort}
+                          onSort={toggle}
                         />
                       </th>
                       <th scope="col">役割</th>
-                      <th scope="col">
+                      <th scope="col" aria-sort={ariaSort('display')}>
                         <TermTooltip term="OVR" description={OVR_DESCRIPTIONS.overall} />{' '}
                         <SortHeader
                           sortKey="display"
                           label="並替"
                           activeKey={sort.key}
                           direction={sort.direction}
-                          onSort={handleSort}
+                          onSort={toggle}
                         />
                       </th>
-                      <th scope="col">
+                      <th scope="col" aria-sort={ariaSort('potential')}>
                         <span className={ovrKindClass('potential')}>
                           <TermTooltip term="潜在OVR" description={OVR_DESCRIPTIONS.potential} />
                         </span>{' '}
@@ -784,10 +695,10 @@ export function RosterTable({
                           label="並替"
                           activeKey={sort.key}
                           direction={sort.direction}
-                          onSort={handleSort}
+                          onSort={toggle}
                         />
                       </th>
-                      <th scope="col">
+                      <th scope="col" aria-sort={ariaSort('war')}>
                         <TermTooltip
                           term="WAR"
                           description="今季の打撃・走塁・UZR守備・投球FIPを統合した総合勝利貢献度です。"
@@ -797,27 +708,27 @@ export function RosterTable({
                           label="並替"
                           activeKey={sort.key}
                           direction={sort.direction}
-                          onSort={handleSort}
+                          onSort={toggle}
                         />
                       </th>
                       {isAllClubs ? (
-                        <th scope="col">
+                        <th scope="col" aria-sort={ariaSort('salary')}>
                           <SortHeader
                             sortKey="salary"
                             label="年俸"
                             activeKey={sort.key}
                             direction={sort.direction}
-                            onSort={handleSort}
+                            onSort={toggle}
                           />
                         </th>
                       ) : (
-                        <th scope="col">
+                        <th scope="col" aria-sort={ariaSort('status')}>
                           <SortHeader
                             sortKey="status"
                             label="状態"
                             activeKey={sort.key}
                             direction={sort.direction}
-                            onSort={handleSort}
+                            onSort={toggle}
                           />
                         </th>
                       )}

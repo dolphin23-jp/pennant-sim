@@ -24,6 +24,7 @@ import {
   tradeCashSteps,
   wasAsked,
   winterInquiryDay,
+  type UserTradeEvaluation,
 } from '../src/state/tradeProposal';
 
 function mulberry32(seed: number): () => number {
@@ -117,7 +118,7 @@ test('the GM speaks of the gap in words, never in numbers', () => {
 test('cash makes a proposal better for the partner, by its plan, and can close a deal', () => {
   let flipped = 0;
   for (const { partner, give, take } of proposals) {
-    const at = (cash: number) =>
+    const at = (cash: number): UserTradeEvaluation =>
       evaluateUserTradeProposal({
         teams,
         playerTeam: USER,
@@ -148,7 +149,7 @@ test('cash cannot stand in for the players asked for', () => {
   // lopsided.
   assert.ok(TRADE_CASH.maximumShare < 0.94);
   for (const { partner, give, take } of proposals.slice(0, 60)) {
-    const rich = evaluateUserTradeProposal({
+    const rich: UserTradeEvaluation = evaluateUserTradeProposal({
       teams,
       playerTeam: USER,
       partnerTeam: partner,

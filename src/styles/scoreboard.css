@@ -486,3 +486,54 @@
     transition: none;
   }
 }
+
+/* Game bar: 観戦する and 結果だけ both play the next game; the remembered one is lit. */
+.game-bar__primary:not(.game-bar__primary--chosen) {
+  min-width: 0;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .game-bar__actions {
+    grid-template-columns: 1.3fr 1.3fr 0.8fr 0.8fr 0.8fr;
+  }
+}
+
+/* The narrowest phones (320-380px): the header drops its swatch and tightens so the title
+   never runs under 保存 / メニュー, and the bar's labels shrink a step so 全試合 fits. */
+@media (max-width: 380px) {
+  .season-board__swatch {
+    display: none;
+  }
+
+  .season-board__identity {
+    gap: 0;
+  }
+
+  .season-board__title {
+    font-size: var(--text-md);
+  }
+
+  .season-board__team {
+    font-size: var(--text-xs);
+  }
+
+  .season-board__actions {
+    gap: 6px;
+  }
+
+  .season-board__actions .ui-button,
+  .season-menu summary {
+    padding: 6px 8px;
+  }
+
+  .game-bar__actions {
+    grid-template-columns: 1.2fr 1.2fr 0.9fr 0.9fr 0.9fr;
+    gap: 4px;
+  }
+
+  .game-bar__actions .ui-button {
+    padding: 6px 2px;
+    font-size: var(--text-sm);
+  }
+}

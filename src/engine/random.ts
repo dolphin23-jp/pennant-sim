@@ -1,14 +1,74 @@
 type RandomSource = () => number;
-type NowSource = () => number;
 let randomSource: RandomSource = Math.random;
-let nowSource: NowSource = Date.now;
-export function configureRandom(source: RandomSource, currentTime: NowSource = Date.now): void {
+
+/** One mulberry32 step: advances `holder.state` and returns a draw in [0, 1). */
+function mulberry32Step(holder: { state: number }): number {
+  holder.state = (holder.state + 0x6d2b79f5) >>> 0;
+  let value = holder.state;
+  value = Math.imul(value ^ (value >>> 15), value | 1);
+  value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+  return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+}
+
+/**
+ * The game's main stream once a game is seeded: its seed, where it has got to, and how many
+ * ids it has handed out. Kept in the save, so a reloaded game draws exactly what it would
+ * have drawn without the reload (no rerolling a result by reloading), and a save reproduces
+ * a bug report.
+ */
+export interface RandomState {
+  seed: number;
+  state: number;
+  uidCount: number;
+}
+
+let main: { seed: number; state: number } | null = null;
+let mainSource: RandomSource | null = null;
+let uidCount = 0;
+
+function startMain(seed: number, state: number, count: number): void {
+  const holder = { seed: seed >>> 0, state: state >>> 0 };
+  main = holder;
+  mainSource = () => mulberry32Step(holder);
+  randomSource = mainSource;
+  uidCount = Math.max(0, Math.floor(count));
+}
+
+/** Starts the main stream from `seed` (a new game). */
+export function seedMainRandom(seed: number): void {
+  startMain(seed, seed, 0);
+}
+
+/** Puts the main stream back where a save left it. */
+export function restoreMainRandom(saved: RandomState): void {
+  startMain(saved.seed, saved.state, saved.uidCount);
+}
+
+/** The main stream's state for the save; null while draws come from elsewhere (Math.random,
+ * or a test's configureRandom). */
+export function mainRandomState(): RandomState | null {
+  if (!main || randomSource !== mainSource) return null;
+  return { seed: main.seed, state: main.state, uidCount };
+}
+
+/** A fresh seed from outside the game's own stream. */
+export const freshSeed = (): number => Math.floor(Math.random() * 4294967296) >>> 0;
+
+/** Draws from `source` (tests). Ids are made from the stream alone now; older callers that
+ * still pass a clock as a second argument have it ignored. */
+export function configureRandom(source: RandomSource, ...ignored: [clock?: () => number]): void {
+  void ignored;
   randomSource = source;
-  nowSource = currentTime;
+  // A configured stream starts its ids afresh too, so the same stream makes the same ids.
+  uidCount = 0;
+  main = null;
+  mainSource = null;
 }
 export function resetRandom(): void {
   randomSource = Math.random;
-  nowSource = Date.now;
+  main = null;
+  mainSource = null;
+  uidCount = 0;
 }
 export const random = (): number => randomSource();
 
@@ -24,14 +84,8 @@ export function hashSeed(text: string): number {
 
 /** A seeded random stream (mulberry32), independent of the main one. */
 export function seededRandom(seed: number): RandomSource {
-  let state = seed >>> 0;
-  return () => {
-    state += 0x6d2b79f5;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
+  const holder = { state: seed >>> 0 };
+  return () => mulberry32Step(holder);
 }
 
 /**
@@ -84,5 +138,12 @@ export function weightedRandom<T>(values: readonly T[], weights: readonly number
   }
   return values[values.length - 1] as T;
 }
-export const uid = (): string =>
-  random().toString(36).slice(2, 9) + nowSource().toString(36).slice(-4);
+/**
+ * A new id: a draw from the main stream and a running count (kept with the stream in the
+ * save), so the same seed hands out the same ids, and two ids never clash within a game.
+ * The clock is no longer part of it: it made seeded runs differ.
+ */
+export const uid = (): string => {
+  uidCount += 1;
+  return random().toString(36).slice(2, 9) + uidCount.toString(36);
+};

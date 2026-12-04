@@ -4,8 +4,6 @@ import { TINFO } from '../../data';
 import {
   askYearsOf,
   canAffordSalary,
-  describeMarketCandidatePitch,
-  describeMarketOverview,
   formatManYen,
   offerAt,
   offerShares,
@@ -19,6 +17,7 @@ import {
   type Teams,
   owesCompensation,
 } from '../../engine';
+import { describeMarketCandidatePitch, describeMarketOverview } from '../../presentation/prose';
 import {
   askText,
   filterByPosition,

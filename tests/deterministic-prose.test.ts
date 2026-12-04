@@ -5,8 +5,20 @@ import { ballparkFor } from '../src/data';
 
 import {
   analyzeClubStrength,
-  BALLPARK_FLAVOR_BY_TEAM,
   bestLineup,
+  calcStandings,
+  generateDraftProspects,
+  generateSchedule,
+  initTeams,
+  seededRandom,
+  withRandomSource,
+  type BatterStats,
+  type GameBoxScore,
+  type PitcherStats,
+  type Player,
+} from '../src/engine';
+import {
+  BALLPARK_FLAVOR_BY_TEAM,
   buildAllStarSelectionBlurb,
   buildAutoAdvanceEraChronicle,
   buildClubStrengthSummaryParagraph,
@@ -36,7 +48,6 @@ import {
   buildSportsPaperDeck,
   buildTitleDeadHeatAlerts,
   buildWeeklyPennantDigest,
-  calcStandings,
   describeAtBatLeadIn,
   describeBallparkFlavor,
   describeBenchDecision,
@@ -62,19 +73,10 @@ import {
   describeSeriesCelebrationProse,
   describeSpecialAbilitySynergy,
   formatNaturalAmateurLore,
-  generateDraftProspects,
-  generateSchedule,
-  initTeams,
   pickTemplate,
   pickTwoDistinct,
   pickVariant,
-  seededRandom,
-  withRandomSource,
-  type BatterStats,
-  type GameBoxScore,
-  type PitcherStats,
-  type Player,
-} from '../src/engine';
+} from '../src/presentation/prose';
 import { createInjuryReturnNotices } from '../src/state/notices';
 
 function makeSlugger(): Player {
@@ -471,7 +473,7 @@ test('newspaper prose generates decks, hero interviews, manager quotes, columns 
 });
 
 test('scouting, directory, sabermetrics diagnostic, retirement, HOF plaque & honor reasons work with zero RNG draws', () => {
-  const prospects = withRandomSource(seededRandom(99), () => generateDraftProspects(24));
+  const prospects = withRandomSource(seededRandom(99), () => generateDraftProspects());
   const slugger = makeSlugger();
   const ace = makeAce();
 
@@ -886,15 +888,15 @@ test('massive prose expansion: rich multi-template variety & all immersiveProse 
       const ace: Player = {
         ...makeAce(),
         specials: [
-          { id: 'drK', n: 'ドクターK', rarity: 'gold' },
-          { id: 'fireball', n: '怪物球威', rarity: 'gold' },
+          { id: 'drK', n: 'ドクターK', c: '#FFD54F', p: 0.02, tierMax: 1, rarity: 'gold' },
+          { id: 'fireball', n: '怪物球威', c: '#FFD54F', p: 0.015, tierMax: 1, rarity: 'gold' },
         ],
       };
       const slugger: Player = {
         ...makeSlugger(),
         specials: [
-          { id: 'archist', n: 'アーチスト', rarity: 'gold' },
-          { id: 'clutchGold', n: '勝負師', rarity: 'gold' },
+          { id: 'archist', n: 'アーチスト', c: '#FFD54F', p: 0.06, tierMax: 1, rarity: 'gold' },
+          { id: 'clutchGold', n: '勝負師', c: '#FFD54F', p: 0.015, tierMax: 1, rarity: 'gold' },
         ],
       };
       for (let i = 0; i < 30; i += 1) {
@@ -1014,7 +1016,18 @@ test('massive prose expansion: rich multi-template variety & all immersiveProse 
       assert.ok(faOverview.badge.length > 0 && !faOverview.summary.includes('{'));
       const forOverview = describeMarketOverview(
         'foreign',
-        [{ ...slugger, foreignProfile: { origin: 'アメリカ', npbSeasons: 0, adaptation: 0 } }],
+        [
+          {
+            ...slugger,
+            foreignProfile: {
+              origin: 'アメリカ',
+              arrivalYear: 2026,
+              contractYearsRemaining: 1,
+              npbSeasons: 0,
+              adaptationFactor: 1,
+            },
+          },
+        ],
         2026,
       );
       assert.ok(forOverview.badge.length > 0 && !forOverview.summary.includes('{'));

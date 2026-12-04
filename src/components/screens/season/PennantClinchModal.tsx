@@ -2,7 +2,8 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { sound } from '../../../audio/sound';
 import { CENTRAL, TINFO } from '../../../data';
-import { buildPennantClinchDocumentary, type StandingRecord, type TeamKey } from '../../../engine';
+import { type StandingRecord, type TeamKey } from '../../../engine';
+import { buildPennantClinchDocumentary } from '../../../presentation/prose';
 import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';

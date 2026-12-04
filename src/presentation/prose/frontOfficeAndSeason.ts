@@ -1,13 +1,13 @@
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
-import { ALL_STAR_SELECTION_LABEL, type AllStarSelection } from '../allStar';
-import type { ClubPlanMode } from '../clubPlan';
-import type { ForeignLifecycleEvent } from '../offseason';
-import type { ManagerGrade, ManagerSeason } from '../management';
-import { magicLit, pennantRace, type RaceStatus } from '../pennantRace';
-import { displayOVR } from '../ratings';
-import { formatWar } from '../sabermetrics';
-import { qualifiesForRate } from '../statsQualification';
-import type { ClubStrengthReport } from '../teamAnalysis';
+import { ALL_STAR_SELECTION_LABEL, type AllStarSelection } from '../../engine/allStar';
+import type { ClubPlanMode } from '../../engine/clubPlan';
+import type { ForeignLifecycleEvent } from '../../engine/offseason';
+import type { ManagerGrade, ManagerSeason } from '../../engine/management';
+import { magicLit, pennantRace, type RaceStatus } from '../../engine/pennantRace';
+import { displayOVR } from '../../engine/ratings';
+import { formatWar } from '../../engine/sabermetrics';
+import { qualifiesForRate } from '../../engine/statsQualification';
+import type { ClubStrengthReport } from '../../engine/teamAnalysis';
 import type {
   AccumulatedStats,
   InjuryEvent,
@@ -17,7 +17,7 @@ import type {
   TeamKey,
   Teams,
   TrainPolicyId,
-} from '../types';
+} from '../../engine/types';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /** #21: Rival GM direct trade negotiation dialogue for user proposals. */

@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
+import { runsByEvent, outsLabelJa } from '../../engine';
 import {
   describeBallparkFlavor,
   describeBenchDecision,
   describeLivePlay,
-  runsByEvent,
-  outsLabelJa,
-} from '../../engine';
+} from '../../presentation/prose';
 import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning, Player } from '../../engine';
 import { useOptionalGameState } from '../../state/gameState';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';

@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { FOREIGN_PLAYER_BALANCE } from '../../../data';
-import {
-  calcOVR,
-  describeLineupIdentity,
-  effectiveOVR,
-  isForeignPlayer,
-  recommendedLineup,
-} from '../../../engine';
-import type { AccumulatedStats, FieldPosition, Player, Team } from '../../../engine';
+import { calcOVR, effectiveOVR, isForeignPlayer, recommendedLineup } from '../../../engine';
+import { describeLineupIdentity } from '../../../presentation/prose';
+import type { AccumulatedStats, Player, Team } from '../../../engine';
+import type { FieldPosition } from '../../../presentation/prose';
 import { useGameState } from '../../../state/gameState';
 import { Button, Card, SectionTitle } from '../../ui';
 import { BattingOrderList } from '../../widgets/BattingOrderList';

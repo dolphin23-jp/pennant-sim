@@ -4,12 +4,12 @@ import { TINFO } from '../../../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
   achievementValueText,
-  describeCareerHighBreakout,
   SAWAMURA_RULE_TEXT,
   SEASON_HONOR_LABEL,
   selectTeamCareerHighBreakouts,
   type TeamKey,
 } from '../../../engine';
+import { describeCareerHighBreakout } from '../../../presentation/prose';
 import { AllStarReviewSection } from '../../widgets/AllStarHistory';
 import { ManagerSeasonCard } from '../../widgets/ManagerReport';
 import { useGameState } from '../../../state/gameState';

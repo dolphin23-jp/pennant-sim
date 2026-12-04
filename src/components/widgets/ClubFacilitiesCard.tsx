@@ -4,7 +4,6 @@ import {
   canUpgradeFacility,
   DEPARTMENT_DESCRIPTIONS,
   DEPARTMENT_LABELS,
-  describeFacilityStatusProse,
   effectiveScoutingPower,
   FACILITY_DEPARTMENTS,
   departmentUpkeep,
@@ -18,6 +17,7 @@ import {
   type TeamKey,
   upkeepIncreaseOfUpgrade,
 } from '../../engine';
+import { describeFacilityStatusProse } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { Button, Card, SectionTitle } from '../ui';
 

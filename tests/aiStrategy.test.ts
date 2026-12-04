@@ -16,14 +16,8 @@ import {
 import { configureRandom, resetRandom } from '../src/engine/random';
 import { simulateGame } from '../src/engine/game';
 import { initTeams } from '../src/engine/players';
-import type {
-  FieldPosition,
-  GameState,
-  ManagementDecision,
-  Player,
-  TeamKey,
-  TeamStrategy,
-} from '../src/engine';
+import type { GameState, ManagementDecision, Player, TeamKey, TeamStrategy } from '../src/engine';
+import type { FieldPosition } from '../src/presentation/prose';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;

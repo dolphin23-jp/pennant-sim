@@ -59,7 +59,13 @@ function openingState(): RuntimeState {
     playerTeam: 'giants',
     viewTeam: 'giants',
     lineup: recommendedLineup(teams.giants),
-    tactics: { steal: 'aggressive', bunt: 'rarely', bullpen: 'early', closer: 'saveOnly' },
+    tactics: {
+      steal: 'aggressive',
+      bunt: 'rarely',
+      bullpen: 'early',
+      closer: 'saveOnly',
+      bench: 'standard',
+    },
     pitcherPlan: {
       rotationOrder: starters.slice(0, 6).map((pitcher) => pitcher.id),
       closerPriority: starters.slice(-2).map((pitcher) => pitcher.id),

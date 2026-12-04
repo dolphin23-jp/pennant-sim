@@ -3,7 +3,6 @@ import {
   batterWar,
   calcOVR,
   displayOVR,
-  describeAutoAdvanceProspectArc,
   fieldingContextFromPlayer,
   fieldingContextFromRecord,
   GRADE_LABEL,
@@ -17,6 +16,7 @@ import {
   type PlayerStats,
   type TeamKey,
 } from '../engine';
+import { describeAutoAdvanceProspectArc } from '../presentation/prose';
 import type { NarrativeEvent } from '../narrative/types';
 import { postseasonReach, type RuntimeState } from './runtime';
 

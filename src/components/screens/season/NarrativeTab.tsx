@@ -6,6 +6,7 @@ import { narrativeArticleService, validProxyUrl } from '../../../narrative/servi
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
+import { type GameBoxScore, type Player, type StandingRecord, type TeamKey } from '../../../engine';
 import {
   buildHeroInterview,
   buildInterleagueColumn,
@@ -14,11 +15,7 @@ import {
   buildSportsPaperDeck,
   buildTitleDeadHeatAlerts,
   buildWeeklyPennantDigest,
-  type GameBoxScore,
-  type Player,
-  type StandingRecord,
-  type TeamKey,
-} from '../../../engine';
+} from '../../../presentation/prose';
 import {
   buildNarrativeFeed,
   buildNarrativeMemoryIndex,

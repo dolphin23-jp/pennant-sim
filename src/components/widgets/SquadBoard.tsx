@@ -2,15 +2,14 @@ import { useMemo, useState } from 'react';
 
 import { ACTIVE_ROSTER_BALANCE } from '../../data';
 import {
-  buildFarmManagerReport,
   computeExperienceGauge,
-  describeFarmPlayerAppeal,
   displayOVR,
   farmPlayerLine,
   promotionBlock,
   registrationOpensOn,
   selectFarmPromotionCandidates,
 } from '../../engine';
+import { buildFarmManagerReport, describeFarmPlayerAppeal } from '../../presentation/prose';
 import type { AccumulatedStats, FarmStats, Player, Team } from '../../engine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 import { Term } from './Term';
