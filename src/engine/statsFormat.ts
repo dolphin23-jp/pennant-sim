@@ -70,6 +70,10 @@ export const monthDayJa = (date: string): string => {
   return month && day ? `${month}月${day}日` : date;
 };
 
+/** The outs the way a broadcast or scorecard says them: 無死, 一死, 二死. */
+export const outsLabelJa = (outs: number): string =>
+  outs <= 0 ? '無死' : outs === 1 ? '一死' : outs === 2 ? '二死' : '三死';
+
 /** A pitching line for prose: 「7回1/3を2失点」「1回を無失点」. */
 export const pitchingLineJa = (outs: number, runs: number): string =>
   `${inningsTextJa(outs)}を${runs > 0 ? `${runs}失点` : '無失点'}`;

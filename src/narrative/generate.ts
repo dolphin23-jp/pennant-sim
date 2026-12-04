@@ -99,13 +99,13 @@ function gameHeadline(box: GameBoxScore): string {
   if (box.headline) return box.headline;
   const home = TINFO[box.homeKey];
   const away = TINFO[box.awayKey];
-  if (box.tie) return `${away.ab}と${home.ab}、${scoreText(box)}で引き分け`;
+  if (box.tie) return `${away.press}と${home.press}、${scoreText(box)}で引き分け`;
   const homeWon = box.homeScore > box.awayScore;
   const winner = homeWon ? home : away;
   const loser = homeWon ? away : home;
-  if (box.walkoff && homeWon) return `${winner.ab}、${loser.ab}にサヨナラ勝ち`;
-  if (box.shutoutTeam) return `${winner.ab}、${loser.ab}を零封`;
-  return `${winner.ab}が${loser.ab}を${Math.max(box.homeScore, box.awayScore)}-${Math.min(
+  if (box.walkoff && homeWon) return `${winner.press}、${loser.press}にサヨナラ勝ち`;
+  if (box.shutoutTeam) return `${winner.press}、${loser.press}を零封`;
+  return `${winner.press}が${loser.press}を${Math.max(box.homeScore, box.awayScore)}-${Math.min(
     box.homeScore,
     box.awayScore,
   )}で下す`;
@@ -156,7 +156,7 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
 
   segments.push(
     factual(
-      `安打は${away.ab}${box.awayHits}、${home.ab}${box.homeHits}。失策は${away.ab}${box.awayErrors}、${home.ab}${box.homeErrors}だった。`,
+      `安打は${away.press}${box.awayHits}、${home.press}${box.homeHits}。失策は${away.press}${box.awayErrors}、${home.press}${box.homeErrors}だった。`,
       [resultRef],
     ),
   );
@@ -194,7 +194,7 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
     asOfDate: normalizeAsOfDate(box.date, box.seasonYear),
     viewMode: 'archival',
     headline: gameHeadline(box),
-    dek: `${away.ab} ${box.awayScore} - ${box.homeScore} ${home.ab}`,
+    dek: `${away.press} ${box.awayScore} - ${box.homeScore} ${home.press}`,
     teamKeys: [box.awayKey, box.homeKey],
     playerIds: unique([
       ...box.batterLines.map((line) => line.playerId),
@@ -227,7 +227,7 @@ function articleFromFeat(event: AchievementEvent): NarrativeArticle {
     publishedAt: event.date,
     asOfDate: normalizeAsOfDate(event.date, event.year),
     viewMode: 'archival',
-    headline: `【${ACHIEVEMENT_KIND_LABEL.feat}】${combined ? info.ab : event.playerName}、${event.metricLabel}`,
+    headline: `【${ACHIEVEMENT_KIND_LABEL.feat}】${combined ? info.press : event.playerName}、${event.metricLabel}`,
     teamKeys: unique([event.teamKey, ...(feat ? [feat.opponentKey] : [])]),
     playerIds: [event.playerId],
     segments,
@@ -584,7 +584,7 @@ function articleFromPennantClinch(event: PennantClinchNarrativeEvent): Narrative
     publishedAt: event.date,
     asOfDate: normalizeAsOfDate(event.date, event.year),
     viewMode: 'archival',
-    headline: `${team.ab}、${event.year}年${league}優勝`,
+    headline: `${team.press}、${event.year}年${league}優勝`,
     dek: event.remaining
       ? `${day}、残り${event.remaining}試合で決める`
       : `${day}、全日程を終えて決まる`,

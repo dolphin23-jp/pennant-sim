@@ -1,5 +1,6 @@
 import { ballparkFor, TINFO } from '../../data';
 import { displayOVR, velocityToKmh } from '../ratings';
+import { outsLabelJa } from '../statsFormat';
 import type { PlayLogDecision, PlayLogPlay } from '../playLog';
 import type { AtBatResult, BattedBallType, Player, TeamKey } from '../types';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
@@ -350,7 +351,7 @@ export function describeAtBatLeadIn(input: {
         `スタンドの応援音量が一段上がった！{outsText}満塁、ここで{trait}{batterName}が捉えれば一気にビッグイニングだ！`,
         `逃げ場のない満塁のプレッシャー！{pitcherName}がセットポジションに入り、{trait}{batterName}と真っ向勝負！`,
       ],
-      { outsText: outsLabel(outs), batterName, pitcherName, trait: basesLoadedTrait },
+      { outsText: outsLabelJa(outs), batterName, pitcherName, trait: basesLoadedTrait },
     );
   }
 
@@ -479,11 +480,6 @@ export interface LivePlayContext {
   formerClubRevenge?: boolean;
 }
 
-/** 無死・一死・二死, the way a broadcast says the outs. */
-function outsLabel(outs: number): string {
-  return outs <= 0 ? '無死' : outs === 1 ? '一死' : '二死';
-}
-
 const OUTFIELD_AREA: Record<string, string> = {
   左: 'レフト',
   中: 'センター',
@@ -573,7 +569,7 @@ export function describeLivePlay(
         `${key}:walkoffForce`,
         [
           `押し出し${pitchText}でサヨナラ！満塁から{batterName}がじっくり選び、三塁走者がゆっくりとホームを踏んだ！`,
-          `まさかの幕切れ！{pitcherName}の制球が乱れ、押し出し${pitchText}で試合終了。{batterName}が一塁へ歩き出すと同時にベンチが飛び出した！`,
+          `まさかの幕切れ！{pitcherName}の制球が乱れ、押し出し${pitchText}でサヨナラ。{batterName}が一塁へ歩き出すと同時にベンチが飛び出した！`,
           `最後は押し出し${pitchText}！粘った{batterName}が決着をもたらし、本拠地にサヨナラの歓声が響く！`,
         ],
         { batterName, pitcherName },

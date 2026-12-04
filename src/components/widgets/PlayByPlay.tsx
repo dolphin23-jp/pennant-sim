@@ -6,6 +6,7 @@ import {
   describeBenchDecision,
   describeLivePlay,
   runsByEvent,
+  outsLabelJa,
 } from '../../engine';
 import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning, Player } from '../../engine';
 import { useOptionalGameState } from '../../state/gameState';
@@ -96,7 +97,7 @@ function HalfInning({
             return (
               <li key={index} className="pbp-play">
                 <span className="pbp-play__situation">
-                  {event.play.outsBefore !== undefined && `${event.play.outsBefore}死`}
+                  {event.play.outsBefore !== undefined && outsLabelJa(event.play.outsBefore)}
                   <Bases bases={event.play.basesBefore} />
                 </span>
                 <span className="pbp-play__desc">
