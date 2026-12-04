@@ -36,6 +36,7 @@ import {
   genForeignMarket,
   genFreeAgentMarket,
   withoutMarketFields,
+  type PendingCompensation,
 } from './market';
 import { clamp, gaussian, random, randomChoice, randomInt } from './random';
 import { generateBatter, generatePitcher, initTeams } from './players';
@@ -639,7 +640,13 @@ export function openOffseason(
 export function settleFreeAgency(
   teams: Teams,
   market: Player[],
-  options: { excludedTeam?: TeamKey | null; outcome?: SeasonOutcome; rounds?: number } = {},
+  options: {
+    excludedTeam?: TeamKey | null;
+    outcome?: SeasonOutcome;
+    rounds?: number;
+    /** The club (the user's) that chooses its own 人的補償 or 金銭補償 afterwards. */
+    deferCompensationFor?: TeamKey | null;
+  } = {},
   context?: NarrativeEventContext,
 ): {
   teams: Teams;
@@ -648,6 +655,8 @@ export function settleFreeAgency(
   moved: number;
   /** Players back from MLB whom no club signed; they stay abroad. */
   unsignedReturnees: Player[];
+  /** Compensation owed to `deferCompensationFor`, for it to choose. */
+  pendingCompensations: PendingCompensation[];
 } {
   const bidding = cpuAutoSignMarketRounds(
     teams,
@@ -657,6 +666,7 @@ export function settleFreeAgency(
     options.excludedTeam ?? null,
     context,
     options.outcome,
+    { deferCompensationFor: options.deferCompensationFor ?? null },
   );
   const unsigned = returnUnsignedFreeAgents(bidding.teams, bidding.remaining, context);
   const remainingIds = new Set(bidding.remaining.map((player) => player.id));
@@ -680,6 +690,7 @@ export function settleFreeAgency(
     signed: signed.length,
     moved: signed.filter((player) => player.faFrom && onRoster.get(player.id) !== player.faFrom)
       .length,
+    pendingCompensations: bidding.pendingCompensations,
   };
 }
 

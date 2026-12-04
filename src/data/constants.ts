@@ -238,6 +238,8 @@ export const FREE_AGENCY_BALANCE = {
   rankBSalaryPlaces: 10,
   protectedPlayers: 28,
   minimumCompensationOvr: 48,
+  /** 金銭補償 instead of a player: this share of the free agent's last salary, by rank. */
+  cashCompensationShare: { A: 0.8, B: 0.6 },
   /** Stars leaving for MLB, by overseas FA rights or the posting system. */
   mlbMinimumOvr: 95,
   mlbMinimumAge: 23,
@@ -245,6 +247,11 @@ export const FREE_AGENCY_BALANCE = {
   overseasFreeAgencyChance: 0.25,
   postingMinimumServiceYears: 6,
   postingChance: 0.06,
+  /** The transfer fee for a posted player, in years of the player's salary (or market
+   * value, if higher). */
+  postingFeeSalaryYears: 1.5,
+  /** 調子 of a player whose posting request the club turned down. */
+  postingRefusalForm: -4,
   mlbChancePerOvr: 0.01,
   mlbMaximumChance: 0.5,
   lateCareerAge: 31,

@@ -1055,6 +1055,43 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
     refused: Array.isArray(value.refused)
       ? value.refused.filter((id: unknown): id is string => typeof id === 'string')
       : [],
+    postingRequests: Array.isArray(value.postingRequests)
+      ? value.postingRequests.flatMap((request: unknown) =>
+          isRecord(request) && isValidPlayerShape(request.player)
+            ? [
+                {
+                  player: request.player,
+                  ...(request.decision === 'posted' || request.decision === 'refused'
+                    ? { decision: request.decision }
+                    : {}),
+                },
+              ]
+            : [],
+        )
+      : [],
+    ...(Array.isArray(value.protectedIds)
+      ? {
+          protectedIds: value.protectedIds.filter(
+            (id: unknown): id is string => typeof id === 'string',
+          ),
+        }
+      : {}),
+    pendingCompensations: Array.isArray(value.pendingCompensations)
+      ? value.pendingCompensations.flatMap((pending: unknown) =>
+          isRecord(pending) &&
+          isValidTeamKey(pending.formerTeam) &&
+          isValidTeamKey(pending.signingTeam) &&
+          isValidPlayerShape(pending.freeAgent)
+            ? [
+                {
+                  formerTeam: pending.formerTeam,
+                  signingTeam: pending.signingTeam,
+                  freeAgent: pending.freeAgent,
+                },
+              ]
+            : [],
+        )
+      : [],
   };
 }
 

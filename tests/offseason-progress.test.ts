@@ -265,3 +265,41 @@ test('a save keeps the winter only for its own year and drops a broken one', () 
     resetRandom();
   }
 });
+
+test('a save keeps the posting answers, the protected list and the compensations to choose', () => {
+  seeded(20261213);
+  try {
+    const teams = initTeams();
+    const save = crownedSave(teams);
+    const progress = winterInProgress(teams);
+    const [requested, signedAway] = progress.teams.tigers.pitchers;
+    const withChoices: OffseasonProgress = {
+      ...progress,
+      postingRequests: [{ player: requested!, decision: 'refused' }, { player: signedAway! }],
+      protectedIds: [requested!.id],
+      pendingCompensations: [
+        { formerTeam: 'tigers', signingTeam: 'hawks', freeAgent: { ...signedAway!, faRank: 'A' } },
+      ],
+    };
+    const loaded = migrateSaveData({ ...save, offseason: withChoices })?.offseason;
+    assert.deepEqual(
+      loaded?.postingRequests?.map((request) => [request.player.id, request.decision]),
+      [
+        [requested!.id, 'refused'],
+        [signedAway!.id, undefined],
+      ],
+    );
+    assert.deepEqual(loaded?.protectedIds, [requested!.id]);
+    assert.equal(loaded?.pendingCompensations?.[0]?.signingTeam, 'hawks');
+    // A save from before these choices opens them empty, with the default protected list.
+    const older = { ...progress } as Partial<OffseasonProgress>;
+    delete older.postingRequests;
+    delete older.pendingCompensations;
+    const opened = migrateSaveData({ ...save, offseason: older as OffseasonProgress })?.offseason;
+    assert.deepEqual(opened?.postingRequests, []);
+    assert.deepEqual(opened?.pendingCompensations, []);
+    assert.equal(opened?.protectedIds, undefined);
+  } finally {
+    resetRandom();
+  }
+});

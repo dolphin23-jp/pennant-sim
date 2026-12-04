@@ -4,6 +4,8 @@ import {
   effectiveOVR,
   formatManYen,
   isForeignPlayer,
+  monetaryCompensation,
+  owesCompensation,
   salaryOf,
   signFreeAgent,
   teamPayroll,
@@ -243,6 +245,8 @@ export interface SigningPreview {
   compensation: { player: Player; toTeam: TeamKey } | null;
   /** Whether the former club is owed compensation at all (A/B rank, another club). */
   compensationDue: boolean;
+  /** The 金銭補償 paid instead, when no player off the protected list is worth a place. */
+  cash: number;
 }
 
 /**
@@ -250,24 +254,28 @@ export interface SigningPreview {
  * signing will: 人的補償 is chosen deterministically from the unprotected players, so the
  * player who would leave is known before the user commits.
  */
-export function previewSigning(teams: Teams, teamKey: TeamKey, player: Player): SigningPreview {
-  const compensationDue =
-    player.faFrom != null &&
-    player.faFrom !== teamKey &&
-    (player.faRank === 'A' || player.faRank === 'B');
-  const after = signFreeAgent(teams, teamKey, player);
-  // He cannot join (a full foreign-player list): show what his salary alone would do.
+export function previewSigning(
+  teams: Teams,
+  teamKey: TeamKey,
+  player: Player,
+  protectedIds?: readonly string[],
+): SigningPreview {
+  const compensationDue = owesCompensation(player, teamKey);
+  const after = signFreeAgent(teams, teamKey, player, undefined, undefined, { protectedIds });
+  // The player cannot join (a full foreign-player list): show what the salary alone would do.
   if (after === teams)
     return {
       payroll: teamPayroll(teams[teamKey]) + (player.ask ?? 0),
       compensation: null,
       compensationDue,
+      cash: 0,
     };
   const lost = departedPlayers(teams[teamKey], after[teamKey])[0];
   return {
     payroll: teamPayroll(after[teamKey]),
     compensation: lost && player.faFrom ? { player: lost, toTeam: player.faFrom } : null,
     compensationDue,
+    cash: compensationDue && !lost ? monetaryCompensation(player) : 0,
   };
 }
 

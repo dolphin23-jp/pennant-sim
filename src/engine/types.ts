@@ -157,6 +157,9 @@ export interface Player {
   fatigueUpdatedOn?: string;
   /** 調子, -10 (絶不調) to 10 (絶好調), moved after each game played (engine/form.ts). */
   form?: number;
+  /** The club turned down this player's posting request this winter: the player opens the
+   * next season out of sorts (the winter's rest leaves 調子 low, then clears this). */
+  postingRefused?: boolean;
   lastPitchedOn?: string;
   consecutivePitchingGames?: number;
   injuryDays?: number;

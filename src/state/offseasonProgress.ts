@@ -1,6 +1,7 @@
 import { ensureAllTeamsJerseyNumbers, genForeignMarket, openOffseason } from '../engine';
 import type {
   AccumulatedStats,
+  PendingCompensation,
   ClubCoachingStaff,
   ClubFacilitiesMap,
   DraftPick,
@@ -74,6 +75,14 @@ export interface MentorshipSessionLog {
   prose: string;
 }
 
+/** A player of the user's club who asked to be posted to MLB, and the club's answer. The
+ * transfer fee (譲渡金) is the player's as they stand when the club consents (postingFee). */
+export interface PostingRequest {
+  player: Player;
+  /** Unanswered until the user decides; an unanswered request is turned down. */
+  decision?: 'posted' | 'refused';
+}
+
 export interface SkillLabSessionLog {
   playerId: string;
   playerName: string;
@@ -115,6 +124,12 @@ export interface OffseasonProgress {
   coachingNotes?: string[];
   /** Market players who turned the user's offer down this winter: their answer stands. */
   refused?: string[];
+  /** The user's players who asked to be posted to MLB this winter. */
+  postingRequests?: PostingRequest[];
+  /** The user's 人的補償 protected list; absent, the default (the best 28) applies. */
+  protectedIds?: string[];
+  /** The user's free agents other clubs signed: a player or cash for the user to choose. */
+  pendingCompensations?: PendingCompensation[];
 }
 
 /**
@@ -203,5 +218,9 @@ export function openOffseasonProgress(input: {
     skillLabLogs: [],
     coachingNotes,
     refused: [],
+    postingRequests: opened.mlb.postingRequests
+      .filter((request) => request.teamKey === playerTeam)
+      .map((request) => ({ player: request.player })),
+    pendingCompensations: [],
   };
 }

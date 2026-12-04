@@ -284,25 +284,76 @@ export function signPlayerToTeam(
   return { ...teams, [teamKey]: team };
 }
 
-/** Players a club keeps off its compensation list: the best by OVR with young upside, plus
- * the free agent just signed. Foreign players are exempt, as in NPB. */
-function protectedIds(team: Team, signedId: string): Set<string> {
-  const value = (player: Player) =>
-    (player.isP ? calcOVR(player) : effectiveOVR(player, player.pos)) + potentialUpside(player);
+const compensationValue = (player: Player) =>
+  (player.isP ? calcOVR(player) : effectiveOVR(player, player.pos)) + potentialUpside(player);
+
+/** The players a club protects from 人的補償 by default: the best by OVR with young upside.
+ * Foreign players are exempt anyway, as in NPB. */
+export function defaultProtectedIds(team: Team, exceptId?: string): string[] {
+  return [...team.pitchers, ...team.fielders]
+    .filter((player) => player.id !== exceptId && !isForeignPlayer(player))
+    .sort((first, second) => compensationValue(second) - compensationValue(first))
+    .slice(0, FREE_AGENCY_BALANCE.protectedPlayers)
+    .map((player) => player.id);
+}
+
+/** Players a club keeps off its compensation list: its own list (the user's) or the default
+ * one, plus the free agent just signed. */
+function protectedIds(team: Team, signedId: string, chosen?: readonly string[]): Set<string> {
+  if (!chosen) return new Set([signedId, ...defaultProtectedIds(team, signedId)]);
+  const onRoster = new Set([...team.pitchers, ...team.fielders].map((player) => player.id));
   return new Set([
     signedId,
-    ...[...team.pitchers, ...team.fielders]
-      .filter((player) => player.id !== signedId && !isForeignPlayer(player))
-      .sort((first, second) => value(second) - value(first))
-      .slice(0, FREE_AGENCY_BALANCE.protectedPlayers)
-      .map((player) => player.id),
+    ...chosen
+      .filter((id) => id !== signedId && onRoster.has(id))
+      .slice(0, FREE_AGENCY_BALANCE.protectedPlayers),
   ]);
 }
 
+/** The signing club's players its free agent's former club may take as 人的補償: off the
+ * protected list, domestic, and worth a roster place. The former club's pick first. */
+export function compensationCandidates(
+  teams: Teams,
+  formerTeam: TeamKey,
+  signingTeam: TeamKey,
+  freeAgent: Player,
+  chosenProtection?: readonly string[],
+): Player[] {
+  const source = teams[signingTeam];
+  const shielded = protectedIds(source, freeAgent.id, chosenProtection);
+  const target = teams[formerTeam];
+  return [...source.pitchers, ...source.fielders]
+    .filter((player) => !shielded.has(player.id) && !isForeignPlayer(player))
+    .filter(
+      (player) =>
+        (player.isP ? calcOVR(player) : effectiveOVR(player, player.pos)) >=
+          FREE_AGENCY_BALANCE.minimumCompensationOvr || potentialUpside(player) >= 3,
+    )
+    .sort((first, second) => teamNeedsScore(target, second) - teamNeedsScore(target, first));
+}
+
+/** 金銭補償 in place of a player: a share of the free agent's last salary, by rank. */
+export function monetaryCompensation(freeAgent: Player): number {
+  const share =
+    freeAgent.faRank === 'A'
+      ? FREE_AGENCY_BALANCE.cashCompensationShare.A
+      : freeAgent.faRank === 'B'
+        ? FREE_AGENCY_BALANCE.cashCompensationShare.B
+        : 0;
+  return share > 0 ? roundSalary((freeAgent.salary ?? freeAgent.ask ?? 0) * share) : 0;
+}
+
+/** Whether signing the free agent owes the former club compensation (an A/B rank leaving
+ * for another club). */
+export const owesCompensation = (player: Player, signingTeam: TeamKey): boolean =>
+  player.faFrom != null &&
+  player.faFrom !== signingTeam &&
+  (player.faRank === 'A' || player.faRank === 'B');
+
 /**
- * 人的補償: the former club of an A/B-rank free agent takes the unprotected player who
- * fits it best from the signing club. When nobody on the list is worth a roster place,
- * it takes cash instead and no player moves.
+ * 人的補償: the former club of an A/B-rank free agent takes an unprotected player from the
+ * signing club: the one that fits it best, or `pickId` when the former club's choice is
+ * the user's. When nobody on the list is worth a roster place, it takes 金銭補償 instead.
  */
 export function takeCompensation(
   teams: Teams,
@@ -310,19 +361,24 @@ export function takeCompensation(
   signingTeam: TeamKey,
   freeAgent: Player,
   context?: NarrativeEventContext,
+  options: { protectedIds?: readonly string[]; pickId?: string } = {},
 ): Teams {
   const source = teams[signingTeam];
-  const shielded = protectedIds(source, freeAgent.id);
   const target = teams[formerTeam];
-  const pick = [...source.pitchers, ...source.fielders]
-    .filter((player) => !shielded.has(player.id) && !isForeignPlayer(player))
-    .filter(
-      (player) =>
-        (player.isP ? calcOVR(player) : effectiveOVR(player, player.pos)) >=
-          FREE_AGENCY_BALANCE.minimumCompensationOvr || potentialUpside(player) >= 3,
-    )
-    .sort((first, second) => teamNeedsScore(target, second) - teamNeedsScore(target, first))[0];
-  if (!pick) return teams;
+  const candidates = compensationCandidates(
+    teams,
+    formerTeam,
+    signingTeam,
+    freeAgent,
+    options.protectedIds,
+  );
+  const pick = options.pickId
+    ? candidates.find((player) => player.id === options.pickId)
+    : candidates[0];
+  if (!pick)
+    return options.pickId
+      ? teams
+      : payMonetaryCompensation(teams, formerTeam, signingTeam, freeAgent);
   const moved = { ...pick, tk: formerTeam };
   const next = {
     ...teams,
@@ -352,25 +408,61 @@ export function takeCompensation(
   return next;
 }
 
-/** Sign a market player; a declared A/B-rank free agent leaving his club brings it a
- * compensation player from the signing club. */
+/** 金銭補償: the signing club pays the former club in cash (from its reserve, as far as
+ * the reserve goes); the former club banks it. */
+export function payMonetaryCompensation(
+  teams: Teams,
+  formerTeam: TeamKey,
+  signingTeam: TeamKey,
+  freeAgent: Player,
+): Teams {
+  const amount = monetaryCompensation(freeAgent);
+  if (amount <= 0) return teams;
+  const payer = financeOf(teams[signingTeam]);
+  const payee = financeOf(teams[formerTeam]);
+  return {
+    ...teams,
+    [signingTeam]: {
+      ...teams[signingTeam],
+      finance: { ...payer, reserve: Math.max(0, (payer.reserve ?? 0) - amount) },
+    },
+    [formerTeam]: {
+      ...teams[formerTeam],
+      finance: { ...payee, reserve: (payee.reserve ?? 0) + amount },
+    },
+  };
+}
+
+/** A compensation the user's club is owed and has yet to choose: a player or cash. */
+export interface PendingCompensation {
+  formerTeam: TeamKey;
+  signingTeam: TeamKey;
+  freeAgent: Player;
+}
+
+export interface SigningOptions {
+  /** The signing club's own protected list (the user's), in place of the default one. */
+  protectedIds?: readonly string[];
+  /** The club whose compensation is chosen later, by the user: nothing is taken now. */
+  deferCompensationFor?: TeamKey | null;
+}
+
+/** Sign a market player; a declared A/B-rank free agent leaving their club brings it a
+ * compensation player from the signing club (unless that choice is the user's to make). */
 export function signFreeAgent(
   teams: Teams,
   teamKey: TeamKey,
   player: Player,
   context?: NarrativeEventContext,
   salary: number = player.ask ?? marketPlayerCost(player),
+  options: SigningOptions = {},
 ): Teams {
   const signed = signPlayerToTeam(teams, teamKey, player, context, salary);
-  if (
-    signed === teams ||
-    !player.faFrom ||
-    player.faFrom === teamKey ||
-    !player.faRank ||
-    player.faRank === 'C'
-  )
-    return signed;
-  return takeCompensation(signed, player.faFrom, teamKey, player, context);
+  if (signed === teams || !owesCompensation(player, teamKey) || !player.faFrom) return signed;
+  if (player.faFrom === options.deferCompensationFor) return signed;
+  return takeCompensation(signed, player.faFrom, teamKey, player, context, {
+    protectedIds: options.protectedIds,
+  });
 }
 
 export const winPctOf = (outcome: SeasonOutcome | undefined, teamKey: TeamKey): number => {
@@ -419,9 +511,11 @@ export function cpuAutoSignMarket(
   excludedTeam: TeamKey | null = null,
   context?: NarrativeEventContext,
   outcome?: SeasonOutcome,
-): { teams: Teams; remaining: Player[] } {
+  options: { deferCompensationFor?: TeamKey | null } = {},
+): { teams: Teams; remaining: Player[]; pendingCompensations: PendingCompensation[] } {
   let nextTeams = { ...teams },
     remaining = [...market];
+  const pendingCompensations: PendingCompensation[] = [];
   const balance = FREE_AGENCY_BALANCE,
     clubs = [...CENTRAL, ...PACIFIC].filter((teamKey) => teamKey !== excludedTeam),
     plans = Object.fromEntries(
@@ -457,11 +551,23 @@ export function cpuAutoSignMarket(
     );
     const contested = roundSalary(ask * (1 + premium));
     const salary = canAffordSalary(nextTeams[winner.teamKey], contested) ? contested : ask;
-    nextTeams = signFreeAgent(nextTeams, winner.teamKey, pick, context, salary);
+    const before = nextTeams;
+    nextTeams = signFreeAgent(nextTeams, winner.teamKey, pick, context, salary, options);
+    if (
+      nextTeams !== before &&
+      options.deferCompensationFor &&
+      pick.faFrom === options.deferCompensationFor &&
+      owesCompensation(pick, winner.teamKey)
+    )
+      pendingCompensations.push({
+        formerTeam: pick.faFrom,
+        signingTeam: winner.teamKey,
+        freeAgent: { ...pick, ask: salary },
+      });
     signedClubs.add(winner.teamKey);
     remaining = remaining.filter((player) => player.id !== pick.id);
   }
-  return { teams: nextTeams, remaining };
+  return { teams: nextTeams, remaining, pendingCompensations };
 }
 export function cpuAutoSignMarketRounds(
   teams: Teams,
@@ -471,15 +577,26 @@ export function cpuAutoSignMarketRounds(
   excludedTeam: TeamKey | null = null,
   context?: NarrativeEventContext,
   outcome?: SeasonOutcome,
-): { teams: Teams; remaining: Player[] } {
+  options: { deferCompensationFor?: TeamKey | null } = {},
+): { teams: Teams; remaining: Player[]; pendingCompensations: PendingCompensation[] } {
   let nextTeams = { ...teams },
     remaining = [...market];
+  const pendingCompensations: PendingCompensation[] = [];
   for (let round = 0; round < rounds && remaining.length; round += 1) {
-    const result = cpuAutoSignMarket(nextTeams, remaining, type, excludedTeam, context, outcome);
+    const result = cpuAutoSignMarket(
+      nextTeams,
+      remaining,
+      type,
+      excludedTeam,
+      context,
+      outcome,
+      options,
+    );
     nextTeams = result.teams;
     remaining = result.remaining;
+    pendingCompensations.push(...result.pendingCompensations);
   }
-  return { teams: nextTeams, remaining };
+  return { teams: nextTeams, remaining, pendingCompensations };
 }
 
 function rosterCoreValue(team: Team): number {

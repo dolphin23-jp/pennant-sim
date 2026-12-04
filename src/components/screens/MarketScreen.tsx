@@ -17,6 +17,7 @@ import {
   type SigningOffer,
   type TeamKey,
   type Teams,
+  owesCompensation,
 } from '../../engine';
 import {
   askText,
@@ -39,12 +40,6 @@ import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
 import { FilterGroup } from './offseason/FilterGroup';
 import { ForeignRosterPanel } from './offseason/ForeignRosterPanel';
 import { SigningConfirmDialog } from './offseason/SigningConfirmDialog';
-
-/** Whether signing him hands his former club a 人的補償 (another club's A/B rank). */
-const owesCompensation = (player: Player, playerTeam: TeamKey) =>
-  player.faFrom != null &&
-  player.faFrom !== playerTeam &&
-  (player.faRank === 'A' || player.faRank === 'B');
 
 /** The scouts' estimate for a player the club has not seen play in Japan. */
 type ScoutingOf = (player: Player) => ClubProspectScoutView | null;
@@ -285,6 +280,7 @@ function MarketActionBar({
               <span className="market-bar__after">
                 獲得後 {roomText(finances.budget - preview.payroll)}
                 {lost && `（人的補償で${lost.player.name}が移籍）`}
+                {!lost && preview.cash > 0 && `（金銭補償 ${formatManYen(preview.cash)}）`}
               </span>
             )}
             {view && (
@@ -354,6 +350,8 @@ export function MarketScreen({
   onSelectPlayer,
   ownForeign,
   scouting,
+  protectedIds,
+  panel,
 }: {
   kind: 'fa' | 'foreign';
   title: string;
@@ -383,6 +381,10 @@ export function MarketScreen({
   /** The scouts' estimate for each player the club can only estimate (new foreign
    * players): shown, and sorted by, in place of the true OVR. */
   scouting?: ScoutingOf;
+  /** The club's 人的補償 protected list (the FA step), for the signing preview. */
+  protectedIds?: readonly string[];
+  /** A panel shown above the market (the FA step's protected list). */
+  panel?: ReactNode;
 }) {
   const { skipConfirmations } = useSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -420,9 +422,9 @@ export function MarketScreen({
     [selected, negotiate, offer?.salary, offer?.years],
   );
   const preview = useMemo(
-    () => (offered ? previewSigning(teams, playerTeam, offered) : null),
+    () => (offered ? previewSigning(teams, playerTeam, offered, protectedIds) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [teams, playerTeam, offered?.id, offered?.ask, offered?.askYears],
+    [teams, playerTeam, offered?.id, offered?.ask, offered?.askYears, protectedIds],
   );
   const overview = useMemo(
     () =>
@@ -494,6 +496,7 @@ export function MarketScreen({
           foreignRoster={foreignRoster}
           done={{ label: '獲得済み', names: signed.map((player) => player.name) }}
         />
+        {panel}
         {ownForeign && foreignRoster && (
           <ForeignRosterPanel
             players={ownForeign.players}

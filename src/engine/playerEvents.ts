@@ -1,4 +1,4 @@
-import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
+import { FREE_AGENCY_BALANCE, PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import { applyInSeasonAwakening, growthParameters as developmentParameters } from './growth';
 import { fielderInjuryMultiplier } from './pitcherUsage';
 import { clamp, random, randomChoice, randomInt } from './random';
@@ -31,15 +31,24 @@ function recoverPlayer(player: Player): Player {
  */
 export function restPlayerOverWinter(player: Player): Player {
   const injury = player.injuryDays ?? 0;
-  if (injury <= 0 && !player.fatigue && !player.catcherStreak && !player.form) return player;
+  if (
+    injury <= 0 &&
+    !player.fatigue &&
+    !player.catcherStreak &&
+    !player.form &&
+    !player.postingRefused
+  )
+    return player;
   const injuryDays = Math.max(0, injury - PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames);
+  const { postingRefused, ...rest } = player;
   return {
-    ...player,
+    ...rest,
     injuryDays,
     injurySeverity: injuryDays > 0 ? player.injurySeverity : undefined,
     fatigue: 0,
     catcherStreak: 0,
-    form: 0,
+    // A player kept home against their wish opens the season out of sorts.
+    form: postingRefused ? FREE_AGENCY_BALANCE.postingRefusalForm : 0,
   };
 }
 
