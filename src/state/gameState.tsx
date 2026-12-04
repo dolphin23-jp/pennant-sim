@@ -91,6 +91,7 @@ import {
 import {
   AUTO_ADVANCE_PHASES,
   advanceYearPhase,
+  takeNewJob as takeNewJobInRuntime,
   applyOffseasonCompletion,
   applySkip,
   autoSeasonDone,
@@ -185,6 +186,8 @@ interface GameContextValue extends RuntimeState {
   chooseTeam(teamKey: TeamKey, difficulty?: Difficulty): void;
   /** The game's difficulty from the next decision on (the season's goal stays as set). */
   setDifficulty(difficulty: Difficulty): void;
+  /** A dismissed manager takes the job at one of the clubs that offered it. */
+  takeNewJob(teamKey: TeamKey): void;
   /** Play the user's next game. `managed` (采配モード): the game stops at each 勝負所 of the
    * user's club for the user's call (decideManagedMoment) while it is watched. */
   simulateNextGame(
@@ -955,6 +958,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const takeNewJob = useCallback((teamKey: TeamKey) => {
+    setState((current) => takeNewJobInRuntime(current, teamKey));
+  }, []);
+
   const setDifficulty = useCallback((difficulty: Difficulty) => {
     setState((current) => {
       if (!current.playerTeam || current.manager.difficulty === difficulty) return current;
@@ -1284,8 +1291,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
             if (phase === 'postseason') afterPostseason = latest.current;
           }
           const closed = latest.current.season.year > year;
+          // A dismissal stops おまかせ after the postseason: the year is reported as far as it
+          // went, and the manager picks the next club before the winter.
+          const dismissed = Boolean(latest.current.manager.dismissal);
           const summary =
-            closed && afterPostseason
+            (closed || dismissed) && afterPostseason
               ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
               : null;
           if (summary) report.push(summary);
@@ -1339,6 +1349,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startNewGame,
       chooseTeam,
       setDifficulty,
+      takeNewJob,
       simulateNextGame,
       managedGameId,
       decideManagedMoment,
@@ -1369,6 +1380,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             current.screen !== 'teamSelect'
           )
             titleReturn.current = current.screen;
+          // A dismissed manager picks the next club before the winter opens.
+          if (screen === 'offseason' && current.manager.dismissal) return current;
           return { ...current, screen };
         });
       },
@@ -1432,6 +1445,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startNewGame,
       chooseTeam,
       setDifficulty,
+      takeNewJob,
       simulateNextGame,
       managedGameId,
       decideManagedMoment,

@@ -5,6 +5,7 @@ import {
   buildDreamNineCaption,
   buildRetiredNumberPlaque,
   formatWar,
+  managerTenures,
   type Player,
   type TeamKey,
 } from '../../engine';
@@ -49,6 +50,7 @@ export function CollectionView({ source }: { source: HistorySource }) {
         playerTeam: ownTeam,
         currentYear: game.season.year,
         startYear,
+        tenures: managerTenures(game.manager, ownTeam, startYear),
         teams: game.teams,
         retiredPlayers: game.retiredPlayers,
         overseasPlayers: game.overseasPlayers,
@@ -65,6 +67,7 @@ export function CollectionView({ source }: { source: HistorySource }) {
       ownTeam,
       game.season.year,
       startYear,
+      game.manager,
       game.teams,
       game.retiredPlayers,
       game.overseasPlayers,

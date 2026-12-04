@@ -5,6 +5,7 @@ import {
   fieldingContextFromRecord,
   fip,
   formatSignedRuns,
+  managedIn,
   formatWar,
   pitcherWar,
   qualifiesForRate,
@@ -15,6 +16,7 @@ import type {
   AccumulatedStats,
   AchievementEvent,
   FieldPosition,
+  ManagerTenure,
   Player,
   PlayerSeasonRecord,
   SeasonHonorRecord,
@@ -60,6 +62,8 @@ export interface CollectionInput {
   currentYear: number;
   /** First year the user managed (>= 2026 by default). */
   startYear: number;
+  /** The clubs the manager has led and when; missing: `playerTeam` from `startYear` on. */
+  tenures?: readonly ManagerTenure[];
   teams: Teams | null;
   retiredPlayers: Player[];
   overseasPlayers: Player[];
@@ -93,13 +97,19 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
     achievementHistory,
     historySource,
   } = input;
+  // A club's feats count while the manager led it, at every club led.
+  const tenures = input.tenures?.length
+    ? input.tenures
+    : [{ teamKey: playerTeam, fromYear: startYear }];
+  const managed = (teamKey: TeamKey | null | undefined, year: number) =>
+    Boolean(teamKey) && managedIn(tenures, teamKey as TeamKey, year);
 
   const ownChampions = championHistory
-    .filter((c) => c.champion === playerTeam && c.year >= startYear)
+    .filter((c) => managed(c.champion, c.year))
     .sort((a, b) => a.year - b.year);
 
   const interleagueWins = championHistory
-    .filter((c) => c.interleague?.champion === playerTeam && c.year >= startYear)
+    .filter((c) => managed(c.interleague?.champion, c.year))
     .sort((a, b) => a.year - b.year);
 
   // Consecutive Japan Series streaks
@@ -122,9 +132,8 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
   let ninetyWinYear: { year: number; w: number } | null = null;
   for (const [yStr, events] of Object.entries(historySource.narrativeEvents)) {
     const yr = Number(yStr);
-    if (yr < startYear) continue;
     for (const ev of events) {
-      if (ev.type === 'seasonReview' && ev.teamKey === playerTeam) {
+      if (ev.type === 'seasonReview' && managed(ev.teamKey, yr)) {
         if (ev.rank === 1) pennantYears.push(yr);
         if (ev.wins >= 90 && (!ninetyWinYear || ev.wins > ninetyWinYear.w)) {
           ninetyWinYear = { year: yr, w: ev.wins };
@@ -142,7 +151,7 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
   // Collect completed own-club PlayerSeasonRecords from startYear onward, PLUS live in-season snapshot
   const ownRecords: PlayerSeasonRecord[] = Object.values(yearlyStats)
     .flat()
-    .filter((r) => r && r.teamKey === playerTeam && r.year >= startYear);
+    .filter((r) => r && managed(r.teamKey, r.year));
 
   const ownClub = teams?.[playerTeam];
   const liveRecords: PlayerSeasonRecord[] = ownClub
@@ -170,10 +179,8 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
     : [];
 
   const allOwnSeasons = [...ownRecords, ...liveRecords];
-  const ownHonors = honorHistory.filter((h) => h.teamKey === playerTeam && h.year >= startYear);
-  const ownAchievements = achievementHistory.filter(
-    (a) => a.teamKey === playerTeam && a.year >= startYear,
-  );
+  const ownHonors = honorHistory.filter((h) => managed(h.teamKey, h.year));
+  const ownAchievements = achievementHistory.filter((a) => managed(a.teamKey, a.year));
 
   // Player lookup for draft round check
   const allKnownPlayers = new Map<string, Player>();
@@ -274,8 +281,8 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
     (a) => a.kind === 'milestone' && a.metricLabel.includes('セーブ') && a.value >= 250,
   );
 
-  const hallEntries = buildHallOfFame(historySource).filter(
-    (h) => h.teamKey === playerTeam && (h.retiredYear ?? 0) >= startYear,
+  const hallEntries = buildHallOfFame(historySource).filter((h) =>
+    managed(h.teamKey, h.retiredYear ?? 0),
   );
   const firstHall = hallEntries[0];
 

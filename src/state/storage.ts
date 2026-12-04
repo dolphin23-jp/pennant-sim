@@ -28,6 +28,7 @@ import {
 import type {
   ManagerRecord,
   ManagerSeason,
+  ManagerTenure,
   AccumulatedStats,
   AchievementEvent,
   AllStarRecord,
@@ -834,11 +835,31 @@ function migrateManager(value: unknown): ManagerRecord | undefined {
           GRADES.includes(season.grade),
       )
     : [];
+  const isClub = (key: unknown): key is TeamKey =>
+    typeof key === 'string' && (CENTRAL as readonly string[]).concat(PACIFIC).includes(key);
+  const tenures = Array.isArray(raw.tenures)
+    ? raw.tenures.filter(
+        (tenure: ManagerTenure) =>
+          tenure &&
+          isClub(tenure.teamKey) &&
+          typeof tenure.fromYear === 'number' &&
+          (tenure.toYear === undefined || typeof tenure.toYear === 'number'),
+      )
+    : [];
+  const dismissal =
+    raw.dismissal &&
+    typeof raw.dismissal.year === 'number' &&
+    isClub(raw.dismissal.teamKey) &&
+    Array.isArray(raw.dismissal.offers)
+      ? { ...raw.dismissal, offers: raw.dismissal.offers.filter(isClub) }
+      : null;
   return {
     trust: Math.max(0, Math.min(100, raw.trust)),
     expectation,
     history,
     ...(isDifficulty(raw.difficulty) ? { difficulty: raw.difficulty } : {}),
+    ...(tenures.length ? { tenures } : {}),
+    ...(dismissal && dismissal.offers.length ? { dismissal } : {}),
   };
 }
 

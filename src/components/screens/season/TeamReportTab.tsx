@@ -274,7 +274,7 @@ export function TeamReportTab() {
             onChange={game.setViewTeam}
           />
 
-          {isOwnTeam && <ManagerHistoryCard record={game.manager} />}
+          {isOwnTeam && <ManagerHistoryCard record={game.manager} playerTeam={game.playerTeam} />}
 
           <Card ariaLabel={`${TINFO[viewedKey].n}の成績スナップショット`}>
             <div

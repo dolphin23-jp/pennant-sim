@@ -67,6 +67,11 @@ import {
   detectCrossedIntermediateMilestones,
   ensureAllTeamsJerseyNumbers,
   evaluateSeason,
+  isDismissal,
+  isDismissalRisk,
+  jobOffers,
+  managerTenures,
+  REHIRE_TRUST,
   FIRST_CAREER_MARK_LABELS,
   normalizeClubFacilitiesMap,
   seasonExpectation,
@@ -697,31 +702,106 @@ function managerEvaluation(
   if (current.manager.history.some((season) => season.year === expectation.year)) return null;
   const finalRank = current.standings[team].rank ?? 6;
   const postseason = postseasonReach(current, team, champion, runnerUp, finalRank);
-  const season = evaluateSeason(current.manager, expectation, finalRank, postseason);
+  const difficulty = current.manager.difficulty;
+  const graded = evaluateSeason(current.manager, expectation, finalRank, postseason);
+  const dismissed = isDismissal(graded.trustAfter, difficulty);
+  const season = { ...graded, teamKey: team, ...(dismissed ? { dismissed: true } : {}) };
   const budgetText =
     season.budgetChange > 0
       ? `来季の予算は${Math.round(season.budgetChange * 100)}%増額。`
       : season.budgetChange < 0
         ? `来季の予算は${Math.round(-season.budgetChange * 100)}%削減。`
         : '';
+  const tenures = managerTenures(current.manager, team, expectation.year);
+  const ranks = Object.fromEntries(
+    (Object.keys(current.standings) as TeamKey[]).map((key) => [key, current.standings[key].rank]),
+  ) as Partial<Record<TeamKey, number>>;
+  const dismissal = dismissed
+    ? { year: season.year, teamKey: team, offers: jobOffers(ranks, team, season.year) }
+    : undefined;
+  const riskText =
+    !dismissed && isDismissalRisk(season.trustAfter, difficulty)
+      ? ' オーナーの忍耐は限界に近い。来季も目標を大きく割れば解任もありうる。'
+      : '';
+  const evaluationNotice: Notice = {
+    id: `manager:${season.year}:${team}`,
+    kind: 'race',
+    title: `監督評価 ${season.grade}（${GRADE_LABEL[season.grade]}）`,
+    body: `目標「${season.targetLabel}」に対して${season.finalRank}位。オーナー「${season.comment}」 信頼度 ${season.trustBefore}→${season.trustAfter}。${budgetText}${riskText}`,
+    tone: season.grade === 'C' || season.grade === 'D' || riskText ? 'warn' : 'good',
+    date: `${season.year}年オフ`,
+    teamKey: team,
+  };
+  const dismissalNotice: Notice[] = dismissal
+    ? [
+        {
+          id: `manager:dismissed:${season.year}:${team}`,
+          kind: 'race',
+          title: `${current.teams[team].ab}の監督を解任`,
+          body: `信頼度が${season.trustAfter}まで落ち、オーナーは今季限りでの退任を通告した。${dismissal.offers.length}球団から監督就任の打診が届いている。`,
+          tone: 'warn',
+          date: `${season.year}年オフ`,
+          teamKey: team,
+        },
+      ]
+    : [];
   return {
     manager: {
+      ...current.manager,
       trust: season.trustAfter,
-      expectation: current.manager.expectation,
       history: [...current.manager.history, season],
+      tenures: dismissal
+        ? tenures.map((tenure, index) =>
+            index === tenures.length - 1
+              ? { ...tenure, toYear: season.year, dismissed: true }
+              : tenure,
+          )
+        : tenures,
+      ...(dismissal ? { dismissal } : {}),
     },
     teams: { ...current.teams, [team]: applyOwnerBudget(current.teams[team], season.budgetChange) },
+    notices: mergeNotices(current.notices, [evaluationNotice, ...dismissalNotice]),
+  };
+}
+
+/**
+ * The dismissed manager takes the job at `teamKey`, one of the clubs that offered it. The
+ * user's club changes: the new club's owner starts on REHIRE_TRUST, the staff appointed at
+ * the old club stay there, and the lineup, pitching plan and 作戦方針 start afresh. The new
+ * club's goal is set when its winter ends, as every year's is.
+ */
+export function takeNewJob(current: RuntimeState, teamKey: TeamKey): RuntimeState {
+  const dismissal = current.manager.dismissal;
+  if (!current.teams || !dismissal || !dismissal.offers.includes(teamKey)) return current;
+  const tenures = managerTenures(current.manager, dismissal.teamKey, dismissal.year);
+  const club = current.teams[teamKey];
+  const manager = { ...current.manager };
+  delete manager.dismissal;
+  return {
+    ...current,
+    playerTeam: teamKey,
+    viewTeam: teamKey,
+    lineup: recommendedLineup(club),
+    pitcherPlan: createEmptyPitcherPlan(),
+    tactics: { ...DEFAULT_TEAM_TACTICS },
+    coachingStaff: {},
+    manager: {
+      ...manager,
+      trust: REHIRE_TRUST,
+      tenures: [...tenures, { teamKey, fromYear: dismissal.year + 1 }],
+    },
     notices: mergeNotices(current.notices, [
       {
-        id: `manager:${season.year}:${team}`,
+        id: `manager:hired:${dismissal.year}:${teamKey}`,
         kind: 'race',
-        title: `監督評価 ${season.grade}（${GRADE_LABEL[season.grade]}）`,
-        body: `目標「${season.targetLabel}」に対して${season.finalRank}位。オーナー「${season.comment}」 信頼度 ${season.trustBefore}→${season.trustAfter}。${budgetText}`,
-        tone: season.grade === 'C' || season.grade === 'D' ? 'warn' : 'good',
-        date: `${season.year}年オフ`,
-        teamKey: team,
+        title: `${club.ab}の監督に就任`,
+        body: `${club.n}の新監督として再出発する。オーナーの信頼度は${REHIRE_TRUST}から。来季の目標はオフの終わりに示される。`,
+        tone: 'good',
+        date: `${dismissal.year}年オフ`,
+        teamKey,
       },
     ]),
+    autosaveSeq: nextAutosaveSeq(),
   };
 }
 
@@ -1133,6 +1213,8 @@ export function advanceYearPhase(current: RuntimeState, phase: AutoAdvancePhase)
     return finishAutoSeason(run);
   }
   if (phase === 'postseason') return autoPostseason(current);
+  // A dismissed manager chooses the next club before the winter: おまかせ stops here.
+  if (current.manager.dismissal) return { ...current };
   return autoOffseason(current, current.playerTeam);
 }
 

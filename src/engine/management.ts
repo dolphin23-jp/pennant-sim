@@ -2,6 +2,7 @@ import { CENTRAL, FINANCE_BALANCE, PACIFIC } from '../data';
 import { baseBudget, financeOf } from './contracts';
 import { difficultyRules, type Difficulty } from './difficulty';
 import { teamStrength } from './draft';
+import { hashSeed, seededRandom } from './random';
 import type { Team, TeamKey, Teams } from './types';
 
 /** What the owner asks of the manager for one season, set on opening day. */
@@ -34,6 +35,27 @@ export interface ManagerSeason {
   /** Change to next year's budget the owner granted, as a share (0.03 = +3%). */
   budgetChange: number;
   comment: string;
+  /** The club managed that season. Missing on seasons recorded before clubs could change:
+   * the club of the manager's first tenure. */
+  teamKey?: TeamKey;
+  /** The owner dismissed the manager after this season. */
+  dismissed?: boolean;
+}
+
+/** One club the manager has led: from the first season to the last (open while still there). */
+export interface ManagerTenure {
+  teamKey: TeamKey;
+  fromYear: number;
+  toYear?: number;
+  /** The tenure ended with the owner's dismissal. */
+  dismissed?: boolean;
+}
+
+/** The owner let the manager go after `year`; the clubs that offer the job, until one is taken. */
+export interface ManagerDismissal {
+  year: number;
+  teamKey: TeamKey;
+  offers: TeamKey[];
 }
 
 export interface ManagerRecord {
@@ -43,9 +65,21 @@ export interface ManagerRecord {
   history: ManagerSeason[];
   /** The game's difficulty; a save from before it plays at ふつう. */
   difficulty?: Difficulty;
+  /** Every club led, oldest first. Missing on saves from before clubs could change: one
+   * tenure at the user's club (see managerTenures). */
+  tenures?: ManagerTenure[];
+  /** Set while the manager, just dismissed, has not yet taken a new job. */
+  dismissal?: ManagerDismissal;
 }
 
 export const INITIAL_TRUST = 60;
+/** The trust a new club's owner starts a dismissed manager on: a second chance, not a blank
+ * cheque. */
+export const REHIRE_TRUST = 50;
+/** How close to the dismissal line trust has to fall for the owner to warn the manager. */
+export const DISMISSAL_WARNING_MARGIN = 15;
+/** How many clubs offer a dismissed manager the job. */
+export const JOB_OFFER_COUNT = 3;
 
 /** Goals by where the roster ranks in its six-club league. */
 const GOALS: Record<number, { targetRank: number; label: string }> = {
@@ -188,4 +222,66 @@ export const POSTSEASON_REACH_LABEL: Record<PostseasonReach, string> = {
 export function seasonResultLabel(season: Pick<ManagerSeason, 'finalRank' | 'postseason'>): string {
   const place = season.finalRank === 1 ? 'リーグ優勝' : `${season.finalRank}位`;
   return `${place}・${POSTSEASON_REACH_LABEL[season.postseason]}`;
+}
+
+/** Whether a season that leaves the owner's trust at `trust` costs the manager the job. */
+export function isDismissal(trust: number, difficulty: Difficulty | undefined): boolean {
+  const line = difficultyRules(difficulty).dismissalTrust;
+  return line !== null && trust <= line;
+}
+
+/**
+ * Whether trust is close enough to the dismissal line (or already on or under it, mid-season)
+ * for the owner to say so.
+ */
+export function isDismissalRisk(trust: number, difficulty: Difficulty | undefined): boolean {
+  const line = difficultyRules(difficulty).dismissalTrust;
+  return line !== null && trust <= line + DISMISSAL_WARNING_MARGIN;
+}
+
+/**
+ * The clubs the manager has led. A save from before clubs could change has none recorded:
+ * one tenure at `playerTeam`, from the first season evaluated (or `startYear`).
+ */
+export function managerTenures(
+  record: Pick<ManagerRecord, 'tenures' | 'history'>,
+  playerTeam: TeamKey,
+  startYear: number,
+): ManagerTenure[] {
+  if (record.tenures?.length) return record.tenures;
+  return [{ teamKey: playerTeam, fromYear: record.history[0]?.year ?? startYear }];
+}
+
+/** Whether the manager led `teamKey` in `year`. */
+export function managedIn(tenures: readonly ManagerTenure[], teamKey: TeamKey, year: number) {
+  return tenures.some(
+    (tenure) =>
+      tenure.teamKey === teamKey &&
+      year >= tenure.fromYear &&
+      (tenure.toYear === undefined || year <= tenure.toYear),
+  );
+}
+
+/**
+ * The clubs that offer a dismissed manager the job: clubs that finished in the bottom half
+ * of their league and want a rebuild, drawn from the year and the club left (the same
+ * offers on every reload). The rest of the league fills the list when too few did.
+ */
+export function jobOffers(
+  ranks: Readonly<Partial<Record<TeamKey, number>>>,
+  leaving: TeamKey,
+  year: number,
+): TeamKey[] {
+  const random = seededRandom(hashSeed(`job-offers:${year}:${leaving}`));
+  const clubs = [...CENTRAL, ...PACIFIC].filter((key) => key !== leaving);
+  const shuffled = clubs
+    .map((key) => ({ key, draw: random() }))
+    .sort((first, second) => first.draw - second.draw)
+    .map((entry) => entry.key);
+  const rank = (key: TeamKey) => ranks[key] ?? 6;
+  const rebuilding = shuffled.filter((key) => rank(key) >= 4);
+  const others = shuffled
+    .filter((key) => rank(key) < 4)
+    .sort((first, second) => rank(second) - rank(first));
+  return [...rebuilding, ...others].slice(0, JOB_OFFER_COUNT);
 }

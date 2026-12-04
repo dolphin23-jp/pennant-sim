@@ -11,6 +11,8 @@ import {
   pennantRace,
   raceTimeline,
   trustLabel,
+  isDismissalRisk,
+  difficultyRules,
   type ManagerRecord,
   type ScheduleGame,
   type StandingRecord,
@@ -223,6 +225,8 @@ export function RaceCard({
           )}
           <span className="race-card__trust">
             信頼度 {manager.trust}・{trustLabel(manager.trust)}
+            {isDismissalRisk(manager.trust, manager.difficulty) &&
+              `（解任ライン${difficultyRules(manager.difficulty).dismissalTrust}）`}
           </span>
         </div>
       )}

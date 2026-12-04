@@ -17,7 +17,7 @@ import { lazyNamed, whenIdle } from './lazyLoad';
 import { CENTRAL, PACIFIC } from './data';
 import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey } from './engine';
 import type { NarrativeArticle } from './narrative/types';
-import { GameProvider, useGameState } from './state/gameState';
+import { GameProvider, useAdvanceProgress, useGameState } from './state/gameState';
 import { isHeadlineAchievement } from './state/milestoneSpotlight';
 import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
@@ -53,6 +53,10 @@ const SettingsSheet = lazyNamed(
   () => import('./components/widgets/SettingsSheet'),
   'SettingsSheet',
 );
+const JobOffersModal = lazyNamed(
+  () => import('./components/widgets/JobOffersModal'),
+  'JobOffersModal',
+);
 const PennantClinchModal = lazyNamed(
   () => import('./components/screens/season/PennantClinchModal'),
   'PennantClinchModal',
@@ -81,6 +85,7 @@ const PRELOAD_ORDER = [
   OffseasonScreen,
   NewspaperFrontModal,
   PennantClinchModal,
+  JobOffersModal,
   MilestoneSpotlightModal,
   AutoAdvanceReport,
 ];
@@ -113,6 +118,7 @@ function sceneFor(
 
 function GameRouter() {
   const game = useGameState();
+  const advanceProgress = useAdvanceProgress();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const [liveGameId, setLiveGameId] = useState<string | null>(null);
@@ -159,7 +165,8 @@ function GameRouter() {
     }
     const wasClinched = pennantRef.current.clinched;
     pennantRef.current.clinched = clinched;
-    if (!wasClinched && clinched && !game.advanceReport) {
+    // おまかせ進行 reports the year itself: no celebration while it runs or after it.
+    if (!wasClinched && clinched && !game.advanceReport && !advanceProgress) {
       setPennantClinch({
         team,
         year: game.season.year,
@@ -177,6 +184,7 @@ function GameRouter() {
     game.screen,
     game.advanceReport,
     liveLog,
+    advanceProgress,
   ]);
 
   // Detect fresh major feats & milestones on the user's club after any live game viewer closes.
@@ -191,7 +199,8 @@ function GameRouter() {
     const fresh = game.achievementHistory.filter((entry) => !seen.has(entry.id));
     if (!fresh.length) return;
     for (const entry of fresh) seen.add(entry.id);
-    if (game.advanceReport) return;
+    // おまかせ進行's report lists the year's feats; no spotlight while it runs or after it.
+    if (game.advanceReport || advanceProgress) return;
     const ownHeadlines = fresh.filter(
       (entry) =>
         entry.teamKey === game.playerTeam &&
@@ -225,6 +234,7 @@ function GameRouter() {
     game.achievementHistory,
     game.advanceReport,
     liveLog,
+    advanceProgress,
   ]);
   const livePlayers = useMemo(() => {
     if (!liveLog) return undefined;
@@ -408,6 +418,22 @@ function GameRouter() {
                 }}
               />
             )}
+            {/* A dismissed manager picks the next club; おまかせ's report is read first. */}
+            {game.manager.dismissal &&
+              game.teams &&
+              !advanceProgress &&
+              !game.advanceReport &&
+              game.screen !== 'welcome' &&
+              game.screen !== 'teamSelect' && (
+                <JobOffersModal
+                  dismissal={game.manager.dismissal}
+                  teams={game.teams}
+                  standings={game.standings}
+                  trust={game.manager.trust}
+                  onTake={game.takeNewJob}
+                  onGoToTitle={() => game.setScreen('welcome')}
+                />
+              )}
             {pennantClinch && (
               <PennantClinchModal
                 key={`pennant-${pennantClinch.year}-${pennantClinch.team}`}

@@ -4,6 +4,7 @@ import {
   calcOVR,
   displayOVR,
   describeAutoAdvanceProspectArc,
+  fieldingContextFromPlayer,
   fieldingContextFromRecord,
   GRADE_LABEL,
   pitcherWar,
@@ -11,7 +12,9 @@ import {
   seasonResultLabel,
   type ManagerGrade,
   type Player,
+  type FieldingContext,
   type PlayerSeasonRecord,
+  type PlayerStats,
   type TeamKey,
 } from '../engine';
 import type { NarrativeEvent } from '../narrative/types';
@@ -72,7 +75,7 @@ type YearState = Pick<
   | 'honorHistory'
   | 'narrativeEvents'
 > &
-  Partial<Pick<RuntimeState, 'teams' | 'yearlyStats' | 'favorites'>>;
+  Partial<Pick<RuntimeState, 'teams' | 'yearlyStats' | 'favorites' | 'leagueAccumulated'>>;
 
 const MOVE_ORDER = [
   'FA加入',
@@ -136,6 +139,31 @@ export function clubMoves(events: readonly NarrativeEvent[], team: TeamKey): Aut
     label,
     names: moves.get(label)!,
   }));
+}
+
+/** One season in a line, with its WAR: 「120試 .285 18本 64点 WAR 3.1」「45登 3勝2敗 12S 防2.10 WAR 1.4」. */
+function seasonLineOf(
+  stats: PlayerStats | undefined,
+  isPitcher: boolean,
+  fielding: FieldingContext,
+): { war: number; seasonLine: string } {
+  if (stats && !isPitcher && stats.type === 'bat' && stats.g > 0) {
+    const war = batterWar(stats, fielding);
+    const avg = stats.ab > 0 ? (stats.h / stats.ab).toFixed(3).replace(/^0/, '') : '.000';
+    return {
+      war,
+      seasonLine: `${stats.g}試 ${avg} ${stats.hr}本 ${stats.rbi}点 WAR ${war.toFixed(1)}`,
+    };
+  }
+  if (stats && isPitcher && stats.type === 'pit' && stats.g > 0) {
+    const war = pitcherWar(stats);
+    const era = stats.ip3 > 0 ? ((stats.er * 27) / stats.ip3).toFixed(2) : '0.00';
+    return {
+      war,
+      seasonLine: `${stats.g}登 ${stats.w}勝${stats.l}敗${stats.sv > 0 ? ` ${stats.sv}S` : ''} 防${era} WAR ${war.toFixed(1)}`,
+    };
+  }
+  return { war: 0, seasonLine: '一軍出場なし（二軍鍛錬）' };
 }
 
 function buildWatchedPlayers(
@@ -208,20 +236,13 @@ function buildWatchedPlayers(
         : ovrAfter;
     const deltaOvr = ovrAfter - ovrBefore;
 
-    let war = 0;
-    let seasonLine = '一軍出場なし（二軍鍛錬）';
-    if (rec) {
-      if (!rec.isPitcher && rec.stats.type === 'bat' && rec.stats.g > 0) {
-        war = batterWar(rec.stats, fieldingContextFromRecord(rec));
-        const avg =
-          rec.stats.ab > 0 ? (rec.stats.h / rec.stats.ab).toFixed(3).replace(/^0/, '') : '.000';
-        seasonLine = `${rec.stats.g}試 ${avg} ${rec.stats.hr}本 ${rec.stats.rbi}点 WAR ${war.toFixed(1)}`;
-      } else if (rec.isPitcher && rec.stats.type === 'pit' && rec.stats.g > 0) {
-        war = pitcherWar(rec.stats);
-        const era = rec.stats.ip3 > 0 ? ((rec.stats.er * 27) / rec.stats.ip3).toFixed(2) : '0.00';
-        seasonLine = `${rec.stats.g}登 ${rec.stats.w}勝${rec.stats.l}敗${rec.stats.sv > 0 ? ` ${rec.stats.sv}S` : ''} 防${era} WAR ${war.toFixed(1)}`;
-      }
-    }
+    // A year stopped before its winter (a dismissal) has no season records yet: the
+    // season's running totals stand in for them.
+    const live =
+      !rec && afterYear.season.year === year ? afterYear.leagueAccumulated?.[afterP.id] : undefined;
+    const { war, seasonLine } = rec
+      ? seasonLineOf(rec.stats, rec.isPitcher, fieldingContextFromRecord(rec))
+      : seasonLineOf(live, afterP.isP, fieldingContextFromPlayer(afterP));
     const displayAge = rec?.age ?? Math.max(18, afterP.age - 1);
     const prose = describeAutoAdvanceProspectArc({
       playerId: afterP.id,
