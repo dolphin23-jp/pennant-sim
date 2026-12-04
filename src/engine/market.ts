@@ -736,4 +736,3 @@ export function cpuAutoTradeBetweenTeams(
   }
   return nextTeams;
 }
-export const sampleTradeCash = (): number => randomInt(0, 20) * 100;

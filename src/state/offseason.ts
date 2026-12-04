@@ -3,6 +3,7 @@ import { CENTRAL, FINANCE_BALANCE, PACIFIC, TINFO } from '../data';
 import {
   calcOVR,
   effectiveBudget,
+  financeOf,
   isForeignPlayer,
   salaryOf,
   teamPayroll,
@@ -39,8 +40,9 @@ export interface TradeOffer {
   give: Player[];
   /** Players moving from the player's team to fromTeam. */
   receive: Player[];
-  /** Cash the player's team receives with the package (always >= 0). Generated offers
-   * carry none: club finances hold no cash to move, so a deal is players only. */
+  /** Cash moving with the package (万円), from one club's reserve to the other's: positive,
+   * the player's team receives it; negative, the player's team pays it (金銭トレード, which
+   * the user's own proposals may add). Offers the clubs make carry none. */
   cash: number;
   summary: string;
   /** The offering club's plan this winter (勝負 / 再建 / 中庸). */
@@ -408,12 +410,16 @@ export function applyTrade(
     opponentRoster.some((candidate) => candidate.id === player.id),
   );
   if (!userHasAllReceive || !opponentHasAllGive) return teams;
+  // The user's club pays cash only out of what it holds (the proposal checked; a reserve
+  // spent since voids it). A club paying the user pays as far as its reserve goes.
+  if (offer.cash < 0 && -offer.cash > (financeOf(user).reserve ?? 0)) return teams;
+  const paid = offer.cash < 0 ? offer.cash : Math.min(offer.cash, financeOf(opponent).reserve ?? 0);
   // An offer generated before another move filled a foreign-player list is void.
   if (!respectsForeignLimits(teams, playerTeam, offer)) return teams;
 
   const after = tradedRosters(teams, playerTeam, offer);
-  next[playerTeam] = after.user;
-  next[offer.fromTeam] = after.opponent;
+  next[playerTeam] = withReserveChange(after.user, paid);
+  next[offer.fromTeam] = withReserveChange(after.opponent, -paid);
   emitTrade(
     context,
     offer.id,
@@ -431,9 +437,19 @@ export function applyTrade(
         toTeamKey: offer.fromTeam,
       })),
     ],
-    offer.cash,
+    Math.abs(offer.cash),
   );
   return next;
+}
+
+/** The club with `amount` added to (or, negative, taken from) its reserve. */
+function withReserveChange(team: Team, amount: number): Team {
+  if (!amount) return team;
+  const finance = financeOf(team);
+  return {
+    ...team,
+    finance: { ...finance, reserve: Math.max(0, (finance.reserve ?? 0) + amount) },
+  };
 }
 
 export const MINIMUM_DOMESTIC_PITCHERS = 18;

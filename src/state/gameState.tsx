@@ -32,6 +32,7 @@ import {
   COACH_ROLE_LABELS,
   DEPARTMENT_LABELS,
   ensureAllTeamsJerseyNumbers,
+  formatManYen,
   initAllClubFacilities,
   initSettledWorld,
   normalizeClubFacilitiesMap,
@@ -81,6 +82,7 @@ import { canWrite, claimWriteAccess, type WriteAccess } from './tabLock';
 import {
   countUserTradesInYear,
   MAX_USER_TRADES_PER_YEAR,
+  recordInquiry,
   tradeDeadlineStatus,
 } from './tradeProposal';
 import {
@@ -259,6 +261,8 @@ interface GameContextValue extends RuntimeState {
   upgradeFacility(dept: FacilityDepartment): boolean;
   /** Execute an accepted in-season trade before July 31, syncing active rosters and lineups. */
   executeInSeasonTrade(offer: TradeOffer): boolean;
+  /** Count a trade inquiry (打診) to `partner` on `day` (see TRADE_INQUIRY_LIMIT). */
+  recordTradeInquiry(partner: TeamKey, day: string, offerId: string): void;
   toggleDebugMode(): void;
   completeOffseason(
     teams: Teams,
@@ -327,6 +331,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     favorites: state.favorites,
     ...(Object.keys(state.coachingStaff).length ? { coachingStaff: state.coachingStaff } : {}),
     ...(state.retiredNumbers.length ? { retiredNumbers: state.retiredNumbers } : {}),
+    ...(state.tradeInquiries ? { tradeInquiries: state.tradeInquiries } : {}),
     ...(Object.keys(state.clubFacilities).length ? { clubFacilities: state.clubFacilities } : {}),
     ...(state.monthlyMvpHistory.length ? { monthlyMvpHistory: state.monthlyMvpHistory } : {}),
     ...(state.mvpPeriodStats ? { mvpPeriodStats: state.mvpPeriodStats } : {}),
@@ -521,6 +526,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           favorites: saved.favorites ?? [],
           coachingStaff: saved.coachingStaff ?? {},
           retiredNumbers: saved.retiredNumbers ?? [],
+          ...(saved.tradeInquiries ? { tradeInquiries: saved.tradeInquiries } : {}),
           clubFacilities: normalizeClubFacilitiesMap(saved.clubFacilities, saved.teams),
           monthlyMvpHistory: saved.monthlyMvpHistory ?? [],
           tactics: saved.tactics ?? { ...DEFAULT_TEAM_TACTICS },
@@ -1005,6 +1011,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return upgradedOk;
   }, []);
 
+  const recordTradeInquiry = useCallback((partner: TeamKey, day: string, offerId: string) => {
+    setState((current) => ({
+      ...current,
+      tradeInquiries: recordInquiry(current.tradeInquiries, day, partner, offerId),
+      autosaveSeq: nextAutosaveSeq(),
+    }));
+  }, []);
+
   const executeInSeasonTrade = useCallback((offer: TradeOffer): boolean => {
     const before = latest.current;
     if (!before.teams || !before.playerTeam) return false;
@@ -1054,7 +1068,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         id: `trade:inseason:${current.season.year}:${offer.id}:${Date.now()}`,
         kind: 'system',
         title: `${TINFO[offer.fromTeam].press}とのトレード成立`,
-        body: `${receiveNames} ⇄ ${giveNames} のトレードが成立し、一軍登録とオーダーを更新しました。`,
+        body: `${receiveNames}${offer.cash < 0 ? `＋金銭${formatManYen(-offer.cash)}` : ''} ⇄ ${giveNames} のトレードが成立し、一軍登録とオーダーを更新しました。`,
         tone: 'good',
         date: curDeadline.currentDate,
         teamKey: current.playerTeam,
@@ -1372,6 +1386,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       dismissCoach,
       upgradeFacility,
       executeInSeasonTrade,
+      recordTradeInquiry,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,
     }),
@@ -1408,6 +1423,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       dismissCoach,
       upgradeFacility,
       executeInSeasonTrade,
+      recordTradeInquiry,
       completeOffseason,
     ],
   );

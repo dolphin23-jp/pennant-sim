@@ -1,5 +1,6 @@
 import { ACTIVE_ROSTER_BALANCE, CENTRAL } from '../data';
 import type { ArticleArchive } from '../narrative/protocol';
+import type { TradeInquiryLog } from './tradeProposal';
 import { appendNarrativeEventsSafe } from '../narrative/ledger';
 
 import type { NarrativeEvent, NarrativeEventLedger } from '../narrative/types';
@@ -194,6 +195,8 @@ export interface RuntimeState {
   coachingStaff: ClubCoachingStaff;
   /** Retired jersey numbers honored across clubs (#9). */
   retiredNumbers: RetiredJerseyRecord[];
+  /** Trade inquiries (打診) made today, per club; kept so a reload asks no more. */
+  tradeInquiries?: TradeInquiryLog;
   /** Club front-office & infrastructure levels (scouting, farm, medical). */
   clubFacilities: ClubFacilitiesMap;
   /** Monthly MVP awards history across seasons. */

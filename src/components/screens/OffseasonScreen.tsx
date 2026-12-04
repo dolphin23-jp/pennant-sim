@@ -92,7 +92,11 @@ import {
   remainingTradeOffers,
   type TradeOffer,
 } from '../../state/offseason';
-import { countUserTradesInYear } from '../../state/tradeProposal';
+import {
+  countUserTradesInYear,
+  TRADE_INQUIRY_LIMIT,
+  winterInquiryDay,
+} from '../../state/tradeProposal';
 import { useSettings } from '../../state/settings';
 import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
@@ -975,6 +979,13 @@ function OffseasonContent({
           tradesUsedThisYear={tradesUsedThisYear}
           playerTeam={playerTeam}
           finances={finances}
+          inquiry={{
+            day: winterInquiryDay(year),
+            limit: TRADE_INQUIRY_LIMIT.winter,
+            log: game.tradeInquiries,
+            onInquire: (partner, offerId) =>
+              game.recordTradeInquiry(partner, winterInquiryDay(year), offerId),
+          }}
           onSelectPlayer={game.selectPlayer}
           onAccept={acceptTrade}
           onSkip={() => {

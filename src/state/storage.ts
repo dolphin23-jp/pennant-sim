@@ -84,6 +84,7 @@ import {
   type OffseasonProgress,
 } from './offseasonProgress';
 import type { TradeOffer } from './offseason';
+import type { TradeInquiryLog } from './tradeProposal';
 import { migrateAllStarHistory, seasonAllStar } from './allStarStorage';
 
 export const LEGACY_SAVE_KEY = 'npb_sim_v3_restored';
@@ -199,6 +200,8 @@ export interface GameSaveData {
   coachingStaff?: ClubCoachingStaff;
   /** Retired jersey numbers honored across clubs (#9). */
   retiredNumbers?: RetiredJerseyRecord[];
+  /** Trade inquiries (打診) made today, per club. */
+  tradeInquiries?: TradeInquiryLog;
   /** Club front-office & infrastructure levels (scouting, farm, medical). */
   clubFacilities?: ClubFacilitiesMap;
   /** Monthly MVP awards history across seasons. */
@@ -1095,6 +1098,24 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
   };
 }
 
+/** The day's trade inquiries; anything unreadable starts the day over. */
+function migrateTradeInquiries(value: unknown): { tradeInquiries?: TradeInquiryLog } {
+  if (!isRecord(value) || typeof value.day !== 'string' || !isRecord(value.counts)) return {};
+  const counts: TradeInquiryLog['counts'] = {};
+  for (const [teamKey, count] of Object.entries(value.counts))
+    if (
+      isValidTeamKey(teamKey) &&
+      typeof count === 'number' &&
+      Number.isInteger(count) &&
+      count > 0
+    )
+      counts[teamKey] = count;
+  const asked = Array.isArray(value.asked)
+    ? value.asked.filter((id: unknown): id is string => typeof id === 'string')
+    : [];
+  return { tradeInquiries: { day: value.day, counts, asked } };
+}
+
 function migratePlayLogs(value: unknown): Record<string, GamePlayLog> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(
@@ -1638,6 +1659,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
       : [],
     ...(coachingStaff ? { coachingStaff } : {}),
     ...(retiredNumbers ? { retiredNumbers } : {}),
+    ...migrateTradeInquiries(legacy.tradeInquiries),
     ...(clubFacilities ? { clubFacilities } : {}),
     ...(monthlyMvpHistory ? { monthlyMvpHistory } : {}),
     announcedPace: migrateAnnouncedPace(legacy.announcedPace, legacy.notices, season.year),

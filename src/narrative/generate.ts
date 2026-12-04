@@ -13,6 +13,7 @@ import {
   featOrdinalText,
   isCombinedPerfectGame,
 } from '../engine/achievements';
+import { formatManYen } from '../engine/contracts';
 import type { ChampionRecord } from '../state/storage';
 import {
   NARRATIVE_GENERATOR_VERSION,
@@ -422,7 +423,9 @@ function articleFromTransaction(event: TransactionNarrativeEvent): NarrativeArti
   }
   const segments = [factual(sentence, [eventRef])];
   if (event.cashAmountManYen)
-    segments.push(factual(`金銭${event.cashAmountManYen}万円を含むトレードとなった。`, [eventRef]));
+    segments.push(
+      factual(`金銭${formatManYen(event.cashAmountManYen)}を含むトレードとなった。`, [eventRef]),
+    );
   if (event.exitReason === 'mlbTransfer' && !event.terms)
     segments.push(factual('MLBへの移籍に伴い退団した。', [eventRef]));
   if (event.terms) segments.push(factual(event.terms, [eventRef]));

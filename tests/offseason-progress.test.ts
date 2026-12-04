@@ -303,3 +303,26 @@ test('a save keeps the posting answers, the protected list and the compensations
     resetRandom();
   }
 });
+
+test('a save keeps the day’s trade inquiries and drops unreadable counts', () => {
+  seeded(20261214);
+  try {
+    const save = crownedSave(initTeams());
+    const loaded = migrateSaveData({
+      ...save,
+      tradeInquiries: {
+        day: '2026-off',
+        counts: { tigers: 2, carp: 0, nowhere: 3 } as Record<string, number>,
+        asked: ['offer-a', 7 as unknown as string],
+      },
+    });
+    assert.deepEqual(loaded?.tradeInquiries, {
+      day: '2026-off',
+      counts: { tigers: 2 },
+      asked: ['offer-a'],
+    });
+    assert.equal(migrateSaveData(save)?.tradeInquiries, undefined);
+  } finally {
+    resetRandom();
+  }
+});
