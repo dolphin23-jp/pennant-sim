@@ -113,6 +113,8 @@ export interface OffseasonProgress {
   skillLabLogs?: SkillLabSessionLog[];
   /** Coaching staff winter boost notes (#10). */
   coachingNotes?: string[];
+  /** Market players who turned the user's offer down this winter: their answer stands. */
+  refused?: string[];
 }
 
 /**
@@ -200,5 +202,6 @@ export function openOffseasonProgress(input: {
     mentorshipLogs: [],
     skillLabLogs: [],
     coachingNotes,
+    refused: [],
   };
 }

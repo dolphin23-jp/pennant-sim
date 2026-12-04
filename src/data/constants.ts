@@ -258,6 +258,56 @@ export const FREE_AGENCY_BALANCE = {
   retireAbroadAge: 38,
 } as const;
 
+/**
+ * The user's signing of a market player is a negotiation: CPU clubs the player would make
+ * clearly better bid against the user, and the player weighs every offer. The weights are
+ * on a utility scale where a 10% raise is worth about 0.57; the player picks an offer with
+ * probability exp(utility / temperature), normalised (the chance the user is shown).
+ */
+export const NEGOTIATION_BALANCE = {
+  /** The user's offer: a share of the asking salary, in steps, and years around the ask. */
+  minimumOfferShare: 0.85,
+  maximumOfferShare: 1.25,
+  offerStep: 0.05,
+  maximumExtraYears: 2,
+  maximumYears: 6,
+  /** A club bids seriously only for a player who betters its regular there by this much
+   * OVR, and only the keenest few do. */
+  minimumUpgrade: 3,
+  maximumRivals: 3,
+  /** How many clubs pursue a player: (OVR - suitorBaseOvr) / suitorOvrPerClub, give or take
+   * suitorSpread, from none for a role player to maximumRivals for a star. */
+  suitorBaseOvr: 55,
+  suitorOvrPerClub: 12,
+  suitorSpread: 0.7,
+  /** A rival's raise on the ask is the competition premium times its eagerness. */
+  rivalEagerness: { minimum: 0.4, maximum: 1.2 },
+  bidNoise: 0.9,
+  utility: {
+    /** Per unit of log(salary / ask). */
+    money: 6,
+    /** Per year short of the ask, and per year beyond it (veterans prize security more). */
+    shortYear: 0.6,
+    extraYear: 0.15,
+    veteranExtraYear: 0.45,
+    veteranAge: 32,
+    /** Times the club's last win percentage above .500. */
+    contender: 4,
+    /** The former club (宣言残留). */
+    home: 0.8,
+    /** A place in the lineup or the rotation, or a seat on the bench. */
+    regular: 0.4,
+    bench: -0.4,
+    /** Times the club's budget against the league mean, less one: a big market's pull. */
+    market: 1.2,
+    /** Standard deviation of the player's own leaning toward each club. */
+    taste: 0.35,
+    temperature: 0.7,
+    /** With no rival bidding, the player can still turn the offer down and wait. */
+    outsideOption: -1.8,
+  },
+} as const;
+
 /** Each CPU club's winter plan (see clubPlan.ts). */
 export const CLUB_PLAN_BALANCE = {
   coreSize: 15,

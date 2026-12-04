@@ -1052,6 +1052,9 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
     coachingNotes: Array.isArray(value.coachingNotes)
       ? value.coachingNotes.filter((c: unknown): c is string => typeof c === 'string')
       : [],
+    refused: Array.isArray(value.refused)
+      ? value.refused.filter((id: unknown): id is string => typeof id === 'string')
+      : [],
   };
 }
 

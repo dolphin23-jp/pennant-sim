@@ -373,10 +373,37 @@ export function signFreeAgent(
   return takeCompensation(signed, player.faFrom, teamKey, player, context);
 }
 
-const winPctOf = (outcome: SeasonOutcome | undefined, teamKey: TeamKey): number => {
+export const winPctOf = (outcome: SeasonOutcome | undefined, teamKey: TeamKey): number => {
   const standing = outcome?.standings[teamKey];
   return standing && standing.w + standing.l > 0 ? standing.w / (standing.w + standing.l) : 0.5;
 };
+
+/** A market player as clubs see them: a foreign player new to Japan is judged on what the
+ * scouts can see, since how they will adapt is not known to any club yet. */
+export const marketView = (player: Player, type: 'fa' | 'foreign'): Player =>
+  type === 'foreign' ? unadaptedPlayer(player) : player;
+
+/**
+ * How keen a club is to sign a market player: need, budget comfort, the former club's pull
+ * (宣言残留), a contender's appeal and the club's winter plan, plus `noise`. A club bids at
+ * FREE_AGENCY_BALANCE.minimumBidScore or more.
+ */
+export function marketBidScore(
+  team: Team,
+  pick: Player,
+  type: 'fa' | 'foreign',
+  plan: ClubPlan,
+  outcome: SeasonOutcome | undefined,
+  noise: number,
+): number {
+  const balance = FREE_AGENCY_BALANCE,
+    budget = financeOf(team).budget,
+    need = teamNeedsScore(team, marketView(pick, type)) + (type === 'foreign' ? 3 : 0),
+    affordability = clamp((budgetRoom(team) - (pick.ask || 0)) / (budget * 0.02), -5, 5),
+    home = (pick.faFrom ?? pick.homeTeam) === team.key ? balance.homeBonus : 0,
+    contender = balance.contenderBonus * (winPctOf(outcome, team.key) - 0.5);
+  return need + affordability + home + contender + planBidAdjustment(plan, pick) + noise;
+}
 
 /**
  * CPU clubs bid for the market, best player first, one signing per club per call. A bid
@@ -401,27 +428,10 @@ export function cpuAutoSignMarket(
       clubs.map((teamKey) => [teamKey, clubPlanFor(teams[teamKey], outcome)]),
     ) as Record<TeamKey, ClubPlan>,
     signedClubs = new Set<TeamKey>(),
-    // A foreign player new to Japan is judged, like the user's club judges them, on what the
-    // scouts can see: how they will adapt is no more known to a CPU club.
-    seen = (player: Player): Player => (type === 'foreign' ? unadaptedPlayer(player) : player),
-    bidScore = (teamKey: TeamKey, pick: Player): number => {
-      const team = nextTeams[teamKey],
-        budget = financeOf(team).budget,
-        need = teamNeedsScore(team, seen(pick)) + (type === 'foreign' ? 3 : 0),
-        affordability = clamp((budgetRoom(team) - (pick.ask || 0)) / (budget * 0.02), -5, 5),
-        home = (pick.faFrom ?? pick.homeTeam) === teamKey ? balance.homeBonus : 0,
-        contender = balance.contenderBonus * (winPctOf(outcome, teamKey) - 0.5);
-      return (
-        need +
-        affordability +
-        home +
-        contender +
-        planBidAdjustment(plans[teamKey], pick) +
-        gaussian(0, 0.9)
-      );
-    },
+    bidScore = (teamKey: TeamKey, pick: Player): number =>
+      marketBidScore(nextTeams[teamKey], pick, type, plans[teamKey], outcome, gaussian(0, 0.9)),
     visibleOvr = (player: Player): number => {
-      const visible = seen(player);
+      const visible = marketView(player, type);
       return visible.isP ? calcOVR(visible) : effectiveOVR(visible, visible.pos);
     },
     candidates = [...remaining].sort((first, second) => visibleOvr(second) - visibleOvr(first));

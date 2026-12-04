@@ -30,6 +30,7 @@ export * from './historicalRankings';
 export * from './leagueHistory';
 export { createFictionalLeagueHistory } from './leagueHistoryPrePro';
 export * from './market';
+export * from './negotiation';
 export * from './offseason';
 export * from './pitcherPlan';
 export * from './pitcherPlanSeason';
