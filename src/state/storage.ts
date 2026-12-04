@@ -205,6 +205,9 @@ export interface GameSaveData {
   /** The open monthly-MVP periods' running totals, from every game played (CPU games too).
    * Missing on older saves: rebuilt from the box scores the save kept. */
   mvpPeriodStats?: MvpPeriodAggregate;
+  /** When each club's 一軍 was last reviewed. Missing on older saves: every club is then
+   * reviewed at its next game, as it was after any load before. */
+  rosterReviewDates?: Partial<Record<TeamKey, string>>;
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
@@ -1439,6 +1442,19 @@ function migratePeriodLines<T extends PeriodBatterAgg | PeriodPitcherAgg>(
   return lines;
 }
 
+function migrateRosterReviewDates(value: unknown): {
+  rosterReviewDates?: Partial<Record<TeamKey, string>>;
+} {
+  if (!isRecord(value)) return {};
+  const dates = Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, date]) =>
+        isValidTeamKey(key) && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date),
+    ),
+  ) as Partial<Record<TeamKey, string>>;
+  return Object.keys(dates).length ? { rosterReviewDates: dates } : {};
+}
+
 /** The saved period totals, or (on saves before them) the ones the kept box scores give. */
 function migrateMvpPeriodStats(
   value: unknown,
@@ -1520,6 +1536,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
       gameBoxScores,
     ),
     recentPlayLogs: migratePlayLogs(legacy.recentPlayLogs),
+    ...migrateRosterReviewDates(legacy.rosterReviewDates),
     manager: migrateManager(legacy.manager),
     favorites: Array.isArray(legacy.favorites)
       ? legacy.favorites.filter((id): id is string => typeof id === 'string')

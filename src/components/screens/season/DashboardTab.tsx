@@ -111,7 +111,8 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
     if (!nextGame || !game.teams) return null;
     const fourth = (teamKey: TeamKey) =>
       (teamKey === game.playerTeam
-        ? repairLineup(game.teams![teamKey], game.lineup).lineup
+        ? // The game rests a catcher on his sixth straight start, every way of advancing.
+          repairLineup(game.teams![teamKey], game.lineup, { allowCatcherRest: true }).lineup
         : recommendedLineup(game.teams![teamKey]))[3] ?? null;
     return { home: fourth(nextGame.homeKey), away: fourth(nextGame.awayKey) };
   }, [nextGame, game.teams, game.lineup, game.playerTeam]);

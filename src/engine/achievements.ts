@@ -1,3 +1,4 @@
+import { dateWhenReached } from './achievementDates';
 import type { GameBoxScore } from './boxScore';
 import { COMBINED_PERFECT_LABEL, detectGameFeats, gameFeatLabel, type GameFeatType } from './feats';
 import type {
@@ -161,6 +162,7 @@ function detectCareerMilestones(
   playerInfo: Map<string, PlayerInfo>,
   year: number,
   date: string,
+  boxes: readonly GameBoxScore[] = [],
 ): AchievementEvent[] {
   const events: AchievementEvent[] = [];
   for (const [playerId, afterStats] of Object.entries(after)) {
@@ -185,7 +187,15 @@ function detectCareerMilestones(
           metricLabel: definition.label,
           value: threshold,
           year,
-          date,
+          // The game it happened in, when the advance's games are at hand.
+          date:
+            dateWhenReached(
+              boxes,
+              playerId,
+              before[playerId],
+              (stats) => metricValue(definition, stats),
+              threshold,
+            ) ?? date,
         });
       }
     }
@@ -446,6 +456,9 @@ export function detectAchievements(input: {
   beforeCareerStats: AccumulatedStats;
   afterCareerStats: AccumulatedStats;
   yearlyStats: YearlyPlayerRecords;
+  /** Every game the advance played, in order: milestones are dated to the game they came
+   * in rather than to the advance's last day. */
+  boxes?: readonly GameBoxScore[];
 }): AchievementEvent[] {
   const playerInfo = buildPlayerInfo(input.teams);
   return [
@@ -455,6 +468,7 @@ export function detectAchievements(input: {
       playerInfo,
       input.year,
       input.date,
+      input.boxes,
     ),
     ...detectSeasonRecords(
       input.beforeSeasonStats,

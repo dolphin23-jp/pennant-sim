@@ -5,13 +5,17 @@ import type { NarrativeEvent } from '../narrative/types';
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import { buildGameBoxScore, isNotableGame, toSummary } from './boxScore';
 import type { GameBoxScore, GameSummary } from './boxScore';
+import { repairLineup, type LineupSubstitution } from './aiStrategy';
+import { applyMedicalInjuryMitigation } from './clubFacilities';
 import { simulateGame } from './game';
+import { applyMidSeasonDevelopment, type MidSeasonShift } from './growth';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { random, uid } from './random';
 import { accumulateStats, accumulateStatsAll, mergeStatMaps } from './stats';
 import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
+  ClubFacilitiesMap,
   Player,
   ScheduleGame,
   StandingRecord,
@@ -699,13 +703,70 @@ export interface CalendarBreakHook {
   }): void;
 }
 
+/** The twice-yearly midseason checkpoints: the end of 交流戦 and the end of August. */
+export type MidSeasonCheckpoint = 'interleague' | 'august';
+
+export interface MidSeasonCheckpointRun {
+  checkpoint: MidSeasonCheckpoint;
+  /** The date of the first game after it (or the season's last day when none follows). */
+  date: string;
+  shifts: MidSeasonShift[];
+}
+
+/**
+ * What happens between games on the calendar, beyond the games themselves. Every way of
+ * advancing (one game, a week, a month, the season, おまかせ) hands the same context to
+ * the same day loop, so the season comes out the same however it is advanced.
+ */
+export interface SeasonDayContext {
+  /** Each club's medical staff shortens an injury the moment it happens. */
+  clubFacilities?: ClubFacilitiesMap | null;
+  /** Run the midseason checkpoints on their day (an app season does; bare probes don't). */
+  midSeasonCheckpoints?: boolean;
+  /** Salts the checkpoints' draws, so each save's shifts are its own. */
+  worldId?: string;
+}
+
+/**
+ * The checkpoints due at a day boundary: before the first game of `nextDate`, or at the
+ * season's end (`nextDate` null). Read from the schedule alone, so a checkpoint falls at
+ * the same point of the season whichever advance happens to cross it, and is never run
+ * twice: 交流戦明け is due once every interleague game is in and no game after the last of
+ * them has been played; 8月末 before the first game in September.
+ */
+export function dueMidSeasonCheckpoints(
+  schedule: readonly ScheduleGame[],
+  nextDate: string | null,
+): MidSeasonCheckpoint[] {
+  const due: MidSeasonCheckpoint[] = [];
+  const played = schedule.filter((game) => game.played);
+  if (!played.length) return due;
+  const year = played[0]!.date.slice(0, 4);
+  const interleague = schedule.filter((game) => game.isInterleague);
+  if (interleague.length && interleague.every((game) => game.played)) {
+    const end = interleague.reduce((last, game) => (game.date > last ? game.date : last), '');
+    if ((nextDate === null || nextDate > end) && !played.some((game) => game.date > end))
+      due.push('interleague');
+  }
+  const september = `${year}-09-01`;
+  if (
+    (nextDate === null ? schedule.every((game) => game.played) : nextDate >= september) &&
+    !played.some((game) => game.date >= september)
+  )
+    due.push('august');
+  return due;
+}
+
 export function skipGames(
   schedule: ScheduleGame[],
   teams: Teams,
   rotationNumbers: Record<TeamKey, number>,
   playerTeam: TeamKey,
   mode: 'next' | 'week' | 'month' | 'season',
-  accumulatedStats: AccumulatedStats = {},
+  /** Unused: every game reads `seasonStatsSoFar` plus the games played before it in this
+   * run. Kept so existing callers keep their argument order. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _accumulatedStats: AccumulatedStats = {},
   seasonStatsSoFar: AccumulatedStats = {},
   pitcherPlan: PitcherPlanInput | null = null,
   /** Manage the user's club's 一軍 registration too (おまかせ進行). */
@@ -720,6 +781,8 @@ export function skipGames(
   rosterReviews: Map<TeamKey, string> = new Map(),
   /** Runs once, before the first game this skip plays on or after its date. */
   breakHook: CalendarBreakHook | null = null,
+  /** Medical staff and midseason checkpoints, run inside the day loop. */
+  context: SeasonDayContext = {},
 ): {
   sched: ScheduleGame[];
   rotN: Record<TeamKey, number>;
@@ -733,6 +796,13 @@ export function skipGames(
   /** Every game's box score in this run, in order. Transient: the save keeps only
    * `gameBoxScores`; this lets monthly awards and career firsts see every game. */
   allGameBoxes: GameBoxScore[];
+  /** The midseason checkpoints this run crossed, with every club's shifts. */
+  midSeasonShifts: MidSeasonCheckpointRun[];
+  /** The user's lineup as it stands after the run: each game plays the one before it,
+   * repaired for anyone hurt, sent down or gone (null when the AI picks the lineup). */
+  userLineup: Player[] | null;
+  /** Every change the repairs made over the run, in order. */
+  lineupSubstitutions: LineupSubstitution[];
 } {
   const nextSchedule = [...schedule],
     nextRotations = { ...rotationNumbers };
@@ -743,6 +813,26 @@ export function skipGames(
   const narrativeEvents: NarrativeEvent[] = [];
   const playLogs: Record<string, GamePlayLog> = {};
   const allGameBoxes: GameBoxScore[] = [];
+  const midSeasonShifts: MidSeasonCheckpointRun[] = [];
+  const lineupSubstitutions: LineupSubstitution[] = [];
+  let lineup = userLineup;
+  const runCheckpoints = (nextDate: string | null, fallbackDate: string) => {
+    if (!context.midSeasonCheckpoints) return;
+    for (const checkpoint of dueMidSeasonCheckpoints(nextSchedule, nextDate)) {
+      const date = nextDate ?? fallbackDate;
+      const mid = applyMidSeasonDevelopment(
+        teams,
+        mergeStatMaps(seasonStatsSoFar, leagueStats),
+        Number(date.slice(0, 4)),
+        checkpoint,
+        context.worldId ?? '',
+      );
+      // The loop works on `teams` in place, as the game results do.
+      for (const key of Object.keys(mid.teams) as TeamKey[]) teams[key] = mid.teams[key];
+      midSeasonShifts.push({ checkpoint, date, shifts: mid.shifts });
+    }
+  };
+  let previousDate: string | null = null;
   const remaining = nextSchedule.filter(
       (game) => !game.played && (game.homeKey === playerTeam || game.awayKey === playerTeam),
     ),
@@ -767,6 +857,8 @@ export function skipGames(
     const game = nextSchedule[index] as ScheduleGame;
     if (!finishesSeason && skipped >= target && game.date !== lastDate) break;
     if (game.played) continue;
+    if (game.date !== previousDate) runCheckpoints(game.date, game.date);
+    previousDate = game.date;
     if (pendingBreak && game.date >= pendingBreak.date) {
       pendingBreak.run({
         teams,
@@ -782,19 +874,28 @@ export function skipGames(
       rosterReviews,
       manageUserRoster ? null : playerTeam,
     );
-    const playerGame = game.homeKey === playerTeam || game.awayKey === playerTeam,
-      homePlan = pitcherPlan && game.homeKey === playerTeam ? pitcherPlan : null,
+    const playerGame = game.homeKey === playerTeam || game.awayKey === playerTeam;
+    // The saved lineup, repaired for whoever is hurt, sent down or gone, carries from game
+    // to game: a week played at once fields exactly the lineups five single games would.
+    if (playerGame && lineup) {
+      const repaired = repairLineup(teams[playerTeam], lineup);
+      lineup = repaired.lineup;
+      lineupSubstitutions.push(...repaired.substitutions);
+    }
+    const homePlan = pitcherPlan && game.homeKey === playerTeam ? pitcherPlan : null,
       awayPlan = pitcherPlan && game.awayKey === playerTeam ? pitcherPlan : null,
+      // The season as it stands before this game: 習熟度 and the AI's pitching plans read it,
+      // so they keep moving through a long skip as they do game by game.
       seasonStatsBeforeThisGame = mergeStatMaps(seasonStatsSoFar, leagueStats),
       result = simulateGame(
         game.homeKey,
         game.awayKey,
         teams,
-        game.homeKey === playerTeam ? userLineup : null,
-        game.awayKey === playerTeam ? userLineup : null,
+        game.homeKey === playerTeam ? lineup : null,
+        game.awayKey === playerTeam ? lineup : null,
         nextRotations[game.homeKey] || 0,
         nextRotations[game.awayKey] || 0,
-        accumulatedStats,
+        seasonStatsBeforeThisGame,
         homePlan,
         awayPlan,
         game.date,
@@ -806,17 +907,20 @@ export function skipGames(
                 awayTactics: game.awayKey === playerTeam ? userTactics : null,
               }
             : {}),
-          allowCatcherRest: mode !== 'next',
+          // One rule for every club and every way of advancing: a catcher who has started
+          // five straight sits when a healthy backup is there.
+          allowCatcherRest: true,
         },
       );
+    let postGameEvents = result.postGameEvents;
+    if (context.clubFacilities && postGameEvents?.injuries.length) {
+      const mitigated = applyMedicalInjuryMitigation(postGameEvents, teams, context.clubFacilities);
+      for (const key of [game.homeKey, game.awayKey]) teams[key] = mitigated.teams[key];
+      postGameEvents = mitigated.events;
+    }
     nextSchedule[index] = { ...game, played: true, hs: result.score.home, as: result.score.away };
     narrativeEvents.push(
-      ...narrativeEventsFromPostGame(
-        game.id,
-        game.date,
-        result.postGameEvents,
-        seasonStatsBeforeThisGame,
-      ),
+      ...narrativeEventsFromPostGame(game.id, game.date, postGameEvents, seasonStatsBeforeThisGame),
     );
     leagueStats = accumulateStatsAll(result, leagueStats);
     const box = buildGameBoxScore(
@@ -838,6 +942,8 @@ export function skipGames(
     nextRotations[game.homeKey] = (nextRotations[game.homeKey] || 0) + 1;
     nextRotations[game.awayKey] = (nextRotations[game.awayKey] || 0) + 1;
   }
+  // A run that finishes the season closes any checkpoint no later game crossed.
+  if (nextSchedule.every((game) => game.played) && previousDate) runCheckpoints(null, previousDate);
   return {
     sched: nextSchedule,
     rotN: nextRotations,
@@ -848,5 +954,8 @@ export function skipGames(
     narrativeEvents,
     playLogs,
     allGameBoxes,
+    midSeasonShifts,
+    userLineup: lineup,
+    lineupSubstitutions,
   };
 }

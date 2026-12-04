@@ -52,7 +52,6 @@ import {
   applyFarmFacilityOffseasonBonus,
   applyFirstCareerMarksToTeams,
   applyInSeasonPopularity,
-  applyMidSeasonDevelopment,
   applyOwnerBudget,
   applyPlayingTimeBreakthroughs,
   cpuAutoUpgradeFacilities,
@@ -73,6 +72,7 @@ import {
   updateSeasonPopularity,
   type ManagerRecord,
   type MidSeasonShift,
+  type SeasonDayContext,
   type PostseasonReach,
   type PostseasonState,
   type SeasonExpectation,
@@ -194,6 +194,8 @@ export interface RuntimeState {
   monthlyMvpHistory: MonthlyMvpRecord[];
   /** The open monthly-MVP periods' running totals, built from every game played. */
   mvpPeriodStats?: MvpPeriodAggregate;
+  /** When each club's 一軍 was last reviewed this season (see manageActiveRosters). */
+  rosterReviewDates?: Partial<Record<TeamKey, string>>;
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
   selectedGameId: string | null;
@@ -329,13 +331,35 @@ function lastNewPlayerGameDate(
 
 type SkipResult = ReturnType<typeof skipGamesWithPitcherPlan>;
 
+/** The calendar's between-games work for this save, the same for every way of advancing. */
+function seasonDayContext(current: RuntimeState): SeasonDayContext {
+  return {
+    clubFacilities:
+      current.clubFacilities && Object.keys(current.clubFacilities).length
+        ? current.clubFacilities
+        : null,
+    midSeasonCheckpoints: true,
+    worldId: current.worldId,
+  };
+}
+
+/** When each club's 一軍 was last reviewed, carried from one advance to the next so a
+ * club is reviewed weekly whether the season moves a game or a month at a time. */
+const rosterReviewMap = (current: RuntimeState): Map<TeamKey, string> =>
+  new Map(Object.entries(current.rosterReviewDates ?? {}) as Array<[TeamKey, string]>);
+
 /** Play out the schedule in bulk (the "skip" buttons). `played` hands in games already
  * simulated from `current` (おまかせ進行's month-by-month season, see AutoSeasonRun). */
 export function applySkip(
   current: RuntimeState,
   mode: 'next' | 'week' | 'month' | 'season',
   manageUserRoster = false,
-  played?: { teams: Teams; result: SkipResult; allStarRecord?: AllStarRecord | null },
+  played?: {
+    teams: Teams;
+    result: SkipResult;
+    allStarRecord?: AllStarRecord | null;
+    reviews?: Map<TeamKey, string>;
+  },
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
@@ -343,6 +367,7 @@ export function applySkip(
   // The All-Star game, played when this skip crosses the break (once a year). A run played
   // in parts (おまかせ) plays it inside the part that crosses the break and hands it in.
   const allStar = played ? null : allStarBreakHook(current);
+  const reviews = played?.reviews ?? rosterReviewMap(current);
   let result = played?.result;
   result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
@@ -357,11 +382,18 @@ export function applySkip(
     manageUserRoster,
     manageUserRoster ? null : current.lineup,
     manageUserRoster ? null : current.tactics,
-    undefined,
+    reviews,
     allStar?.hook ?? null,
+    seasonDayContext(current),
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
-  const repaired = repairLineup(teams[current.playerTeam], current.lineup);
+  // The lineup the day loop carried game to game, made playable for the next game; the
+  // notice lists every change the run made to it.
+  const carried = repairLineup(teams[current.playerTeam], result.userLineup ?? current.lineup);
+  const repaired = {
+    lineup: carried.lineup,
+    substitutions: [...result.lineupSubstitutions, ...carried.substitutions],
+  };
   const accumulated = mergeStats(current.accumulated, result.distStats);
   const leagueAccumulated = mergeStats(current.leagueAccumulated, result.leagueDistStats);
   const leagueCareerAccumulated = mergeStats(
@@ -390,6 +422,7 @@ export function applySkip(
     beforeCareerStats: current.leagueCareerAccumulated,
     afterCareerStats: leagueCareerAccumulated,
     yearlyStats: current.yearlyStats,
+    boxes: result.allGameBoxes,
   });
   // A record extended over several skips stays one entry; only new ones are announced.
   const recorded = mergeAchievements(current.achievementHistory, [
@@ -446,85 +479,32 @@ export function applySkip(
       teamKey: m.teamKey,
     }));
 
-  // Twice-yearly mid-season development & veteran wear checkpoints (interleague end & Aug 31).
-  const ilBefore = current.season.schedule.filter((g) => g.isInterleague);
-  const ilAfter = result.sched.filter((g) => g.isInterleague);
-  const crossedInterleague =
-    ilAfter.length > 0 && ilBefore.some((g) => !g.played) && ilAfter.every((g) => g.played);
-  const augCutoff = `${current.season.year}-08-31`;
-  const crossedAugust =
-    !current.season.schedule.some((g) => g.played && g.date >= augCutoff) &&
-    result.sched.some((g) => g.played && g.date >= augCutoff);
-
+  // The midseason checkpoints ran inside the day loop, on their day; here they become news.
   const midSeasonNotices: Notice[] = [];
-  const runCheckpoint = (checkpoint: 'interleague' | 'august', label: string) => {
-    const mid = applyMidSeasonDevelopment(
-      evolvedTeams,
-      leagueAccumulated,
-      current.season.year,
-      checkpoint,
-      current.worldId,
-    );
-    evolvedTeams = mid.teams;
-    const ownShifts: MidSeasonShift[] = mid.shifts.filter((s) => s.teamKey === current.playerTeam);
-    if (ownShifts.length > 0) {
-      const lead = ownShifts[0]!;
-      const leadReason = describeMidSeasonShiftReason({
-        ...lead,
-        checkpoint: checkpoint === 'interleague' ? 'interleague' : 'lateSummer',
-      });
-      const lines = ownShifts
-        .slice(0, 5)
-        .map((s) => `${s.playerName}（${s.summary}）`)
-        .join(' ／ ');
-      midSeasonNotices.push({
-        id: `midseason:${current.season.year}:${checkpoint}:${current.playerTeam}`,
-        kind: 'growth',
-        title: `${label}の能力変動（${ownShifts.length}名）`,
-        body: `${lines}${ownShifts.length > 5 ? ` ほか${ownShifts.length - 5}名` : ''}。${leadReason}`,
-        tone: ownShifts.some((s) => s.deltaOvr > 0) ? 'good' : 'info',
-        date: noticeDate,
-        playerId: lead.playerId,
-        teamKey: current.playerTeam ?? undefined,
-      });
-    }
-  };
-  if (crossedInterleague) runCheckpoint('interleague', '交流戦明け');
-  if (crossedAugust) runCheckpoint('august', '夏場・8月末');
-
-  // Medical facility injury mitigation: shorten newly incurred injury durations for clubs with Lv2+ medical staff.
-  if (current.clubFacilities && Object.keys(current.clubFacilities).length > 0) {
-    for (const tk of Object.keys(evolvedTeams) as TeamKey[]) {
-      const medLv = current.clubFacilities[tk]?.medical ?? 1;
-      if (medLv <= 1) continue;
-      const beforeClub = current.teams[tk];
-      const beforeInjMap = new Map<string, number>();
-      for (const p of [...beforeClub.pitchers, ...beforeClub.fielders]) {
-        beforeInjMap.set(p.id, p.injuryDays ?? 0);
-      }
-      let clubChanged = false;
-      const soften = (p: Player): Player => {
-        const curDays = p.injuryDays ?? 0;
-        const prevDays = beforeInjMap.get(p.id) ?? 0;
-        if (curDays > 1 && prevDays === 0) {
-          const reduced = Math.max(1, Math.round(curDays * (1 - (medLv - 1) * 0.06)));
-          if (reduced < curDays) {
-            clubChanged = true;
-            return { ...p, injuryDays: reduced };
-          }
-        }
-        return p;
-      };
-      const club = evolvedTeams[tk];
-      const nextPitchers = club.pitchers.map(soften);
-      const nextFielders = club.fielders.map(soften);
-      if (clubChanged) {
-        evolvedTeams = {
-          ...evolvedTeams,
-          [tk]: { ...club, pitchers: nextPitchers, fielders: nextFielders },
-        };
-      }
-    }
+  for (const run of result.midSeasonShifts) {
+    const { checkpoint } = run;
+    const label = checkpoint === 'interleague' ? '交流戦明け' : '夏場・8月末';
+    const ownShifts: MidSeasonShift[] = run.shifts.filter((s) => s.teamKey === current.playerTeam);
+    if (!ownShifts.length) continue;
+    const lead = ownShifts[0]!;
+    const leadReason = describeMidSeasonShiftReason({
+      ...lead,
+      checkpoint: checkpoint === 'interleague' ? 'interleague' : 'lateSummer',
+    });
+    const lines = ownShifts
+      .slice(0, 5)
+      .map((s) => `${s.playerName}（${s.summary}）`)
+      .join(' ／ ');
+    midSeasonNotices.push({
+      id: `midseason:${current.season.year}:${checkpoint}:${current.playerTeam}`,
+      kind: 'growth',
+      title: `${label}の能力変動（${ownShifts.length}名）`,
+      body: `${lines}${ownShifts.length > 5 ? ` ほか${ownShifts.length - 5}名` : ''}。${leadReason}`,
+      tone: ownShifts.some((s) => s.deltaOvr > 0) ? 'good' : 'info',
+      date: run.date,
+      playerId: lead.playerId,
+      teamKey: current.playerTeam ?? undefined,
+    });
   }
 
   const allBoxScores = { ...current.gameBoxScores, ...result.gameBoxScores };
@@ -562,6 +542,7 @@ export function applySkip(
     evolvedTeams,
     current.season.year,
     noticeDate,
+    result.allGameBoxes,
   );
   const midMilestoneNotices: Notice[] = crossedMidMilestones
     .filter((m) => m.teamKey === current.playerTeam || current.favorites.includes(m.playerId))
@@ -578,7 +559,7 @@ export function applySkip(
     }));
 
   const finalRepaired =
-    crossedInterleague || crossedAugust || firstMarkResult.newMarks.length > 0
+    result.midSeasonShifts.length > 0 || firstMarkResult.newMarks.length > 0
       ? repairLineup(evolvedTeams[current.playerTeam], repaired.lineup)
       : repaired;
 
@@ -596,6 +577,7 @@ export function applySkip(
     leagueCareerAccumulated,
     monthlyMvpHistory,
     mvpPeriodStats: pruneFinishedMvpPeriods(mvpPeriodTotals, result.sched),
+    rosterReviewDates: Object.fromEntries(reviews),
     achievementHistory: refreshCareerRecordValues(
       refreshSeasonRecordValues(
         recorded.history,
@@ -1083,9 +1065,9 @@ export function advanceYearPhase(current: RuntimeState, phase: AutoAdvancePhase)
  * The rest of a regular season handed to the CPU, played about a month at a time so the
  * app can paint between months. It draws exactly what one whole-season skip
  * (applySkip(current, 'season', true)) draws: every part plays on the same rosters with
- * the same 一軍 review dates, sees the season's stats as they were when the run began (as
- * one skip does) and adds its games to the season so far; the results are put together
- * and applied once at the end, as one skip's would be.
+ * the same 一軍 review dates and day context, every game sees the season as it stands
+ * before it (the start plus every part played), and the results are put together and
+ * applied once at the end, as one skip's would be.
  */
 export interface AutoSeasonRun {
   start: RuntimeState;
@@ -1103,7 +1085,7 @@ export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
   return {
     start: current,
     teams: { ...(current.teams as Teams) },
-    reviews: new Map(),
+    reviews: rosterReviewMap(current),
     allStar: allStar ? { break: allStar, played: false } : null,
     seasonSoFar: current.leagueAccumulated,
     result: {
@@ -1116,6 +1098,9 @@ export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
       allGameBoxes: [],
       narrativeEvents: [],
       playLogs: {},
+      midSeasonShifts: [],
+      userLineup: null,
+      lineupSubstitutions: [],
     },
   };
 }
@@ -1156,6 +1141,7 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
     null,
     run.reviews,
     allStarHook,
+    seasonDayContext(start),
   );
   return {
     ...run,
@@ -1170,6 +1156,9 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
       allGameBoxes: [...result.allGameBoxes, ...part.allGameBoxes],
       narrativeEvents: [...result.narrativeEvents, ...part.narrativeEvents],
       playLogs: { ...result.playLogs, ...part.playLogs },
+      midSeasonShifts: [...result.midSeasonShifts, ...part.midSeasonShifts],
+      userLineup: null,
+      lineupSubstitutions: [],
     },
   };
 }
@@ -1179,6 +1168,7 @@ export function finishAutoSeason(run: AutoSeasonRun): RuntimeState {
     teams: run.teams,
     result: run.result,
     allStarRecord: run.allStar?.break.record() ?? null,
+    reviews: run.reviews,
   });
 }
 
