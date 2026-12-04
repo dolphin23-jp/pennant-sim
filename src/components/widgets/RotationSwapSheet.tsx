@@ -5,7 +5,7 @@ import type { AccumulatedStats, Player } from '../../engine';
 import { Button, EmptyState } from '../ui';
 import { starterSeasonText } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 export function RotationSwapSheet({
   candidate,
@@ -36,7 +36,7 @@ export function RotationSwapSheet({
     };
   }, [onClose]);
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   return (
     <div

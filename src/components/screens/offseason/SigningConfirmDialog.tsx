@@ -11,7 +11,7 @@ import {
   type SigningPreview,
 } from '../../../state/offseasonView';
 import { Button } from '../../ui';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 /**
  * Before signing another club's A/B-rank free agent: the terms, and the 人的補償 it
@@ -33,7 +33,7 @@ export function SigningConfirmDialog({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose: onCancel });
   useEffect(() => {
     const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Start on キャンセル: losing a player is not a choice for a stray Enter.

@@ -13,7 +13,7 @@ import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
 import { PlayerPortrait } from '../../widgets/PlayerPortrait';
 import { TeamCrest } from '../../widgets/TeamCrest';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 export interface PressConferenceSigning {
   player: Player;
@@ -53,7 +53,7 @@ export function PressConferenceModal({
           salary: player.ask ?? player.salary,
         });
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

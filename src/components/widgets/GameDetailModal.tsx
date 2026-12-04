@@ -5,7 +5,7 @@ import type { GameBoxScore, GamePlayLog, GameSummary, TeamKey } from '../../engi
 import { PlayByPlay } from './PlayByPlay';
 import { Button, SegmentedControl, teamTextColor } from '../ui';
 import { GameDetailView } from './GameDetailView';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 type GameDetailViewId = 'box' | 'playByPlay';
 
@@ -84,7 +84,7 @@ export function GameDetailModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [box, onClose, yielding]);
 
-  useFocusTrap(dialogRef, Boolean(box) && !yielding);
+  useDialog(dialogRef, { open: Boolean(box), active: Boolean(box) && !yielding, onClose });
 
   if (!box) return null;
 

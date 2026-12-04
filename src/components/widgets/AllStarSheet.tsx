@@ -30,7 +30,7 @@ import {
   teamGamesPlayed,
   votesText,
 } from './allStarView';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 type SheetView = 'games' | 'rosters' | 'ballot';
 
@@ -305,7 +305,7 @@ export function AllStarSheet({ year, onClose }: { year: number; onClose(): void 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, yielding]);
 
-  useFocusTrap(dialogRef, !yielding);
+  useDialog(dialogRef, { active: !yielding, onClose });
 
   const ballots = record
     ? { central: record.leagues.central.ballot, pacific: record.leagues.pacific.ballot }

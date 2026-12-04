@@ -10,7 +10,7 @@ import type { LineupAssignments, LineupSlot } from './FieldDiagram';
 import { LINEUP_SLOT_ORDER } from './FieldDiagram';
 import { matchesAge, type AgeFilter } from './playerFilters';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 import { OVR_DESCRIPTIONS, ovrKindClass, ovrLabelAt } from '../ovrLabels';
 
 function bestPositionValue(player: Player): { position: FieldPosition; value: number } {
@@ -91,7 +91,7 @@ export function PositionPickerSheet({
     };
   }, [onClose]);
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   const slotLabel = slot === 'extra' ? '追加打者' : slot;
 

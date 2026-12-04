@@ -28,7 +28,7 @@ import {
   latestOwnPlayer,
   useExtensionNegotiation,
 } from './contractExtensionModel';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 const YEAR_OPTIONS = Array.from(
   {
@@ -218,7 +218,7 @@ export function ContractExtensionSheet({ player, onClose }: { player: Player; on
     };
   }, [onClose]);
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   return (
     <div

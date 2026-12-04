@@ -10,7 +10,7 @@ import { Button, teamTextColor } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
 import { PlayerPortrait } from '../../widgets/PlayerPortrait';
 import { TeamCrest } from '../../widgets/TeamCrest';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 type CeremonyPhase = 'choose' | 'opening' | 'revealed';
 
@@ -49,7 +49,7 @@ export function DraftLotteryModal({
   const roundLabel =
     outcome.wave === 1 ? '第1巡選択希望選手' : `外れ1位（第${outcome.wave}回入札）`;
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

@@ -8,7 +8,7 @@ import type { AutoAdvanceYear } from '../../state/autoAdvanceReport';
 import { useGameState } from '../../state/gameState';
 import { useOpenNewspaper } from '../newspaper/newspaperContext';
 import { Button } from '../ui';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 /** The 号外 of a year the club won its league or the Japan Series. */
 function useExtras(years: readonly AutoAdvanceYear[]): Map<number, NarrativeArticle[]> {
@@ -176,7 +176,7 @@ export function AutoAdvanceReport({
   const dialogRef = useRef<HTMLDivElement>(null);
   const openNewspaper = useOpenNewspaper();
   const extras = useExtras(years);
-  useFocusTrap(dialogRef, !suspended);
+  useDialog(dialogRef, { active: !suspended, onClose });
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';

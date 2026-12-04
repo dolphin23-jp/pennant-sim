@@ -38,6 +38,7 @@ import './styles/graphics-upgrade.css';
 import './styles/presentation.css';
 import './styles/pitch-arsenal.css';
 import './styles/save-status.css';
+import './styles/help.css';
 
 const root = document.getElementById('root');
 

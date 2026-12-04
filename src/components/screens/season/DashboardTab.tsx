@@ -27,6 +27,7 @@ import { ColorTag } from '../../widgets/PaperDeck';
 import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
 import { RecordPaceBand } from '../../widgets/RecordPaceBand';
+import { OnboardingGuide, type GuideTarget } from '../../widgets/OnboardingGuide';
 import { StoryDeskCard } from '../../widgets/StoryDeskCard';
 import { LeagueTable } from '../../widgets/StandingsTable';
 import { SeasonEndCard } from './SeasonEndCard';
@@ -406,11 +407,14 @@ export function DashboardTab({
   onOpenYearReview,
   onOpenGameResults,
   onOpenNews,
+  onOpenGuideTarget,
 }: {
   onSelectTeam?(teamKey: TeamKey): void;
   onOpenYearReview?(): void;
   onOpenGameResults?(): void;
   onOpenNews?(): void;
+  /** The first-season guide's steps open their screens. */
+  onOpenGuideTarget?(target: GuideTarget): void;
 }) {
   const game = useGameState();
   const spoilerFree = useSpoilerFreeSeason();
@@ -458,6 +462,9 @@ export function DashboardTab({
         {!seasonOver && <MatchupHero nextGame={nextGame} />}
         <LatestGameCard />
       </div>
+      {onOpenGuideTarget && (
+        <OnboardingGuide userHasPlayed={latestOwnGameId !== null} onOpen={onOpenGuideTarget} />
+      )}
 
       <RaceCard
         schedule={spoilerFree.schedule}

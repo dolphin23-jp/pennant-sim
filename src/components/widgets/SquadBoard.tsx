@@ -13,6 +13,7 @@ import {
 } from '../../engine';
 import type { AccumulatedStats, FarmStats, Player, Team } from '../../engine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+import { Term } from './Term';
 import { compactSeasonText } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 
@@ -414,7 +415,7 @@ export function SquadBoard({
         aria-live="polite"
         className={`squad-board__count${full ? ' squad-board__count--full' : ''}`}
       >
-        一軍登録 {activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}人（投手
+        <Term id="activeRoster">一軍登録</Term> {activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}人（投手
         {grouped.pitchers.active.length}・野手{grouped.fielders.active.length}）
       </div>
       {full && !swapIn && (

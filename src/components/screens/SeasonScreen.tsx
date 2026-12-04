@@ -5,6 +5,7 @@ import { useConfirm } from '../ConfirmDialog';
 import { PageShell } from '../ui';
 import { GameControlBar } from '../widgets/GameControlBar';
 import { SeasonScoreboard } from '../widgets/SeasonScoreboard';
+import { useBackButton } from '../widgets/useDialog';
 import { DashboardTab } from './season/DashboardTab';
 import { GameResultsTab } from './season/GameResultsTab';
 import { HistoryTab } from './season/HistoryTab';
@@ -38,14 +39,25 @@ type SeasonTab =
   | 'trade'
   | 'history';
 
-type TabGroup = 'home' | 'team' | 'games' | 'league' | 'records';
+type TabGroup = 'home' | 'team' | 'league' | 'records';
 
+// Four places: ホーム (the next game and the latest results), チーム (the user's own club's
+// decisions), リーグ (every club: standings, club pages, players, numbers) and 記録 (this
+// season's review, the news and the league's history).
 const groups: Array<{
   id: TabGroup;
   label: string;
   tabs: Array<{ id: SeasonTab; label: string }>;
 }> = [
-  { id: 'home', label: 'ホーム', tabs: [{ id: 'dashboard', label: 'ダッシュボード' }] },
+  {
+    id: 'home',
+    label: 'ホーム',
+    tabs: [
+      { id: 'dashboard', label: 'ダッシュボード' },
+      { id: 'schedule', label: '日程' },
+      { id: 'gameResults', label: '試合結果' },
+    ],
+  },
   {
     id: 'team',
     label: 'チーム',
@@ -53,17 +65,7 @@ const groups: Array<{
       { id: 'lineup', label: '野手編成' },
       { id: 'rotation', label: '投手編成' },
       { id: 'squad', label: '一軍・二軍' },
-      { id: 'roster', label: '選手一覧' },
-      { id: 'teamReport', label: '球団情報' },
       { id: 'trade', label: 'トレード' },
-    ],
-  },
-  {
-    id: 'games',
-    label: '試合',
-    tabs: [
-      { id: 'schedule', label: '日程' },
-      { id: 'gameResults', label: '試合結果' },
     ],
   },
   {
@@ -71,6 +73,8 @@ const groups: Array<{
     label: 'リーグ',
     tabs: [
       { id: 'standings', label: '順位表' },
+      { id: 'teamReport', label: '球団情報' },
+      { id: 'roster', label: '選手一覧' },
       { id: 'stats', label: '成績' },
       { id: 'ranking', label: 'ランキング' },
     ],
@@ -105,9 +109,6 @@ export function SeasonScreen() {
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [activeTab]);
 
-  if (!game.teams || !game.playerTeam) return null;
-  const activeGroup = groups.find((group) => group.id === groupOf(activeTab))!;
-
   const requestTabChange = async (nextTab: SeasonTab): Promise<boolean> => {
     if (nextTab === activeTab) return true;
     const editorDirty =
@@ -133,6 +134,12 @@ export function SeasonScreen() {
   };
 
   const openTab = (tab: SeasonTab) => void requestTabChange(tab);
+
+  // On a phone the back button returns to the home tab before it leaves the game.
+  useBackButton(activeTab !== 'dashboard', () => requestTabChange('dashboard'));
+
+  if (!game.teams || !game.playerTeam) return null;
+  const activeGroup = groups.find((group) => group.id === groupOf(activeTab))!;
 
   const handleTabKeyDown = async (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const tabs = activeGroup.tabs;
@@ -215,6 +222,7 @@ export function SeasonScreen() {
             onOpenYearReview={() => openTab('yearReview')}
             onOpenGameResults={() => openTab('gameResults')}
             onOpenNews={() => openTab('news')}
+            onOpenGuideTarget={openTab}
           />
         )}
         {activeTab === 'yearReview' && <YearReviewTab />}

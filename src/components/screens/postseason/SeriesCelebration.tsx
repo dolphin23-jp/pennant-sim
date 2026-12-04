@@ -12,7 +12,7 @@ import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
 import { TeamCrest } from '../../widgets/TeamCrest';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 const FIRST_STAGE = { headline: 'ファーストステージ突破！', sub: 'クライマックスシリーズ' };
 const FINAL_STAGE = { headline: '日本シリーズ進出！', sub: 'クライマックスシリーズ制覇' };
@@ -53,7 +53,7 @@ export function SeriesCelebration({
   const copy = CELEBRATION[series.id];
   const prose = describeSeriesCelebrationProse(series, team, year);
 
-  useFocusTrap(cardRef, !suspended);
+  useDialog(cardRef, { active: !suspended, onClose });
 
   useEffect(() => {
     if (suspended) return;

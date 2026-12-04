@@ -57,6 +57,7 @@ import {
   StatChip,
   teamTextColor,
 } from '../../ui';
+import { Term } from '../../widgets/Term';
 import { TeamFormationOverview } from '../../widgets/TeamFormationOverview';
 import { TeamStrengthAnalysis } from '../../widgets/TeamStrengthAnalysis';
 import { TeamSwitcher } from '../../widgets/TeamSwitcher';
@@ -157,7 +158,7 @@ function ClubFinances({
         <StatChip label="繰越留保" value={formatManYen(finance.reserve ?? 0)} />
         <StatChip label="年俸総額" value={formatManYen(payroll)} />
         <StatChip
-          label={room >= 0 ? '実質余力' : '超過'}
+          label={<Term id="budget">{room >= 0 ? '実質余力' : '超過'}</Term>}
           value={formatManYen(Math.abs(room))}
           tone={room >= 0 ? 'var(--color-success)' : 'var(--color-warning)'}
         />

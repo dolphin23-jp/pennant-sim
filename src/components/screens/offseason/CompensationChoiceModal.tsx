@@ -5,7 +5,7 @@ import { formatManYen, salaryOf } from '../../../engine';
 import type { PendingCompensation, Player } from '../../../engine';
 import { uiPlayerOverall, roleLabel } from '../../../state/offseasonView';
 import { Button } from '../../ui';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 /** The cash option's value in the choice. */
 const CASH = 'cash';
@@ -35,7 +35,8 @@ export function CompensationChoiceModal({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [choice, setChoice] = useState<string>(candidates[0]?.id ?? CASH);
-  useFocusTrap(dialogRef, true);
+  // A choice that must be made: the back button leaves it open.
+  useDialog(dialogRef, {});
   useEffect(() => {
     window.requestAnimationFrame(() =>
       dialogRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus(),

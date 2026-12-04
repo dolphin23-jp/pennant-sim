@@ -417,7 +417,7 @@ export function selectTeamCareerHighBreakouts(
         prevBestWar,
         isLateBloomer,
         statLine,
-        badge: isLateBloomer ? '遅咲き大ブレイク' : 'Career High!',
+        badge: isLateBloomer ? '遅咲き大ブレイク' : 'キャリアハイ更新',
       });
     }
   } else if (teams) {
@@ -463,7 +463,7 @@ export function selectTeamCareerHighBreakouts(
         prevBestWar,
         isLateBloomer,
         statLine,
-        badge: isLateBloomer ? '遅咲き大ブレイク' : 'Career High!',
+        badge: isLateBloomer ? '遅咲き大ブレイク' : 'キャリアハイ更新',
       });
     }
   }

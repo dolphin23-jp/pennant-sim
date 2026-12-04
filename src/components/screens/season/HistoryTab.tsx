@@ -165,17 +165,43 @@ type HistoryView =
   | 'allStar'
   | 'achievements';
 
-const HISTORY_VIEWS: Array<{ id: HistoryView; label: string }> = [
-  { id: 'collection', label: 'コレクション' },
-  { id: 'honors', label: '年度別表彰・B9/GG' },
-  { id: 'franchise', label: '球団史' },
-  { id: 'hall', label: '殿堂' },
-  { id: 'watch', label: '記録ウォッチ' },
-  { id: 'draft', label: 'ドラフト答え合わせ' },
-  { id: 'champions', label: '日本一の歴史' },
-  { id: 'allStar', label: 'オールスター' },
-  { id: 'achievements', label: 'メモリアル・新記録' },
+// Nine views in three places: the league's records, its titles and honors, and its clubs and people.
+const HISTORY_GROUPS: Array<{
+  id: string;
+  label: string;
+  views: Array<{ id: HistoryView; label: string }>;
+}> = [
+  {
+    id: 'records',
+    label: '記録',
+    views: [
+      { id: 'collection', label: 'コレクション' },
+      { id: 'achievements', label: 'メモリアル・新記録' },
+      { id: 'watch', label: '記録ウォッチ' },
+    ],
+  },
+  {
+    id: 'titles',
+    label: '優勝と表彰',
+    views: [
+      { id: 'champions', label: '日本一の歴史' },
+      { id: 'honors', label: '年度別表彰・B9/GG' },
+      { id: 'allStar', label: 'オールスター' },
+    ],
+  },
+  {
+    id: 'people',
+    label: '球団と人',
+    views: [
+      { id: 'franchise', label: '球団史' },
+      { id: 'hall', label: '殿堂' },
+      { id: 'draft', label: 'ドラフト答え合わせ' },
+    ],
+  },
 ];
+
+const historyGroupOf = (view: HistoryView) =>
+  HISTORY_GROUPS.find((group) => group.views.some((entry) => entry.id === view))!;
 
 function PlayerName({ playerId, name }: { playerId: string; name: string }) {
   const game = useGameState();
@@ -397,6 +423,7 @@ function WatchView({ source }: { source: HistorySource }) {
 export function HistoryTab() {
   const game = useGameState();
   const [view, setView] = useState<HistoryView>('collection');
+  const activeGroup = historyGroupOf(view);
   const champions = [...game.championHistory].sort((first, second) => second.year - first.year);
   const achievements = useMemo(
     () => dedupeAchievements(game.achievementHistory).reverse().slice(0, 200),
@@ -429,8 +456,21 @@ export function HistoryTab() {
 
   return (
     <div className="history-tab">
-      <nav aria-label="記録の表示切り替え" className="history-tab__nav">
-        {HISTORY_VIEWS.map((entry) => (
+      <nav aria-label="歴代記録の分類" className="history-tab__nav history-tab__nav--groups">
+        {HISTORY_GROUPS.map((group) => (
+          <button
+            key={group.id}
+            type="button"
+            className="history-tab__group"
+            aria-pressed={group.id === activeGroup.id}
+            onClick={() => setView(group.views[0]!.id)}
+          >
+            {group.label}
+          </button>
+        ))}
+      </nav>
+      <nav aria-label={`${activeGroup.label}の表示切り替え`} className="history-tab__nav">
+        {activeGroup.views.map((entry) => (
           <Button
             key={entry.id}
             onClick={() => setView(entry.id)}
@@ -481,7 +521,7 @@ export function HistoryTab() {
           />
           {achievements.some((event) => event.kind === 'feat') && (
             <p className="history-note">
-              快挙の「史上初」「史上○人目」は、このセーブで行われた試合で数えています。
+              快挙の「史上○人目」は、ゲーム開始前の架空のリーグ史（過去20年）に記録された快挙を含めて数えています。
             </p>
           )}
           {achievements.length === 0 ? (

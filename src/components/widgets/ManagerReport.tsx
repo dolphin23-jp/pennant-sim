@@ -18,12 +18,13 @@ import {
 } from '../../engine';
 import { useOptionalGameState } from '../../state/gameState';
 import { Card, SectionTitle } from '../ui';
+import { Term } from './Term';
 
 function TrustMeter({ trust, label }: { trust: number; label?: string }) {
   return (
     <div className="manager-trust">
       <div className="manager-trust__row">
-        <span>{label ?? 'オーナーの信頼'}</span>
+        <span>{label ?? <Term id="trust">オーナーの信頼</Term>}</span>
         <strong>
           {trust}・{trustLabel(trust)}
         </strong>

@@ -13,7 +13,7 @@ import {
 } from '../../engine';
 import { Button } from '../ui';
 import { TeamCrest } from './TeamCrest';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 /** What the owner says when offering the job, from where the club finished. */
 function pitchOf(rank: number | undefined): string {
@@ -43,7 +43,8 @@ export function JobOffersModal({
   onGoToTitle(): void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, true);
+  // A choice that must be made: the back button leaves it open.
+  useDialog(dialogRef, {});
   useEffect(() => {
     window.requestAnimationFrame(() =>
       dialogRef.current?.querySelector<HTMLButtonElement>('.job-offer button')?.focus(),

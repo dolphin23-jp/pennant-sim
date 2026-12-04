@@ -9,7 +9,7 @@ import {
 } from 'react';
 
 import { Button } from './ui';
-import { useFocusTrap } from './widgets/useFocusTrap';
+import { useDialog } from './widgets/useDialog';
 
 export interface ConfirmOptions {
   title: string;
@@ -73,7 +73,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [pending, close]);
 
-  useFocusTrap(dialogRef, Boolean(pending));
+  useDialog(dialogRef, { open: Boolean(pending), onClose: () => close(false) });
 
   return (
     <ConfirmContext.Provider value={confirm}>

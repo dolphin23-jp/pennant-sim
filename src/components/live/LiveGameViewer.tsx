@@ -16,7 +16,7 @@ import {
 } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
-import { useFocusTrap } from '../widgets/useFocusTrap';
+import { useDialog } from '../widgets/useDialog';
 import { ballparkImageSrc } from './ballparkImages';
 import { LiveDecisionPanel } from './LiveDecisionPanel';
 import { LiveEndPanel } from './LiveEndPanel';
@@ -246,7 +246,7 @@ export function LiveGameViewer({
   const [fieldView, setFieldView] = useState(false);
   const finished = stage.frame === game.frames.length - 1 && stage.resolved;
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

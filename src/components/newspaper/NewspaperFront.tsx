@@ -5,7 +5,7 @@ import { TINFO } from '../../data';
 import { buildHeroInterview, buildManagerPostGameQuotes } from '../../engine';
 import type { NarrativeArticle } from '../../narrative/types';
 import { useOptionalGameState } from '../../state/gameState';
-import { useFocusTrap } from '../widgets/useFocusTrap';
+import { useDialog } from '../widgets/useDialog';
 import { newspaperBlob } from './newspaperCanvas';
 import { frontImageSrc } from './frontImages';
 import { newspaperFront } from './newspaperLayout';
@@ -54,7 +54,7 @@ export function NewspaperFrontModal({
       mgr: buildManagerPostGameQuotes(box),
     };
   }, [article, ctx]);
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

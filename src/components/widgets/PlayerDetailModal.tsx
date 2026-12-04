@@ -76,7 +76,6 @@ import {
   LampFigure,
   SectionTitle,
   TermTooltip,
-  teamTextColor,
 } from '../ui';
 import { TitleIcon } from '../icons';
 import { AbilityRadarChart, type AbilityRadarItem } from './AbilityRadarChart';
@@ -95,7 +94,9 @@ import { AllStarTicket } from './AllStarHistory';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { useGameState } from '../../state/gameState';
 import { PlayerNarrativeProfile } from './PlayerNarrativeProfile';
-import { useFocusTrap } from './useFocusTrap';
+import { Term } from './Term';
+import { YearByYearTable } from './YearByYearTable';
+import { useDialog } from './useDialog';
 import { ContractExtensionCard } from './ContractExtensionCard';
 import { TrainingPolicyControls } from './TrainingPolicyControls';
 import { OVR_DESCRIPTIONS, ovrKindClass } from '../ovrLabels';
@@ -748,9 +749,8 @@ function FormTicket({ player }: { player: Player }) {
   return (
     <span
       className={`player-modal__ticket player-modal__ticket--form player-modal__ticket--form-${level}`}
-      title="調子（-10〜+10）。試合ごとに、今季の自分の水準と比べた結果で上下し、休むと普通に戻っていきます"
     >
-      調子 {FORM_LEVEL_LABEL[level]}（{signed}）
+      <Term id="form">調子</Term> {FORM_LEVEL_LABEL[level]}（{signed}）
     </span>
   );
 }
@@ -842,7 +842,7 @@ export function PlayerDetailModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, player]);
 
-  useFocusTrap(dialogRef, Boolean(player));
+  useDialog(dialogRef, { open: Boolean(player), onClose });
 
   if (!player) return null;
   const headline = displayOVRBreakdown(player, player.isP ? undefined : player.pos);
@@ -975,17 +975,15 @@ export function PlayerDetailModal({
                 >
                   {player.isP ? player.role : player.pos}
                 </span>
-                <span
-                  className="player-modal__ticket player-modal__ticket--popularity"
-                  title="人気（成績・タイトル・記録で上下し、観客動員と球団収入に影響します）"
-                >
-                  人気 {popularityOf(player)}・{popularityLabel(popularityOf(player))}
+                <span className="player-modal__ticket player-modal__ticket--popularity">
+                  <Term id="popularity">人気</Term> {popularityOf(player)}・
+                  {popularityLabel(popularityOf(player))}
                 </span>
                 <span
                   className={`player-modal__ticket player-modal__ticket--temperament player-modal__ticket--${temperamentOf(player)}`}
                   title={TEMPERAMENT_DESCRIPTION[temperamentOf(player)]}
                 >
-                  {TEMPERAMENT_LABEL[temperamentOf(player)]}
+                  <Term id="temperament">{TEMPERAMENT_LABEL[temperamentOf(player)]}</Term>
                 </span>
                 <AllStarTicket playerId={player.id} />
                 {restDate && <FormTicket player={player} />}
@@ -1261,7 +1259,7 @@ export function PlayerDetailModal({
                     {careerHighSummary && careerHighSummary.peakWarYear !== null && (
                       <div className="career-high-box">
                         <div className="career-high-box__headline">
-                          <span className="career-high-badge">★ Career High</span>
+                          <span className="career-high-badge">★ キャリアハイ</span>
                           <strong>
                             {careerHighSummary.peakWarYear}年（{careerHighSummary.peakWarAge}歳）
                             WAR {careerHighSummary.peakWar.toFixed(1)}
@@ -1368,45 +1366,12 @@ export function PlayerDetailModal({
                 <Card className="detail-card detail-card--wide" ariaLabel="年度別成績">
                   <SectionTitle>年度別成績</SectionTitle>
                   {history.length ? (
-                    <div className="detail-grid">
-                      {history.map((row, index) => {
-                        const isPeakYear =
-                          careerHighSummary?.peakWarYear === Number(row.year) &&
-                          history.length >= 2;
-                        return (
-                          <Card
-                            className={`detail-card${isPeakYear ? ' detail-card--career-high' : ''}`}
-                            key={`${row.year}-${index}`}
-                            ariaLabel={`${row.year}年成績${row.teamAbbreviation ? `、${row.teamAbbreviation}` : ''}`}
-                          >
-                            <div className="year-card__head">
-                              <SectionTitle>{row.year}年</SectionTitle>
-                              {isPeakYear && (
-                                <span className="career-high-badge">Career High!</span>
-                              )}
-                              {row.teamAbbreviation && (
-                                <span
-                                  className="year-card__team"
-                                  style={
-                                    row.teamKey
-                                      ? ({
-                                          '--team-text': teamTextColor(TINFO[row.teamKey].c),
-                                        } as CSSProperties)
-                                      : undefined
-                                  }
-                                >
-                                  {row.teamAbbreviation}
-                                </span>
-                              )}
-                            </div>
-                            <StatGrid
-                              stats={row.stats}
-                              context={row.context ?? fieldingContextFromPlayer(player)}
-                            />
-                          </Card>
-                        );
-                      })}
-                    </div>
+                    <YearByYearTable
+                      rows={history}
+                      isPitcher={player.isP}
+                      fallbackContext={fieldingContextFromPlayer(player)}
+                      peakYear={careerHighSummary?.peakWarYear ?? null}
+                    />
                   ) : (
                     <EmptyState>年度別成績はまだ保存されていません。</EmptyState>
                   )}

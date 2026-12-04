@@ -11,6 +11,37 @@
   flex-wrap: wrap;
 }
 
+.history-tab__nav--groups {
+  gap: 0;
+  flex-wrap: nowrap;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.history-tab__group {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.history-tab__group:last-child {
+  border-right: 0;
+}
+
+.history-tab__group[aria-pressed='true'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
 .history-tab__champions {
   display: grid;
   gap: 10px;

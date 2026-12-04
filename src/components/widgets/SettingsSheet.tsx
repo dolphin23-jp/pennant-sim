@@ -16,7 +16,8 @@ import { Button, SectionTitle, SegmentedControl, Switch } from '../ui';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { storageUsage } from '../../state/storage';
 import { SaveSlotControls } from './SaveSlotControls';
-import { useFocusTrap } from './useFocusTrap';
+import { useOpenGlossary } from '../glossaryContext';
+import { useDialog } from './useDialog';
 
 const THEME_OPTIONS = [
   { id: 'dark' as Theme, label: 'ダーク' },
@@ -106,6 +107,7 @@ export function SettingsSheet({
   onClose(): void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const openGlossary = useOpenGlossary();
   const {
     theme,
     setTheme,
@@ -139,7 +141,7 @@ export function SettingsSheet({
     };
   }, [onClose]);
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   return (
     <div
@@ -168,6 +170,23 @@ export function SettingsSheet({
           </Button>
         </header>
         <div className="player-modal__body">
+          <section className="settings-sheet__section">
+            <SectionTitle>ヘルプ</SectionTitle>
+            <SettingRow
+              label="用語集"
+              description="WAR・潜在OVR・登録抹消・予算などの意味を調べられます。"
+            >
+              <Button
+                onClick={() => {
+                  onClose();
+                  openGlossary();
+                }}
+                color="var(--color-surface-muted)"
+              >
+                用語集を開く
+              </Button>
+            </SettingRow>
+          </section>
           <section className="settings-sheet__section">
             <SectionTitle>表示</SectionTitle>
             <SettingRow label="テーマ">

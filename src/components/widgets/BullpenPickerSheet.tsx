@@ -5,7 +5,7 @@ import type { AccumulatedStats, Player } from '../../engine';
 import { Button, EmptyState } from '../ui';
 import { availabilityFor, nextGameFatigueText, relieverSeasonText } from './playerLines';
 import { AvailabilityBadge, PlayerStatusBadges } from './PlayerStatusBadges';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 export function BullpenPickerSheet({
   targetIndex,
@@ -38,7 +38,7 @@ export function BullpenPickerSheet({
     };
   }, [onClose]);
 
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose });
 
   return (
     <div

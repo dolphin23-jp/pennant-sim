@@ -7,7 +7,7 @@ import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
 import { TeamCrest } from '../../widgets/TeamCrest';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 const CELEBRATION_MS = 7500;
 
@@ -46,7 +46,7 @@ export function PennantClinchModal({
     isHomeClinch: true,
   });
 
-  useFocusTrap(cardRef, !suspended);
+  useDialog(cardRef, { active: !suspended, onClose });
 
   useEffect(() => {
     if (suspended) return;

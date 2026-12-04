@@ -1,14 +1,23 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 
-import { CENTRAL, PACIFIC, TINFO } from '../../data';
+import { BALLPARKS, CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   DEFAULT_DIFFICULTY,
   DIFFICULTIES,
   DIFFICULTY_RULES,
+  MID_TERM_LABEL,
+  displayOVR,
+  effectiveBudget,
+  formatManYen,
+  midTermGoalFor,
+  seasonExpectation,
+  teamPayroll,
   type Difficulty,
   type TeamKey,
+  type Teams,
 } from '../../engine';
 import { useGameState } from '../../state/gameState';
+import { roomText } from '../../state/offseasonView';
 import {
   BackToTitleButton,
   Button,
@@ -61,6 +70,83 @@ function StrengthMeter({ value }: { value: number }) {
   );
 }
 
+/** What a manager would want to know before taking the job: the three best players, the
+ * money (payroll against the budget), the home park, and the owner's first goals. Read from
+ * the world the game will really open on. */
+function ClubFacts({
+  teamKey,
+  teams,
+  difficulty,
+}: {
+  teamKey: TeamKey;
+  teams: Teams | null;
+  difficulty: Difficulty;
+}) {
+  const park = BALLPARKS[teamKey];
+  if (!teams) {
+    return (
+      <p className="team-choice__facts-loading" role="status">
+        戦力と財務を準備しています…
+      </p>
+    );
+  }
+  const team = teams[teamKey];
+  const stars = [...team.fielders, ...team.pitchers]
+    .map((player) => ({ player, ovr: displayOVR(player) }))
+    .sort((first, second) => second.ovr - first.ovr)
+    .slice(0, 3);
+  const payroll = teamPayroll(team);
+  const budget = effectiveBudget(team);
+  const room = budget - payroll;
+  const goal = seasonExpectation(teams, teamKey, 2026, difficulty);
+  const plan = midTermGoalFor(teams, teamKey, 2026);
+  return (
+    <dl className="team-choice__facts">
+      <div>
+        <dt>主力</dt>
+        <dd>
+          {stars.map(({ player, ovr }) => (
+            <span key={player.id} className="team-choice__star">
+              {player.name}
+              <small>
+                {player.isP ? player.role : player.pos} {ovr}
+              </small>
+            </span>
+          ))}
+        </dd>
+      </div>
+      <div>
+        <dt>財務</dt>
+        <dd>
+          年俸総額 {formatManYen(payroll)}／予算 {formatManYen(budget)}
+          <span className={`team-choice__room${room < 0 ? ' team-choice__room--over' : ''}`}>
+            {roomText(room)}
+          </span>
+          {room < 0 && (
+            <small className="team-choice__note">
+              予算を超えているため、最初のオフはFAや外国人の補強が難しくなります。
+            </small>
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>本拠地</dt>
+        <dd>
+          {park.name}
+          <small>{park.surfaceLabel}</small>
+        </dd>
+      </div>
+      <div>
+        <dt>オーナーの目標</dt>
+        <dd>
+          今季 {goal.label}（戦力はリーグ{goal.strengthRank}位）
+          <small>中期計画：{MID_TERM_LABEL[plan.kind]}</small>
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 /** 難易度: picked before the club, kept for the whole career (changeable in the settings). */
 function DifficultyPicker({
   value,
@@ -96,10 +182,13 @@ function LeagueChoices({
   title,
   teams,
   difficulty,
+  world,
 }: {
   title: string;
   teams: readonly TeamKey[];
   difficulty: Difficulty;
+  /** The opening rosters, once built (null while they are). */
+  world: Teams | null;
 }) {
   const { chooseTeam } = useGameState();
   return (
@@ -129,6 +218,7 @@ function LeagueChoices({
                 </span>
               </div>
               <StrengthMeter value={team.bd} />
+              <ClubFacts teamKey={teamKey} teams={world} difficulty={difficulty} />
               <Button
                 onClick={() => chooseTeam(teamKey, difficulty)}
                 color={team.c}
@@ -147,6 +237,13 @@ function LeagueChoices({
 export function TeamSelectScreen() {
   const game = useGameState();
   const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [world, setWorld] = useState<Teams | null>(null);
+  const { prepareOpeningWorld } = game;
+  // Built after the screen has painted (it takes a moment): the cards fill in when it is.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWorld(prepareOpeningWorld().openingTeams), 50);
+    return () => window.clearTimeout(timer);
+  }, [prepareOpeningWorld]);
   return (
     <PageShell ariaLabel="球団選択画面">
       <header className="team-select__header">
@@ -160,8 +257,8 @@ export function TeamSelectScreen() {
         <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
       </header>
       <DifficultyPicker value={difficulty} onChange={setDifficulty} />
-      <LeagueChoices title="セ・リーグ" teams={CENTRAL} difficulty={difficulty} />
-      <LeagueChoices title="パ・リーグ" teams={PACIFIC} difficulty={difficulty} />
+      <LeagueChoices title="セ・リーグ" teams={CENTRAL} difficulty={difficulty} world={world} />
+      <LeagueChoices title="パ・リーグ" teams={PACIFIC} difficulty={difficulty} world={world} />
     </PageShell>
   );
 }

@@ -20,7 +20,7 @@ import {
   type AbilityRadarItem,
   type AbilityRadarSeries,
 } from './AbilityRadarChart';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 const RADAR_COLORS = ['var(--color-accent)', 'var(--color-warning)', 'var(--color-growth)'];
 
@@ -362,7 +362,7 @@ export function PlayerCompareModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, yielding]);
 
-  useFocusTrap(dialogRef, !yielding);
+  useDialog(dialogRef, { active: !yielding, onClose });
 
   return (
     <div

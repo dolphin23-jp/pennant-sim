@@ -186,6 +186,9 @@ interface GameContextValue extends RuntimeState {
   isSeasonOver: boolean;
   debugMode: boolean;
   startNewGame(targetSlot?: SaveSlot): void;
+  /** The world a new game will open on (built on first call, then kept until a club is
+   * chosen), for the team select screen's cards. */
+  prepareOpeningWorld(): OpeningWorld;
   chooseTeam(teamKey: TeamKey, difficulty?: Difficulty): void;
   /** The game's difficulty from the next decision on (the season's goal stays as set). */
   setDifficulty(difficulty: Difficulty): void;
@@ -412,6 +415,31 @@ async function playSeasonByMonth(
   return run;
 }
 
+/** What a new game opens on, the same whichever club is chosen: the settled league, its
+ * fictional twenty-year history and the opening rosters. */
+export interface OpeningWorld {
+  world: { teams: Teams; overseas: Player[] };
+  history: ReturnType<typeof createFictionalLeagueHistory>;
+  openingTeams: Teams;
+}
+
+function buildOpeningWorld(current: Pick<RuntimeState, 'teams' | 'overseasPlayers'>): OpeningWorld {
+  const world = current.teams
+    ? { teams: current.teams, overseas: current.overseasPlayers }
+    : initSettledWorld();
+  // A fixed literal seed here would give every new game the same 20-year fictional
+  // history (same legends, same past champions); draw a fresh one per new game instead.
+  const history = createFictionalLeagueHistory(world.teams, {
+    endYear: 2025,
+    seasons: 20,
+    seed: Math.floor(Date.now() % 2 ** 31),
+    legendsPerTeam: 2,
+  });
+  registerExistingNames(history.teams);
+  const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
+  return { world, history, openingTeams };
+}
+
 export function GameProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RuntimeState>(initialState);
   const [debugMode, setDebugMode] = useState<boolean>(() => {
@@ -427,6 +455,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // the parts of a year; `latest` is the committed state it can read back.
   const commitWaiter = useRef<(() => void) | null>(null);
   const latest = useRef<RuntimeState>(state);
+  // The world a new game opens on, built once the team select screen asks for it so each
+  // club's card can show the rosters the game will really start with.
+  const openingWorld = useRef<OpeningWorld | null>(null);
   useEffect(() => {
     latest.current = state;
     commitWaiter.current?.();
@@ -583,6 +614,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const startNewGame = useCallback((targetSlot?: SaveSlot) => {
     pendingSlotRef.current = targetSlot ?? null;
+    openingWorld.current = null;
     // Rosters after twenty silent offseasons, so the first decades play at the same talent
     // level as the rest of the world's history (see initSettledTeams).
     const world = initSettledWorld();
@@ -599,23 +631,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const prepareOpeningWorld = useCallback((): OpeningWorld => {
+    openingWorld.current ??= buildOpeningWorld(latest.current);
+    return openingWorld.current;
+  }, []);
+
   const chooseTeam = useCallback(
     (teamKey: TeamKey, difficulty: Difficulty = DEFAULT_DIFFICULTY) => {
+      const prepared = openingWorld.current;
+      openingWorld.current = null;
       setState((current) => {
-        const world = current.teams
-          ? { teams: current.teams, overseas: current.overseasPlayers }
-          : initSettledWorld();
-        const initialTeams = world.teams;
-        // A fixed literal seed here would give every new game the same 20-year fictional
-        // history (same legends, same past champions); draw a fresh one per new game instead.
-        const history = createFictionalLeagueHistory(initialTeams, {
-          endYear: 2025,
-          seasons: 20,
-          seed: Math.floor(Date.now() % 2 ** 31),
-          legendsPerTeam: 2,
-        });
-        registerExistingNames(history.teams);
-        const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
+        const { world, history, openingTeams } = prepared ?? buildOpeningWorld(current);
         const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026, difficulty);
         const openingPlan = midTermGoalFor(openingTeams, teamKey, 2026);
         const schedule = generateSchedule(2026);
@@ -1380,6 +1406,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         state.season.schedule.length > 0 && state.season.schedule.every((game) => game.played),
       debugMode,
       startNewGame,
+      prepareOpeningWorld,
       chooseTeam,
       setDifficulty,
       takeNewJob,
@@ -1481,6 +1508,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       recordNarrativeArticle,
       debugMode,
       startNewGame,
+      prepareOpeningWorld,
       chooseTeam,
       setDifficulty,
       takeNewJob,

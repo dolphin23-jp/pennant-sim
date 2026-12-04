@@ -20,6 +20,7 @@ import {
   type TeamKey,
 } from '../../engine';
 import { Card, SectionTitle } from '../ui';
+import { Term } from './Term';
 import { RaceChart } from './RaceChart';
 
 /** How many games left before a series against a close rival is called out. */
@@ -225,7 +226,7 @@ export function RaceCard({
             </span>
           )}
           <span className="race-card__trust">
-            信頼度 {manager.trust}・{trustLabel(manager.trust)}
+            <Term id="trust">信頼度</Term> {manager.trust}・{trustLabel(manager.trust)}
             {isDismissalRisk(manager.trust, manager.difficulty) &&
               `（解任ライン${difficultyRules(manager.difficulty).dismissalTrust}）`}
           </span>
@@ -233,7 +234,9 @@ export function RaceCard({
       )}
       {manager?.midTerm && manager.midTerm.teamKey === team && (
         <div className="race-card__goal race-card__goal--plan">
-          <span className="race-card__goal-label">中期計画</span>
+          <span className="race-card__goal-label">
+            <Term id="midTermPlan">中期計画</Term>
+          </span>
           <strong>{MID_TERM_LABEL[manager.midTerm.kind]}</strong>
           <span className="race-card__goal-status">
             {manager.midTerm.fromYear}〜{manager.midTerm.toYear}年

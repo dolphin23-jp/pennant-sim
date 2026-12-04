@@ -12,7 +12,7 @@ import { useSettings } from '../../state/settings';
 import { Button, teamTextColor } from '../ui';
 import { Confetti } from './Confetti';
 import { TeamCrest } from './TeamCrest';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 function shortJapaneseDate(date: string): string {
   const parts = date.split('-').map(Number);
@@ -52,7 +52,7 @@ export function MilestoneSpotlightModal({
         ? `${event.metricLabel} 新記録樹立！`
         : `祝・通算${valueText}${event.metricLabel.replace(/^通算/, '')}達成！`;
 
-  useFocusTrap(cardRef, !suspended);
+  useDialog(cardRef, { active: !suspended, onClose });
 
   useEffect(() => {
     if (suspended) return;
