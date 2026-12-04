@@ -27,6 +27,8 @@ import {
   type NarrativeArticleKind,
 } from '../../../narrative';
 import { useGameState } from '../../../state/gameState';
+import { deckStoryFor, type MeetingSource } from '../../../state/meetingStory';
+import { ColorTag, PaperDeck } from '../../widgets/PaperDeck';
 import { availableReviewYears } from '../../../state/yearReview';
 import {
   Button,
@@ -107,12 +109,14 @@ function ArticleCard({
   boxScores,
   standings,
   playerLookup,
+  meeting,
 }: {
   article: NarrativeArticle;
   debug: boolean;
   boxScores: Record<string, GameBoxScore>;
   standings: Record<TeamKey, StandingRecord>;
   playerLookup: ReadonlyMap<string, Player>;
+  meeting: MeetingSource;
 }) {
   const primaryTeam = article.teamKeys[0] ? TINFO[article.teamKeys[0]] : null;
   const openNewspaper = useOpenNewspaper();
@@ -122,8 +126,9 @@ function ArticleCard({
       : undefined;
   const recapBox = gameRef ? boxScores[gameRef] : undefined;
   const deck = useMemo(
-    () => (recapBox ? buildSportsPaperDeck(recapBox, standings) : null),
-    [recapBox, standings],
+    () =>
+      recapBox ? buildSportsPaperDeck(recapBox, standings, deckStoryFor(meeting, recapBox)) : null,
+    [recapBox, standings, meeting],
   );
   const hero = useMemo(
     () => (recapBox ? buildHeroInterview(recapBox, playerLookup) : null),
@@ -158,12 +163,7 @@ function ArticleCard({
 
       <h3 className="news-article__headline">{article.headline}</h3>
       {article.dek && <div className="news-article__dek">{article.dek}</div>}
-      {deck && (
-        <div className="prose-paper-deck prose-paper-deck--inline">
-          {deck.showdownLead && <div className="prose-paper-deck__lead">{deck.showdownLead}</div>}
-          <p className="prose-paper-deck__subhead">{deck.subhead}</p>
-        </div>
-      )}
+      {deck && <PaperDeck deck={deck} inline />}
       <div className="news-article__body">
         {article.segments.map((segment, index) => (
           <p
@@ -182,6 +182,7 @@ function ArticleCard({
       </div>
       {(hero || mgrQuotes) && (
         <div className="prose-article-quotes">
+          <ColorTag />
           {hero && (
             <div className="prose-mini-quote">
               <strong>
@@ -217,6 +218,14 @@ export function NarrativeTab() {
   const [connection, setConnection] = useState(loadNarrativeConnection);
   const [draftConnection, setDraftConnection] = useState(connection);
   const [connectionStatus, setConnectionStatus] = useState('');
+  const meeting = useMemo<MeetingSource>(
+    () => ({
+      season: game.season,
+      championHistory: game.championHistory,
+      yearlyStats: game.yearlyStats,
+    }),
+    [game.season, game.championHistory, game.yearlyStats],
+  );
   const source = useMemo(
     () => ({
       gameBoxScores: game.gameBoxScores,
@@ -522,6 +531,7 @@ export function NarrativeTab() {
                   boxScores={game.gameBoxScores}
                   standings={game.standings}
                   playerLookup={playerLookup}
+                  meeting={meeting}
                 />
               )}
             </AiArticle>

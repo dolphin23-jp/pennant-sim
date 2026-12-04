@@ -19,6 +19,7 @@ import {
   calcStandings,
   completePostseason,
   copyFarmLedger,
+  updateStreaks,
   createPostseason,
   leagueRace,
   CLUB_PLAN_LABEL,
@@ -37,6 +38,7 @@ import {
   generateSchedule,
   postseasonNarrativeEvents,
   postseasonBoxScores,
+  postseasonOutcomes,
   postseasonResults,
   postseasonRunnerUp,
   recommendedLineup,
@@ -124,7 +126,7 @@ import type {
   Teams,
   YearlyPlayerRecords,
 } from '../engine';
-import type { FarmLedger } from '../engine';
+import type { FarmLedger, StreakLedger } from '../engine';
 import {
   createAchievementNotices,
   createForeignDebutNotices,
@@ -208,6 +210,8 @@ export interface RuntimeState {
   narrativeQuarantine?: unknown[];
   lastGame: GameState | null;
   selectedPlayer: Player | null;
+  /** The player detail's tab to open on (選手の歩み from a notice); null opens the first. */
+  selectedPlayerTab?: 'narrative' | null;
   gameSummaries: Record<string, GameSummary>;
   gameBoxScores: Record<string, GameBoxScore>;
   /** Play-by-play of the user's most recent games (kept short; not archived). */
@@ -233,6 +237,8 @@ export interface RuntimeState {
   /** This season's farm games (二軍成績), kept until the next season opens: the winter's
    * growth reads them. */
   farm?: FarmLedger | null;
+  /** This season's streaks (連続試合安打, 連続無失点...), for the ongoing storylines. */
+  streaks?: StreakLedger | null;
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
   selectedGameId: string | null;
@@ -633,6 +639,7 @@ export function applySkip(
     mvpPeriodStats: pruneFinishedMvpPeriods(mvpPeriodTotals, result.sched),
     rosterReviewDates: Object.fromEntries(reviews),
     farm,
+    streaks: updateStreaks(current.streaks, result.allGameBoxes, current.season.year),
     achievementHistory: refreshCareerRecordValues(
       refreshSeasonRecordValues(
         recorded.history,
@@ -992,6 +999,7 @@ export function applyChampionship(
     teamStats,
     record: standing ? { w: standing.w, l: standing.l, d: standing.d } : undefined,
     interleague: interleagueChampion(current.season.schedule),
+    series: postseasonOutcomes(current.postseason),
   };
   const evaluation = managerEvaluation(current, champion, runnerUp);
   const year = current.season.year;
@@ -1173,6 +1181,7 @@ export function applyOffseasonCompletion(
     accumulated: {},
     leagueAccumulated: {},
     farm: null,
+    streaks: null,
     yearlyStats: {
       ...current.yearlyStats,
       [String(completedYear)]: seasonRecords,

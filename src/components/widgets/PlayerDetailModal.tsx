@@ -772,6 +772,7 @@ export function PlayerDetailModal({
   isFavorite = false,
   onToggleFavorite,
   scouting = null,
+  initialTab,
 }: {
   player: Player | null;
   accumulated: AccumulatedStats;
@@ -795,8 +796,10 @@ export function PlayerDetailModal({
   /** The club's scouting report on a player it can only estimate (a draft prospect, a
    * foreign player new to Japan): the detail shows it instead of the true values. */
   scouting?: ClubProspectScoutView | null;
+  /** The tab to open on: 歩み for a notice of a career moment. */
+  initialTab?: 'narrative';
 }) {
-  const [activeTab, setActiveTab] = useState<TabId>('basic');
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? 'basic');
   const visibleTabs = debugMode && onUpdatePlayer ? [...tabs, DEBUG_EDIT_TAB] : tabs;
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -817,7 +820,7 @@ export function PlayerDetailModal({
 
   useEffect(() => {
     if (!player) return;
-    setActiveTab('basic');
+    setActiveTab(initialTab ?? 'basic');
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     window.requestAnimationFrame(() => dialogRef.current?.focus());

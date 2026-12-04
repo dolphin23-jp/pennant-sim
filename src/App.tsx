@@ -384,6 +384,7 @@ function GameRouter() {
               awardHistory={game.awardHistory}
               honorHistory={game.honorHistory}
               achievementHistory={game.achievementHistory}
+              initialTab={game.selectedPlayerTab ?? undefined}
               roster={modalRoster}
               onSelect={game.selectPlayer}
               onClose={() => game.selectPlayer(null)}

@@ -26,6 +26,14 @@ const KIND_ICONS: Record<NonNullable<Notice['kind']>, typeof IconSparkle> = {
   race: IconTrophy,
 };
 
+/** A notice of a moment in a career (a milestone, a feat, a first, a move): its player's
+ * 歩み is one tap away. */
+const isCareerMoment = (notice: Notice) =>
+  Boolean(notice.playerId) &&
+  (notice.kind === 'achievement' ||
+    notice.id.startsWith('fa:') ||
+    notice.id.startsWith('firstmark:'));
+
 function noticePlayer(notice: Notice, teams: Teams): Player | null {
   if (!notice.playerId) return null;
   const team = notice.teamKey ? teams[notice.teamKey] : null;
@@ -62,6 +70,7 @@ export function NoticeCenter({
   notices,
   teams,
   onSelectPlayer,
+  onOpenPlayerStory,
   onSelectGame,
   onOpenGameResults,
   onDismiss,
@@ -70,6 +79,8 @@ export function NoticeCenter({
   notices: Notice[];
   teams: Teams;
   onSelectPlayer(player: Player): void;
+  /** Opens a player's detail on the 歩み tab, from a notice of a career moment. */
+  onOpenPlayerStory?(player: Player): void;
   onSelectGame?(gameId: string): void;
   /** Opens the 試合結果 tab, from a skip's digest of game results. */
   onOpenGameResults?(): void;
@@ -124,6 +135,7 @@ export function NoticeCenter({
                 ? IconMedicalCross
                 : KIND_ICONS[notice.kind ?? 'system'];
               const digest = isGameDigestNotice(notice);
+              const story = player !== null && isCareerMoment(notice);
               return (
                 <article key={notice.id} className={`notice-card notice-card--${toneOf(notice)}`}>
                   <div className="notice-card__main">
@@ -160,8 +172,20 @@ export function NoticeCenter({
                         })}
                       </div>
                     )}
-                    {((notice.gameId && onSelectGame) || (digest && onOpenGameResults)) && (
+                    {((notice.gameId && onSelectGame) ||
+                      (digest && onOpenGameResults) ||
+                      (story && onOpenPlayerStory)) && (
                       <div className="notice-card__links">
+                        {story && onOpenPlayerStory && (
+                          <button
+                            type="button"
+                            className="roster-player-button notice-card__game"
+                            aria-label={`${player!.name}の歩みを見る`}
+                            onClick={() => onOpenPlayerStory(player!)}
+                          >
+                            歩みを見る
+                          </button>
+                        )}
                         {notice.gameId && onSelectGame && (
                           <button
                             type="button"

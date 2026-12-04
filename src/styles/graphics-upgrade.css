@@ -696,6 +696,34 @@
   color: #d8fbe2;
 }
 
+/* 生まれるライバル関係: 雪辱戦, 天敵, 五分の星 and the historic cards. */
+.matchup-hero__scene-pill--rivalry {
+  border: 1px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-text);
+}
+
+.matchup-hero__scene-pill--revenge,
+.matchup-hero__scene-pill--nemesis {
+  border-color: rgb(255 120 96 / 60%);
+  background: rgb(255 120 96 / 16%);
+}
+
+.matchup-hero__facts {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.matchup-hero__facts li::before {
+  content: '▶ ';
+  color: var(--color-accent);
+}
+
 /* Contract Negotiation & Spring Camp Scene Banners */
 .contract-sheet__header {
   background-image:

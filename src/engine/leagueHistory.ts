@@ -1,4 +1,6 @@
-import { AT_BAT_BALANCE, MATURITY_PEAK_AGE } from '../data';
+import { AT_BAT_BALANCE, CENTRAL, MATURITY_PEAK_AGE, PACIFIC } from '../data';
+import { numberFeats, type AchievementEvent, type FeatOccasion } from './achievements';
+import type { GameFeat } from './feats';
 import { teamStrategyFor } from './aiStrategy';
 import {
   expectedHomeRunRatePerPlateAppearance,
@@ -37,6 +39,9 @@ export interface FictionalLeagueHistory {
   retiredPlayers: Player[];
   championHistory: GeneratedChampionRecord[];
   careerStats: AccumulatedStats;
+  /** No-hitters, perfect games and cycles of the generated seasons, numbered (史上○人目) so
+   * the save's first one is not 「史上初」. */
+  feats: AchievementEvent[];
 }
 
 export interface FictionalLeagueHistoryOptions {
@@ -108,6 +113,22 @@ const LEGEND_GIVEN_NAMES = [
  * the ratings do not explain). Nothing here caps a total: records come from the tails.
  */
 export const LEAGUE_HISTORY_BALANCE = {
+  /** 快挙 per season, between NPB's of 2006-2025 (about 1.2 no-hitters a year, a perfect game
+   * every decade or two, 1.3 cycles) and the live engine's (0.8 no-hitters, 0.3 combined,
+   * 2.0 cycles; perfect games are rarer than a short sample shows). Dates fall in the regular
+   * season's six months, from the end of March. */
+  feats: {
+    noHitter: 0.9,
+    perfectGame: 0.1,
+    combinedNoHitter: 0.2,
+    cycle: 1.5,
+    minimumStarts: 12,
+    minimumRelieverGames: 30,
+    minimumPlateAppearances: 250,
+    seasonDays: 180,
+    /** Each feat a player has done already multiplies his chance of another by this. */
+    repeatFactor: 0.15,
+  },
   /** Ratings at an earlier age, as a share of the ratings at the maturity's peak: what the
    * live development model gives the players still on a roster (a 34-year-old's ratings at 28
    * were 3% above today's, a 28-year-old's at 22 were 81% of today's). */
@@ -1236,6 +1257,162 @@ function legendTemplates(team: Team): Player[] {
   return templates;
 }
 
+/** Draws from a Poisson distribution with mean `mean` (Knuth's method; the means are small). */
+function poisson(random: () => number, mean: number): number {
+  const limit = Math.exp(-mean);
+  let count = 0;
+  let product = random();
+  while (product > limit) {
+    count += 1;
+    product *= random();
+  }
+  return count;
+}
+
+/** One record, chosen with probability in proportion to `weight`. */
+function weightedPick<T>(
+  random: () => number,
+  items: readonly T[],
+  weight: (item: T) => number,
+): T | null {
+  const total = items.reduce((sum, item) => sum + Math.max(0, weight(item)), 0);
+  if (total <= 0) return null;
+  let roll = random() * total;
+  for (const item of items) {
+    roll -= Math.max(0, weight(item));
+    if (roll <= 0) return item;
+  }
+  return items[items.length - 1] ?? null;
+}
+
+/**
+ * The generated seasons' 快挙. A no-hitter goes to a regular starter, more often a good one; a
+ * cycle to a regular hitter, more often a good one with some speed; a combined no-hitter
+ * passes from a starter to one to three of his club's relievers. The opponent is a club of
+ * the same league.
+ */
+function historicalFeats(
+  yearlyStats: YearlyPlayerRecords,
+  startYear: number,
+  endYear: number,
+  random: () => number,
+): AchievementEvent[] {
+  const config = LEAGUE_HISTORY_BALANCE.feats;
+  const occasions: FeatOccasion[] = [];
+  // A feat is rare for anyone: a better player is likelier, but not by a square, and a
+  // player who has done it already is far less likely to again (NPB has few repeaters).
+  const done = new Map<string, number>();
+  const quality = (record: PlayerSeasonRecord, type: GameFeat['type']) =>
+    Math.max(1, record.ovr - 40) *
+    config.repeatFactor ** (done.get(`${type}:${record.playerId}`) ?? 0);
+  for (let year = startYear; year <= endYear; year += 1) {
+    const records = yearlyStats[String(year)] ?? [];
+    const starters = records.filter(
+      (record) => record.stats.type === 'pit' && record.stats.gs >= config.minimumStarts,
+    );
+    const relievers = records.filter(
+      (record) =>
+        record.stats.type === 'pit' &&
+        record.stats.gs < 3 &&
+        record.stats.g >= config.minimumRelieverGames,
+    );
+    const hitters = records.filter(
+      (record) => record.stats.type === 'bat' && record.stats.pa >= config.minimumPlateAppearances,
+    );
+    const opponent = (teamKey: TeamKey): TeamKey => {
+      const league = CENTRAL.includes(teamKey) ? CENTRAL : PACIFIC;
+      const others = league.filter((key) => key !== teamKey);
+      return others[randomInt(random, 0, others.length - 1)]!;
+    };
+    const dates = new Set<string>();
+    const date = () => {
+      // Regular-season days from 28 March; two feats never share a date.
+      for (;;) {
+        const day = new Date(Date.UTC(year, 2, 28 + randomInt(random, 0, config.seasonDays)));
+        const iso = day.toISOString().slice(0, 10);
+        if (!dates.has(iso)) {
+          dates.add(iso);
+          return iso;
+        }
+      }
+    };
+    let index = 0;
+    const push = (feat: GameFeat) => {
+      const key = `${feat.type}:${feat.playerId}`;
+      done.set(key, (done.get(key) ?? 0) + 1);
+      occasions.push({
+        feat,
+        gameId: `history:${year}:${(index += 1)}`,
+        date: date(),
+        year,
+        postseason: false,
+      });
+    };
+    const pitcherFeat = (type: 'noHitter' | 'perfectGame') => {
+      const starter = weightedPick(
+        random,
+        starters,
+        (record) => (record.stats.type === 'pit' ? record.stats.gs : 0) * quality(record, type),
+      );
+      if (!starter) return;
+      push({
+        type,
+        playerId: starter.playerId,
+        playerName: starter.playerName,
+        teamKey: starter.teamKey,
+        opponentKey: opponent(starter.teamKey),
+      });
+    };
+    for (let count = poisson(random, config.noHitter); count > 0; count -= 1)
+      pitcherFeat('noHitter');
+    for (let count = poisson(random, config.perfectGame); count > 0; count -= 1)
+      pitcherFeat('perfectGame');
+    for (let count = poisson(random, config.combinedNoHitter); count > 0; count -= 1) {
+      const starter = weightedPick(random, starters, (record) =>
+        quality(record, 'combinedNoHitter'),
+      );
+      if (!starter) continue;
+      const bullpen = relievers.filter((record) => record.teamKey === starter.teamKey);
+      const used: PlayerSeasonRecord[] = [];
+      for (let arms = randomInt(random, 1, 3); arms > 0; arms -= 1) {
+        const reliever = weightedPick(
+          random,
+          bullpen.filter((record) => !used.includes(record)),
+          (record) => quality(record, 'combinedNoHitter'),
+        );
+        if (reliever) used.push(reliever);
+      }
+      if (!used.length) continue;
+      push({
+        type: 'combinedNoHitter',
+        playerId: starter.playerId,
+        playerName: starter.playerName,
+        teamKey: starter.teamKey,
+        opponentKey: opponent(starter.teamKey),
+        pitcherNames: [starter.playerName, ...used.map((record) => record.playerName)],
+      });
+    }
+    for (let count = poisson(random, config.cycle); count > 0; count -= 1) {
+      const hitter = weightedPick(
+        random,
+        hitters,
+        (record) =>
+          (record.stats.type === 'bat' ? record.stats.pa * (1 + record.stats.t * 0.15) : 0) *
+          quality(record, 'cycle'),
+      );
+      if (!hitter) continue;
+      push({
+        type: 'cycle',
+        playerId: hitter.playerId,
+        playerName: hitter.playerName,
+        teamKey: hitter.teamKey,
+        opponentKey: opponent(hitter.teamKey),
+      });
+    }
+  }
+  return numberFeats(occasions, []);
+}
+
 export function createFictionalLeagueHistory(
   sourceTeams: Teams,
   options: FictionalLeagueHistoryOptions = {},
@@ -1340,5 +1517,7 @@ export function createFictionalLeagueHistory(
     });
   }
 
-  return { teams, yearlyStats, retiredPlayers, championHistory, careerStats };
+  // Drawn last, so the seasons, legends and champions above stay as they were.
+  const feats = historicalFeats(yearlyStats, startYear, endYear, random);
+  return { teams, yearlyStats, retiredPlayers, championHistory, careerStats, feats };
 }

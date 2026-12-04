@@ -114,6 +114,9 @@ function assertSameSeason(stepwise: RuntimeState, skipped: RuntimeState, label: 
   // The farm games run once a day, before the day's first game, whichever way it is reached.
   assert.deepEqual(stepwise.farm, skipped.farm, `${label}: farm games`);
   assert.ok(Object.keys(skipped.farm?.stats ?? {}).length > 0, `${label}: farm games played`);
+  // The streak ledger reads every game in order, however the days were reached.
+  assert.deepEqual(stepwise.streaks, skipped.streaks, `${label}: streaks`);
+  assert.ok(Object.keys(skipped.streaks?.hitting ?? {}).length > 0, `${label}: streaks recorded`);
   assert.deepEqual(stepwise.mvpPeriodStats, skipped.mvpPeriodStats, `${label}: MVP totals`);
 }
 

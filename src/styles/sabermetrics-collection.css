@@ -1358,6 +1358,40 @@
   color: var(--color-text);
 }
 
+/* Facts from the record (season series, last October, a former club) above the color. */
+.prose-paper-deck__facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.prose-paper-deck__facts li::before {
+  content: '▶ ';
+  color: var(--color-accent);
+}
+
+.prose-paper-deck__color {
+  display: grid;
+  gap: 4px;
+}
+
+/* 彩り: template prose, marked apart from what the record says. */
+.prose-color-tag {
+  justify-self: start;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
 .prose-postgame-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

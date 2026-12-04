@@ -11,122 +11,54 @@ import type {
   TeamKey,
   Teams,
 } from '../types';
+import { detectRivalries, formerClubFact, type FormerClubIndex, type Rivalry } from '../rivalries';
+import { applicable, buildGameFacts } from './gameFacts';
 import { pickTemplate, pickVariant } from './templateEngine';
 
 export interface SportsPaperDeck {
   /** Dramatic 4-8 character sports-paper kicker badge (e.g. "劇的幕切れ", "剛腕対決制す"). */
   kicker: string;
-  /** Rich subhead capturing game flow (comeback, slugfest, pitchers' duel, rivalry, etc.). */
+  /** Rich subhead capturing game flow (comeback, slugfest, pitchers' duel, etc.). Color:
+   * template wording, chosen so that what it states holds (GameFacts). */
   subhead: string;
-  /** Optional rivalry / pennant showdown lead-in (#10). */
+  /** Optional pennant showdown / historic card lead-in (#10). Color. */
   showdownLead: string | null;
+  /** Facts that make the meeting more than a game: last October's series, the season
+   * series, a player against a former club. Read from the record, never invented. */
+  facts: string[];
 }
 
-const TRADITIONAL_RIVALRIES: ReadonlyArray<{
-  pair: readonly [TeamKey, TeamKey];
-  title: string;
-  leads: readonly string[];
-}> = [
-  {
-    pair: ['giants', 'tigers'],
-    title: '伝統の一戦',
-    leads: [
-      '球史を彩る宿命のライバル対決「伝統の一戦」は、今夜も意地とプライドがぶつかり合った。',
-      '世代を超えて日本中が注目する「伝統の一戦」。ベンチの采配から1球の配球まで火花が散った。',
-      '絶対に負けられない盟主と猛虎の激突。スタンドを二分する大声援の中、濃密なドラマが紡がれた。',
-    ],
-  },
-  {
-    pair: ['hawks', 'lions'],
-    title: 'パ盟主決戦',
-    leads: [
-      '数々の名勝負を繰り広げてきたパ・リーグ屈指の好カードが、再び火花を散らした。',
-      '黄金時代を築いてきた両雄の激突。力と技が真っ向からぶつかるハイレベルな攻防となった。',
-      'パの覇権を語る上で外せない宿敵カードは、終盤まで息詰まる展開を見せた。',
-    ],
-  },
-  {
-    pair: ['swallows', 'giants'],
-    title: '東京ダービー',
-    leads: [
-      '首都・東京の覇権を争うライバル対決は、スタンドの応援合戦そのままの熱戦となった。',
-      '山手線を挟む宿命のTOKYOシリーズ。プライドを懸けた主砲と救援陣の意地が交錯した。',
-      '都心の夜空を焦がす伝統の東京決戦は、1点を巡るスリリングな展開に。',
-    ],
-  },
-  {
-    pair: ['tigers', 'buffaloes'],
-    title: '関西ダービー',
-    leads: [
-      '関西の野球ファンを二分する注目のダービーマッチに、球場は異様な熱気に包まれた。',
-      'なにわと阪神間の威信を懸けた関西対決。独特の熱量と大歓声がグラウンドを揺らした。',
-    ],
-  },
-  {
-    pair: ['baystars', 'swallows'],
-    title: '空中戦カード',
-    leads: [
-      '両軍自慢の強打線が真っ向からぶつかり合うカードは、最後まで目が離せない展開に。',
-      '一発が飛び交う華やかなカードらしく、一瞬たりとも気の抜けないスリリングな攻防が続いた。',
-    ],
-  },
-  {
-    pair: ['carp', 'tigers'],
-    title: '西の強豪対決',
-    leads: [
-      '激しい声援が飛び交う西日本の人気カードは、1球ごとに歓声と溜め息が交錯した。',
-      '赤と黄色の応援団が情熱をぶつけ合う名物カード。粘り強い攻守がぶつかる好勝負となった。',
-    ],
-  },
-  {
-    pair: ['giants', 'dragons'],
-    title: '伝統の竜巨人戦',
-    leads: [
-      '幾多の死闘を球史に刻んできた名門対決。緻密な投手戦と勝負どころの一打が明暗を分けた。',
-      '互いに手の内を知り尽くす伝統カードは、ベンチワークの妙が光る一戦となった。',
-    ],
-  },
-  {
-    pair: ['hawks', 'buffaloes'],
-    title: 'パ頂上カード',
-    leads: [
-      '近年パ・リーグの頂点を争い続ける強豪同士の対決は、150キロ超の剛球と鋭い打球が交錯した。',
-      '実力伯仲の両軍によるハイレベルな一戦は、わずかな隙も許されない引き締まった展開に。',
-    ],
-  },
-  {
-    pair: ['fighters', 'eagles'],
-    title: '北日本ダービー',
-    leads: [
-      '北海道と東北の誇りを背負う北日本対決。熱い地元ファンの声援を背に若き才能が躍動した。',
-      '北の大地と杜の都を結ぶライバルカードは、粘り強い継投と機動力が絡み合う熱戦となった。',
-    ],
-  },
-  {
-    pair: ['marines', 'lions'],
-    title: '関東ライバル決戦',
-    leads: [
-      '熱狂的な応援合戦でも知られる関東屈指の好カード。終盤まで流れの読めない攻防が繰り広げられた。',
-      '機動力と長打力、対照的なチームカラーが激突する一戦がスタジアムを沸かせた。',
-    ],
-  },
-  {
-    pair: ['baystars', 'giants'],
-    title: '首都圏クラシコ',
-    leads: [
-      '港町・横浜と東京を結ぶ人気カード。華やかなスター選手たちの競演に大観衆が酔いしれた。',
-      '序盤から激しい主導権争いが続く首都圏対決は、中軸の勝負強さが勝敗の鍵を握った。',
-    ],
-  },
-  {
-    pair: ['dragons', 'carp'],
-    title: '堅守×機動力対決',
-    leads: [
-      '1点を守り抜く投手力と足を絡める攻撃野球の対比が際立つ、玄人好みの一戦となった。',
-      'ミスの許されない緊迫した展開の中、内野守備と走塁判断の精度が勝敗を左右した。',
-    ],
-  },
-];
+/** What the deck can know beyond the box score. */
+export interface DeckStory {
+  /** The meeting's rivalries (detectRivalries), strongest first. */
+  rivalries?: readonly Rivalry[];
+  /** Every player's clubs by season (formerClubsByPlayer), for 古巣 facts. */
+  formerClubs?: FormerClubIndex;
+  /** Each club's record just after this game, when the season's games are known; without
+   * it the standings passed are read. */
+  recordAfter?: (teamKey: TeamKey) => { w: number; l: number } | null;
+}
+
+/** Color leads for the historic cards only (rivalries.ts TRADITIONAL_CARDS). */
+const TRADITIONAL_LEADS: Record<string, readonly string[]> = {
+  伝統の一戦: [
+    '球史を彩る宿命のライバル対決「伝統の一戦」は、今夜も意地とプライドがぶつかり合った。',
+    '世代を超えて日本中が注目する「伝統の一戦」。ベンチの采配から1球の配球まで火花が散った。',
+    '絶対に負けられない盟主と猛虎の激突。スタンドを二分する大声援の中、濃密なドラマが紡がれた。',
+  ],
+  東京ダービー: [
+    '首都・東京の覇権を争うライバル対決は、スタンドの応援合戦そのままの熱戦となった。',
+    '同じ東京を本拠地とする両軍の対決。プライドを懸けた主砲と救援陣の意地が交錯した。',
+  ],
+  関西ダービー: [
+    '関西の野球ファンを二分する注目のダービーマッチに、球場は異様な熱気に包まれた。',
+    'なにわと阪神間の威信を懸けた関西対決。独特の熱量と大歓声がグラウンドを揺らした。',
+  ],
+  北日本ダービー: [
+    '北海道と東北の誇りを背負う北日本対決。熱い地元ファンの声援がグラウンドに響いた。',
+    '北の大地と杜の都を結ぶライバルカード。両軍の地元ファンが声を張り上げた。',
+  ],
+};
 
 function computeMaxDeficitOvercome(box: GameBoxScore, winnerSide: 'home' | 'away'): number {
   let homeRunning = 0;
@@ -150,11 +82,13 @@ function computeMaxDeficitOvercome(box: GameBoxScore, winnerSide: 'home' | 'away
 }
 
 /**
- * #7 & #10: 60+ game-flow sports-paper subheads & showdown/rivalry lead-ins.
+ * #7 & #10: 60+ game-flow sports-paper subheads & showdown/rivalry lead-ins. A template that
+ * states a fact (継投, 先制, 終盤の逆転, 貯金, 敵地) is used only when the game's facts hold it.
  */
 export function buildSportsPaperDeck(
   box: GameBoxScore,
   standings?: Partial<Record<TeamKey, StandingRecord>>,
+  story: DeckStory = {},
 ): SportsPaperDeck {
   const key = `deck:${box.gameId}`;
   const homeWon = box.homeScore > box.awayScore;
@@ -166,12 +100,23 @@ export function buildSportsPaperDeck(
   const totalHits = box.homeHits + box.awayHits;
   const margin = Math.abs(box.homeScore - box.awayScore);
   const maxDeficit = box.tie ? 0 : computeMaxDeficitOvercome(box, homeWon ? 'home' : 'away');
+  const facts = buildGameFacts(box, story.recordAfter ?? ((teamKey) => standings?.[teamKey]));
+  const relay = facts.winnerPitchers >= 2;
+  const goAhead = facts.goAheadInning ?? box.innings.length;
 
-  // #10: Showdown / Rivalry detection
+  const rivalries =
+    story.rivalries ??
+    detectRivalries({ homeKey: box.homeKey, awayKey: box.awayKey, date: box.date, schedule: [] });
+  const meetingFacts = rivalries.filter((rivalry) => rivalry.fact).map((rivalry) => rivalry.fact);
+  const formerClub = story.formerClubs ? formerClubFact(box, story.formerClubs) : null;
+  const deckFacts = [...meetingFacts.slice(0, 2), ...(formerClub ? [formerClub] : [])];
+
+  // #10: Showdown / historic card lead
   let showdownLead: string | null = null;
   const isInterleague = TINFO[box.homeKey].lg !== TINFO[box.awayKey].lg;
   const hStand = standings?.[box.homeKey];
   const aStand = standings?.[box.awayKey];
+  const tradition = rivalries.find((rivalry) => rivalry.kind === 'tradition');
   if (
     !isInterleague &&
     hStand?.rank &&
@@ -182,7 +127,7 @@ export function buildSportsPaperDeck(
     showdownLead = pickVariant(`${key}:tennozan`, [
       `【天王山・首位攻防戦】ペナントの行方を占う1位・2位直接対決。1敗の重みが違うヒリつく一戦となった。`,
       `【首位決戦・直接対決】ゲーム差が1試合で2つ動く大一番。ベンチもスタンドも短期決戦さながらの緊張感に包まれた。`,
-      `【頂上激突カード】リーグの覇権を争う上位2球団が激突。互いにエースと勝ちパターンを惜しみなく注ぎ込んだ。`,
+      `【頂上激突カード】リーグの覇権を争う上位2球団が激突。互いに勝ちパターンを惜しみなく注ぎ込んだ。`,
     ]);
   } else if (
     !isInterleague &&
@@ -197,54 +142,65 @@ export function buildSportsPaperDeck(
       `【Aクラス生き残り決戦】クライマックスシリーズ進出圏内を巡る直接対決は、執念と執念がぶつかり合った。`,
       `【終盤サバイバル直接対決】順位ひとつで明暗が分かれる秋の大一番。1球への集中力が極限まで高まった。`,
     ]);
-  } else {
-    const rival = TRADITIONAL_RIVALRIES.find(
-      (r) =>
-        (r.pair[0] === box.homeKey && r.pair[1] === box.awayKey) ||
-        (r.pair[1] === box.homeKey && r.pair[0] === box.awayKey),
-    );
-    if (rival) {
-      showdownLead = `【${rival.title}】${pickVariant(`${key}:rival`, rival.leads)}`;
-    } else if (isInterleague) {
-      showdownLead = pickVariant(`${key}:ilLead`, [
-        `【セ・パ交流戦】普段は交わらない両リーグの野球観が激突する交流戦カード。`,
-        `【セ・パ威信対決】リーグ間の貯金とプライドを懸けた交流戦ならではの緊迫カード。`,
-        `【交流戦スペシャル】初顔合わせのバッテリーと打者が火花を散らす注目のインターリーグ戦。`,
-      ]);
-    }
+  } else if (tradition && TRADITIONAL_LEADS[tradition.title]) {
+    showdownLead = `【${tradition.title}】${pickVariant(`${key}:rival`, TRADITIONAL_LEADS[tradition.title]!)}`;
+  } else if (isInterleague) {
+    showdownLead = pickVariant(`${key}:ilLead`, [
+      `【セ・パ交流戦】普段は交わらない両リーグの野球観が激突する交流戦カード。`,
+      `【セ・パ威信対決】リーグ間の貯金とプライドを懸けた交流戦ならではの緊迫カード。`,
+      `【交流戦スペシャル】リーグの垣根を越えたバッテリーと打者が火花を散らす交流戦。`,
+    ]);
   }
+  const deck = (kicker: string, subhead: string): SportsPaperDeck => ({
+    kicker,
+    subhead,
+    showdownLead,
+    facts: deckFacts,
+  });
 
   if (box.tie) {
-    return {
-      kicker: pickVariant(`${key}:tieK`, [
+    return deck(
+      pickVariant(`${key}:tieK`, [
         '総力戦ドロー',
         '死闘痛み分け',
         '譲らぬ執念',
         '決着つかず熱戦',
         '両軍粘りの引分',
       ]),
-      subhead: pickTemplate(
+      pickTemplate(
         `${key}:tieS`,
-        [
-          `両軍ベンチが継投と采配を尽くした総力戦は決着つかず。{homeScore}対{awayScore}で勝敗なしの痛み分けに終わった。`,
+        applicable([
+          [
+            `両軍ベンチが継投と采配を尽くした総力戦は決着つかず。{homeScore}対{awayScore}で勝敗なしの痛み分けに終わった。`,
+            facts.extraInnings,
+          ],
           `互いに一歩も引かない息詰まる攻防。あと一本を許さぬ粘りの守りで引き分けに持ち込んだ。`,
-          `延長までもつれ込んだ熱戦は両投手陣が踏ん張りドロー決着。次戦へ意地を持ち越した。`,
-          `ベンチ入り戦力を総動員した消耗戦は{homeScore}―{awayScore}の引き分け。敗北を拒む両軍の底力が光った。`,
-          `決定打を許さぬリリーフ陣の意地の張り合い！息を呑むロングゲームは痛み分けで幕を閉じた。`,
-        ],
+          [
+            `延長までもつれ込んだ熱戦は両投手陣が踏ん張りドロー決着。次戦へ意地を持ち越した。`,
+            facts.extraInnings,
+          ],
+          [
+            `ベンチ入り戦力を総動員した消耗戦は{homeScore}―{awayScore}の引き分け。敗北を拒む両軍の底力が光った。`,
+            facts.extraInnings,
+          ],
+          [
+            `決定打を許さぬリリーフ陣の意地の張り合い！息を呑むロングゲームは痛み分けで幕を閉じた。`,
+            facts.extraInnings,
+          ],
+          `{homeScore}対{awayScore}で勝敗はつかず、両軍が星を分け合った。`,
+        ]),
         { homeScore: box.homeScore, awayScore: box.awayScore },
       ),
-      showdownLead,
-    };
+    );
   }
 
   const hasNoHit = box.notableEvents.some(
     (e) => e.type === 'perfectGame' || e.type === 'noHitter' || e.type === 'combinedNoHitter',
   );
   if (hasNoHit) {
-    return {
-      kicker: pickVariant(`${key}:nohitK`, ['球史に刻む快挙', '伝説の無安打劇', '大記録達成の夜']),
-      subhead: pickTemplate(
+    return deck(
+      pickVariant(`${key}:nohitK`, ['球史に刻む快挙', '伝説の無安打劇', '大記録達成の夜']),
+      pickTemplate(
         `${key}:nohit`,
         [
           `相手打線に1本の安打も許さぬ圧巻の投球ショー！{winClub}が歴史的ノーヒット快挙で球場を震撼させた。`,
@@ -254,17 +210,16 @@ export function buildSportsPaperDeck(
         ],
         { winClub },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (box.walkoff) {
     const isWalkoffHr = box.notableEvents.some((e) => e.type === 'walkoffHr');
-    return {
-      kicker: isWalkoffHr
+    return deck(
+      isWalkoffHr
         ? pickVariant(`${key}:woHrK`, ['劇的サヨナラ弾', '衝撃サヨナラ砲', '一閃サヨナラ弾'])
         : pickVariant(`${key}:woK`, ['歓喜のサヨナラ劇', '劇的サヨナラ決着', '執念のサヨナラ打']),
-      subhead: pickTemplate(
+      pickTemplate(
         `${key}:wo`,
         [
           `最後の最後にドラマが待っていた！{winClub}が本拠地総立ちの劇的サヨナラ勝ちで{loseClub}を振り切った。`,
@@ -276,162 +231,230 @@ export function buildSportsPaperDeck(
         ],
         { winClub, loseClub },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (maxDeficit >= 4) {
-    return {
-      kicker: pickVariant(`${key}:bigCbK`, [
+    return deck(
+      pickVariant(`${key}:bigCbK`, [
         `${maxDeficit}点差大逆転`,
         `驚異の${maxDeficit}点差逆転`,
         `怒涛の大逆転劇`,
       ]),
-      subhead: pickTemplate(
+      pickTemplate(
         `${key}:bigComeback`,
-        [
-          `最大{maxDeficit}点のビハインドを跳ね返す驚異の執念！{winClub}が終盤の猛攻で試合をひっくり返した。`,
-          `敗色濃厚のムードを一変させる怒涛の反撃！{winClub}打線が火を噴き、{loseClub}の継投陣を飲み込んだ。`,
-          `これぞ野球の醍醐味という大逆転劇。粘る中継ぎ陣が流れを呼び込み、{winClub}が劇的勝利を飾った。`,
-          `序盤の大量失点にも心は折れなかった。着実に差を詰めた{winClub}が終盤に鮮やかな逆転劇を完成させた。`,
-          `ベンチの声出しが奇跡を呼んだ！{maxDeficit}点差をひっくり返した{winClub}の底力に敵地も騒然。`,
-          `つないで、つないで一気に大逆転！{loseClub}の安全圏リードを粉砕した{winClub}の驚異的な爆発力！`,
-        ],
-        { maxDeficit, winClub, loseClub },
+        applicable([
+          [
+            `最大{maxDeficit}点のビハインドを跳ね返す驚異の執念！{winClub}が終盤の猛攻で試合をひっくり返した。`,
+            goAhead >= 7,
+          ],
+          `最大{maxDeficit}点のビハインドを跳ね返す驚異の執念！{winClub}が{goAhead}回に試合をひっくり返した。`,
+          `敗色濃厚のムードを一変させる怒涛の反撃！{winClub}打線が火を噴き、{loseClub}投手陣を飲み込んだ。`,
+          [
+            `これぞ野球の醍醐味という大逆転劇。粘る中継ぎ陣が流れを呼び込み、{winClub}が劇的勝利を飾った。`,
+            relay,
+          ],
+          [
+            `序盤の大量失点にも心は折れなかった。着実に差を詰めた{winClub}が終盤に鮮やかな逆転劇を完成させた。`,
+            (facts.maxDeficitInning ?? 99) <= 3 && goAhead >= 7,
+          ],
+          [
+            `ベンチの声出しが奇跡を呼んだ！{maxDeficit}点差をひっくり返した{winClub}の底力に敵地も騒然。`,
+            facts.winnerHome === false,
+          ],
+          [
+            `つないで、つないで一気に大逆転！{loseClub}の安全圏リードを粉砕した{winClub}の驚異的な爆発力！`,
+            facts.biggestInning >= 4,
+          ],
+        ]),
+        { maxDeficit, winClub, loseClub, goAhead },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (box.shutoutTeam === winnerKey && margin <= 2) {
-    const pitcherCount = box.pitcherLines.filter((p) => p.teamKey === winnerKey).length;
-    return {
-      kicker:
-        pitcherCount === 1
-          ? pickVariant(`${key}:cgsoK`, ['圧巻の完封劇', '孤高の完封ショー', '熱投ゼロ封勝利'])
-          : pickVariant(`${key}:shutK`, ['鉄壁の零封リレー', '完璧な完封継投', '息詰まる零封劇']),
-      subhead: pickTemplate(
+    return deck(
+      relay
+        ? pickVariant(`${key}:shutK`, ['鉄壁の零封リレー', '完璧な完封継投', '息詰まる零封劇'])
+        : pickVariant(`${key}:cgsoK`, ['圧巻の完封劇', '孤高の完封ショー', '熱投ゼロ封勝利']),
+      pickTemplate(
         `${key}:tightShutout`,
-        [
-          `わずか{winRuns}点を守り抜く痺れる投手戦！{winClub}投手陣が三塁を踏ませぬ気迫で完封勝利を収めた。`,
-          `1球の失投も許されない緊迫のゼロ行進。{winClub}が虎の子のリードを完封リレーで守り切った。`,
-          `これぞプロの投手戦。{winClub}が要所を締める完璧な継投と堅守で{loseClub}打線を零封した。`,
-          `スコアボードに並べた9つのゼロ。{winClub}バッテリーの緻密な配球が1点差・2点差ゲームを制した。`,
+        applicable([
+          `わずか{winRuns}点を守り抜く痺れる投手戦！{winClub}投手陣が最後まで得点を許さず完封勝利を収めた。`,
+          [
+            `1球の失投も許されない緊迫のゼロ行進。{winClub}が虎の子のリードを完封リレーで守り切った。`,
+            relay,
+          ],
+          [
+            `これぞプロの投手戦。{winClub}が要所を締める完璧な継投と堅守で{loseClub}打線を零封した。`,
+            relay,
+          ],
+          [
+            `{winClub}の先発が一人で投げ抜き、{loseClub}打線にスコアボードのゼロを並べ続けた。`,
+            !relay,
+          ],
+          [
+            `スコアボードに並べた9つのゼロ。{winClub}バッテリーの緻密な配球が{margin}点差のゲームを制した。`,
+            !facts.extraInnings,
+          ],
           `少ない好機でもぎ取った{winRuns}点を最後まで死守！{winClub}のディフェンス力が凝縮された完封白星。`,
           `ピンチでも動じないマウンド度胸！{loseClub}の反撃の芽を摘み続けた{winClub}が会心のシャットアウト勝ち。`,
-        ],
+        ]),
         {
           winClub,
           loseClub,
+          margin,
           winRuns: Math.max(box.homeScore, box.awayScore),
         },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (box.extraInnings) {
-    return {
-      kicker: pickVariant(`${key}:exK`, ['延長死闘を制す', '執念の延長決着', '延長戦の末に凱歌']),
-      subhead: pickTemplate(
+    return deck(
+      pickVariant(`${key}:exK`, ['延長死闘を制す', '執念の延長決着', '延長戦の末に凱歌']),
+      pickTemplate(
         `${key}:extra`,
-        [
+        applicable([
           `9回では決着がつかぬ総力戦！延長で均衡を破った{winClub}が、粘る{loseClub}を振り切って大きな1勝を手にした。`,
-          `ベンチ総動員の延長サバイバルを制したのは{winClub}！勝負どころの1本と守護神の踏ん張りが光った。`,
-          `時計の針が進む死闘の果て、最後に笑ったのは{winClub}。リリーフ陣の我慢強さが勝ち越し打を呼び込んだ。`,
-          `互いに譲らぬ延長戦、わずかな好機を逃さなかった{winClub}が敵地で価値ある白星をもぎ取った。`,
-        ],
+          [
+            `ベンチ総動員の延長サバイバルを制したのは{winClub}！勝負どころの1本と救援陣の踏ん張りが光った。`,
+            relay,
+          ],
+          [
+            `時計の針が進む死闘の果て、最後に笑ったのは{winClub}。リリーフ陣の我慢強さが勝ち越し打を呼び込んだ。`,
+            relay,
+          ],
+          [
+            `互いに譲らぬ延長戦、わずかな好機を逃さなかった{winClub}が敵地で価値ある白星をもぎ取った。`,
+            facts.winnerHome === false,
+          ],
+        ]),
         { winClub, loseClub },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (totalRuns >= 15 || totalHits >= 24) {
-    return {
-      kicker: pickVariant(`${key}:slugK`, ['壮絶な空中戦', '火の出る乱打戦', '猛打爆発の死闘']),
-      subhead: pickTemplate(
+    return deck(
+      pickVariant(`${key}:slugK`, ['壮絶な空中戦', '火の出る乱打戦', '猛打爆発の死闘']),
+      pickTemplate(
         `${key}:slugfest`,
-        [
+        applicable([
           `両軍合わせて{totalHits}安打・{totalRuns}得点が飛び交う大乱打戦！最後は打ち勝った{winClub}が死闘を制した。`,
-          `取られたら取り返すノーガードの打撃戦。火の出るような打線の応酬を{winClub}がねじ伏せた。`,
+          [
+            `取られたら取り返すノーガードの打撃戦。火の出るような打線の応酬を{winClub}がねじ伏せた。`,
+            facts.leadChanges >= 1,
+          ],
           `スコアボードが休む暇もない激しい点の取り合い！中軸の破壊力で上回った{winClub}に軍配が上がった。`,
-          `投手陣が悲鳴を上げる猛打の嵐。計{totalRuns}得点のシーソーゲームを{winClub}が制して大きな1勝。`,
-          `スタンドが何度も沸き返った計{totalHits}安打の打撃ショー！終盤に突き放した{winClub}が乱戦にケリをつけた。`,
-        ],
+          [
+            `投手陣が悲鳴を上げる猛打の嵐。計{totalRuns}得点のシーソーゲームを{winClub}が制して大きな1勝。`,
+            facts.leadChanges >= 2,
+          ],
+          [
+            `スタンドが何度も沸き返った計{totalHits}安打の打撃ショー！終盤に突き放した{winClub}が乱戦にケリをつけた。`,
+            facts.winnerRuns.late >= 2,
+          ],
+        ]),
         { totalHits, totalRuns, winClub },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (margin >= 7) {
-    return {
-      kicker: pickVariant(`${key}:blowK`, ['投打圧倒の大勝', '猛攻ビッグイニング', '圧巻の快勝劇']),
-      subhead: pickTemplate(
+    return deck(
+      pickVariant(
+        `${key}:blowK`,
+        applicable([
+          '投打圧倒の大勝',
+          ['猛攻ビッグイニング', facts.biggestInning >= 4],
+          '圧巻の快勝劇',
+        ]),
+      ),
+      pickTemplate(
         `${key}:blowout`,
-        [
-          `序盤から主導権を握った{winClub}が猛攻{winRuns}得点！投打が完璧に噛み合い{loseClub}を一蹴した。`,
-          `打線がつながり一気のビッグイニング！{winClub}が先発陣を大量援護で楽にし、快勝を収めた。`,
-          `先発から中軸まで隙なしの快進撃。{winClub}が圧倒的な得点力でワンサイドゲームに持ち込んだ。`,
-          `上位から下位まで切れ目なく快音が響いた{winClub}！計{winRuns}得点の猛攻でリリーフ陣も温存する理想的な大勝。`,
+        applicable([
+          [
+            `序盤から主導権を握った{winClub}が猛攻{winRuns}得点！投打が完璧に噛み合い{loseClub}を一蹴した。`,
+            goAhead <= 3 && facts.maxDeficit === 0,
+          ],
+          [
+            `打線がつながり一気のビッグイニング！{winClub}が先発を大量援護で楽にし、快勝を収めた。`,
+            facts.biggestInning >= 4,
+          ],
+          `上位から下位まで快音が響いた{winClub}。圧倒的な得点力でワンサイドゲームに持ち込んだ。`,
+          [
+            `上位から下位まで切れ目なく快音が響いた{winClub}！計{winRuns}得点の猛攻でリリーフ陣も温存する理想的な大勝。`,
+            facts.winnerPitchers <= 2,
+          ],
           `勢いに乗ったら止まらない！{winClub}打線が相手投手陣を次々と攻略し、文句なしの圧勝を飾った。`,
-        ],
+        ]),
         { winClub, loseClub, winRuns: Math.max(box.homeScore, box.awayScore) },
       ),
-      showdownLead,
-    };
+    );
   }
 
   if (maxDeficit >= 1) {
-    return {
-      kicker: pickVariant(`${key}:cbK`, ['鮮やかな逆転勝ち', '執念の逆転白星', '中盤に試合覆す']),
-      subhead: pickTemplate(
-        `${key}:comeback`,
-        [
-          `先制を許す展開も慌てず騒がず。好機を確実にものにした{winClub}が試合巧者ぶりを発揮して逆転勝利！`,
-          `中盤の集中打で流れを引き寄せた{winClub}。リードを奪ってからは盤石の継投で逃げ切った。`,
-          `粘り強い攻撃で相手先発を攻略！{winClub}が勝負どころの一打で試合をひっくり返した。`,
-          `一時ビハインドもベンチの采配が的中。攻守にリズムを取り戻した{winClub}が逆転で白星をつかんだ。`,
-          `我慢の投球が逆転劇を生んだ。追加点を与えなかった{winClub}が好機をモノにして{loseClub}をうっちゃった。`,
-        ],
-        { winClub, loseClub },
+    return deck(
+      pickVariant(
+        `${key}:cbK`,
+        applicable([
+          '鮮やかな逆転勝ち',
+          '執念の逆転白星',
+          ['中盤に試合覆す', goAhead >= 4 && goAhead <= 6],
+        ]),
       ),
-      showdownLead,
-    };
+      pickTemplate(
+        `${key}:comeback`,
+        applicable([
+          [
+            `先制を許す展開も慌てず騒がず。好機を確実にものにした{winClub}が試合巧者ぶりを発揮して逆転勝利！`,
+            !facts.winnerScoredFirst,
+          ],
+          [
+            `中盤の集中打で流れを引き寄せた{winClub}。リードを奪ってからは盤石の継投で逃げ切った。`,
+            goAhead >= 4 && goAhead <= 6 && relay,
+          ],
+          `粘り強い攻撃で流れを引き寄せた{winClub}が、{goAhead}回に試合をひっくり返した。`,
+          `一時ビハインドもベンチの采配が的中。攻守にリズムを取り戻した{winClub}が逆転で白星をつかんだ。`,
+          `我慢の投球が逆転劇を生んだ。粘り強く反撃の機会を待った{winClub}が好機をモノにして{loseClub}をうっちゃった。`,
+        ]),
+        { winClub, loseClub, goAhead },
+      ),
+    );
   }
 
   if (margin === 1) {
-    return {
-      kicker: pickVariant(`${key}:oneK`, [
-        '1点差の死闘制す',
-        '執念の1点差勝利',
-        '僅差の接戦に凱歌',
-      ]),
-      subhead: pickTemplate(
+    return deck(
+      pickVariant(`${key}:oneK`, ['1点差の死闘制す', '執念の1点差勝利', '僅差の接戦に凱歌']),
+      pickTemplate(
         `${key}:oneRun`,
-        [
-          `最終回まで息もつかせぬ1点差の攻防！{winClub}が執念の継投と好守で{loseClub}の反撃を断ち切った。`,
+        applicable([
+          [
+            `最終回まで息もつかせぬ1点差の攻防！{winClub}が執念の継投と好守で{loseClub}の反撃を断ち切った。`,
+            relay,
+          ],
           `わずかな隙も許されない接戦をものにした{winClub}。接戦での強さが光る価値ある白星となった。`,
-          `あと一本を許さないバッテリーの意地！{winClub}が痺れる1点差ゲームを制して貯金を積み上げた。`,
-          `終盤のピンチを凌ぎ切った{winClub}リリーフ陣に拍手。1点の重みを感じる緊迫の好ゲームだった。`,
+          [
+            `あと一本を許さないバッテリーの意地！{winClub}が痺れる1点差ゲームを制して貯金を積み上げた。`,
+            facts.winnerAboveFive === true,
+          ],
+          [
+            `終盤のピンチを凌ぎ切った{winClub}リリーフ陣に拍手。1点の重みを感じる緊迫の好ゲームだった。`,
+            relay,
+          ],
           `紙一重の勝負を分けたのは守備と走塁の精度。しぶとく1点を守り抜いた{winClub}が接戦をモノにした。`,
-        ],
+        ]),
         { winClub, loseClub },
       ),
-      showdownLead,
-    };
+    );
   }
 
   const winPitchers = box.pitcherLines.filter((p) => p.teamKey === winnerKey);
   if (winPitchers.length === 1 && winPitchers[0]!.ip3 >= 27) {
-    return {
-      kicker: pickVariant(`${key}:cgK`, [
-        '圧巻の完投勝利',
-        'エース堂々の完投',
-        '1人で投げ抜く快投',
-      ]),
-      subhead: pickTemplate(
+    return deck(
+      pickVariant(`${key}:cgK`, ['圧巻の完投勝利', 'エース堂々の完投', '1人で投げ抜く快投']),
+      pickTemplate(
         `${key}:cgS`,
         [
           `先発・{ace}が9回を1人で投げ抜く圧巻の完投ショー！ブルペンを休ませる最高の形で{winClub}が快勝した。`,
@@ -439,31 +462,44 @@ export function buildSportsPaperDeck(
         ],
         { ace: winPitchers[0]!.name, winClub },
       ),
-      showdownLead,
-    };
+    );
   }
 
-  return {
-    kicker: pickVariant(`${key}:stdK`, [
-      '投打噛み合い快勝',
-      '盤石の試合運び',
-      '危なげなく白星',
-      '理想的な先行逃げ切り',
-    ]),
-    subhead: pickTemplate(
+  return deck(
+    pickVariant(
+      `${key}:stdK`,
+      applicable([
+        '投打噛み合い快勝',
+        '盤石の試合運び',
+        '危なげなく白星',
+        ['理想的な先行逃げ切り', facts.winnerScoredFirst],
+      ]),
+    ),
+    pickTemplate(
       `${key}:standard`,
-      [
-        `先制・中押し・ダメ押しと理想的な試合運び！{winClub}が安定した戦いぶりで{loseClub}を下した。`,
-        `先発が試合を作り、打線が効率よく加点。{winClub}が隙のない野球で着実に白星を手にした。`,
-        `攻守に安定した内容を見せた{winClub}。主導権を一度も渡さず、危なげない勝利を収めた。`,
+      applicable([
+        [
+          `先制・中押し・ダメ押しと理想的な試合運び！{winClub}が安定した戦いぶりで{loseClub}を下した。`,
+          facts.winnerScoredFirst &&
+            facts.winnerRuns.early > 0 &&
+            facts.winnerRuns.middle > 0 &&
+            facts.winnerRuns.late > 0,
+        ],
+        [
+          `先発が試合を作り、打線が効率よく加点。{winClub}が隙のない野球で着実に白星を手にした。`,
+          facts.winnerStarterQuality,
+        ],
+        `攻守に安定した内容を見せた{winClub}。一度もリードを許さず、危なげない勝利を収めた。`,
         `要所を締める投球とつながる打線。{winClub}がチーム力を示す快勝でカードの主導権を握った。`,
-        `序盤のリードを勝利の方程式できっちり締めくくり！{winClub}が横綱相撲で{loseClub}を退けた。`,
+        [
+          `序盤のリードを勝利の方程式できっちり締めくくり！{winClub}が横綱相撲で{loseClub}を退けた。`,
+          goAhead <= 3 && facts.winnerPitchers >= 3,
+        ],
         `好守が投手を盛り立て、好機でしっかりタイムリー。{winClub}らしい手堅い野球が光る1勝となった。`,
-      ],
+      ]),
       { winClub, loseClub },
     ),
-    showdownLead,
-  };
+  );
 }
 
 export interface HeroInterview {

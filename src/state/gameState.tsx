@@ -248,7 +248,8 @@ interface GameContextValue extends RuntimeState {
   setPitcherPlan(plan: PitcherPlan): void;
   /** 作戦方針 for the user's club; saved at once, used from the next game. */
   setTactics(tactics: TeamTactics): void;
-  selectPlayer(player: Player | null): void;
+  /** Opens a player's detail, on the 歩み tab with 'narrative'. */
+  selectPlayer(player: Player | null, tab?: 'narrative'): void;
   selectGame(gameId: string | null): void;
   /** Follow or unfollow a player (推し選手). */
   toggleFavorite(playerId: string): void;
@@ -348,6 +349,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     ...(state.mvpPeriodStats ? { mvpPeriodStats: state.mvpPeriodStats } : {}),
     ...(state.rosterReviewDates ? { rosterReviewDates: state.rosterReviewDates } : {}),
     ...(state.farm ? { farm: state.farm } : {}),
+    ...(state.streaks ? { streaks: state.streaks } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
@@ -638,6 +640,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
           retiredPlayers: history.retiredPlayers,
           overseasPlayers: world.overseas,
           championHistory: history.championHistory,
+          // The generated seasons' 快挙, so the first one played is not 「史上初」.
+          achievementHistory: history.feats,
           clubFacilities: initAllClubFacilities(openingTeams),
           monthlyMvpHistory: [],
           manager: {
@@ -1422,7 +1426,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState((current) => ({ ...current, pitcherPlan, autosaveSeq: nextAutosaveSeq() })),
       setTactics: (tactics) =>
         setState((current) => ({ ...current, tactics, autosaveSeq: nextAutosaveSeq() })),
-      selectPlayer: (selectedPlayer) => setState((current) => ({ ...current, selectedPlayer })),
+      selectPlayer: (selectedPlayer, tab) =>
+        setState((current) => ({
+          ...current,
+          selectedPlayer,
+          selectedPlayerTab: selectedPlayer ? (tab ?? null) : null,
+        })),
       toggleFavorite: (playerId: string) =>
         setState((current) => ({
           ...current,

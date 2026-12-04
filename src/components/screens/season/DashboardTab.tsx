@@ -14,6 +14,7 @@ import {
 } from '../../../engine';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useAdvanceProgress, useGameState, useSkipProgress } from '../../../state/gameState';
+import { meetingRivalries } from '../../../state/meetingStory';
 import { useSettings } from '../../../state/settings';
 import { useConfirm } from '../../ConfirmDialog';
 import { useSpoilerFreeSeason } from '../../live/useSpoilerFreeSeason';
@@ -22,9 +23,11 @@ import { AllStarCard } from '../../widgets/AllStarCard';
 import { AutoAdvancePanel } from '../../widgets/AutoAdvancePanel';
 import { Linescore } from '../../widgets/Linescore';
 import { NoticeCenter } from '../../widgets/NoticeCenter';
+import { ColorTag } from '../../widgets/PaperDeck';
 import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
 import { RecordPaceBand } from '../../widgets/RecordPaceBand';
+import { StoryDeskCard } from '../../widgets/StoryDeskCard';
 import { LeagueTable } from '../../widgets/StandingsTable';
 import { SeasonEndCard } from './SeasonEndCard';
 import { TacticsSummary } from '../../widgets/TacticsCard';
@@ -90,6 +93,28 @@ function MatchupSide({
 /** Tonight's game as the page's lead: who plays whom, where, and the probable starters. */
 function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   const game = useGameState();
+  const { schedule: visibleSchedule } = useSpoilerFreeSeason();
+  // Last October, the season series, the historic cards: counted from the games the user has
+  // seen, so an unwatched result is not given away.
+  const rivalries = useMemo(
+    () =>
+      nextGame
+        ? meetingRivalries(
+            {
+              season: { year: game.season.year, schedule: visibleSchedule },
+              championHistory: game.championHistory,
+              yearlyStats: game.yearlyStats,
+            },
+            {
+              homeKey: nextGame.homeKey,
+              awayKey: nextGame.awayKey,
+              date: nextGame.date,
+              year: game.season.year,
+            },
+          )
+        : [],
+    [nextGame, game.season.year, visibleSchedule, game.championHistory, game.yearlyStats],
+  );
   const starters = useMemo(() => {
     if (!nextGame || !game.teams) return null;
     const plan =
@@ -150,6 +175,14 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
               春季キャンプ完了・開幕戦
             </span>
           )}
+          {rivalries.map((rivalry) => (
+            <span
+              key={rivalry.kind}
+              className={`matchup-hero__scene-pill matchup-hero__scene-pill--rivalry matchup-hero__scene-pill--${rivalry.kind}`}
+            >
+              {rivalry.title}
+            </span>
+          ))}
         </div>
         <span className="matchup-hero__date">
           {shortDate(nextGame.date)}
@@ -168,8 +201,18 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
         {park.name}（{TINFO[nextGame.homeKey].ab}本拠地 ・ {park.surfaceLabel}）
         {nextGame.postponedFrom ? ` ・ 雨天順延（当初 ${shortDate(nextGame.postponedFrom)}）` : ''}
       </div>
+      {rivalries.some((rivalry) => rivalry.fact) && (
+        <ul className="matchup-hero__facts" aria-label="この対戦の記録">
+          {rivalries
+            .filter((rivalry) => rivalry.fact)
+            .map((rivalry) => (
+              <li key={rivalry.kind}>{rivalry.fact}</li>
+            ))}
+        </ul>
+      )}
       {game.teams && (
         <p className="prose-matchup-preview">
+          <ColorTag />{' '}
           {describeOpeningDayIntro({
             gameId: nextGame.id,
             year: game.season.year,
@@ -362,10 +405,12 @@ export function DashboardTab({
   onSelectTeam,
   onOpenYearReview,
   onOpenGameResults,
+  onOpenNews,
 }: {
   onSelectTeam?(teamKey: TeamKey): void;
   onOpenYearReview?(): void;
   onOpenGameResults?(): void;
+  onOpenNews?(): void;
 }) {
   const game = useGameState();
   const spoilerFree = useSpoilerFreeSeason();
@@ -422,6 +467,7 @@ export function DashboardTab({
         narration={raceNarration}
         alerts={titleDeadHeat}
       />
+      <StoryDeskCard onOpenNews={onOpenNews} />
       <RecordPaceBand />
       <AllStarCard />
 
@@ -449,6 +495,7 @@ export function DashboardTab({
         )}
         teams={game.teams}
         onSelectPlayer={game.selectPlayer}
+        onOpenPlayerStory={(player) => game.selectPlayer(player, 'narrative')}
         onSelectGame={game.selectGame}
         onOpenGameResults={onOpenGameResults}
         onDismiss={game.dismissNotice}

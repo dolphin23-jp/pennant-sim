@@ -214,6 +214,7 @@ export function SeasonScreen() {
             }}
             onOpenYearReview={() => openTab('yearReview')}
             onOpenGameResults={() => openTab('gameResults')}
+            onOpenNews={() => openTab('news')}
           />
         )}
         {activeTab === 'yearReview' && <YearReviewTab />}

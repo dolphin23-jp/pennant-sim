@@ -6,6 +6,7 @@ import {
   displayOVR,
   farmPlayerLine,
   featOrdinalText,
+  featPreviousText,
   isCombinedPerfectGame,
   magicLit,
 } from '../engine';
@@ -321,7 +322,8 @@ function achievementBody(event: AchievementEvent): string {
         : feat.type === 'cycle'
           ? `${opponent}戦で単打・二塁打・三塁打・本塁打を放ちました。`
           : `${opponent}打線を${feat.type === 'perfectGame' ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`;
-    return `${how}${featOrdinalText(feat)}。`;
+    const since = featPreviousText(feat, event.year);
+    return `${how}${featOrdinalText(feat)}${since ? `、${since}` : ''}。`;
   }
   if (!event.previousHolderName || event.previousValue == null) {
     return `現在チームが把握している中で最多の${event.metricLabel}です。`;

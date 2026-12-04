@@ -33,6 +33,10 @@ import type {
   MidTermGoalKind,
   AccumulatedStats,
   AchievementEvent,
+  AchievementFeatPrevious,
+  PostseasonSeriesOutcome,
+  StreakEntry,
+  StreakLedger,
   AllStarRecord,
   ClubCoachingStaff,
   ClubFacilities,
@@ -154,6 +158,9 @@ export interface ChampionRecord {
   interleague?: { champion: TeamKey; w: number; l: number; d: number };
   /** Honors nobody qualified for that year (沢村賞 該当者なし). Missing on older years. */
   vacantHonors?: SeasonHonorId[];
+  /** Every series of the year's postseason, for next season's rivalries (雪辱戦). Missing
+   * on older years. */
+  series?: PostseasonSeriesOutcome[];
 }
 
 export interface PitcherPlan {
@@ -221,6 +228,8 @@ export interface GameSaveData {
   rosterReviewDates?: Partial<Record<TeamKey, string>>;
   /** This season's farm games (二軍成績). */
   farm?: FarmLedger;
+  /** This season's streaks (連続試合安打, 連続無失点...). */
+  streaks?: StreakLedger;
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
@@ -1316,6 +1325,41 @@ function migrateVacantHonors(value: unknown): SeasonHonorId[] | undefined {
   return ids.length ? ids : undefined;
 }
 
+const SERIES_IDS = new Set<string>([
+  'centralFirst',
+  'pacificFirst',
+  'centralFinal',
+  'pacificFinal',
+  'japanSeries',
+]);
+
+function migrateSeriesOutcomes(value: unknown): PostseasonSeriesOutcome[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const outcomes = value.flatMap((candidate): PostseasonSeriesOutcome[] => {
+    if (!isRecord(candidate)) return [];
+    const { id, winner, loser, winnerWins, loserWins, advantageTo } = candidate;
+    if (
+      !SERIES_IDS.has(String(id)) ||
+      !isValidTeamKey(winner) ||
+      !isValidTeamKey(loser) ||
+      typeof winnerWins !== 'number' ||
+      typeof loserWins !== 'number'
+    )
+      return [];
+    return [
+      {
+        id: id as PostseasonSeriesOutcome['id'],
+        winner,
+        loser,
+        winnerWins,
+        loserWins,
+        ...(isValidTeamKey(advantageTo) ? { advantageTo } : {}),
+      },
+    ];
+  });
+  return outcomes.length ? outcomes : undefined;
+}
+
 function migrateChampionHistory(value: unknown): ChampionRecord[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((candidate) => {
@@ -1339,6 +1383,7 @@ function migrateChampionHistory(value: unknown): ChampionRecord[] {
         record: migrateChampionRecordSeries(raw.record),
         interleague: migrateInterleagueRecord(raw.interleague),
         vacantHonors: migrateVacantHonors(raw.vacantHonors),
+        series: migrateSeriesOutcomes(raw.series),
       },
     ];
   });
@@ -1360,6 +1405,20 @@ function migrateAchievementFeat(value: unknown): AchievementEvent['feat'] | unde
   const pitcherNames = Array.isArray(raw.pitcherNames)
     ? raw.pitcherNames.filter((name): name is string => typeof name === 'string')
     : undefined;
+  const previous = raw.previous as Partial<AchievementFeatPrevious> | undefined;
+  const validPrevious =
+    previous &&
+    typeof previous.playerName === 'string' &&
+    isValidTeamKey(previous.teamKey) &&
+    typeof previous.year === 'number' &&
+    typeof previous.date === 'string'
+      ? {
+          playerName: previous.playerName,
+          teamKey: previous.teamKey,
+          year: previous.year,
+          date: previous.date,
+        }
+      : null;
   return {
     type: raw.type as NonNullable<AchievementEvent['feat']>['type'],
     gameId: raw.gameId,
@@ -1368,6 +1427,7 @@ function migrateAchievementFeat(value: unknown): AchievementEvent['feat'] | unde
     occurrence: raw.occurrence,
     playerCount: raw.playerCount,
     ...(pitcherNames?.length ? { pitcherNames } : {}),
+    ...(validPrevious ? { previous: validPrevious } : {}),
   };
 }
 
@@ -1670,6 +1730,43 @@ function migrateFarmLedger(value: unknown): { farm?: FarmLedger } {
   return { farm: { through: isSaveDate(value.through) ? value.through : null, stats } };
 }
 
+/** The season's streak ledger; entries that do not read as one are dropped. */
+function migrateStreakLedger(value: unknown): { streaks?: StreakLedger } {
+  if (!isRecord(value) || typeof value.year !== 'number') return {};
+  const book = (raw: unknown): Record<string, StreakEntry> => {
+    if (!isRecord(raw)) return {};
+    const entries: Record<string, StreakEntry> = {};
+    for (const [id, entry] of Object.entries(raw)) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.playerName !== 'string' ||
+        !isValidTeamKey(entry.teamKey) ||
+        typeof entry.count !== 'number' ||
+        !(entry.count > 0) ||
+        !isSaveDate(entry.since) ||
+        !isSaveDate(entry.last)
+      )
+        continue;
+      entries[id] = {
+        playerName: entry.playerName,
+        teamKey: entry.teamKey,
+        count: entry.count,
+        since: entry.since,
+        last: entry.last,
+      };
+    }
+    return entries;
+  };
+  return {
+    streaks: {
+      year: value.year,
+      hitting: book(value.hitting),
+      hitless: book(value.hitless),
+      scoreless: book(value.scoreless),
+    },
+  };
+}
+
 function migrateRosterReviewDates(value: unknown): {
   rosterReviewDates?: Partial<Record<TeamKey, string>>;
 } {
@@ -1766,6 +1863,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     recentPlayLogs: migratePlayLogs(legacy.recentPlayLogs),
     ...migrateRosterReviewDates(legacy.rosterReviewDates),
     ...migrateFarmLedger(legacy.farm),
+    ...migrateStreakLedger(legacy.streaks),
     manager: migrateManager(legacy.manager),
     favorites: Array.isArray(legacy.favorites)
       ? legacy.favorites.filter((id): id is string => typeof id === 'string')

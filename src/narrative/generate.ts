@@ -10,6 +10,7 @@ import type {
 } from '../engine';
 import {
   ACHIEVEMENT_KIND_LABEL,
+  featPreviousText,
   featOrdinalText,
   isCombinedPerfectGame,
 } from '../engine/achievements';
@@ -220,7 +221,15 @@ function articleFromFeat(event: AchievementEvent): NarrativeArticle {
       [eventRef],
     ),
   ];
-  if (feat) segments.push(factual(`${featOrdinalText(feat)}の快挙となった。`, [eventRef]));
+  if (feat) {
+    const since = featPreviousText(feat, event.year);
+    const ordinal = featOrdinalText(feat);
+    segments.push(
+      factual(since ? `${ordinal}の快挙で、${since}となった。` : `${ordinal}の快挙となった。`, [
+        eventRef,
+      ]),
+    );
+  }
   return makeArticle({
     id: `achievement:${event.id}`,
     kind: 'achievement',

@@ -12,8 +12,10 @@ import {
   type Player,
 } from '../../engine';
 import { useOptionalGameState } from '../../state/gameState';
+import { deckStoryFor } from '../../state/meetingStory';
 import { Card, EmptyState, SectionTitle, teamTextColor } from '../ui';
 import { Linescore } from './Linescore';
+import { ColorTag, PaperDeck } from './PaperDeck';
 
 function StatusBadge({
   tone,
@@ -312,8 +314,11 @@ export function GameDetailView({
     return map;
   }, [ctx?.teams, box.awayKey, box.homeKey]);
   const paperDeck = useMemo(
-    () => (fullBox ? buildSportsPaperDeck(fullBox, ctx?.standings) : null),
-    [fullBox, ctx?.standings],
+    () =>
+      fullBox
+        ? buildSportsPaperDeck(fullBox, ctx?.standings, ctx ? deckStoryFor(ctx, fullBox) : {})
+        : null,
+    [fullBox, ctx],
   );
   const hero = useMemo(
     () => (fullBox ? buildHeroInterview(fullBox, playerLookup) : null),
@@ -351,15 +356,10 @@ export function GameDetailView({
           </div>
         </div>
         {box.headline && <div className="game-detail__headline">{box.headline}</div>}
-        {paperDeck && (
-          <div className="prose-paper-deck">
-            {paperDeck.showdownLead && (
-              <div className="prose-paper-deck__lead">{paperDeck.showdownLead}</div>
-            )}
-            <p className="prose-paper-deck__subhead">{paperDeck.subhead}</p>
-          </div>
-        )}
-        <div className="prose-park-banner">{parkFlavor}</div>
+        {paperDeck && <PaperDeck deck={paperDeck} />}
+        <div className="prose-park-banner">
+          <ColorTag /> {parkFlavor}
+        </div>
         <div className="game-detail__section">
           <Linescore
             homeAbbreviation={home.ab}
@@ -383,6 +383,7 @@ export function GameDetailView({
           {hero && (
             <Card ariaLabel="ヒーローインタビュー">
               <SectionTitle>お立ち台・ヒーローインタビュー</SectionTitle>
+              <ColorTag />
               <div className="prose-quote-card">
                 <div className="prose-quote-card__header">
                   <span
@@ -401,6 +402,7 @@ export function GameDetailView({
           {managerQuotes && (
             <Card ariaLabel="両監督の試合後談話">
               <SectionTitle>両監督の試合後コメント</SectionTitle>
+              <ColorTag />
               <div className="prose-manager-quotes">
                 <div className="prose-quote-card prose-quote-card--compact">
                   <div className="prose-quote-card__header">

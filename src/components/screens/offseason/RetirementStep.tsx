@@ -49,7 +49,8 @@ function RetirementRow({
   disabled?: boolean;
   actionLabel?: string;
   onToggle(): void;
-  onSelectPlayer(player: Player): void;
+  /** Opens the player's detail; on the 歩み tab with 'narrative'. */
+  onSelectPlayer(player: Player, tab?: 'narrative'): void;
 }) {
   const now = uiPlayerOverall(player);
   const previous = before ? uiPlayerOverall(before) : null;
@@ -78,6 +79,14 @@ function RetirementRow({
           aria-label={`${player.name}の詳細を表示`}
         >
           {player.name}
+        </button>
+        <button
+          type="button"
+          className="retire-table__story"
+          onClick={() => onSelectPlayer(player, 'narrative')}
+          aria-label={`${player.name}の歩みを見る`}
+        >
+          歩み
         </button>
         <PlayerStatusBadges player={player} iconsOnly />
       </td>
@@ -163,7 +172,8 @@ export function RetirementStep({
     minPitchers: number;
     minFielders: number;
   };
-  onSelectPlayer(player: Player): void;
+  /** Opens the player's detail; on the 歩み tab with 'narrative'. */
+  onSelectPlayer(player: Player, tab?: 'narrative'): void;
   onBack(): void;
   onConfirm(): void;
   accent: string;

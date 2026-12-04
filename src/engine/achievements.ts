@@ -1,6 +1,13 @@
 import { dateWhenReached } from './achievementDates';
 import type { GameBoxScore } from './boxScore';
-import { COMBINED_PERFECT_LABEL, detectGameFeats, gameFeatLabel, type GameFeatType } from './feats';
+import { TINFO } from '../data';
+import {
+  COMBINED_PERFECT_LABEL,
+  detectGameFeats,
+  gameFeatLabel,
+  type GameFeat,
+  type GameFeatType,
+} from './feats';
 import type {
   AccumulatedStats,
   BatterStats,
@@ -35,6 +42,16 @@ export interface AchievementFeat {
   playerCount: number;
   /** A combined no-hitter's pitchers, in order. */
   pitcherNames?: string[];
+  /** The last time a feat of this kind was done, if ever. */
+  previous?: AchievementFeatPrevious;
+}
+
+/** Who did a feat last, and when: for 「○年の△△以来」. */
+export interface AchievementFeatPrevious {
+  playerName: string;
+  teamKey: TeamKey;
+  year: number;
+  date: string;
 }
 
 export interface AchievementEvent {
@@ -504,74 +521,149 @@ export const isCombinedPerfectGame = (event: Pick<AchievementEvent, 'feat' | 'me
 const featGroup = (type: GameFeatType, postseason: boolean, perfect: boolean): string =>
   `${type}${type === 'combinedNoHitter' && perfect ? ':perfect' : ''}:${postseason ? 'post' : 'regular'}`;
 
+/** The feats already on record, tallied by group: how often, by whom, and the latest. */
+type FeatTally = Map<
+  string,
+  { occurrences: number; players: Set<string>; latest: AchievementFeatPrevious | null }
+>;
+
+function tallyFeats(history: readonly AchievementEvent[]): FeatTally {
+  const tallies: FeatTally = new Map();
+  const ordered = history
+    .filter((event) => event.kind === 'feat' && event.feat)
+    .sort((first, second) => first.date.localeCompare(second.date));
+  for (const event of ordered) {
+    const feat = event.feat!;
+    recordFeat(tallies, featGroup(feat.type, feat.postseason, isCombinedPerfectGame(event)), {
+      playerId: event.playerId,
+      playerName: feat.pitcherNames?.join('→') ?? event.playerName,
+      teamKey: event.teamKey,
+      year: event.year,
+      date: event.date,
+    });
+  }
+  return tallies;
+}
+
+/** Counts one more feat in its group and returns its place in history, with the one before. */
+function recordFeat(
+  tallies: FeatTally,
+  group: string,
+  holder: AchievementFeatPrevious & { playerId: string },
+) {
+  let entry = tallies.get(group);
+  if (!entry) {
+    entry = { occurrences: 0, players: new Set(), latest: null };
+    tallies.set(group, entry);
+  }
+  const previous = entry.latest;
+  entry.occurrences += 1;
+  entry.players.add(holder.playerId);
+  entry.latest = {
+    playerName: holder.playerName,
+    teamKey: holder.teamKey,
+    year: holder.year,
+    date: holder.date,
+  };
+  return { occurrences: entry.occurrences, players: entry.players.size, previous };
+}
+
+/** One game's feat, as the history numbers it. */
+export interface FeatOccasion {
+  feat: GameFeat;
+  gameId: string;
+  date: string;
+  year: number;
+  postseason: boolean;
+}
+
+/** Number feats in date order against every feat already in `history` (史上○人目), each
+ * with the one of its kind before it. Feats already in `history` (by id) are skipped. */
+export function numberFeats(
+  occasions: readonly FeatOccasion[],
+  history: readonly AchievementEvent[],
+): AchievementEvent[] {
+  const seenIds = new Set(history.map((event) => event.id));
+  const tallies = tallyFeats(history);
+  const ordered = [...occasions].sort(
+    (first, second) =>
+      first.date.localeCompare(second.date) || first.gameId.localeCompare(second.gameId),
+  );
+  const events: AchievementEvent[] = [];
+  for (const { feat, gameId, date, year, postseason } of ordered) {
+    const id = `feat:${gameId}:${feat.playerId}:${feat.type}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const place = recordFeat(tallies, featGroup(feat.type, postseason, feat.perfect === true), {
+      playerId: feat.playerId,
+      playerName: feat.pitcherNames?.join('→') ?? feat.playerName,
+      teamKey: feat.teamKey,
+      year,
+      date,
+    });
+    const playerCount = feat.type === 'combinedNoHitter' ? place.occurrences : place.players;
+    events.push({
+      id,
+      kind: 'feat',
+      playerId: feat.playerId,
+      playerName: feat.playerName,
+      teamKey: feat.teamKey,
+      metricLabel: gameFeatLabel(feat),
+      value: playerCount,
+      previousValue: null,
+      previousHolderName: null,
+      year,
+      date,
+      feat: {
+        type: feat.type,
+        gameId,
+        opponentKey: feat.opponentKey,
+        postseason,
+        occurrence: place.occurrences,
+        playerCount,
+        ...(feat.pitcherNames ? { pitcherNames: feat.pitcherNames } : {}),
+        ...(place.previous ? { previous: place.previous } : {}),
+      },
+    });
+  }
+  return events;
+}
+
 /**
  * Feats in a batch of finished games, numbered against every feat already in `history`
  * (史上○人目). The regular season and the postseason keep separate counts, and so does the
- * 継投完全試合. History is this save's own games: the seasons generated before its first one
- * have no box scores, so they hold no feats.
+ * 継投完全試合. History holds this save's games and, in a game begun since 架空史 had feats,
+ * the ones its generated seasons recorded (createFictionalLeagueHistory).
  */
 export function detectFeatAchievements(
   boxes: readonly GameBoxScore[],
   history: readonly AchievementEvent[],
 ): AchievementEvent[] {
-  const seenIds = new Set(history.map((event) => event.id));
-  const tallies = new Map<string, { occurrences: number; players: Set<string> }>();
-  const tally = (group: string) => {
-    let entry = tallies.get(group);
-    if (!entry) {
-      entry = { occurrences: 0, players: new Set() };
-      tallies.set(group, entry);
-    }
-    return entry;
-  };
-  for (const event of history) {
-    if (event.kind !== 'feat' || !event.feat) continue;
-    const entry = tally(
-      featGroup(event.feat.type, event.feat.postseason, isCombinedPerfectGame(event)),
-    );
-    entry.occurrences += 1;
-    entry.players.add(event.playerId);
-  }
-  const ordered = [...boxes].sort(
-    (first, second) =>
-      first.date.localeCompare(second.date) || first.gameId.localeCompare(second.gameId),
-  );
-  const events: AchievementEvent[] = [];
-  for (const box of ordered) {
-    const postseason = isPostseasonGameId(box.gameId);
-    for (const feat of detectGameFeats(box)) {
-      const id = `feat:${box.gameId}:${feat.playerId}:${feat.type}`;
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
-      const entry = tally(featGroup(feat.type, postseason, feat.perfect === true));
-      entry.occurrences += 1;
-      entry.players.add(feat.playerId);
-      const playerCount = feat.type === 'combinedNoHitter' ? entry.occurrences : entry.players.size;
-      events.push({
-        id,
-        kind: 'feat',
-        playerId: feat.playerId,
-        playerName: feat.playerName,
-        teamKey: feat.teamKey,
-        metricLabel: gameFeatLabel(feat),
-        value: playerCount,
-        previousValue: null,
-        previousHolderName: null,
-        year: box.seasonYear,
+  return numberFeats(
+    boxes.flatMap((box) =>
+      detectGameFeats(box).map((feat) => ({
+        feat,
+        gameId: box.gameId,
         date: box.date,
-        feat: {
-          type: feat.type,
-          gameId: box.gameId,
-          opponentKey: feat.opponentKey,
-          postseason,
-          occurrence: entry.occurrences,
-          playerCount,
-          ...(feat.pitcherNames ? { pitcherNames: feat.pitcherNames } : {}),
-        },
-      });
-    }
-  }
-  return events;
+        year: box.seasonYear,
+        postseason: isPostseasonGameId(box.gameId),
+      })),
+    ),
+    history,
+  );
+}
+
+/** 「2019年の山田（巨人）以来7年ぶり」: the last time the feat was done, or null. One earlier
+ * the same season reads 「今季6月3日の山田（巨人）以来」. */
+export function featPreviousText(feat: AchievementFeat, year: number): string | null {
+  const previous = feat.previous;
+  if (!previous) return null;
+  const club = TINFO[previous.teamKey]?.ab ?? '';
+  const who = `${previous.playerName}${club ? `（${club}）` : ''}`;
+  const gap = year - previous.year;
+  if (gap > 0) return `${previous.year}年の${who}以来${gap}年ぶり`;
+  const [, month, day] = previous.date.split('-').map(Number);
+  return `今季${month}月${day}日の${who}以来`;
 }
 
 /** 「史上初」 the first time, then 「史上3人目」, 「史上3人目（4度目）」 when someone did it

@@ -221,6 +221,25 @@
   white-space: nowrap;
 }
 
+/* 選手の歩み: the career retrospective, one tap from the retirement list. */
+.retire-table__story {
+  margin-left: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retire-table__story:hover,
+.retire-table__story:focus-visible {
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+
 .retire-table__player .status-badges {
   margin-left: 6px;
 }
