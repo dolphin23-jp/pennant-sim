@@ -980,9 +980,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
         date: `${current.season.year}年`,
         teamKey: current.playerTeam,
       };
+      // A change once the season is under way (and before its evaluation) leaves that
+      // season at no single difficulty: it counts for no difficulty's badge.
+      const year = current.season.year;
+      const midSeason =
+        current.season.schedule.some((game) => game.played) &&
+        !current.manager.history.some((season) => season.year === year);
       return {
         ...current,
-        manager: { ...current.manager, difficulty },
+        manager: {
+          ...current.manager,
+          difficulty,
+          ...(midSeason ? { difficultyChangedYear: year } : {}),
+        },
         notices: mergeNotices(current.notices, [notice]),
         autosaveSeq: nextAutosaveSeq(),
       };

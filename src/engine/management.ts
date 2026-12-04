@@ -44,6 +44,14 @@ export interface ManagerSeason {
   /** The three-year plan that ended with this season, and the trust its end moved (already
    * in trustAfter). */
   midTerm?: { kind: MidTermGoalKind; result: Exclude<MidTermResult, 'abandoned'>; trust: number };
+  /** Where the club's payroll ranked in its league at the season's end (1 = the highest). */
+  payrollRank?: number;
+  /** Every regular that season began their career at the club (生え抜き). */
+  homegrownOnly?: boolean;
+  /** No regular that season was a foreign player. */
+  foreignFree?: boolean;
+  /** The difficulty the whole season was played at; missing when it changed mid-season. */
+  difficulty?: Difficulty;
 }
 
 /** One club the manager has led: from the first season to the last (open while still there). */
@@ -79,6 +87,8 @@ export interface ManagerRecord {
   midTerm?: MidTermGoal;
   /** Plans ended, oldest first. */
   midTermHistory?: MidTermGoal[];
+  /** The season the difficulty was last changed in mid-season (that season counts at none). */
+  difficultyChangedYear?: number;
 }
 
 export const INITIAL_TRUST = 60;

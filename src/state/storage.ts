@@ -883,6 +883,9 @@ function migrateManager(value: unknown): ManagerRecord | undefined {
     ...(dismissal && dismissal.offers.length ? { dismissal } : {}),
     ...(isPlan(raw.midTerm) ? { midTerm: raw.midTerm } : {}),
     ...(midTermHistory.length ? { midTermHistory } : {}),
+    ...(typeof raw.difficultyChangedYear === 'number'
+      ? { difficultyChangedYear: raw.difficultyChangedYear }
+      : {}),
   };
 }
 

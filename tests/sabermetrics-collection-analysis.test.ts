@@ -317,7 +317,9 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
     historySource: emptySource,
   });
 
-  assert.equal(initialBadges.length, 24);
+  // 24 achievement badges and the 8 challenge badges (挑戦・縛りの実績).
+  assert.equal(initialBadges.length, 32);
+  assert.equal(initialBadges.filter((b) => b.category === 'challenge').length, 8);
   assert.equal(initialBadges.filter((b) => b.unlocked).length, 0);
 
   // Now simulate championships, elite WAR/UZR season, and a no-hitter in 2026-2027

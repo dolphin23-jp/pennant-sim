@@ -1,4 +1,4 @@
-import { ACTIVE_ROSTER_BALANCE, CENTRAL } from '../data';
+import { ACTIVE_ROSTER_BALANCE, CENTRAL, PACIFIC } from '../data';
 import type { ArticleArchive } from '../narrative/protocol';
 import type { TradeInquiryLog } from './tradeProposal';
 import { appendNarrativeEventsSafe } from '../narrative/ledger';
@@ -78,6 +78,10 @@ import {
   midTermTrustChange,
   REHIRE_TRUST,
   settleMidTermGoal,
+  isHomegrown,
+  isForeignPlayer,
+  seasonRegulars,
+  teamPayroll,
   type ManagerSeason,
   type MidTermGoal,
   FIRST_CAREER_MARK_LABELS,
@@ -734,6 +738,7 @@ function managerEvaluation(
         ? Math.round((graded.budgetChange + MID_TERM_BALANCE.achievedBudget) * 1000) / 1000
         : graded.budgetChange,
     teamKey: team,
+    ...seasonFacts(current, team),
     ...(dismissed ? { dismissed: true } : {}),
     ...(plan && planResult
       ? { midTerm: { kind: plan.kind, result: planResult, trust: planTrust } }
@@ -828,6 +833,30 @@ function managerEvaluation(
     },
     teams: { ...current.teams, [team]: applyOwnerBudget(current.teams[team], season.budgetChange) },
     notices: mergeNotices(current.notices, [evaluationNotice, ...planNotice, ...dismissalNotice]),
+  };
+}
+
+/**
+ * What the season was played with, for the challenge badges: the payroll's place in the
+ * league, whether the regulars were all 生え抜き or all Japanese, and the difficulty held
+ * the whole season.
+ */
+function seasonFacts(
+  current: RuntimeState,
+  team: TeamKey,
+): Pick<ManagerSeason, 'payrollRank' | 'homegrownOnly' | 'foreignFree' | 'difficulty'> {
+  const teams = current.teams;
+  if (!teams) return {};
+  const league = CENTRAL.includes(team) ? CENTRAL : PACIFIC;
+  const payroll = teamPayroll(teams[team]);
+  const payrollRank = league.filter((key) => teamPayroll(teams[key]) > payroll).length + 1;
+  const regulars = seasonRegulars(teams[team], current.leagueAccumulated);
+  const steady = current.manager.difficultyChangedYear !== current.season.year;
+  return {
+    payrollRank,
+    homegrownOnly: regulars.length > 0 && regulars.every((player) => isHomegrown(player, team)),
+    foreignFree: regulars.every((player) => !isForeignPlayer(player)),
+    ...(steady ? { difficulty: current.manager.difficulty ?? 'normal' } : {}),
   };
 }
 

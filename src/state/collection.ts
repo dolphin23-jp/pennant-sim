@@ -1,4 +1,4 @@
-import { FIELD_POSITIONS } from '../data';
+import { FIELD_POSITIONS, TINFO } from '../data';
 import {
   batterWar,
   fieldingContextFromPlayer,
@@ -16,7 +16,9 @@ import type {
   AccumulatedStats,
   AchievementEvent,
   FieldPosition,
+  ManagerSeason,
   ManagerTenure,
+  MidTermGoal,
   Player,
   PlayerSeasonRecord,
   SeasonHonorRecord,
@@ -28,7 +30,7 @@ import type {
 import { buildHallOfFame, type HistorySource } from './history';
 import type { ChampionRecord } from './storage';
 
-export type BadgeCategory = 'team' | 'batting' | 'pitching' | 'legend';
+export type BadgeCategory = 'team' | 'batting' | 'pitching' | 'legend' | 'challenge';
 export type BadgeRarity = 'gold' | 'silver' | 'emerald';
 
 export interface CollectionBadge {
@@ -64,6 +66,9 @@ export interface CollectionInput {
   startYear: number;
   /** The clubs the manager has led and when; missing: `playerTeam` from `startYear` on. */
   tenures?: readonly ManagerTenure[];
+  /** Every season the owner evaluated, and the three-year plans ended (challenge badges). */
+  managerHistory?: readonly ManagerSeason[];
+  midTermHistory?: readonly MidTermGoal[];
   teams: Teams | null;
   retiredPlayers: Player[];
   overseasPlayers: Player[];
@@ -82,6 +87,7 @@ export const BADGE_CATEGORY_LABEL: Record<BadgeCategory, string> = {
   batting: '打撃・守備コレクション',
   pitching: '投手・快挙コレクション',
   legend: '名球会・育成コレクション',
+  challenge: '挑戦・縛りの実績',
 };
 
 export function buildCollectionBadges(input: CollectionInput): CollectionBadge[] {
@@ -286,7 +292,7 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
   );
   const firstHall = hallEntries[0];
 
-  return [
+  const achievements: CollectionBadge[] = [
     // Team (6)
     {
       id: 'first-pennant',
@@ -541,6 +547,140 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
       unlocked: Boolean(firstHall),
       unlockedYear: firstHall?.retiredYear ?? undefined,
       unlockedBy: firstHall?.playerName,
+    },
+  ];
+  return [...achievements, ...buildChallengeBadges(input, tenures, ownChampions)];
+}
+
+/**
+ * 挑戦型の実績: feats with a handicap — a pennant from last place, on the league's smallest
+ * payroll, with no foreign regulars; a Japan Series with only 生え抜き, at きびしい, within three
+ * years of last place; a comeback after a dismissal; three plans met.
+ */
+export function buildChallengeBadges(
+  input: Pick<
+    CollectionInput,
+    'managerHistory' | 'midTermHistory' | 'historySource' | 'championHistory'
+  >,
+  tenures: readonly ManagerTenure[],
+  ownChampions: readonly ChampionRecord[],
+): CollectionBadge[] {
+  const seasons = [...(input.managerHistory ?? [])].sort((a, b) => a.year - b.year);
+  const clubOf = (season: ManagerSeason) => season.teamKey ?? tenures[0]?.teamKey;
+  const championYears = new Set(ownChampions.map((record) => record.year));
+  const wonSeries = (season: ManagerSeason) =>
+    season.postseason === 'champion' || championYears.has(season.year);
+  // A club's final place in a year: the season review written when the year closed, or the
+  // manager's own record of it.
+  const rankOf = (teamKey: TeamKey | undefined, year: number): number | undefined => {
+    if (!teamKey) return undefined;
+    const review = (input.historySource.narrativeEvents[String(year)] ?? []).find(
+      (event) => event.type === 'seasonReview' && event.teamKey === teamKey,
+    );
+    if (review && review.type === 'seasonReview') return review.rank;
+    return seasons.find((season) => season.year === year && clubOf(season) === teamKey)?.finalRank;
+  };
+  const clubName = (season: ManagerSeason | undefined) => {
+    const key = season && clubOf(season);
+    return key ? TINFO[key].n : undefined;
+  };
+
+  const gekokujo = seasons.find(
+    (season) => season.finalRank === 1 && rankOf(clubOf(season), season.year - 1) === 6,
+  );
+  const fromLastToTop = seasons.find(
+    (season) =>
+      wonSeries(season) &&
+      [1, 2, 3].some((back) => rankOf(clubOf(season), season.year - back) === 6),
+  );
+  const payrollUnderdog = seasons.find(
+    (season) => season.finalRank === 1 && season.payrollRank === 6,
+  );
+  const homegrownChampion = seasons.find((season) => wonSeries(season) && season.homegrownOnly);
+  const noForeignPennant = seasons.find(
+    (season) => season.finalRank === 1 && season.foreignFree === true,
+  );
+  const hardChampion = seasons.find((season) => wonSeries(season) && season.difficulty === 'hard');
+  const dismissedYears = tenures
+    .filter((tenure) => tenure.dismissed && tenure.toYear !== undefined)
+    .map((tenure) => tenure.toYear!);
+  const comeback = seasons.find(
+    (season) =>
+      (season.finalRank === 1 || wonSeries(season)) &&
+      dismissedYears.some((year) => season.year > year),
+  );
+  const plansMet = (input.midTermHistory ?? []).filter((plan) => plan.result === 'achieved');
+  const thirdPlan = plansMet[2];
+
+  const badge = (
+    id: string,
+    rarity: CollectionBadge['rarity'],
+    title: string,
+    condition: string,
+    season: ManagerSeason | undefined,
+  ): CollectionBadge => ({
+    id,
+    category: 'challenge',
+    rarity,
+    title,
+    condition,
+    unlocked: Boolean(season),
+    unlockedYear: season?.year,
+    unlockedBy: clubName(season),
+  });
+  return [
+    badge('gekokujo', 'gold', '下剋上', '前年最下位の球団でリーグ優勝', gekokujo),
+    badge(
+      'last-to-top-3y',
+      'gold',
+      '最下位から頂点へ',
+      '最下位に沈んだ球団を3年以内に日本一へ導く',
+      fromLastToTop,
+    ),
+    badge(
+      'payroll-underdog',
+      'gold',
+      '持たざる者の優勝',
+      'リーグ最少の年俸総額でリーグ優勝',
+      payrollUnderdog,
+    ),
+    badge(
+      'homegrown-champion',
+      'gold',
+      '純血の日本一',
+      '主力が全員生え抜きのチームで日本一',
+      homegrownChampion,
+    ),
+    badge(
+      'no-foreign-pennant',
+      'silver',
+      '日本人だけの優勝',
+      '外国人選手を主力に使わずにリーグ優勝',
+      noForeignPennant,
+    ),
+    badge(
+      'hard-champion',
+      'gold',
+      '茨の道の日本一',
+      '難易度「きびしい」で一年を通して戦い日本一',
+      hardChampion,
+    ),
+    badge(
+      'comeback-after-dismissal',
+      'silver',
+      '不死鳥',
+      '解任された後、新天地でリーグ優勝か日本一',
+      comeback,
+    ),
+    {
+      id: 'mid-term-thrice',
+      category: 'challenge',
+      rarity: 'emerald',
+      title: '有言実行',
+      condition: 'オーナーの中期計画を3度達成',
+      unlocked: Boolean(thirdPlan),
+      unlockedYear: thirdPlan?.settledYear,
+      unlockedBy: thirdPlan ? TINFO[thirdPlan.teamKey].n : undefined,
     },
   ];
 }

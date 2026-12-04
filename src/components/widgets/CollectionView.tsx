@@ -29,6 +29,7 @@ const CATEGORY_OPTIONS: Array<{ id: CategoryFilter; label: string }> = [
   { id: 'batting', label: '打撃・守備' },
   { id: 'pitching', label: '投手・快挙' },
   { id: 'legend', label: '名球会・育成' },
+  { id: 'challenge', label: '挑戦' },
 ];
 
 export function CollectionView({ source }: { source: HistorySource }) {
@@ -51,6 +52,8 @@ export function CollectionView({ source }: { source: HistorySource }) {
         currentYear: game.season.year,
         startYear,
         tenures: managerTenures(game.manager, ownTeam, startYear),
+        managerHistory: game.manager.history,
+        midTermHistory: game.manager.midTermHistory,
         teams: game.teams,
         retiredPlayers: game.retiredPlayers,
         overseasPlayers: game.overseasPlayers,
