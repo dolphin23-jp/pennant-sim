@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect } from 'react';
 
-import type { Player, Teams } from '../../../engine';
+import type { ClubProspectScoutView, Player, Teams } from '../../../engine';
 
 /**
  * What the offseason screen is working on until it completes. The season's rosters stay
@@ -20,6 +20,9 @@ export interface OffseasonWorkspace {
   overseas?: readonly Player[];
   /** Rookies drafted by the user's club in the in-progress draft. */
   ownDraftIds?: ReadonlySet<string>;
+  /** The club's scouting report on a player it can only estimate (a draft prospect, a
+   * foreign player new to Japan), or null for anyone it can see as they are. */
+  scoutingFor?(player: Player): ClubProspectScoutView | null;
   updatePlayer(player: Player): void;
 }
 

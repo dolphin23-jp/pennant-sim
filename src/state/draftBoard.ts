@@ -103,7 +103,7 @@ export function userLotteryOutcome(
   const label = wave === 1 ? '1位' : '外れ1位';
   const others = waveBids
     .filter((bid) => bid !== own && bid.bidders.length > 1)
-    .map((bid) => `${bid.prospectName}（${bid.bidders.length}球団）→ ${TINFO[bid.winner].ab}`);
+    .map((bid) => `${bid.prospectName}（${bid.bidders.length}球団）→ ${TINFO[bid.winner].press}`);
   const meta = {
     prospectId: own.prospectId,
     prospectName: own.prospectName,
@@ -119,7 +119,7 @@ export function userLotteryOutcome(
       others,
       ...meta,
       headline: `${label}指名の${own.prospectName}は単独指名`,
-      detail: `${TINFO[playerTeam].ab}が交渉権を獲得しました。`,
+      detail: `${TINFO[playerTeam].press}が交渉権を獲得しました。`,
     };
   return {
     won,
@@ -129,8 +129,8 @@ export function userLotteryOutcome(
     ...meta,
     headline: `${label}指名の${own.prospectName}に${own.bidders.length}球団が競合！`,
     detail: won
-      ? `抽選の結果、${TINFO[playerTeam].ab}が交渉権を獲得しました。`
-      : `抽選の結果、交渉権は${TINFO[own.winner].ab}に。外れ1位を選んでください。`,
+      ? `抽選の結果、${TINFO[playerTeam].press}が交渉権を獲得しました。`
+      : `抽選の結果、交渉権は${TINFO[own.winner].press}に。外れ1位を選んでください。`,
   };
 }
 

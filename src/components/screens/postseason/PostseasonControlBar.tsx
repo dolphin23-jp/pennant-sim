@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { TINFO } from '../../../data';
 import type { PostseasonState, SeriesGame, TeamKey } from '../../../engine';
 import { sound } from '../../../audio/sound';
-import { useGameState } from '../../../state/gameState';
+import { useAdvanceProgress, useGameState } from '../../../state/gameState';
 import {
   clubPostseasonGames,
   clubSeriesId,
@@ -105,13 +105,16 @@ export function PostseasonControlBar({
 }) {
   const game = useGameState();
   const { busy: stepping, run } = useBusyAction();
-  const busy = stepping || game.advanceProgress !== null;
-  const { autoLiveWatch, setAutoLiveWatch } = useSettings();
+  const advanceProgress = useAdvanceProgress();
+  const busy = stepping || advanceProgress !== null;
+  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const [flash, setFlash] = useState<Flash | null>(null);
   const pressed = useRef<'watch' | 'result' | 'other' | null>(null);
-  const pendingFlash = useRef<{ gameId: string; flash: Flash } | null>(null);
+  // The game being watched: its result (which the user's calls can still change) is
+  // worked out when the viewer closes.
+  const pendingFlash = useRef<{ gameId: string } | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const playLogs = game.recentPlayLogs;
 
@@ -121,7 +124,7 @@ export function PostseasonControlBar({
     const own = clubPostseasonGames(state, team);
     const previous = seen.current;
     seen.current = new Set(own.map((entry) => entry.id));
-    if (!previous || game.advanceProgress) return;
+    if (!previous || advanceProgress) return;
     const fresh = own.filter((entry) => !previous.has(entry.id));
     if (!fresh.length) return;
     const mode = pressed.current;
@@ -129,21 +132,23 @@ export function PostseasonControlBar({
     const described = describe(fresh, team);
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
       // Live viewer already opened in the same render; hold the flash until it closes.
-      pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
+      pendingFlash.current = { gameId: described.gameId };
       if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
     setFlash({ key: Date.now(), ...described });
     sound.play(described.tone === 'win' ? 'win' : described.tone === 'loss' ? 'lose' : 'chime');
-  }, [state, team, game.advanceProgress, openLive, playLogs, liveGameId]);
+  }, [state, team, advanceProgress, openLive, playLogs, liveGameId]);
 
-  // The watched game's result lights up once its replay closes.
+  // The watched game's result, as it finally stands, lights up once its replay closes.
   useEffect(() => {
     const pending = pendingFlash.current;
     if (!pending || liveGameId === pending.gameId) return;
     pendingFlash.current = null;
-    if (liveGameId === null) setFlash(pending.flash);
-  }, [liveGameId]);
+    if (liveGameId !== null || !team) return;
+    const watched = clubPostseasonGames(state, team).filter((entry) => entry.id === pending.gameId);
+    if (watched.length) setFlash({ key: Date.now(), ...describe(watched, team) });
+  }, [liveGameId, state, team]);
 
   const step = (mode: PostseasonStep, press: 'watch' | 'result' | 'other') => {
     sound.unlock();
@@ -159,6 +164,7 @@ export function PostseasonControlBar({
               if (playedId) openLive(playedId);
             }
           : undefined,
+        { managed: press === 'watch' && managerMode },
       ),
     );
   };
@@ -303,7 +309,7 @@ export function PostseasonControlBar({
         )}
         {busy && (
           <span className="game-bar__busy" role="status" aria-live="polite">
-            {game.advanceProgress ? 'おまかせ進行中…' : '試合中…'}
+            {advanceProgress ? 'おまかせ進行中…' : '試合中…'}
           </span>
         )}
       </nav>

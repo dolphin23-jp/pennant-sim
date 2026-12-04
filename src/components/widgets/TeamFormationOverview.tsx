@@ -3,6 +3,7 @@ import type { AccumulatedStats, BatterStats, PitcherStats, Player } from '../../
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { availabilityDetail, availabilityFor } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
+import { OVR_DESCRIPTIONS, ovrKindClass, ovrLabelAt } from '../ovrLabels';
 
 function battingAverage(stats: BatterStats): string {
   return stats.ab > 0 ? (stats.h / stats.ab).toFixed(3).replace(/^0/, '') : '.---';
@@ -27,10 +28,10 @@ function seasonStatLine(player: Player, statsSource: AccumulatedStats): string {
   return `${stats.g}登板 ${stats.w}勝${stats.l}敗${relTag} 防${earnedRunAverage(stats)} ${inningsPitched(stats.ip3)}回 ${stats.k}奪三振`;
 }
 
-/** 「故障 復帰まで12日」, or for a pitcher whether he can go in the next game. Fielders
+/** 「故障 復帰まで12試合」, or for a pitcher whether he can go in the next game. Fielders
  * carry no fatigue, so they get nothing. */
 function workloadLabel(player: Player, restDate: string | null): string | null {
-  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}日`;
+  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}試合`;
   const availability = availabilityFor(player, restDate);
   return availability ? availabilityDetail(availability) : null;
 }
@@ -51,7 +52,9 @@ function FormationRow({
   onSelectPlayer(player: Player): void;
 }) {
   const workload = workloadLabel(player, restDate);
-  const ovr = displayOVR(player, player.isP ? undefined : (player._assignedPos ?? player.pos));
+  const at = player.isP ? undefined : (player._assignedPos ?? player.pos);
+  const ovr = displayOVR(player, at);
+  const ovrLabel = ovrLabelAt(player, at);
   return (
     <li className="formation-row">
       <strong aria-hidden="true" className="formation-row__index">
@@ -81,8 +84,13 @@ function FormationRow({
         </div>
       </div>
       <div className="formation-row__ovr">
-        <div className="formation-row__ovr-label">OVR</div>
-        <strong className="formation-row__ovr-value">{ovr}</strong>
+        <div
+          className={`formation-row__ovr-label ${ovrKindClass(ovrLabel.kind)}`}
+          title={OVR_DESCRIPTIONS[ovrLabel.kind]}
+        >
+          {ovrLabel.label}
+        </div>
+        <strong className={`formation-row__ovr-value ${ovrKindClass(ovrLabel.kind)}`}>{ovr}</strong>
       </div>
     </li>
   );

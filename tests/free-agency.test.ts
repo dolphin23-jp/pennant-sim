@@ -157,12 +157,17 @@ test('declared free agents leave their roster and carry their club and rank to m
   try {
     let teams = withTeamContractDefaults(initTeams());
     const star = [...teams.giants.fielders].sort((first, second) => ovr(second) - ovr(first))[0]!;
+    // The club's top salary, so the rank (A: among the club's top earners) does not hang on
+    // what the seeded roster happens to pay everyone else.
+    const topSalary = Math.max(
+      ...[...teams.giants.pitchers, ...teams.giants.fielders].map((player) => player.salary ?? 0),
+    );
     teams = replacePlayer(teams, 'giants', {
       ...star,
       draftOrigin: '大卒',
       serviceYears: 9,
       contractYears: 0,
-      salary: 30000,
+      salary: Math.max(30000, topSalary + 1000),
     });
     const before = rosterSize(teams);
     alwaysYes();

@@ -31,7 +31,7 @@ function hashId(id: string): number {
   return hash >>> 0;
 }
 
-/** A player's temperament: set by hand in debug mode, otherwise fixed by his id (about one
+/** A player's temperament: set by hand in debug mode, otherwise fixed by their id (about one
  * in five rises to the occasion, one in seven tightens), with no random draw. */
 export function temperamentOf(player: Player): Temperament {
   if (player.temperament) return player.temperament;

@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CENTRAL, TINFO } from '../../data';
 import {
   completeGamesByPitcher,
-  describePostseasonStageOutlook,
   POSTSEASON_HONOR_IDS,
   postseasonResults,
   selectSeasonHonors,
   selectSeasonTitles,
 } from '../../engine';
+import { describePostseasonStageOutlook } from '../../presentation/prose';
 import type { Player, PostseasonSeriesId, PostseasonState, TeamKey } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import {

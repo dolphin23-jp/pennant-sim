@@ -3,6 +3,7 @@ import {
   applyDraftPicks as applyDraftPicksBase,
   generateDraftProspects as generateDraftProspectsBase,
   runCpuDraft as runCpuDraftBase,
+  type CpuDraftOptions,
   type DraftPick,
 } from './draft';
 import { createPreProHistory } from './preProHistory';
@@ -73,11 +74,19 @@ export function runCpuDraft(
   rounds = 6,
   context?: NarrativeEventContext,
   order?: TeamKey[],
+  options?: CpuDraftOptions,
 ): { teams: Teams; picks: DraftPick[] } {
   // Run the original draft first so nominations, lotteries, picks, generated players and
   // every global RNG draw stay byte-for-byte identical. Canonical amateur history is
   // attached only after the draft outcome is already fixed.
-  const result = runCpuDraftBase(teams, rounds, context, order);
+  // The in-app draft (おまかせ) drafts from a class with its amateur records, as the draft
+  // screen does: the scouts' read and the 新人の適応 draw both depend on them. Each
+  // record is drawn from the player's own seed, so this changes no other draw.
+  const inApp =
+    options?.adaptRookies && !options.prospects
+      ? { ...options, prospects: generateDraftProspects() }
+      : options;
+  const result = runCpuDraftBase(teams, rounds, context, order, inApp);
   const picks = result.picks.map((pick) => enrichSignedPick(pick, context));
   return {
     picks,

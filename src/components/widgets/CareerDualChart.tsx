@@ -1,11 +1,7 @@
 import { useMemo } from 'react';
 
-import {
-  buildCareerArcPoints,
-  describeCareerArcCommentary,
-  type Player,
-  type PlayerSeasonRecord,
-} from '../../engine';
+import { buildCareerArcPoints, type Player, type PlayerSeasonRecord } from '../../engine';
+import { describeCareerArcCommentary } from '../../presentation/prose';
 import { Card, EmptyState, SectionTitle } from '../ui';
 
 export function CareerDualChart({

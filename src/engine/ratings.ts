@@ -293,6 +293,21 @@ export function bestLineup(team: Team): Player[] {
       lineup.push({ ...selected, _assignedPos: position });
     }
   }
+  // A position nobody on hand has played is filled out of position before the DH.
+  for (const position of priority) {
+    if (lineup.some((player) => player._assignedPos === position)) continue;
+    const selected = pool
+      .filter(
+        (f) =>
+          !used.has(f.id) &&
+          (!isForeignPlayer(f) ||
+            lineup.filter(isForeignPlayer).length < FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit),
+      )
+      .sort((a, b) => effectiveOVR(b, position) - effectiveOVR(a, position))[0];
+    if (!selected) continue;
+    used.add(selected.id);
+    lineup.push({ ...selected, _assignedPos: position });
+  }
   for (const fielder of pool
     .filter((player) => !used.has(player.id))
     .sort((first, second) => designatedHitterScore(second) - designatedHitterScore(first))) {

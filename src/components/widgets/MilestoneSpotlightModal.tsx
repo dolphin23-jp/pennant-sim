@@ -2,12 +2,17 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { sound } from '../../audio/sound';
 import { TINFO } from '../../data';
-import { ACHIEVEMENT_KIND_LABEL, achievementValueText, type AchievementEvent } from '../../engine';
+import {
+  ACHIEVEMENT_KIND_LABEL,
+  achievementValueText,
+  featPreviousText,
+  type AchievementEvent,
+} from '../../engine';
 import { useSettings } from '../../state/settings';
 import { Button, teamTextColor } from '../ui';
 import { Confetti } from './Confetti';
 import { TeamCrest } from './TeamCrest';
-import { useFocusTrap } from './useFocusTrap';
+import { useDialog } from './useDialog';
 
 function shortJapaneseDate(date: string): string {
   const parts = date.split('-').map(Number);
@@ -47,7 +52,7 @@ export function MilestoneSpotlightModal({
         ? `${event.metricLabel} 新記録樹立！`
         : `祝・通算${valueText}${event.metricLabel.replace(/^通算/, '')}達成！`;
 
-  useFocusTrap(cardRef, !suspended);
+  useDialog(cardRef, { active: !suspended, onClose });
 
   useEffect(() => {
     if (suspended) return;
@@ -115,6 +120,9 @@ export function MilestoneSpotlightModal({
             <p className="milestone-plaque__record-prev">
               対 {TINFO[event.feat.opponentKey].n}戦
               {event.feat.occurrence > 0 ? ` ・ 史上${event.feat.occurrence}度目の快挙` : ''}
+              {featPreviousText(event.feat, event.year)
+                ? ` ・ ${featPreviousText(event.feat, event.year)}`
+                : ''}
             </p>
           )}
 

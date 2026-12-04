@@ -1,4 +1,5 @@
-import type { FieldPosition, Player } from '../../engine';
+import type { Player } from '../../engine';
+import type { FieldPosition } from '../../presentation/prose';
 
 export type AgeFilter = 'all' | 'under24' | '25to29' | 'over30';
 export type PositionFilter = 'all' | FieldPosition;

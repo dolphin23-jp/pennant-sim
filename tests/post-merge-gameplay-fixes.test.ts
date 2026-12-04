@@ -5,6 +5,7 @@ import { FOREIGN_PLAYER_BALANCE, FREE_AGENCY_BALANCE } from '../src/data/index.t
 import {
   calcStandings,
   configureRandom,
+  DEFAULT_TEAM_TACTICS,
   generateDraftProspects,
   generateSchedule,
   initTeams,
@@ -13,12 +14,12 @@ import {
   repairLineup,
   resetRandom,
   seasonExpectation,
-  selectCrowns,
   selectSeasonHonors,
   signFreeAgent,
   withTeamContractDefaults,
   type AccumulatedStats,
   type BatterStats,
+  type BuntTactic,
   type Player,
   type StandingRecord,
   type TeamKey,
@@ -101,10 +102,11 @@ function makeForeignFielder(base: Player, index: number): Player {
     origin: '外国人',
     signedVia: '外国人獲得',
     foreignProfile: {
-      npbYears: 1,
-      adaptationFactor: 1,
+      origin: 'アメリカ',
+      arrivalYear: 2025,
       contractYearsRemaining: 1,
-      archetype: 'slugger',
+      npbSeasons: 1,
+      adaptationFactor: 1,
     },
   };
 }
@@ -137,8 +139,7 @@ test('selectSeasonHonors keeps rookieSeason draftees eligible for 新人王 even
     [socialRookie.id]: battingLine(socialRookie.name, { hr: 21, rbi: 82 }),
   };
   const standings = fullSeasonStandings();
-  const crowns = selectCrowns(2026, teams, stats, standings);
-  const honors = selectSeasonHonors(2026, teams, stats, standings, crowns);
+  const honors = selectSeasonHonors(2026, teams, stats, standings);
   const rookies = honors.filter((entry) => entry.honorId === 'rookieOfYear');
   assert.ok(rookies.some((entry) => entry.playerId === hsRookie.id));
   assert.ok(rookies.some((entry) => entry.playerId === socialRookie.id));
@@ -316,7 +317,7 @@ test('applyPostseasonStep forwards the user club tactics in manual postseason ga
       ['giants', 'tigers', 'carp', 'dragons', 'baystars', 'swallows'].includes(key) &&
       standings[key].rank === 2,
   )!;
-  const makeState = (bunt: 'never' | 'often'): RuntimeState =>
+  const makeState = (bunt: BuntTactic): RuntimeState =>
     openPostseason({
       ...initialState,
       worldId: 'ps-tactics-test',
@@ -326,11 +327,7 @@ test('applyPostseasonStep forwards the user club tactics in manual postseason ga
       playerTeam: centralSecond,
       viewTeam: centralSecond,
       lineup: recommendedLineup(teams[centralSecond]),
-      tactics: {
-        bunt,
-        steal: bunt === 'often' ? 'often' : 'never',
-        endurance: bunt === 'often' ? 'quickHook' : 'letPitch',
-      },
+      tactics: { ...DEFAULT_TEAM_TACTICS, bunt },
       season: { year: 2026, schedule },
       standings,
       manager: {
@@ -342,15 +339,17 @@ test('applyPostseasonStep forwards the user club tactics in manual postseason ga
 
   let diverged = false;
   for (let seed = 1; seed <= 12; seed += 1) {
-    const neverResult = withSeed(seed, () => applyPostseasonStep(makeState('never'), 'series'));
+    const standardResult = withSeed(seed, () =>
+      applyPostseasonStep(makeState('standard'), 'series'),
+    );
     const oftenResult = withSeed(seed, () => applyPostseasonStep(makeState('often'), 'series'));
-    const neverGames = JSON.stringify(
-      neverResult.postseason?.series.centralFirst?.games.map((g) => [g.homeScore, g.awayScore]),
+    const standardGames = JSON.stringify(
+      standardResult.postseason?.series.centralFirst?.games.map((g) => [g.homeScore, g.awayScore]),
     );
     const oftenGames = JSON.stringify(
       oftenResult.postseason?.series.centralFirst?.games.map((g) => [g.homeScore, g.awayScore]),
     );
-    if (neverGames !== oftenGames) {
+    if (standardGames !== oftenGames) {
       diverged = true;
       break;
     }
@@ -409,6 +408,10 @@ test('applyTrade preserves offseason edits made on rosters after trade offers we
   const teams = withTeamContractDefaults(initTeams());
   const incomingSnapshot = teams.tigers.fielders[0]!;
   const outgoingSnapshot = teams.giants.fielders[0]!;
+  const conversionTarget: Player['conversionTarget'] = {
+    pos: '一塁手',
+    startedAge: incomingSnapshot.age,
+  };
   const offer: TradeOffer = {
     id: 'tigers:stale-snapshot-test',
     fromTeam: 'tigers',
@@ -421,9 +424,7 @@ test('applyTrade preserves offseason edits made on rosters after trade offers we
     ...teams,
     tigers: {
       ...teams.tigers,
-      fielders: teams.tigers.fielders.map((f, idx) =>
-        idx === 0 ? { ...f, conversionTarget: '一塁手' as const } : f,
-      ),
+      fielders: teams.tigers.fielders.map((f, idx) => (idx === 0 ? { ...f, conversionTarget } : f)),
     },
     giants: {
       ...teams.giants,
@@ -435,7 +436,7 @@ test('applyTrade preserves offseason edits made on rosters after trade offers we
   const after = applyTrade(liveTeams, 'giants', offer);
   const acquired = after.giants.fielders.find((f) => f.id === incomingSnapshot.id);
   assert.ok(acquired);
-  assert.equal(acquired.conversionTarget, '一塁手');
+  assert.equal(acquired.conversionTarget, conversionTarget);
 });
 
 test('migrateSaveData preserves frozen 12-team draft order inside offseason draft snapshot', () =>
@@ -510,5 +511,6 @@ test('migrateSaveData preserves frozen 12-team draft order inside offseason draf
       },
     } as unknown as GameSaveData;
     const migrated = migrateSaveData(raw);
+    assert.ok(migrated);
     assert.deepEqual(migrated.offseason?.draft?.order, order);
   }));

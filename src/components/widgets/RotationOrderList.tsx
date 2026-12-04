@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { calcOVR } from '../../engine';
+import { displayOVR } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
 import { Card, EmptyState, SectionTitle } from '../ui';
 import { availabilityFor, lastStartText, starterSeasonText } from './playerLines';
@@ -103,7 +103,7 @@ export function RotationOrderList({
                     <PlayerStatusBadges player={pitcher} compact />
                   </div>
                   <div className="pitcher-line__meta">
-                    OVR {calcOVR(pitcher)} ・ スタミナ {Math.round(pitcher.p.stam)}
+                    OVR {displayOVR(pitcher)} ・ スタミナ {Math.round(pitcher.p.stam)}
                     {lastStart && (
                       <>
                         {' ・ '}

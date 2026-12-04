@@ -1,7 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { buildIncomingOfferPitch, CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { buildIncomingOfferPitch } from '../../presentation/prose';
 import type { Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
 import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';
@@ -17,7 +18,7 @@ import {
 } from '../../state/offseasonView';
 import { TRADE_BALANCE } from '../../state/tradeValue';
 import { Button, Card, EmptyState, PageIntro, SectionTitle, SegmentedControl } from '../ui';
-import { TradeProposalBuilder } from '../widgets/TradeProposalBuilder';
+import { TradeProposalBuilder, type TradeInquiryAccess } from '../widgets/TradeProposalBuilder';
 import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
 
 /** Up to this age a player's ceiling (潜在) is part of his trade value. */
@@ -193,6 +194,7 @@ export function TradeScreen({
   tradesUsedThisYear = 0,
   playerTeam,
   finances,
+  inquiry,
   onAccept,
   onSkip,
   onSelectPlayer,
@@ -211,6 +213,8 @@ export function TradeScreen({
   tradesUsedThisYear?: number;
   playerTeam: TeamKey;
   finances: Finances;
+  /** 打診 for the user's own proposals (the winter's calls). */
+  inquiry?: TradeInquiryAccess;
   onAccept(offer: TradeOffer): void;
   onSkip(): void;
   onSelectPlayer(player: Player): void;
@@ -277,12 +281,13 @@ export function TradeScreen({
         </p>
       )}
 
-      {tab === 'propose' && teams ? (
+      {tab === 'propose' && teams && inquiry ? (
         <TradeProposalBuilder
           teams={teams}
           playerTeam={playerTeam}
           outcome={outcome}
           tradesUsedThisYear={tradesUsedThisYear}
+          inquiry={inquiry}
           onExecuteTrade={onAccept}
           onSelectPlayer={onSelectPlayer}
         />

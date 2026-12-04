@@ -1,6 +1,5 @@
-import type { GameBoxScore, GameSummary } from './boxScore';
 import type { PitcherPlanInput } from './pitcherPlan';
-import { skipGames, type CalendarBreakHook } from './season';
+import { skipGames, type CalendarBreakHook, type SeasonDayContext } from './season';
 import type { TeamTactics } from './tactics';
 import type { AccumulatedStats, ScheduleGame, TeamKey, Teams } from './types';
 
@@ -20,16 +19,9 @@ export function skipGamesWithPitcherPlan(
   rosterReviews?: Map<TeamKey, string>,
   /** Runs once in the skip, before the first game on or after its date (the All-Star break). */
   breakHook: CalendarBreakHook | null = null,
-): {
-  sched: ScheduleGame[];
-  rotN: Record<TeamKey, number>;
-  distStats: AccumulatedStats;
-  leagueDistStats: AccumulatedStats;
-  gameSummaries: Record<string, GameSummary>;
-  gameBoxScores: Record<string, GameBoxScore>;
-  narrativeEvents: import('../narrative/types').NarrativeEvent[];
-  playLogs: Record<string, import('./playLog').GamePlayLog>;
-} {
+  /** Medical staff and midseason checkpoints, run inside the day loop. */
+  context: SeasonDayContext = {},
+): ReturnType<typeof skipGames> {
   const hasPlan = pitcherPlan.rotationOrder.length > 0 || pitcherPlan.closerPriority.length > 0;
   return skipGames(
     schedule,
@@ -45,5 +37,6 @@ export function skipGamesWithPitcherPlan(
     userTactics,
     rosterReviews,
     breakHook,
+    context,
   );
 }

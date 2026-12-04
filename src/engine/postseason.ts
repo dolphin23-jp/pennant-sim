@@ -9,6 +9,7 @@ import { addDays, postseasonSeriesDates } from './season';
 import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
+  ManagerChoice,
   Player,
   ScheduleGame,
   StandingRecord,
@@ -280,6 +281,8 @@ export interface PostseasonManager {
   lineup: Player[] | null;
   pitcherPlan: PitcherPlanInput | null;
   tactics?: TeamTactics | null;
+  /** 采配モード: the user's calls at the 勝負所 of the club's next game (that game only). */
+  choices?: readonly ManagerChoice[] | null;
 }
 
 export interface PostseasonDayOptions {
@@ -325,7 +328,12 @@ function playSeriesGame(
     // No date: postseason pitchers keep the rest rules they have always had.
     undefined,
     'postseason',
-    homeTactics || awayTactics ? { homeTactics, awayTactics } : {},
+    {
+      ...(homeTactics || awayTactics ? { homeTactics, awayTactics } : {}),
+      ...(manager?.choices && (manager.team === home || manager.team === away)
+        ? { manager: { teamKey: manager.team, choices: manager.choices } }
+        : {}),
+    },
   );
   const id = `postseason:${series.startDate}:${series.first}:${series.second}:${gameNumber}`;
   const date = postseasonGameDate(series, series.games.length);

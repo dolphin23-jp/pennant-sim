@@ -46,6 +46,14 @@ function initialAdaptationFactor(): number {
   );
 }
 
+/** The player before Japan has any say: what clubs can see of a foreign player who has yet
+ * to play here (how they adapt is not known until they do). */
+export function unadaptedPlayer(player: Player): Player {
+  return player.foreignProfile && player.foreignProfile.adaptationFactor !== 1
+    ? { ...player, foreignProfile: { ...player.foreignProfile, adaptationFactor: 1 } }
+    : player;
+}
+
 export function createForeignPlayerProfile(arrivalYear: number): ForeignPlayerProfile {
   return {
     origin: weightedOrigin(),

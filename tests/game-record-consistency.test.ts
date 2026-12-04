@@ -284,17 +284,26 @@ test('1プレーで複数の走者が生還したときは、先頭の走者か�
   resetRandom();
 });
 
-test('引き分け試合には勝利投手・敗戦投手・セーブを付けない', () => {
+test('引き分け試合には勝利投手・敗戦投手・セーブを付けず、ホールドは付ける', () => {
   // Ties are rare, so scan enough games to be sure at least one shows up.
   const games = simulateGames(858, 20260725);
   const ties = games.filter((game) => game.score.home === game.score.away);
   assert.ok(ties.length > 0, '検証に足りる引き分けが発生していること');
+  let holds = 0;
   for (const game of ties) {
     assert.equal(game.winnerPitcherId ?? null, null);
     assert.equal(game.loserPitcherId ?? null, null);
     assert.equal(game.savePitcherId ?? null, null);
-    assert.deepEqual(game.holdPitcherIds ?? [], []);
+    // NPBのホールドは試合の勝敗と無関係：同点を守って降板した中継ぎにも付く。
+    // 試合を投げ終えた投手（各チームの最後の投手）には付かない。
+    const appearances = game.appearances ?? [];
+    for (const side of ['home', 'away'] as const) {
+      const finisher = [...appearances].reverse().find((entry) => entry.side === side);
+      assert.ok(!(game.holdPitcherIds ?? []).includes(finisher?.pitcherId ?? ''));
+    }
+    holds += (game.holdPitcherIds ?? []).length;
   }
+  assert.ok(holds > 0, '引き分け試合でもホールドが記録されること');
   resetRandom();
 });
 
@@ -426,12 +435,29 @@ test('失点は走者を出した投手に記録され、野選の打者走者�
       string,
       { pitcherId: string; error: boolean; fromEarlierPitcher?: boolean }
     >();
+    const pinchRunners = (game.substitutions ?? []).filter(
+      (substitution) => substitution.kind === 'pinchRunner',
+    );
     for (const entry of game.atBatLog) {
       const key = `${entry.inning}:${entry.isBot}`;
       if (key !== half) {
         half = key;
         runners = [null, null, null];
         responsibility = new Map();
+      }
+      // A pinch runner takes over the runner replaced, and that runner's pitcher keeps
+      // the responsibility (a runner cannot do anything else while on base, so the
+      // swap can be made at any point of the stay).
+      for (const substitution of pinchRunners) {
+        if (`${substitution.inning}:${substitution.isBot}` !== key) continue;
+        const base = runners.indexOf(substitution.outId);
+        if (base < 0) continue;
+        runners[base] = substitution.inId;
+        const carried = responsibility.get(substitution.outId);
+        if (carried) {
+          responsibility.set(substitution.inId, carried);
+          responsibility.delete(substitution.outId);
+        }
       }
       const running = RUNNING_RESULTS.has(entry.result);
       for (const run of entry.runsScored ?? []) {
@@ -568,9 +594,17 @@ test('打球はすべて種別と守備位置を持ち、失策は守備側の�
   const contactResults = new Set(['1B', '2B', '3B', 'HR', 'GO', 'FO', 'DP', 'E']);
   let contacted = 0;
   for (const game of games) {
+    // Everyone who took the field: the starters and whoever came in for them.
+    const entered = (side: 'home' | 'away') =>
+      new Set([
+        ...(game.startingLineups?.[side] ?? game.lineups[side]).map((player) => player.id),
+        ...(game.substitutions ?? [])
+          .filter((substitution) => substitution.side === side)
+          .map((substitution) => substitution.inId),
+      ]);
     const defenders: Record<string, Set<string>> = {
-      [game.teams.home.key]: new Set(game.lineups.home.map((player) => player.id)),
-      [game.teams.away.key]: new Set(game.lineups.away.map((player) => player.id)),
+      [game.teams.home.key]: entered('home'),
+      [game.teams.away.key]: entered('away'),
     };
     for (const pitcher of game.teams.home.pitchers) defenders[game.teams.home.key]!.add(pitcher.id);
     for (const pitcher of game.teams.away.pitchers) defenders[game.teams.away.key]!.add(pitcher.id);

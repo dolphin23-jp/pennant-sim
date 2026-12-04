@@ -51,7 +51,10 @@ export interface ParkFactors {
 }
 export interface TeamInfo {
   n: string;
+  /** Compact label for tables and scoreboards (De, SB, Orix). */
   ab: string;
+  /** The name newspapers and broadcasts use in a sentence (DeNA, ソフトバンク, オリックス). */
+  press: string;
   lg: League;
   c: string;
   bd: number;
@@ -123,6 +126,9 @@ export interface ContractExtension {
   /** The season in which it was agreed. */
   agreedYear: number;
 }
+/** 調子 in words: 絶好調 / 好調 / 普通 / 不調 / 絶不調 (engine/form.ts formLevel). */
+export type FormLevel = 'hot' | 'good' | 'even' | 'bad' | 'cold';
+
 export interface Player {
   id: string;
   name: string;
@@ -145,8 +151,15 @@ export interface Player {
   specials?: SpecialAbility[];
   specialLevels?: Record<string, number>;
   trainPolicy: TrainPolicyId;
+  /** 0-100. A pitcher's from the outings, a position player's from the games played
+   * (FIELDER_FATIGUE_BALANCE); both recover by the calendar day from fatigueUpdatedOn. */
   fatigue?: number;
   fatigueUpdatedOn?: string;
+  /** 調子, -10 (絶不調) to 10 (絶好調), moved after each game played (engine/form.ts). */
+  form?: number;
+  /** The club turned down this player's posting request this winter: the player opens the
+   * next season out of sorts (the winter's rest leaves 調子 low, then clears this). */
+  postingRefused?: boolean;
   lastPitchedOn?: string;
   consecutivePitchingGames?: number;
   injuryDays?: number;
@@ -157,11 +170,20 @@ export interface Player {
   ask?: number;
   note?: string;
   signedVia?: string;
+  /** The club that drafted or first signed the player (生え抜き there). Missing on players
+   * from saves before it was kept: see isHomegrown. */
+  originTeam?: TeamKey;
   draftOrigin?: DraftOrigin;
   /** ドラフトで指名されたルーキーがデビューする1シーズンだけ立つフラグ。翌年の成長フェーズで自動的に外れる。 */
   rookieSeason?: boolean;
   /** 一軍登録フラグ。undefined/true = 一軍、false = 二軍。既存セーブは全員一軍扱い。 */
   activeRoster?: boolean;
+  /** The date the player was last taken off the 一軍 in season: he can be registered again
+   * ACTIVE_ROSTER_BALANCE.reregistrationDays later (see registrationOpensOn). */
+  demotedOn?: string;
+  /** リハビリ登板: farm games still to play after a long injury healed in the farm; the CPU
+   * calls the player up only once they are played. */
+  rehabGames?: number;
   foreignProfile?: ForeignPlayerProfile;
   /** 守備位置コンバート練習の対象。オフシーズンごとに当該ポジションの適性が徐々に上がる。 */
   conversionTarget?: { pos: FieldPosition; startedAge: number };
@@ -371,8 +393,83 @@ export interface AtBatLogEntry {
   pHand?: '右' | '左';
   /** Batter handedness ('右' | '左' | '両') for pitcher platoon split accounting. */
   bHand?: '右' | '左' | '両';
+  /** A walk the fielding side's manager called for (申告敬遠: no pitches). */
+  intentional?: true;
 }
-export type ManagementDecisionType = 'bunt' | 'steal' | 'pitchingChange';
+/**
+ * The user's call at a 勝負所 in a game the user manages (采配モード). 'auto' leaves it to
+ * the AI, as every other moment is. At bat: let the batter hit (no pinch hitter, steal or
+ * bunt), send up a pinch hitter, steal, or bunt. In the field: keep the pitcher (null) or
+ * bring in a reliever, and walk the batter or not.
+ */
+export type ManagerChoice =
+  | { kind: 'auto' }
+  | { kind: 'swingAway' }
+  | { kind: 'pinchHit'; playerId: string }
+  | { kind: 'steal' }
+  | { kind: 'bunt' }
+  | { kind: 'pitch'; pitcherId: string | null; walk: boolean };
+/** A 勝負所 the user's club reached in a managed game, with what could be done there. */
+export interface ManagerMoment {
+  /** Its place among the game's moments, from 0: the n-th call answers it. */
+  index: number;
+  side: 'batting' | 'fielding';
+  /** 1-based inning and half, and the plays already made in that half: the moment comes
+   * just before the next one. */
+  inning: number;
+  isBot: boolean;
+  playIndex: number;
+  outs: number;
+  bases: [boolean, boolean, boolean];
+  /** The user's club's lead (negative: behind). */
+  lead: number;
+  batterId: string;
+  batterName: string;
+  pitcherId: string;
+  pitcherName: string;
+  /** Pitches the pitcher on the mound has thrown in this game. */
+  pitcherPitches: number;
+  /** At bat: who could pinch-hit, best against this pitcher first; whether a steal (of
+   * second, or of third) and a bunt are on. */
+  pinchHitterIds?: string[];
+  canSteal?: boolean;
+  canBunt?: boolean;
+  /** The pinch hitter the AI would send up now, if any. */
+  aiPinchHitterId?: string;
+  /** In the field: the relievers who could come in, and the AI's call (null: stay). */
+  relieverIds?: string[];
+  aiPitcherId?: string | null;
+  /** The form, when not 普通, of the batter, the pitcher and everyone who could come in. */
+  forms?: Record<string, FormLevel>;
+  /** In the field: the fatigue (0-100) of the pitcher on the mound and of each reliever. */
+  fatigue?: Record<string, number>;
+  /** What was done (the user's call, or 'auto'). */
+  choice: ManagerChoice;
+}
+export type ManagementDecisionType =
+  'bunt' | 'steal' | 'pitchingChange' | 'pinchHitter' | 'pinchRunner' | 'defensiveSub';
+/** How a substitute came into the game. */
+export type SubstitutionKind = 'pinchHitter' | 'pinchRunner' | 'defensive';
+/** A player sent into a game for another, who leaves it for good. */
+export interface GameSubstitution {
+  side: Side;
+  /** 1-based inning, and the half it was made in. */
+  inning: number;
+  isBot: boolean;
+  kind: SubstitutionKind;
+  /** Batting-order slot, 0-8. */
+  slot: number;
+  inId: string;
+  inName: string;
+  outId: string;
+  outName: string;
+  /** Where the substitute played in the field ('DH' for the designated hitter); null for a
+   * pinch hitter or runner replaced before taking the field. Settled when that side next
+   * takes the field. */
+  position: FieldPosition | 'DH' | null;
+  /** The position of the player replaced, which a pinch hitter or runner takes over. */
+  vacated: FieldPosition | 'DH';
+}
 /**
  * One auditable AI decision. Tactic opportunities are recorded even when the manager
  * holds, so an audit can distinguish "no suitable situations" from "never tries".
@@ -479,6 +576,14 @@ export interface GameState {
   scoringSequence?: ScoringEvent[];
   /** CPU decisions captured for season-level strategy and frequency audits. */
   managementLog?: ManagementDecision[];
+  /** The nine each side started with; `lineups` is who is in the game now. */
+  startingLineups?: Record<Side, Player[]>;
+  /** In-game substitutions, in the order they were made. */
+  substitutions?: GameSubstitution[];
+  /** The form each player who took part carried into the game, for those not 普通. */
+  formBefore?: Record<string, FormLevel>;
+  /** The 勝負所 of the user's club in a managed game (采配モード), in order. */
+  managerMoments?: ManagerMoment[];
   postGameEvents: PostGameEvents;
 }
 export interface HalfInningResult {

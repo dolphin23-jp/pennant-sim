@@ -1,6 +1,8 @@
 import { TINFO } from '../data';
 import {
   clamp,
+  financeOf,
+  formatManYen,
   relativeDraftNeedScores,
   tradeRespectsForeignLimit,
   type AnalysisSlotId,
@@ -23,6 +25,77 @@ import {
 } from './tradeValue';
 
 export const MAX_USER_TRADES_PER_YEAR = 3;
+
+/**
+ * 打診: a club's GM answers a proposal only when asked, and takes so many calls from one club
+ * a day (in season, the date of the next game) or a winter (the offseason's trade step).
+ * The rules that block a deal outright (protected players, rosters, budgets) are known up
+ * front; how the GM values the package is learnt only by asking.
+ */
+export const TRADE_INQUIRY_LIMIT = { season: 2, winter: 3 } as const;
+
+/** The calls made to each club on one day of the trade window. */
+export interface TradeInquiryLog {
+  /** The day the counts are for: the next game's date, or `YYYY-off` for the winter. */
+  day: string;
+  counts: Partial<Record<TeamKey, number>>;
+  /** The proposals asked about that day (offer ids): their answers stand, free to see. */
+  asked?: string[];
+}
+
+/** The day key of the winter's trade step. */
+export const winterInquiryDay = (year: number): string => `${year}-off`;
+
+export function inquiriesUsed(
+  log: TradeInquiryLog | undefined,
+  day: string,
+  partner: TeamKey,
+): number {
+  return log?.day === day ? (log.counts[partner] ?? 0) : 0;
+}
+
+/** Whether this proposal was asked about on `day` (its answer is shown again for free). */
+export function wasAsked(log: TradeInquiryLog | undefined, day: string, offerId: string): boolean {
+  return log?.day === day && Boolean(log.asked?.includes(offerId));
+}
+
+/** The log with one more call to `partner` about `offerId` on `day` (a new day starts the
+ * counts over). */
+export function recordInquiry(
+  log: TradeInquiryLog | undefined,
+  day: string,
+  partner: TeamKey,
+  offerId: string,
+): TradeInquiryLog {
+  const today = log?.day === day ? log : undefined;
+  const counts = today?.counts ?? {};
+  return {
+    day,
+    counts: { ...counts, [partner]: (counts[partner] ?? 0) + 1 },
+    asked: [...(today?.asked ?? []), offerId],
+  };
+}
+
+/**
+ * 金銭トレード: cash the user's club adds to a proposal, out of its reserve (内部留保: the
+ * money it holds, not this year's budget). The partner values it by its plan, a rebuilding
+ * club most, and it can sweeten a deal but not stand in for the players asked for.
+ */
+export const TRADE_CASH = {
+  /** The amounts offered (万円). */
+  steps: [0, 1000, 3000, 5000, 10000, 20000, 30000],
+  /** Cash worth one unit of trade value (an OVR-60 player) to a balanced club. */
+  perValueUnit: 10000,
+  planFactor: { contend: 0.7, balanced: 1, rebuild: 1.3 },
+  /** Cash counts for at most this share of the value of the players asked for. */
+  maximumShare: 0.35,
+} as const;
+
+/** The cash amounts the club can add: as far as its reserve goes. */
+export function tradeCashSteps(team: Team): number[] {
+  const reserve = financeOf(team).reserve ?? 0;
+  return TRADE_CASH.steps.filter((step) => step <= reserve);
+}
 
 /** Multi-player package discount on the 2nd player so two role players cannot buy one star. */
 export const SECOND_PLAYER_PACKAGE_DISCOUNT = 0.65;
@@ -118,6 +191,8 @@ function slotOf(player: Player): AnalysisSlotId {
 
 export interface UserTradeEvaluation {
   accepted: boolean;
+  /** A rule rules the deal out (shown before asking); `reasons` say which. */
+  hardBlocked: boolean;
   verdict: 'accept' | 'close' | 'reject';
   headline: string;
   reasons: string[];
@@ -137,6 +212,8 @@ export function evaluateUserTradeProposal(input: {
   partnerGive: readonly Player[];
   outcome?: SeasonOutcome;
   tradesUsedThisYear?: number;
+  /** Cash the user's club adds (万円, from its reserve). */
+  cash?: number;
 }): UserTradeEvaluation | null {
   const {
     teams,
@@ -146,6 +223,7 @@ export function evaluateUserTradeProposal(input: {
     partnerGive,
     outcome,
     tradesUsedThisYear = 0,
+    cash = 0,
   } = input;
 
   if (!userGive.length || !partnerGive.length) return null;
@@ -172,7 +250,7 @@ export function evaluateUserTradeProposal(input: {
 
   if (partnerGive.some((p) => protectedIds.has(p.id))) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の主力プロテクト選手が含まれているため放出不可です。`);
+    reasons.push(`${TINFO[partnerTeam].press}の主力プロテクト選手が含まれているため放出不可です。`);
   }
 
   // Anti-fleece: in a 2-for-1 offer, the 2nd player cannot be low-OVR filler
@@ -192,7 +270,7 @@ export function evaluateUserTradeProposal(input: {
 
   if (!enoughRoster(partnerJudge.after)) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の投手・野手最低保有数を下回るため成立しません。`);
+    reasons.push(`${TINFO[partnerTeam].press}の投手・野手最低保有数を下回るため成立しません。`);
   }
   if (!enoughRoster(userJudge.after)) {
     hardBlocked = true;
@@ -202,7 +280,7 @@ export function evaluateUserTradeProposal(input: {
   }
   if (!tradeRespectsForeignLimit(partnerClub, partnerJudge.after)) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の外国人登録枠上限を超えるため成立しません。`);
+    reasons.push(`${TINFO[partnerTeam].press}の外国人登録枠上限を超えるため成立しません。`);
   }
   if (!tradeRespectsForeignLimit(userClub, userJudge.after)) {
     hardBlocked = true;
@@ -210,11 +288,20 @@ export function evaluateUserTradeProposal(input: {
   }
   if (!partnerJudge.affordable) {
     hardBlocked = true;
-    reasons.push(`${TINFO[partnerTeam].ab}の予算上限を超過するため年俸負担を受け入れられません。`);
+    reasons.push(
+      `${TINFO[partnerTeam].press}の予算上限を超過するため年俸負担を受け入れられません。`,
+    );
   }
   if (!userJudge.affordable) {
     hardBlocked = true;
     reasons.push(`自球団の予算余力を超過します。`);
+  }
+  if (cash > (financeOf(userClub).reserve ?? 0)) {
+    hardBlocked = true;
+    reasons.push(`手元資金（内部留保）が足りません。`);
+  } else if (cash > 0 && userView.payroll + userJudge.payroll > userView.payrollLimit - cash) {
+    hardBlocked = true;
+    reasons.push(`金銭を支払うと、自球団の予算余力を超過します。`);
   }
 
   // Relative positional need alignment on the partner club
@@ -230,29 +317,40 @@ export function evaluateUserTradeProposal(input: {
     if (slotNeed > 3) needBonus -= clamp(slotNeed * 0.04, 0, 0.35);
   }
 
-  const toPartnerVal = discountedPackageValue(userGive);
   const toUserVal = discountedPackageValue(partnerGive);
+  // Cash, valued by the partner's plan, sweetens the package up to a share of what is asked.
+  const cashValue = Math.min(
+    (cash / TRADE_CASH.perValueUnit) * TRADE_CASH.planFactor[partnerView.plan.mode],
+    TRADE_CASH.maximumShare * toUserVal,
+  );
+  const toPartnerVal = discountedPackageValue(userGive) + cashValue;
   const valueRatio = toUserVal > 0 ? toPartnerVal / toUserVal : 0;
 
-  const effectivePartnerGain = partnerJudge.gain + needBonus;
+  // Cash eases the partner's payroll the way a lighter contract would.
+  const effectivePartnerGain =
+    partnerJudge.gain + needBonus + (partnerView.weights.pay * cash) / 10000;
 
   if (!hardBlocked) {
     if (needBonus >= 0.18) {
-      reasons.push(`${TINFO[partnerTeam].ab}の補強ポイントに合致しています。`);
+      reasons.push(`${TINFO[partnerTeam].press}の補強ポイントに合致しています。`);
     } else if (needBonus <= -0.15) {
-      reasons.push(`${TINFO[partnerTeam].ab}の手薄なポジションを放出させる提案になっています。`);
+      reasons.push(`${TINFO[partnerTeam].press}の手薄なポジションを放出させる提案になっています。`);
     }
 
+    if (cash > 0) reasons.push(`金銭${formatManYen(cash)}を添えた提案です。`);
+    // The GM says how far apart the sides are in words, never in numbers.
     if (valueRatio < 0.94) {
       reasons.push(
-        `選手価値の釣り合いが不足しています（パッケージ評価比 ${(valueRatio * 100).toFixed(0)}%）。`,
+        valueRatio < 0.8
+          ? `選手価値の釣り合いが大きく不足しています。`
+          : `選手価値の釣り合いがわずかに不足しています。`,
       );
     } else if (effectivePartnerGain < 0.08) {
       reasons.push(
-        `${TINFO[partnerTeam].ab}（${partnerView.plan.mode === 'rebuild' ? '再建方針：若手・年俸軽減重視' : partnerView.plan.mode === 'contend' ? '勝負方針：即戦力重視' : 'バランス方針'}）にとって戦力・将来性メリットが不足しています。`,
+        `${TINFO[partnerTeam].press}（${partnerView.plan.mode === 'rebuild' ? '再建方針：若手・年俸軽減重視' : partnerView.plan.mode === 'contend' ? '勝負方針：即戦力重視' : 'バランス方針'}）にとって戦力・将来性メリットが不足しています。`,
       );
     } else {
-      reasons.push(`${TINFO[partnerTeam].ab}側にも十分な編成メリットがあり、合意可能です。`);
+      reasons.push(`${TINFO[partnerTeam].press}側にも十分な編成メリットがあり、合意可能です。`);
     }
   }
 
@@ -264,24 +362,25 @@ export function evaluateUserTradeProposal(input: {
       : 'reject';
 
   const headline = accepted
-    ? `◎ 交渉成立見込み（${TINFO[partnerTeam].ab}GM：合意可能）`
+    ? `◎ 交渉成立見込み（${TINFO[partnerTeam].press}GM：合意可能）`
     : verdict === 'close'
       ? `△ 条件あと一歩（もう1ランク上の選手または補強ポイント合致が必要）`
       : `× 交渉不成立`;
 
   const offer: TradeOffer = {
-    id: `proposal:${playerTeam}:${partnerTeam}:${userGive.map((p) => p.id).join('+')}:${partnerGive.map((p) => p.id).join('+')}`,
+    id: `proposal:${playerTeam}:${partnerTeam}:${userGive.map((p) => p.id).join('+')}:${partnerGive.map((p) => p.id).join('+')}${cash ? `:cash${cash}` : ''}`,
     fromTeam: partnerTeam,
     give: [...partnerGive],
     receive: [...userGive],
-    cash: 0,
+    cash: -cash,
     plan: partnerView.plan.mode,
-    summary: `${TINFO[partnerTeam].n}へトレード提案：${userGive.map((p) => p.name).join('・')} ↔ ${partnerGive.map((p) => p.name).join('・')}`,
+    summary: `${TINFO[partnerTeam].n}へトレード提案：${userGive.map((p) => p.name).join('・')}${cash ? `＋金銭${formatManYen(cash)}` : ''} ↔ ${partnerGive.map((p) => p.name).join('・')}`,
     reason: '自球団からのトレード申し込み',
   };
 
   return {
     accepted,
+    hardBlocked,
     verdict,
     headline,
     reasons,

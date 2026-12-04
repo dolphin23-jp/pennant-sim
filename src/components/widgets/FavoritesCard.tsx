@@ -1,11 +1,6 @@
 import { TINFO } from '../../data';
-import {
-  buildFavoritePlayerTicker,
-  popularityLabel,
-  popularityOf,
-  type Player,
-  type TeamKey,
-} from '../../engine';
+import { popularityLabel, popularityOf, type Player, type TeamKey } from '../../engine';
+import { buildFavoritePlayerTicker } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { Card, SectionTitle, teamTextColor } from '../ui';
 import { BatterStatLine, PitcherStatLine } from './StatLine';

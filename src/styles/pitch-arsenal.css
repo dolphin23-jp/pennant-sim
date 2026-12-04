@@ -1,0 +1,174 @@
+/* Pitcher repertoire on the player detail screen (PitchArsenalCard). */
+
+.pitch-arsenal {
+  display: grid;
+  grid-template-columns: minmax(120px, 150px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pitch-arsenal__chart {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.pitch-arsenal__chart figcaption,
+.pitch-arsenal__note {
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+
+.pitch-arsenal__note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.pitch-chart {
+  width: 100%;
+  max-width: 150px;
+  height: auto;
+}
+
+.pitch-chart__ring {
+  fill: none;
+  stroke: var(--color-border);
+  stroke-dasharray: 3 3;
+}
+
+.pitch-chart__axis {
+  stroke: var(--color-border);
+}
+
+.pitch-chart__arrow {
+  stroke: var(--color-text-muted);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.pitch-chart__arrow--out {
+  stroke: var(--color-accent);
+}
+
+.pitch-chart__head {
+  fill: var(--color-text-muted);
+}
+
+.pitch-chart__head--out {
+  fill: var(--color-accent);
+}
+
+.pitch-chart__ball {
+  fill: var(--color-surface-raised);
+  stroke: var(--color-text);
+  stroke-width: 1.5;
+}
+
+.pitch-arsenal__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pitch-row {
+  display: grid;
+  grid-template-columns: minmax(6.5em, 1.2fr) minmax(7.5em, 1.4fr) repeat(2, minmax(4.5em, 0.8fr));
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface-raised);
+  font-size: var(--text-xs);
+}
+
+.pitch-row--out {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+}
+
+.pitch-row__name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  font-weight: 900;
+}
+
+.pitch-row__badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.pitch-row__break {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.pitch-row__speed {
+  font-weight: 900;
+}
+
+.pitch-row__pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.pitch-row__pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.pitch-row__pip--on {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.pitch-row__grade {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  color: var(--color-text-muted);
+}
+
+.pitch-row__grade small {
+  color: var(--color-text-faint);
+}
+
+.pitch-grade {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.pitch-grade--s,
+.pitch-grade--a {
+  color: var(--color-accent);
+}
+
+.pitch-grade--b {
+  color: var(--color-success);
+}
+
+@media (max-width: 560px) {
+  .pitch-arsenal {
+    grid-template-columns: 1fr;
+  }
+
+  .pitch-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .pitch-row__grade {
+    justify-content: flex-start;
+  }
+}

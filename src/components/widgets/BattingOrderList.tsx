@@ -18,6 +18,7 @@ export function BattingOrderList({
   players,
   assignments,
   accumulated,
+  restDate = null,
   onMove,
   onReorder,
   onSelectPlayer,
@@ -25,6 +26,8 @@ export function BattingOrderList({
   players: Player[];
   assignments: LineupAssignments;
   accumulated: AccumulatedStats;
+  /** The next game's date, for 疲労 beside each player. */
+  restDate?: string | null;
   onMove(index: number, direction: -1 | 1): void;
   onReorder(activeId: string, overId: string): void;
   onSelectPlayer(player: Player): void;
@@ -94,7 +97,7 @@ export function BattingOrderList({
                     <span className="pitcher-line__age">
                       {player.age}歳{player.hand.bat ? ` ・ ${player.hand.bat}打` : ''}
                     </span>
-                    <PlayerStatusBadges player={player} compact />
+                    <PlayerStatusBadges player={player} compact restDate={restDate} />
                   </div>
                   <div className="pitcher-line__meta">
                     <span

@@ -9,19 +9,15 @@ import {
   applyPlayingTimeBreakthroughs,
   applyProEntryAdaptation,
   buildGameBoxScore,
-  buildPennantRaceNarration,
   buildUpcomingCareerMilestoneWatch,
   calcStandings,
   configureRandom,
   cpuDraftPick,
   createBatterStats,
   createPitcherStats,
-  describeLegendRetirementMemorial,
-  describePlayerSplitsDiagnostic,
-  describeRaceCardCommentary,
-  describeScoutUncertaintyNote,
   detectAchievements,
   detectCompletedMonthlyMvps,
+  foldGamesIntoMvpPeriods,
   detectCrossedIntermediateMilestones,
   displayOVR,
   effectiveScoutingPower,
@@ -32,8 +28,6 @@ import {
   initTeams,
   magicLit,
   pennantRace,
-  pickCombo2,
-  pickCombo3,
   playerMonthlyMvpRecords,
   playerReachedMilestoneBadges,
   resetRandom,
@@ -46,6 +40,15 @@ import {
   type ScheduleGame,
   type TeamKey,
 } from '../src/engine';
+import {
+  buildPennantRaceNarration,
+  describeLegendRetirementMemorial,
+  describePlayerSplitsDiagnostic,
+  describeRaceCardCommentary,
+  describeScoutUncertaintyNote,
+  pickCombo2,
+  pickCombo3,
+} from '../src/presentation/prose';
 import { migrateSaveData } from '../src/state/storage';
 
 let gameSerial = 0;
@@ -425,7 +428,13 @@ test('club facilities, playing-time breakthroughs, monthly MVP, intermediate mil
       return [g.id, buildGameBoxScore(gs, g.id, g.date, 2026, {})];
     }),
   );
-  const mvps = detectCompletedMonthlyMvps(2026, sched, boxes, teams, []);
+  const mvps = detectCompletedMonthlyMvps(
+    2026,
+    sched,
+    foldGamesIntoMvpPeriods(null, 2026, Object.values(boxes)),
+    teams,
+    [],
+  );
   assert.equal(
     mvps.length,
     4,

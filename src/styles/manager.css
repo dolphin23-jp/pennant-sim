@@ -185,6 +185,19 @@
   color: var(--color-leader);
 }
 
+/* 調子 ticket, in the colors of the 好調 / 不調 status badges. */
+.player-modal__ticket--form-hot,
+.player-modal__ticket--form-good {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
+}
+
+.player-modal__ticket--form-bad,
+.player-modal__ticket--form-cold {
+  border-color: color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
+}
+
 .favorite-toggle {
   display: inline-flex;
   align-items: center;
@@ -862,4 +875,122 @@
   .squad-row__toggle {
     min-height: 40px;
   }
+}
+
+/* スカウト評価: a player the club can only estimate. */
+.scouted-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* Job offers after a dismissal (widgets/JobOffersModal.tsx) */
+.job-offers {
+  width: min(920px, 100%);
+}
+
+.job-offers__eyebrow {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.job-offers__lead {
+  margin: 0 0 var(--space-3);
+  line-height: 1.7;
+}
+
+.job-offers__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+}
+
+.job-offer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 4px solid var(--team-choice-color, var(--color-accent));
+}
+
+.job-offer__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.job-offer__name {
+  font-weight: 800;
+}
+
+.job-offer__league {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.job-offer__facts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.job-offer__facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.job-offer__facts dt {
+  color: var(--color-text-muted);
+}
+
+.job-offer__facts dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.job-offer__pitch {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.job-offers__note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.manager-card__line--warn {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+/* The three-year plan (widgets/ManagerReport.tsx) */
+.manager-plan__history {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.2em;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+}
+
+.manager-plan__done {
+  margin-left: 0.4em;
+  color: var(--color-success, var(--color-accent));
+}
+
+.manager-plan__miss {
+  margin-left: 0.4em;
+  color: var(--color-danger);
 }

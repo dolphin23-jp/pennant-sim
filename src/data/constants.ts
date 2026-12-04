@@ -88,6 +88,12 @@ export const PLAYER_DEVELOPMENT_BALANCE = {
       mid: { minimum: 8, maximum: 21 },
       heavy: { minimum: 35, maximum: 70 },
     },
+    /**
+     * The winter's worth of recovery, in team games (injuryDays counts team games): from
+     * the end of the season to opening day is about four months, longer than any injury
+     * the game hands out, so every current injury heals over the winter.
+     */
+    winterRecoveryGames: 120,
     heavyPermanentLoss: {
       parameterMinimum: 1,
       parameterMaximum: 2,
@@ -232,6 +238,8 @@ export const FREE_AGENCY_BALANCE = {
   rankBSalaryPlaces: 10,
   protectedPlayers: 28,
   minimumCompensationOvr: 48,
+  /** 金銭補償 instead of a player: this share of the free agent's last salary, by rank. */
+  cashCompensationShare: { A: 0.8, B: 0.6 },
   /** Stars leaving for MLB, by overseas FA rights or the posting system. */
   mlbMinimumOvr: 95,
   mlbMinimumAge: 23,
@@ -239,6 +247,11 @@ export const FREE_AGENCY_BALANCE = {
   overseasFreeAgencyChance: 0.25,
   postingMinimumServiceYears: 6,
   postingChance: 0.06,
+  /** The transfer fee for a posted player, in years of the player's salary (or market
+   * value, if higher). */
+  postingFeeSalaryYears: 1.5,
+  /** 調子 of a player whose posting request the club turned down. */
+  postingRefusalForm: -4,
   mlbChancePerOvr: 0.01,
   mlbMaximumChance: 0.5,
   lateCareerAge: 31,
@@ -250,6 +263,56 @@ export const FREE_AGENCY_BALANCE = {
   returnChancePerYearOfAge: 0.08,
   maximumReturnChance: 0.6,
   retireAbroadAge: 38,
+} as const;
+
+/**
+ * The user's signing of a market player is a negotiation: CPU clubs the player would make
+ * clearly better bid against the user, and the player weighs every offer. The weights are
+ * on a utility scale where a 10% raise is worth about 0.57; the player picks an offer with
+ * probability exp(utility / temperature), normalised (the chance the user is shown).
+ */
+export const NEGOTIATION_BALANCE = {
+  /** The user's offer: a share of the asking salary, in steps, and years around the ask. */
+  minimumOfferShare: 0.85,
+  maximumOfferShare: 1.25,
+  offerStep: 0.05,
+  maximumExtraYears: 2,
+  maximumYears: 6,
+  /** A club bids seriously only for a player who betters its regular there by this much
+   * OVR, and only the keenest few do. */
+  minimumUpgrade: 3,
+  maximumRivals: 3,
+  /** How many clubs pursue a player: (OVR - suitorBaseOvr) / suitorOvrPerClub, give or take
+   * suitorSpread, from none for a role player to maximumRivals for a star. */
+  suitorBaseOvr: 55,
+  suitorOvrPerClub: 12,
+  suitorSpread: 0.7,
+  /** A rival's raise on the ask is the competition premium times its eagerness. */
+  rivalEagerness: { minimum: 0.4, maximum: 1.2 },
+  bidNoise: 0.9,
+  utility: {
+    /** Per unit of log(salary / ask). */
+    money: 6,
+    /** Per year short of the ask, and per year beyond it (veterans prize security more). */
+    shortYear: 0.6,
+    extraYear: 0.15,
+    veteranExtraYear: 0.45,
+    veteranAge: 32,
+    /** Times the club's last win percentage above .500. */
+    contender: 4,
+    /** The former club (宣言残留). */
+    home: 0.8,
+    /** A place in the lineup or the rotation, or a seat on the bench. */
+    regular: 0.4,
+    bench: -0.4,
+    /** Times the club's budget against the league mean, less one: a big market's pull. */
+    market: 1.2,
+    /** Standard deviation of the player's own leaning toward each club. */
+    taste: 0.35,
+    temperature: 0.7,
+    /** With no rival bidding, the player can still turn the offer down and wait. */
+    outsideOption: -1.8,
+  },
 } as const;
 
 /** Each CPU club's winter plan (see clubPlan.ts). */
@@ -280,6 +343,45 @@ export const ACTIVE_ROSTER_BALANCE = {
   reviewDays: 7,
   /** This many exhausted active relievers call for a bullpen move before the next game. */
   tiredRelieversForMove: 3,
+  /** 出場選手登録の抹消: a player taken off the 一軍 can be registered again only this many
+   * days later (the day of the move counts as the first). */
+  reregistrationDays: 10,
+} as const;
+
+/** 二軍戦 (engine/farmLeague.ts). */
+export const FARM_BALANCE = {
+  /** The share of its first team's game days a farm team also plays (about 120 of 143). */
+  playShare: 0.85,
+  /** A farm team short of this many healthy players sits the day out. */
+  minimumFielders: 7,
+  minimumPitchers: 3,
+  /** Innings before a tied farm game is called. */
+  maxInnings: 10,
+  /** A farm start: up to base + stamina * perStamina pitches; a rehab start is cut short. */
+  starterPitches: { base: 55, perStamina: 0.55, maximum: 105, rehab: 45 },
+  /** Days a farm starter rests between starts, and any arm between outings for a start. */
+  starterRestDays: 6,
+  outingRestDays: 4,
+  /** A reliever's outing: about an inning. */
+  relieverPitches: 28,
+  /** The playing time goes to the young: added to the rank for a place in the farm nine. */
+  youthBonus: { age22: 8, age25: 4 },
+  /** Random spread in that rank, so the farm's bench gets its at-bats too. */
+  playingTimeSpread: 10,
+  /** Rehab games (リハビリ登板) after an injury of this severity heals in the farm. */
+  rehabGames: { light: 0, mid: 2, heavy: 4 },
+  /** Steal attempts: only from this speed up; chance and success grow with speed. */
+  steal: { minimumSpeed: 60, attemptScale: 160, baseSuccess: 0.55 },
+  /** The CPU's call-ups: a farm line moves a player's rank for a 一軍 place by at most this
+   * much, once its sample is big enough (昇格スコア). */
+  form: { minimumPa: 40, minimumOuts: 45, opsScale: 15, eraScale: 1.2, minimum: -3, maximum: 4 },
+  /**
+   * Growth (playingTimeGrowthMultiplier): a player out of the 一軍 develops faster the more they
+   * play in the farm, by `slope` per full farm season, about a typical farm workload
+   * (`pivot`): a farm regular a little faster, one who plays nowhere a little slower, and the
+   * farm on the whole adds no talent to the league (25-season drift).
+   */
+  growth: { regularPa: 450, regularOuts: 390, regularGames: 50, slope: 0.1, pivot: 0.55 },
 } as const;
 
 export const POSITION_CONVERSION_BALANCE = {
@@ -397,6 +499,131 @@ export const PITCHER_USAGE_BALANCE = {
 // Error rates are set so a club commits about 69 errors over a 143-game season, pitchers'
 // own misplays and catchers' throwing errors on steals included: NPB 2025 averaged 69.3
 // per club (57-78 by club).
+/**
+ * The bench in a game: pinch hitters, pinch runners and defensive replacements, for every
+ * club (the user's 控えの起用 setting picks `active` or `standard`, or keeps the starters in).
+ * Innings count from 0, as in simHalf: 6 is the seventh.
+ */
+export const SUBSTITUTION_BALANCE = {
+  pinchHitter: {
+    fromInning: 6,
+    /** The batting side's lead (negative: behind) in which the manager goes to the bench. */
+    minimumLead: -3,
+    maximumLead: 1,
+    /** How much better the pinch hitter must look than the batter due up, on the
+     * designated-hitter scale plus the platoon edge and form. A runner in scoring position
+     * lowers the bar. */
+    margin: { active: 4, standard: 7 },
+    scoringPositionRelief: 2,
+    platoonValue: 4,
+    formValue: 0.5,
+    fatiguePerPoint: 0.1,
+    maximumPerGame: { active: 4, standard: 3 },
+  },
+  pinchRunner: {
+    fromInning: 6,
+    minimumLead: -2,
+    maximumLead: 1,
+    /** A runner this slow or slower can be run for, by one at least this fast and this much
+     * faster. */
+    maximumRunnerSpeed: 52,
+    minimumSpeed: 62,
+    speedMargin: { active: 14, standard: 18 },
+    maximumPerGame: { active: 3, standard: 2 },
+  },
+  defensive: {
+    fromInning: 7,
+    minimumLead: 1,
+    maximumLead: 3,
+    /** How much better (fielding score at the position) the replacement must be. */
+    margin: { active: 7, standard: 11 },
+    /** Aptitude a replacement needs at the position. */
+    minimumAptitude: 70,
+    maximumPerGame: { active: 2, standard: 1 },
+  },
+  /** A pinch hitter or runner with this aptitude at the vacated position takes the field
+   * there; with less, a bench player who has it does. */
+  stayInFieldAptitude: 60,
+  /** Aptitude at 捕手 that lets a player go behind the plate. */
+  catcherAptitude: 50,
+} as const;
+
+/**
+ * 調子: a number from -10 to 10 on every player, moved after each game played by where it
+ * was (it drifts back toward 0), a random step, and how the game went against what the
+ * player usually does, so a hot hitter is one whose results have run ahead of the usual lately. It
+ * moves a plate appearance by `effectPerPoint` a point, the same both ways, so the league
+ * average stays where it is.
+ */
+/**
+ * 采配モード: the 勝負所 at which a game the user watches stops for the user's call, a few
+ * a game at most. From the seventh inning, at bat when the user's club is tied or behind by
+ * up to two with a runner in scoring position (or on first with nobody out); in the field
+ * when it is tied or ahead by up to three and the AI would change pitchers, or a runner is
+ * in scoring position with fewer than two out. No more than `perHalfInning` stops a half.
+ */
+export const MANAGER_MODE_BALANCE = {
+  fromInning: 7,
+  batting: { minimumLead: -2, maximumLead: 0 },
+  fielding: { minimumLead: 0, maximumLead: 3 },
+  perHalfInning: 2,
+} as const;
+
+export const FORM_BALANCE = {
+  limit: 10,
+  persistence: 0.8,
+  /** Half-width of the uniform random step (standard deviation 1.6). */
+  noise: 2.77,
+  /** Weight of the game's result against expectation, per (plate appearances / 4)^0.5. */
+  resultWeight: 1.2,
+  /** Each team game sat out, form drifts this share of the way back toward 0. */
+  restDecayPerGame: 0.03,
+  effectPerPoint: 0.004,
+  /** The value of a plate appearance's outcome (a simple linear-weights scale). A game is
+   * judged against the player's own season so far, never against the league: a great
+   * hitter is not "beating expectations" by being great, so form stays neutral to talent.
+   * Until the season has `minimumSample` plate appearances (batters faced, for a pitcher)
+   * to judge by, only the random step moves it. */
+  outcomeValue: { walk: 0.7, single: 0.9, double: 1.25, triple: 1.6, homeRun: 2, otherHit: 1 },
+  minimumSample: 60,
+  /** Labels: at or above (below, for the negatives) these. Form spreads with a standard
+   * deviation near 3.3 for everyday players (2.6 for pitchers), so about 14% of regulars
+   * read 好調 and 14% 不調, and 2 to 3% each 絶好調 / 絶不調. */
+  labels: { hot: 6.5, good: 3.5, bad: -3.5, cold: -6.5 },
+} as const;
+
+/**
+ * Fatigue of position players, 0-100: each game played adds the load of the position (a
+ * substitute half of it), and each calendar day takes off `recoveryBase` and
+ * `recoveryShare` of what is left. Playing every day, a catcher settles near 70, a
+ * shortstop near 44, a DH near 12. Above `effectFrom` it costs a little at the plate and
+ * raises the chance of getting hurt.
+ */
+export const FIELDER_FATIGUE_BALANCE = {
+  load: {
+    捕手: 9,
+    遊撃手: 6,
+    二塁手: 6,
+    中堅手: 6,
+    三塁手: 5,
+    左翼手: 4.5,
+    右翼手: 4.5,
+    一塁手: 4,
+    DH: 2.5,
+  },
+  substituteShare: 0.5,
+  recoveryBase: 1,
+  recoveryShare: 0.1,
+  effectFrom: 40,
+  /** The batting penalty at fatigue 100 (linear from `effectFrom`). */
+  maximumBattingPenalty: 0.05,
+  /** The injury chance multiplier at fatigue 100 (linear from 1 at `effectFrom`). */
+  maximumInjuryMultiplier: 2,
+  /** Shown as 疲労 from here, 疲労大 from `heavy`. */
+  tired: 45,
+  heavy: 60,
+} as const;
+
 export const FIELDING_BALANCE = {
   defaultDefenseScore: 50,
   /** Share of up-the-middle ground balls the pitcher fields himself. */
@@ -641,9 +868,14 @@ export const AT_BAT_BALANCE = {
     minAverage: 0.22,
     maxAverage: 0.36,
   },
+  // Only about 37% of plate appearances give the batter the platoon edge in a settled league
+  // (most pitchers and batters throw and bat right; pinch hitters add a little), so the two
+  // sides are set to leave the league's average where the old ±1.8% split had it at 36%
+  // (0.3725 × 1.04 + 0.6275 × 0.968 ≈ 0.36 × 1.018 + 0.64 × 0.982): wide enough for a
+  // left-handed pinch hitter or reliever to be a real choice.
   platoon: {
-    batterAdvantageMultiplier: 1.018,
-    pitcherAdvantageMultiplier: 0.982,
+    batterAdvantageMultiplier: 1.04,
+    pitcherAdvantageMultiplier: 0.968,
   },
   familiarity: {
     perPriorMatchup: 0.004,

@@ -1236,6 +1236,16 @@ input[type='checkbox'] {
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
 }
 
+.status-badge--rehab {
+  color: color-mix(in srgb, var(--color-danger) 65%, var(--color-text));
+  background: color-mix(in srgb, var(--color-danger) 9%, transparent);
+}
+
+.status-badge--held {
+  color: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
+}
+
 .growth-chart {
   width: 100%;
   min-height: 150px;
@@ -1677,4 +1687,26 @@ input[type='checkbox'] {
 .debug-actions__saved {
   color: var(--color-success);
   font-size: var(--text-sm);
+}
+
+/* Which OVR a number is (components/ovrLabels.ts): the overall one in the text colour, one
+   at another position in the accent, the ceiling in the growth colour. */
+.ovr-kind--position {
+  color: var(--color-accent);
+}
+
+.ovr-kind--potential {
+  color: var(--color-growth);
+}
+
+.growth-chart__caption {
+  margin: 0 0 0.4rem;
+  font-size: var(--text-sm, 0.85rem);
+  color: var(--color-text-muted);
+}
+
+.settings-sheet__seed {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  user-select: all;
 }

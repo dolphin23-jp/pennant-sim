@@ -747,7 +747,7 @@ export function buildPlayerNarrativeProfile(
     .filter((input): input is PlayerProfileEditorialInput => Boolean(input))
     .slice(0, 10);
   const editorialInputs = [...primary, ...context];
-  const headline = `${player.name}｜${team.ab} 選手名鑑`;
+  const headline = `${player.name}｜${team.press} 選手名鑑`;
   const article: NarrativeArticle = {
     id: `player-profile:${seasonYear}:${player.id}`,
     generatorVersion: NARRATIVE_GENERATOR_VERSION,
@@ -815,6 +815,7 @@ export function buildPlayerNarrativeProfile(
       player.name,
       team.n,
       team.ab,
+      team.press,
       ...records.flatMap((record) => [record.teamName, record.teamAbbreviation]),
     ]
       .filter((value, index, values) => value.length > 0 && values.indexOf(value) === index)

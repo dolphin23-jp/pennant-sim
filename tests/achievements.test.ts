@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { detectAchievements, initTeams } from '../src/engine/index.ts';
+import {
+  createBatterStats,
+  createPitcherStats,
+  detectAchievements,
+  initTeams,
+} from '../src/engine/index.ts';
 import type {
   AccumulatedStats,
   BatterStats,
@@ -10,8 +15,7 @@ import type {
 } from '../src/engine/index.ts';
 
 const batterLine = (name: string, overrides: Partial<BatterStats> = {}): BatterStats => ({
-  type: 'bat',
-  name,
+  ...createBatterStats(name),
   g: 143,
   pa: 600,
   ab: 540,
@@ -31,8 +35,7 @@ const batterLine = (name: string, overrides: Partial<BatterStats> = {}): BatterS
 });
 
 const pitcherLine = (name: string, overrides: Partial<PitcherStats> = {}): PitcherStats => ({
-  type: 'pit',
-  name,
+  ...createPitcherStats(name),
   g: 25,
   gs: 25,
   w: 0,
@@ -119,7 +122,7 @@ test('season record: fires once when a player breaks the all-time single-season 
         teamAbbreviation: teams.giants.ab,
         isPitcher: false,
         ovr: 80,
-        params: {},
+        params: { stam: 50 },
         stats: batterLine(legend.name, { hr: 22 }),
       },
     ],
@@ -233,7 +236,7 @@ test('career record: compares against frozen prior-season totals and fires once'
         teamAbbreviation: teams.lions.ab,
         isPitcher: true,
         ovr: 80,
-        params: {},
+        params: { stam: 50 },
         stats: pitcherLine(rival.name, { w: 210 }),
       },
       {
@@ -246,7 +249,7 @@ test('career record: compares against frozen prior-season totals and fires once'
         teamAbbreviation: teams.hawks.ab,
         isPitcher: true,
         ovr: 80,
-        params: {},
+        params: { stam: 50 },
         stats: pitcherLine(ace.name, { w: 190 }),
       },
     ],
@@ -286,7 +289,7 @@ const seasonLine = (
   teamAbbreviation: teams.giants.ab,
   isPitcher: stats.type === 'pit',
   ovr: 80,
-  params: {},
+  params: { stam: 50 },
   stats,
 });
 

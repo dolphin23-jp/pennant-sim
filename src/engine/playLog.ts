@@ -1,4 +1,10 @@
-import type { AtBatResult, GameState, ManagementDecisionType, TeamKey } from './types';
+import type {
+  AtBatResult,
+  GameState,
+  ManagementDecisionType,
+  ManagerMoment,
+  TeamKey,
+} from './types';
 
 /** One play, compact enough to keep the user's recent games in the save. */
 export interface PlayLogPlay {
@@ -18,12 +24,15 @@ export interface PlayLogPlay {
   spray?: 'pull' | 'center' | 'oppo';
   basesAfter?: [boolean, boolean, boolean];
   pc?: number;
+  /** 申告敬遠: a walk without a pitch. */
+  intentional?: true;
   /** Score after the play. */
   away: number;
   home: number;
 }
 
-/** A manager's move shown in its place: a pitching change, or a bunt or steal tried. */
+/** A manager's move shown in its place: a pitching change, a substitution, or a bunt or
+ * steal tried. */
 export interface PlayLogDecision {
   teamKey: TeamKey;
   type: ManagementDecisionType;
@@ -47,6 +56,8 @@ export interface GamePlayLog {
   awayKey: TeamKey;
   homeKey: TeamKey;
   halves: PlayLogHalfInning[];
+  /** A game the user managed (采配モード): its 勝負所, with what could be done and what was. */
+  managerMoments?: ManagerMoment[];
 }
 
 /**
@@ -69,6 +80,10 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   const decisions = (game.managementLog ?? []).filter(
     (decision) => decision.type === 'pitchingChange' || decision.attempted,
   );
+  // Pitching changes and defensive substitutions are the fielding side's moves; the rest
+  // (bunts, steals, pinch hitters and runners) the batting side's.
+  const byFieldingSide = (decision: (typeof decisions)[number]) =>
+    decision.type === 'pitchingChange' || decision.type === 'defensiveSub';
   const plays = new Map<string, typeof game.atBatLog>();
   for (const entry of game.atBatLog) {
     const key = `${entry.inning}:${entry.isBot}`;
@@ -77,10 +92,9 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   // Every half-inning that saw a play or a decision, in game order.
   for (const entry of game.atBatLog) half(entry.inning, entry.isBot);
   for (const decision of decisions) {
-    const batting =
-      decision.type === 'pitchingChange'
-        ? decision.teamKey !== homeKey
-        : decision.teamKey === homeKey;
+    const batting = byFieldingSide(decision)
+      ? decision.teamKey !== homeKey
+      : decision.teamKey === homeKey;
     half(decision.inning, batting);
   }
   let previousAway = 0;
@@ -91,10 +105,9 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   for (const entry of ordered) {
     const halfPlays = plays.get(`${entry.inning}:${entry.isBot}`) ?? [];
     const halfDecisions = decisions.filter((decision) => {
-      const isBot =
-        decision.type === 'pitchingChange'
-          ? decision.teamKey !== homeKey
-          : decision.teamKey === homeKey;
+      const isBot = byFieldingSide(decision)
+        ? decision.teamKey !== homeKey
+        : decision.teamKey === homeKey;
       return decision.inning === entry.inning && isBot === entry.isBot;
     });
     for (let index = 0; index <= halfPlays.length; index += 1) {
@@ -128,6 +141,7 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
           ...(play.spray ? { spray: play.spray } : {}),
           ...(play.basesAfter ? { basesAfter: play.basesAfter } : {}),
           ...(play.pc === undefined ? {} : { pc: play.pc }),
+          ...(play.intentional ? { intentional: true as const } : {}),
           away: play.snap.away,
           home: play.snap.home,
         },
@@ -140,7 +154,14 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
     previousAway = away;
     previousHome = home;
   }
-  return { gameId, date, awayKey, homeKey, halves: ordered };
+  return {
+    gameId,
+    date,
+    awayKey,
+    homeKey,
+    halves: ordered,
+    ...(game.managerMoments?.length ? { managerMoments: game.managerMoments } : {}),
+  };
 }
 
 /**

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
+import { runsByEvent, outsLabelJa } from '../../engine';
 import {
   describeBallparkFlavor,
   describeBenchDecision,
   describeLivePlay,
-  runsByEvent,
-} from '../../engine';
+} from '../../presentation/prose';
 import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning, Player } from '../../engine';
 import { useOptionalGameState } from '../../state/gameState';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';
@@ -15,6 +15,9 @@ const DECISION_LABEL: Record<PlayLogDecision['type'], string> = {
   pitchingChange: '継投',
   bunt: 'バント',
   steal: '盗塁',
+  pinchHitter: '代打',
+  pinchRunner: '代走',
+  defensiveSub: '守備交代',
 };
 
 function Bases({ bases }: { bases?: [boolean, boolean, boolean] }) {
@@ -96,7 +99,7 @@ function HalfInning({
             return (
               <li key={index} className="pbp-play">
                 <span className="pbp-play__situation">
-                  {event.play.outsBefore !== undefined && `${event.play.outsBefore}死`}
+                  {event.play.outsBefore !== undefined && outsLabelJa(event.play.outsBefore)}
                   <Bases bases={event.play.basesBefore} />
                 </span>
                 <span className="pbp-play__desc">
@@ -122,7 +125,13 @@ function HalfInning({
               <span>
                 {event.decision.type === 'pitchingChange'
                   ? `${event.decision.playerName}が登板`
-                  : `${event.decision.playerName}`}
+                  : event.decision.type === 'pinchHitter'
+                    ? `代打・${event.decision.playerName}`
+                    : event.decision.type === 'pinchRunner'
+                      ? `代走・${event.decision.playerName}`
+                      : event.decision.type === 'defensiveSub'
+                        ? `${event.decision.playerName}が守備に就く`
+                        : `${event.decision.playerName}`}
                 {event.decision.success === true && '（成功）'}
                 {event.decision.success === false && '（失敗）'}
                 <span className="pbp-decision__reason">{event.decision.reason}</span>

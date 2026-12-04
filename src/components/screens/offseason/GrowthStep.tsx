@@ -3,20 +3,25 @@ import { useEffect, useMemo, useState } from 'react';
 import { sound } from '../../../audio/sound';
 import {
   availableSkillLabOptions,
-  buildContractRenewalNote,
-  calcOVR,
-  describeCoachTrainingComment,
-  describeJerseyInheritancePress,
   eligibleApprentices,
   eligibleMentors,
   MAX_MENTORSHIP_PAIRS_PER_OFFSEASON,
   MAX_SKILL_LAB_USES_PER_OFFSEASON,
+  MENTORSHIP_LIMITS,
   previewMentorshipPair,
+  SKILL_LAB_LIMITS,
+  skillLabBlock,
+  skillLabSessions,
   suggestJerseyInheritance,
   type Player,
   type RetiredJerseyRecord,
   type Team,
 } from '../../../engine';
+import {
+  buildContractRenewalNote,
+  describeCoachTrainingComment,
+  describeJerseyInheritancePress,
+} from '../../../presentation/prose';
 import type { MentorshipSessionLog, SkillLabSessionLog } from '../../../state/offseasonProgress';
 import { uiPlayerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';
@@ -28,12 +33,15 @@ function NoticeList({
   previous,
   onSelectPlayer,
   variant,
+  year,
 }: {
   notices: Notice[];
   players: Map<string, Player>;
   previous?: Map<string, Player>;
   onSelectPlayer(player: Player): void;
   variant?: 'awakening';
+  /** The season the renewals follow; it seeds the presser's wording. */
+  year: number;
 }) {
   return (
     <div className="offseason-notices">
@@ -49,7 +57,7 @@ function NoticeList({
             : null;
         const renewalPresser =
           variant !== 'awakening' && player && before?.salary && player.salary
-            ? buildContractRenewalNote(player, before.salary, player.salary, 2026)
+            ? buildContractRenewalNote(player, before.salary, player.salary, year)
             : null;
         const tone =
           variant === 'awakening'
@@ -85,7 +93,12 @@ function NoticeList({
                 </span>
               )}
             </div>
-            <div className="offseason-notice__body">{notice.body}</div>
+            <div className="offseason-notice__body">
+              {/* The OVR change is in the head already; the body goes on from there. */}
+              {ovrNow !== null && ovrBefore !== null && delta !== null && delta !== 0
+                ? notice.body.replace(/^OVR \d+ → \d+（[+-]?\d+）。?/, '')
+                : notice.body}
+            </div>
             {coachComment && <div className="prose-coach-comment">{coachComment}</div>}
             {renewalPresser && (
               <div className="prose-mini-quote">
@@ -156,9 +169,9 @@ export function GrowthStep({
   const apprentices = useMemo(
     () =>
       team && activeMentor
-        ? eligibleApprentices(team, activeMentor).filter((p) => !usedApprenticeIds.has(p.id))
+        ? eligibleApprentices(team, activeMentor, year).filter((p) => !usedApprenticeIds.has(p.id))
         : [],
-    [team, activeMentor, usedApprenticeIds],
+    [team, activeMentor, usedApprenticeIds, year],
   );
   const [selectedApprenticeId, setSelectedApprenticeId] = useState<string>('');
   const activeApprentice = useMemo(
@@ -182,13 +195,10 @@ export function GrowthStep({
     () =>
       team
         ? [...team.fielders, ...team.pitchers]
-            .filter((p) => !usedSkillLabIds.has(p.id))
-            .sort(
-              (a, b) =>
-                calcOVR(b, b.isP ? undefined : b.pos) - calcOVR(a, a.isP ? undefined : a.pos),
-            )
+            .filter((p) => !usedSkillLabIds.has(p.id) && !skillLabBlock(p, year))
+            .sort((a, b) => uiPlayerOverall(b) - uiPlayerOverall(a))
         : [],
-    [team, usedSkillLabIds],
+    [team, usedSkillLabIds, year],
   );
   const [selectedLabPlayerId, setSelectedLabPlayerId] = useState<string>('');
   const activeLabPlayer = useMemo(
@@ -236,6 +246,7 @@ export function GrowthStep({
             players={players}
             previous={previous}
             onSelectPlayer={onSelectPlayer}
+            year={year}
           />
         ) : (
           <EmptyState>大きな能力変動はありません。</EmptyState>
@@ -251,6 +262,7 @@ export function GrowthStep({
             previous={previous}
             onSelectPlayer={onSelectPlayer}
             variant="awakening"
+            year={year}
           />
         ) : (
           <EmptyState>覚醒イベントはありません。</EmptyState>
@@ -265,7 +277,9 @@ export function GrowthStep({
             {MAX_MENTORSHIP_PAIRS_PER_OFFSEASON}組）
           </SectionTitle>
           <p className="offseason-step__note">
-            30歳以上の主力ベテランに25歳以下の若手を同行させ、得意能力の引き上げや特殊能力の伝授を狙えます。
+            {MENTORSHIP_LIMITS.mentorMinimumAge}歳以上・OVR{MENTORSHIP_LIMITS.mentorMinimumOvr}
+            以上の主力ベテランに{MENTORSHIP_LIMITS.apprenticeMaximumAge}
+            歳以下の若手を同行させ、得意能力の引き上げや特殊能力の伝授を狙えます。弟子は1オフに1回までです。
           </p>
           {mentorshipLogs.length < MAX_MENTORSHIP_PAIRS_PER_OFFSEASON &&
           activeMentor &&
@@ -351,6 +365,10 @@ export function GrowthStep({
           </SectionTitle>
           <p className="offseason-step__note">
             投手の持ち球追加・決め球研磨や、野手の長打型／アジャスト型／選球型へのスタイル改造を行えます。
+            1人1オフ1回・通算{SKILL_LAB_LIMITS.careerSessions}
+            回まで、同じ改造は1度きりです。
+            {SKILL_LAB_LIMITS.potentialExpansionMaxAge + 1}
+            歳以上は潜在能力を広げられず、潜在の範囲内で伸びます。
           </p>
           {skillLabLogs.length < MAX_SKILL_LAB_USES_PER_OFFSEASON &&
           activeLabPlayer &&
@@ -367,7 +385,8 @@ export function GrowthStep({
                   >
                     {labCandidates.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}（{p.age}歳・{p.isP ? '投手' : p.pos}・OVR {uiPlayerOverall(p)}）
+                        {p.name}（{p.age}歳・{p.isP ? '投手' : p.pos}・OVR {uiPlayerOverall(p)}
+                        ・通算{skillLabSessions(p)}/{SKILL_LAB_LIMITS.careerSessions}回）
                       </option>
                     ))}
                   </select>

@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import { TINFO } from '../../data';
 import {
   analyzeClubStrength,
-  buildClubStrengthSummaryParagraph,
   formatSignedRuns,
   formatWar,
   type AccumulatedStats,
@@ -13,6 +12,7 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
+import { buildClubStrengthSummaryParagraph } from '../../presentation/prose';
 import { Card, SectionTitle, TermTooltip } from '../ui';
 import { PHONE_TABLE_QUERY, useMediaQuery } from './useMediaQuery';
 

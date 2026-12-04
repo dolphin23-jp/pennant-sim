@@ -1,7 +1,33 @@
 import type { CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
+import { FORM_LEVEL_LABEL, type FormLevel } from '../../engine';
 import type { Lineups, TeamLineup } from './liveLineups';
+
+const FORM_MARK: Record<FormLevel, string> = {
+  hot: '↑↑',
+  good: '↑',
+  even: '',
+  bad: '↓',
+  cold: '↓↓',
+};
+
+/** 今日の調子: an arrow after the name for a player who came in hot or cold. */
+export function FormMark({ form }: { form?: FormLevel }) {
+  if (!form || form === 'even') return null;
+  const label = FORM_LEVEL_LABEL[form];
+  const tone = form === 'hot' || form === 'good' ? 'up' : 'down';
+  return (
+    <span
+      className={`live-lineups__form live-lineups__form--${tone}`}
+      title={`今日の調子：${label}`}
+      role="img"
+      aria-label={`調子 ${label}`}
+    >
+      {FORM_MARK[form]}
+    </span>
+  );
+}
 
 const POSITION_TITLE: Record<string, string> = {
   捕: '捕手',
@@ -37,7 +63,10 @@ function TeamColumn({ lineup, side }: { lineup: TeamLineup; side: 'away' | 'home
             >
               {batter.position ?? ''}
             </span>
-            <span className="live-lineups__name">{batter.name}</span>
+            <span className="live-lineups__who">
+              <span className="live-lineups__name">{batter.name}</span>
+              <FormMark form={batter.form} />
+            </span>
             <span className="live-lineups__avg">{batter.avg ?? '—'}</span>
             <span className="live-lineups__hr">{batter.hr === null ? '' : `${batter.hr}本`}</span>
           </li>
@@ -47,6 +76,7 @@ function TeamColumn({ lineup, side }: { lineup: TeamLineup; side: 'away' | 'home
         <p className="live-lineups__starter">
           <span className="live-lineups__starter-label">先発</span>
           <span className="live-lineups__name">{lineup.starter.name}</span>
+          <FormMark form={lineup.starter.form} />
           {lineup.starter.line && (
             <span className="live-lineups__starter-line">{lineup.starter.line}</span>
           )}
@@ -58,8 +88,9 @@ function TeamColumn({ lineup, side }: { lineup: TeamLineup; side: 'away' | 'home
 
 /**
  * Both starting lineups and the starting pitchers before the first pitch (and on request
- * during the game), with each man's season as it stood before the game. The replay waits
- * here until プレイボール; 「次から省略」 goes straight to the first pitch next time.
+ * during the game), with each player's season as it stood before the game and the form
+ * brought into it (↑ 好調, ↓ 不調). The replay waits here until プレイボール; 「次から省略」
+ * goes straight to the first pitch next time.
  */
 export function LiveLineupCard({
   lineups,
@@ -81,7 +112,9 @@ export function LiveLineupCard({
         <h2 id="live-lineups-title" className="live-lineups__title">
           スタメン
         </h2>
-        <span className="live-lineups__note">打率・本塁打・先発の成績は試合前のもの</span>
+        <span className="live-lineups__note">
+          打率・本塁打・先発の成績は試合前のもの。↑は好調、↓は不調
+        </span>
       </div>
       <div className="live-lineups__teams">
         <TeamColumn lineup={lineups.away} side="away" />

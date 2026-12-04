@@ -3,7 +3,12 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { TINFO } from '../../data';
 import type { ScheduleGame, TeamKey } from '../../engine';
 import { sound } from '../../audio/sound';
-import { useGameState } from '../../state/gameState';
+import {
+  useAdvanceProgress,
+  useGameState,
+  useSkipProgress,
+  type SkipProgress,
+} from '../../state/gameState';
 import { seasonEndAction } from '../../state/seasonEnd';
 import { useSettings } from '../../state/settings';
 import {
@@ -60,6 +65,39 @@ function describe(
     detail: `${played[0]!.date.slice(5).replace('-', '/')}〜${played.at(-1)!.date.slice(5).replace('-', '/')} ・ ${rankText}`,
     gameId: null,
   };
+}
+
+/** A month or the rest of the season being played: how far it has got, and a stop. */
+function SkipProgressLine({ progress, onStop }: { progress: SkipProgress; onStop(): void }) {
+  const [stopping, setStopping] = useState(false);
+  const date = progress.date
+    ? `${Number(progress.date.slice(5, 7))}月${Number(progress.date.slice(8, 10))}日`
+    : '';
+  const share = progress.total > 0 ? Math.min(1, progress.played / progress.total) : 1;
+  return (
+    <span className="game-bar__busy game-bar__skip-progress">
+      <span className="game-bar__skip-text" role="status" aria-live="polite">
+        {stopping
+          ? '区切りのよいところで止めます…'
+          : `試合中… ${progress.played}/${progress.total}試合${date ? `（${date}）` : ''}`}
+      </span>
+      <span className="game-bar__skip-meter" aria-hidden="true">
+        <span className="game-bar__skip-fill" style={{ width: `${Math.round(share * 100)}%` }} />
+      </span>
+      {progress.mode === 'season' && !stopping && (
+        <button
+          type="button"
+          className="game-bar__skip-stop"
+          onClick={() => {
+            setStopping(true);
+            onStop();
+          }}
+        >
+          ここで止める
+        </button>
+      )}
+    </span>
+  );
 }
 
 /** The bar once the user's club has played its last game: the other clubs' makeup games
@@ -129,16 +167,19 @@ function SeasonEndActions({
 export function GameControlBar() {
   const game = useGameState();
   const { busy: actionBusy, run } = useBusyAction();
-  const busy = actionBusy || game.advanceProgress !== null;
+  const advanceProgress = useAdvanceProgress();
+  const skipProgress = useSkipProgress();
+  const busy = actionBusy || advanceProgress !== null || skipProgress !== null;
   const [flash, setFlash] = useState<Flash | null>(null);
   const seen = useRef<{ year: number; ids: Set<string> } | null>(null);
   // Set when a next-game button is pressed, so only that (not a skip) can open the viewer.
   const pressedNext = useRef<'watch' | 'result' | null>(null);
-  // The result of a game being watched, shown once the viewer closes.
-  const pendingFlash = useRef<{ gameId: string; flash: Flash } | null>(null);
+  // The game being watched, whose result is shown once the viewer closes: worked out then,
+  // since the user's calls in a managed game can change it while it is watched.
+  const pendingFlash = useRef<{ gameId: string } | null>(null);
   const team = game.playerTeam;
   // The last choice between 観戦する and 結果だけ, remembered as the settings' live watch.
-  const { autoLiveWatch, setAutoLiveWatch } = useSettings();
+  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const playLogs = game.recentPlayLogs;
@@ -154,7 +195,7 @@ export function GameControlBar() {
     const previous = seen.current;
     seen.current = { year: game.season.year, ids };
     const mode = pressedNext.current;
-    if (!previous || previous.year !== game.season.year || game.advanceProgress) return;
+    if (!previous || previous.year !== game.season.year || advanceProgress) return;
     const fresh = own
       .filter((scheduled) => !previous.ids.has(scheduled.id))
       .sort((first, second) => first.date.localeCompare(second.date));
@@ -163,7 +204,7 @@ export function GameControlBar() {
     const described = describe(fresh, team, game.standings[team]?.rank);
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
       // No flash and no sound yet: the replay tells the result.
-      pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
+      pendingFlash.current = { gameId: described.gameId };
       if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
@@ -172,7 +213,7 @@ export function GameControlBar() {
   }, [
     game.season.schedule,
     game.season.year,
-    game.advanceProgress,
+    advanceProgress,
     game.standings,
     team,
     openLive,
@@ -180,13 +221,15 @@ export function GameControlBar() {
     liveGameId,
   ]);
 
-  // The watched game's result lights up once its replay closes.
+  // The watched game's result, as it finally stands, lights up once its replay closes.
   useEffect(() => {
     const pending = pendingFlash.current;
     if (!pending || liveGameId === pending.gameId) return;
     pendingFlash.current = null;
-    if (liveGameId === null) setFlash(pending.flash);
-  }, [liveGameId]);
+    const watched = game.season.schedule.find((scheduled) => scheduled.id === pending.gameId);
+    if (liveGameId !== null || !team || !watched?.played) return;
+    setFlash({ key: Date.now(), ...describe([watched], team, game.standings[team]?.rank) });
+  }, [liveGameId, game.season.schedule, game.standings, team]);
 
   /** Plays the next game; `mode` is remembered for the next time. */
   const playNext = (mode: 'watch' | 'result') => {
@@ -202,6 +245,7 @@ export function GameControlBar() {
               if (playedId) openLive(playedId);
             }
           : undefined,
+        { managed: mode === 'watch' && managerMode },
       ),
     );
   };
@@ -366,11 +410,14 @@ export function GameControlBar() {
             onFinishLeague={() => skip('season')}
           />
         )}
-        {busy && (
-          <span className="game-bar__busy" role="status" aria-live="polite">
-            {game.advanceProgress ? 'おまかせ進行中…' : '試合中…'}
-          </span>
-        )}
+        {busy &&
+          (skipProgress ? (
+            <SkipProgressLine progress={skipProgress} onStop={game.cancelSkip} />
+          ) : (
+            <span className="game-bar__busy" role="status" aria-live="polite">
+              {advanceProgress ? 'おまかせ進行中…' : '試合中…'}
+            </span>
+          ))}
       </nav>
     </div>
   );

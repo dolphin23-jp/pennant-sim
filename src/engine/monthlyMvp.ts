@@ -1,6 +1,6 @@
 import { CENTRAL } from '../data';
 import type { GameBoxScore } from './boxScore';
-import { averageText } from './statsFormat';
+import { averageText, inningsTextJa } from './statsFormat';
 import type { MonthlyMvpPeriod, MonthlyMvpRecord, ScheduleGame, TeamKey, Teams } from './types';
 
 export const MONTHLY_MVP_PERIODS: readonly MonthlyMvpPeriod[] = [
@@ -25,7 +25,7 @@ export function scheduleDateToMvpPeriod(date: string): MonthlyMvpPeriod | null {
   return '9・10月';
 }
 
-interface PeriodBatterAgg {
+export interface PeriodBatterAgg {
   playerId: string;
   playerName: string;
   teamKey: TeamKey;
@@ -42,7 +42,7 @@ interface PeriodBatterAgg {
   sb: number;
 }
 
-interface PeriodPitcherAgg {
+export interface PeriodPitcherAgg {
   playerId: string;
   playerName: string;
   teamKey: TeamKey;
@@ -58,19 +58,137 @@ interface PeriodPitcherAgg {
   bb: number;
 }
 
-function formatIpText(ip3: number): string {
-  const whole = Math.floor(ip3 / 3);
-  const rem = ip3 % 3;
-  return rem === 0 ? `${whole}回` : `${whole}回${rem}/3`;
+const formatIpText = inningsTextJa;
+
+/** One period's running totals, built from every game played in it. */
+export interface MvpPeriodTotals {
+  batters: Record<string, PeriodBatterAgg>;
+  pitchers: Record<string, PeriodPitcherAgg>;
 }
 
 /**
- * Evaluates newly completed Monthly MVP periods from box scores without touching RNG.
+ * The open periods' totals for one season. Built from every game as it is played, not from
+ * the box scores a save keeps (the user's games and notable ones), so a CPU star's month
+ * counts in full. A period is dropped once all its games are in.
+ */
+export interface MvpPeriodAggregate {
+  year: number;
+  periods: Partial<Record<MonthlyMvpPeriod, MvpPeriodTotals>>;
+}
+
+/** Fold freshly played games into the season's period totals. Pure; no RNG. */
+export function foldGamesIntoMvpPeriods(
+  aggregate: MvpPeriodAggregate | null | undefined,
+  year: number,
+  boxes: readonly GameBoxScore[],
+): MvpPeriodAggregate {
+  const periods: MvpPeriodAggregate['periods'] =
+    aggregate && aggregate.year === year ? { ...aggregate.periods } : {};
+  const copied = new Set<MonthlyMvpPeriod>();
+  for (const box of boxes) {
+    const period = scheduleDateToMvpPeriod(box.date);
+    if (!period) continue;
+    if (!copied.has(period)) {
+      const existing = periods[period];
+      periods[period] = {
+        batters: { ...(existing?.batters ?? {}) },
+        pitchers: { ...(existing?.pitchers ?? {}) },
+      };
+      copied.add(period);
+    }
+    const totals = periods[period]!;
+    for (const line of box.batterLines) {
+      const prev = totals.batters[line.playerId];
+      const next: PeriodBatterAgg = prev
+        ? { ...prev, teamKey: line.teamKey }
+        : {
+            playerId: line.playerId,
+            playerName: line.name,
+            teamKey: line.teamKey,
+            g: 0,
+            ab: 0,
+            h: 0,
+            d: 0,
+            t: 0,
+            hr: 0,
+            rbi: 0,
+            bb: 0,
+            hbp: 0,
+            sf: 0,
+            sb: 0,
+          };
+      next.g += 1;
+      next.ab += line.ab;
+      next.h += line.h;
+      next.d += line.d;
+      next.t += line.t;
+      next.hr += line.hr;
+      next.rbi += line.rbi;
+      next.bb += line.bb;
+      next.hbp += line.hbp;
+      next.sf += line.sf;
+      next.sb += line.sb;
+      totals.batters[line.playerId] = next;
+    }
+    for (const line of box.pitcherLines) {
+      const prev = totals.pitchers[line.playerId];
+      const next: PeriodPitcherAgg = prev
+        ? { ...prev, teamKey: line.teamKey }
+        : {
+            playerId: line.playerId,
+            playerName: line.name,
+            teamKey: line.teamKey,
+            g: 0,
+            w: 0,
+            l: 0,
+            sv: 0,
+            hld: 0,
+            ip3: 0,
+            er: 0,
+            k: 0,
+            h: 0,
+            bb: 0,
+          };
+      next.g += 1;
+      if (line.decision === 'W') next.w += 1;
+      if (line.decision === 'L') next.l += 1;
+      if (line.decision === 'S') next.sv += 1;
+      if (line.decision === 'H') next.hld += 1;
+      next.ip3 += line.ip3;
+      next.er += line.er;
+      next.k += line.k;
+      next.h += line.h;
+      next.bb += line.bb;
+      totals.pitchers[line.playerId] = next;
+    }
+  }
+  return { year, periods };
+}
+
+/** Drop the periods whose games are all in: their awards are decided and never change. */
+export function pruneFinishedMvpPeriods(
+  aggregate: MvpPeriodAggregate,
+  schedule: readonly ScheduleGame[],
+): MvpPeriodAggregate {
+  const periods: MvpPeriodAggregate['periods'] = {};
+  for (const [period, totals] of Object.entries(aggregate.periods) as Array<
+    [MonthlyMvpPeriod, MvpPeriodTotals]
+  >) {
+    const games = schedule.filter((g) => scheduleDateToMvpPeriod(g.date) === period);
+    if (games.length && games.every((g) => g.played)) continue;
+    periods[period] = totals;
+  }
+  return { year: aggregate.year, periods };
+}
+
+/**
+ * Evaluates newly completed Monthly MVP periods from the season's period totals without
+ * touching RNG.
  */
 export function detectCompletedMonthlyMvps(
   year: number,
   schedule: readonly ScheduleGame[],
-  boxScores: Record<string, GameBoxScore>,
+  aggregate: MvpPeriodAggregate | null | undefined,
   _teams: Teams,
   existingHistory: readonly MonthlyMvpRecord[],
 ): MonthlyMvpRecord[] {
@@ -78,79 +196,17 @@ export function detectCompletedMonthlyMvps(
     existingHistory.filter((r) => r.year === year).map((r) => `${r.period}:${r.league}:${r.kind}`),
   );
   const newlyCrowned: MonthlyMvpRecord[] = [];
+  if (!aggregate || aggregate.year !== year) return newlyCrowned;
 
   for (const period of MONTHLY_MVP_PERIODS) {
     const periodGames = schedule.filter((g) => scheduleDateToMvpPeriod(g.date) === period);
     if (periodGames.length < 12) continue;
     // Only crown when every game scheduled in this period has been played
     if (periodGames.some((g) => !g.played)) continue;
-
-    const batters = new Map<string, PeriodBatterAgg>();
-    const pitchers = new Map<string, PeriodPitcherAgg>();
-
-    for (const game of periodGames) {
-      const box = boxScores[game.id];
-      if (!box) continue;
-      for (const line of box.batterLines) {
-        const prev = batters.get(line.playerId) ?? {
-          playerId: line.playerId,
-          playerName: line.name,
-          teamKey: line.teamKey,
-          g: 0,
-          ab: 0,
-          h: 0,
-          d: 0,
-          t: 0,
-          hr: 0,
-          rbi: 0,
-          bb: 0,
-          hbp: 0,
-          sf: 0,
-          sb: 0,
-        };
-        prev.g += 1;
-        prev.ab += line.ab;
-        prev.h += line.h;
-        prev.d += line.d;
-        prev.t += line.t;
-        prev.hr += line.hr;
-        prev.rbi += line.rbi;
-        prev.bb += line.bb;
-        prev.hbp += line.hbp;
-        prev.sf += line.sf;
-        prev.sb += line.sb;
-        batters.set(line.playerId, prev);
-      }
-
-      for (const line of box.pitcherLines) {
-        const prev = pitchers.get(line.playerId) ?? {
-          playerId: line.playerId,
-          playerName: line.name,
-          teamKey: line.teamKey,
-          g: 0,
-          w: 0,
-          l: 0,
-          sv: 0,
-          hld: 0,
-          ip3: 0,
-          er: 0,
-          k: 0,
-          h: 0,
-          bb: 0,
-        };
-        prev.g += 1;
-        if (line.decision === 'W') prev.w += 1;
-        if (line.decision === 'L') prev.l += 1;
-        if (line.decision === 'S') prev.sv += 1;
-        if (line.decision === 'H') prev.hld += 1;
-        prev.ip3 += line.ip3;
-        prev.er += line.er;
-        prev.k += line.k;
-        prev.h += line.h;
-        prev.bb += line.bb;
-        pitchers.set(line.playerId, prev);
-      }
-    }
+    const totals = aggregate.periods[period];
+    if (!totals) continue;
+    const batters = new Map(Object.entries(totals.batters));
+    const pitchers = new Map(Object.entries(totals.pitchers));
 
     for (const league of ['central', 'pacific'] as const) {
       const inLeague = (tk: TeamKey) =>

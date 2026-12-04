@@ -1,9 +1,32 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 
-import { CENTRAL, PACIFIC, TINFO } from '../../data';
-import type { TeamKey } from '../../engine';
+import { BALLPARKS, CENTRAL, PACIFIC, TINFO } from '../../data';
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  DIFFICULTY_RULES,
+  MID_TERM_LABEL,
+  displayOVR,
+  effectiveBudget,
+  formatManYen,
+  midTermGoalFor,
+  seasonExpectation,
+  teamPayroll,
+  type Difficulty,
+  type TeamKey,
+  type Teams,
+} from '../../engine';
 import { useGameState } from '../../state/gameState';
-import { BackToTitleButton, Button, PageShell, SectionTitle, teamTextColor } from '../ui';
+import { roomText } from '../../state/offseasonView';
+import {
+  BackToTitleButton,
+  Button,
+  Card,
+  PageShell,
+  SectionTitle,
+  SegmentedControl,
+  teamTextColor,
+} from '../ui';
 import { TeamCrest } from '../widgets/TeamCrest';
 
 const STRENGTH_MIN = 55;
@@ -47,7 +70,176 @@ function StrengthMeter({ value }: { value: number }) {
   );
 }
 
-function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKey[] }) {
+/** What a manager would want to know before taking the job: the three best players, the
+ * money (payroll against the budget), the home park, and the owner's first goals. Read from
+ * the world the game will really open on. */
+function ClubFacts({
+  teamKey,
+  teams,
+  difficulty,
+}: {
+  teamKey: TeamKey;
+  teams: Teams | null;
+  difficulty: Difficulty;
+}) {
+  const park = BALLPARKS[teamKey];
+  if (!teams) {
+    return (
+      <p className="team-choice__facts-loading" role="status">
+        戦力と財務を準備しています…
+      </p>
+    );
+  }
+  const team = teams[teamKey];
+  const stars = [...team.fielders, ...team.pitchers]
+    .map((player) => ({ player, ovr: displayOVR(player) }))
+    .sort((first, second) => second.ovr - first.ovr)
+    .slice(0, 3);
+  const payroll = teamPayroll(team);
+  const budget = effectiveBudget(team);
+  const room = budget - payroll;
+  const goal = seasonExpectation(teams, teamKey, 2026, difficulty);
+  const plan = midTermGoalFor(teams, teamKey, 2026);
+  return (
+    <dl className="team-choice__facts">
+      <div>
+        <dt>主力</dt>
+        <dd>
+          {stars.map(({ player, ovr }) => (
+            <span key={player.id} className="team-choice__star">
+              {player.name}
+              <small>
+                {player.isP ? player.role : player.pos} {ovr}
+              </small>
+            </span>
+          ))}
+        </dd>
+      </div>
+      <div>
+        <dt>財務</dt>
+        <dd>
+          年俸総額 {formatManYen(payroll)}／予算 {formatManYen(budget)}
+          <span className={`team-choice__room${room < 0 ? ' team-choice__room--over' : ''}`}>
+            {roomText(room)}
+          </span>
+          {room < 0 && (
+            <small className="team-choice__note">
+              予算を超えているため、最初のオフはFAや外国人の補強が難しくなります。
+            </small>
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>本拠地</dt>
+        <dd>
+          {park.name}
+          <small>{park.surfaceLabel}</small>
+        </dd>
+      </div>
+      <div>
+        <dt>オーナーの目標</dt>
+        <dd>
+          今季 {goal.label}（戦力はリーグ{goal.strengthRank}位）
+          <small>中期計画：{MID_TERM_LABEL[plan.kind]}</small>
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+/** 難易度: picked before the club, kept for the whole career (changeable in the settings). */
+function DifficultyPicker({
+  value,
+  onChange,
+}: {
+  value: Difficulty;
+  onChange(value: Difficulty): void;
+}) {
+  const rules = DIFFICULTY_RULES[value];
+  return (
+    <Card ariaLabel="難易度の選択" className="team-select__difficulty">
+      <div className="team-select__difficulty-head">
+        <SectionTitle>難易度</SectionTitle>
+        <SegmentedControl
+          ariaLabel="難易度"
+          value={value}
+          onChange={onChange}
+          options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
+        />
+      </div>
+      <p className="team-select__difficulty-summary">{rules.summary}</p>
+      <ul className="team-select__difficulty-points">
+        {rules.points.map((point) => (
+          <li key={point}>{point}</li>
+        ))}
+      </ul>
+      <p className="team-select__difficulty-note">難易度はあとから設定画面で変えられます。</p>
+    </Card>
+  );
+}
+
+/** 乱数シード: the number the world is made from. The same seed makes the same players and
+ * the same twenty years of history, so a world can be shared or played again. */
+function SeedSettings({ seed, onReseed }: { seed: number | null; onReseed(seed: number): void }) {
+  const [draft, setDraft] = useState('');
+  const parsed = /^\d{1,10}$/.test(draft.trim()) ? Number(draft.trim()) : null;
+  const valid = parsed !== null && parsed <= 0xffffffff;
+  return (
+    <Card ariaLabel="乱数シード" className="team-select__seed">
+      <div className="team-select__seed-head">
+        <SectionTitle>乱数シード</SectionTitle>
+        <span className="team-select__seed-value">
+          この世界のシード：<strong>{seed ?? '―'}</strong>
+        </span>
+      </div>
+      <p className="team-select__difficulty-note">
+        同じシードで始めると、同じ選手と同じ過去20年の歴史の世界になります。シードは設定画面でも確かめられます。
+      </p>
+      <form
+        className="team-select__seed-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) onReseed(parsed);
+        }}
+      >
+        <label className="team-select__seed-input">
+          <span className="visually-hidden">シードの数字</span>
+          <input
+            className="ui-input"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            placeholder="0〜4294967295"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-invalid={draft !== '' && !valid}
+          />
+        </label>
+        <Button onClick={() => valid && onReseed(parsed)} disabled={!valid}>
+          このシードで作る
+        </Button>
+        <Button
+          color="var(--color-surface-muted)"
+          onClick={() => onReseed(Math.floor(Math.random() * 4294967296))}
+        >
+          別の世界にする
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function LeagueChoices({
+  title,
+  teams,
+  difficulty,
+  world,
+}: {
+  title: string;
+  teams: readonly TeamKey[];
+  difficulty: Difficulty;
+  /** The opening rosters, once built (null while they are). */
+  world: Teams | null;
+}) {
   const { chooseTeam } = useGameState();
   return (
     <section className="team-select__league" aria-label={`${title}の球団選択`}>
@@ -76,10 +268,11 @@ function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKe
                 </span>
               </div>
               <StrengthMeter value={team.bd} />
+              <ClubFacts teamKey={teamKey} teams={world} difficulty={difficulty} />
               <Button
-                onClick={() => chooseTeam(teamKey)}
+                onClick={() => chooseTeam(teamKey, difficulty)}
                 color={team.c}
-                ariaLabel={`${team.n}で新規ゲームを開始`}
+                ariaLabel={`${team.n}で新規ゲームを開始（難易度 ${DIFFICULTY_RULES[difficulty].label}）`}
               >
                 この球団で開始
               </Button>
@@ -93,6 +286,19 @@ function LeagueChoices({ title, teams }: { title: string; teams: readonly TeamKe
 
 export function TeamSelectScreen() {
   const game = useGameState();
+  const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [built, setBuilt] = useState<{ seed: number | null; teams: Teams } | null>(null);
+  const { prepareOpeningWorld, worldSeed } = game;
+  // Built after the screen has painted (it takes a moment): the cards fill in when it is,
+  // and again for a world made from another seed.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setBuilt({ seed: worldSeed, teams: prepareOpeningWorld().openingTeams }),
+      50,
+    );
+    return () => window.clearTimeout(timer);
+  }, [prepareOpeningWorld, worldSeed]);
+  const world = built && built.seed === worldSeed ? built.teams : null;
   return (
     <PageShell ariaLabel="球団選択画面">
       <header className="team-select__header">
@@ -105,8 +311,10 @@ export function TeamSelectScreen() {
         </div>
         <BackToTitleButton onGoToTitle={() => game.setScreen('welcome')} />
       </header>
-      <LeagueChoices title="セ・リーグ" teams={CENTRAL} />
-      <LeagueChoices title="パ・リーグ" teams={PACIFIC} />
+      <DifficultyPicker value={difficulty} onChange={setDifficulty} />
+      <SeedSettings seed={worldSeed} onReseed={game.reseedNewGame} />
+      <LeagueChoices title="セ・リーグ" teams={CENTRAL} difficulty={difficulty} world={world} />
+      <LeagueChoices title="パ・リーグ" teams={PACIFIC} difficulty={difficulty} world={world} />
     </PageShell>
   );
 }

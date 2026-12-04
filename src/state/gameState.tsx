@@ -7,45 +7,65 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
 
+import { createStore, useStoreSelector, type Store } from './store';
+
 import { TINFO } from '../data';
 import {
   recommendedLineup,
   repairLineup,
   calcStandings,
+  DEFAULT_DIFFICULTY,
+  DIFFICULTY_RULES,
   INITIAL_TRUST,
+  midTermGoalFor,
   seasonExpectation,
   createFictionalLeagueHistory,
   generateSchedule,
   assignActiveRoster,
   assignAllActiveRosters,
+  rosterMoveDate,
   assignPlayerJerseyNumber,
   buildCoachAppointment,
   COACH_ROLE_LABELS,
   DEPARTMENT_LABELS,
   ensureAllTeamsJerseyNumbers,
+  formatManYen,
   initAllClubFacilities,
   initSettledWorld,
   normalizeClubFacilitiesMap,
   registerExistingNames,
   upgradeClubFacility,
+  choicesWith,
+  freshSeed,
+  mainRandomState,
+  random,
+  restoreMainRandom,
+  seedMainRandom,
+  seededRandom,
+  withRandomSource,
+  type RandomState,
 } from '../engine';
 import type {
   CoachRole,
   FacilityDepartment,
+  ManagerChoice,
   Player,
   RetiredJerseyRecord,
   Team,
   TeamKey,
+  Difficulty,
   Teams,
 } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
+import { retainedBoxScores } from './boxScoreRetention';
 import { mergeNotices } from './notices';
 import { applyTrade, type TradeOffer } from './offseason';
 import type { OffseasonProgress } from './offseasonProgress';
@@ -57,40 +77,55 @@ import {
 } from './postseasonFlow';
 import {
   createEmptyRotations,
+  downloadSaveData,
   loadGame,
-  saveGame,
   setActiveSaveSlot,
+  trySaveGame,
   type GameSaveData,
   type Notice,
   type PitcherPlan,
+  type SaveFailureKind,
+  type SaveOutcome,
   type SaveSlot,
 } from './storage';
+import { createAutosaveQueue } from './autosaveQueue';
+import { canWrite, claimWriteAccess, type WriteAccess } from './tabLock';
 import {
   countUserTradesInYear,
   MAX_USER_TRADES_PER_YEAR,
+  recordInquiry,
   tradeDeadlineStatus,
 } from './tradeProposal';
 import {
   AUTO_ADVANCE_PHASES,
   advanceYearPhase,
+  takeNewJob as takeNewJobInRuntime,
   applyOffseasonCompletion,
   applySkip,
   autoSeasonDone,
   autoSeasonNextDate,
   expectationNotice,
+  midTermNotice,
   finishAutoSeason,
   initialState,
   nextAutosaveSeq,
   playAutoSeasonMonth,
+  playSkipPart,
+  finishSkipRun,
+  skipRunDone,
+  skipRunProgress,
+  skipRunStillApplies,
   startAutoSeason,
+  startSkipRun,
   withNarrativeEvents,
   type AdvanceProgress,
   type AutoSeasonRun,
   type GameScreen,
   type RuntimeState,
+  type SkipProgress,
 } from './runtime';
 
-export type { AdvanceProgress, GameScreen } from './runtime';
+export type { AdvanceProgress, GameScreen, SkipProgress } from './runtime';
 
 let reloadDisarmed = false;
 /** Disarms the unsaved-change beforeunload prompt right before an intentional slot reload. */
@@ -116,26 +151,92 @@ function syncLineupWithTeam(team: Team | undefined, lineup: Player[]): Player[] 
   return changed ? synced : lineup;
 }
 
+/** A game being managed (采配モード), from the season before it. */
+interface ManagedRun {
+  kind: 'season' | 'postseason';
+  before: RuntimeState;
+  seed: number;
+  /** The user's calls so far, by moment. */
+  choices: ManagerChoice[];
+  gameId: string;
+  /** The season with the game as played with those calls. */
+  result: RuntimeState;
+}
+
+// From the game's own stream, so a reload plays a managed game from the same seed.
+const newManagedSeed = (): number => Math.floor(random() * 4_294_967_296);
+
+/** The season after the user's next game, played from `seed` with `choices`: the same
+ * seed and calls always play the same game (and the same rest of the day). */
+function playManagedGame(
+  run: Pick<ManagedRun, 'kind' | 'before' | 'seed' | 'choices'>,
+): RuntimeState {
+  return withRandomSource(seededRandom(run.seed), () =>
+    run.kind === 'season'
+      ? applySkip(run.before, 'next', false, undefined, run.choices)
+      : applyPostseasonStep(run.before, 'nextGame', run.choices),
+  );
+}
+
+/** Whether two lists of calls play the same game: a call left to the AI is no call. */
+function sameCalls(first: readonly ManagerChoice[], second: readonly ManagerChoice[]): boolean {
+  const trimmed = (list: readonly ManagerChoice[]) => {
+    let end = list.length;
+    while (end > 0 && list[end - 1]?.kind === 'auto') end -= 1;
+    return JSON.stringify(list.slice(0, end));
+  };
+  return trimmed(first) === trimmed(second);
+}
+
 interface GameContextValue extends RuntimeState {
   recordNarrativeArticle(world: string, snapshot: ArticleSnapshot): void;
   isSeasonOver: boolean;
   debugMode: boolean;
   startNewGame(targetSlot?: SaveSlot): void;
-  chooseTeam(teamKey: TeamKey): void;
-  simulateNextGame(onPlayedGameId?: (gameId: string | null) => void): void;
-  skip(mode: 'next' | 'week' | 'month' | 'season'): void;
+  /** On the team select screen: make the new game's world again from `seed`. */
+  reseedNewGame(seed: number): void;
+  /** The world a new game will open on (built on first call, then kept until a club is
+   * chosen), for the team select screen's cards. */
+  prepareOpeningWorld(): OpeningWorld;
+  chooseTeam(teamKey: TeamKey, difficulty?: Difficulty): void;
+  /** The game's difficulty from the next decision on (the season's goal stays as set). */
+  setDifficulty(difficulty: Difficulty): void;
+  /** A dismissed manager takes the job at one of the clubs that offered it. */
+  takeNewJob(teamKey: TeamKey): void;
+  /** Play the user's next game. `managed` (采配モード): the game stops at each 勝負所 of the
+   * user's club for the user's call (decideManagedMoment) while it is watched. */
+  simulateNextGame(
+    onPlayedGameId?: (gameId: string | null) => void,
+    options?: { managed?: boolean },
+  ): void;
+  /** The game being managed, while it can still be changed; null otherwise. */
+  managedGameId: string | null;
+  /** The user's call at the `index`-th 勝負所 of the managed game: the game is played again
+   * from its seed with the call, and the season (or bracket) updated to match. */
+  decideManagedMoment(gameId: string, index: number, choice: ManagerChoice): void;
+  /** The managed game is over or its viewer closed: it can no longer be changed. */
+  endManagedGame(): void;
+  /** Play the next games in bulk. A month or the rest of the season is played in parts,
+   * painting between them (skipProgress), and applied once at the end. */
+  skip(mode: 'next' | 'week' | 'month' | 'season'): Promise<void>;
+  /** Stop a running month or season skip after the part in progress; what was played is
+   * applied. */
+  cancelSkip(): void;
   /** Hand whole years to the CPU (season, postseason, offseason), painting between parts. */
   advanceYears(years: number): Promise<void>;
   /** Stop a running advanceYears after the year in progress. */
   cancelAdvance(): void;
-  advanceProgress: AdvanceProgress | null;
   /** What the last おまかせ進行 did, year by year, until it is dismissed. */
   advanceReport: AutoAdvanceYear[] | null;
   dismissAdvanceReport(): void;
   /** Go to the postseason screen; its bracket is saved from then on. */
   openPostseason(): void;
   /** Play on in the postseason (see PostseasonStep); every game is saved as it is played. */
-  playPostseason(step: PostseasonStep, onPlayedGameId?: (gameId: string | null) => void): void;
+  playPostseason(
+    step: PostseasonStep,
+    onPlayedGameId?: (gameId: string | null) => void,
+    options?: { managed?: boolean },
+  ): void;
   /** Keep the offseason's progress in the save (called after every step). */
   saveOffseasonProgress(progress: OffseasonProgress): void;
   /** Why leaving for the title could lose progress right now, or null when nothing would. */
@@ -143,13 +244,24 @@ interface GameContextValue extends RuntimeState {
   /** From the title, back to the screen it was opened from (or where a reload would resume). */
   resumeFromTitle(): void;
   saveCurrent(): Promise<boolean>;
+  /** The last save that did not reach storage, until one does. */
+  saveFailure: { kind: SaveFailureKind; message: string } | null;
+  /** Try the save again now (after freeing space, say). */
+  retrySave(): Promise<boolean>;
+  /** Download the game as it stands, saved or not. */
+  exportCurrent(): Promise<boolean>;
+  /** Whether this tab writes the saves (see tabLock). */
+  writeAccess: WriteAccess;
+  /** Take the saves over from the tab that has them, and reload the latest save here. */
+  takeOverSaving(): void;
   setScreen(screen: GameScreen): void;
   setViewTeam(teamKey: TeamKey): void;
   setLineup(lineup: Player[]): void;
   setPitcherPlan(plan: PitcherPlan): void;
   /** 作戦方針 for the user's club; saved at once, used from the next game. */
   setTactics(tactics: TeamTactics): void;
-  selectPlayer(player: Player | null): void;
+  /** Opens a player's detail, on the 歩み tab with 'narrative'. */
+  selectPlayer(player: Player | null, tab?: 'narrative'): void;
   selectGame(gameId: string | null): void;
   /** Follow or unfollow a player (推し選手). */
   toggleFavorite(playerId: string): void;
@@ -173,6 +285,8 @@ interface GameContextValue extends RuntimeState {
   upgradeFacility(dept: FacilityDepartment): boolean;
   /** Execute an accepted in-season trade before July 31, syncing active rosters and lineups. */
   executeInSeasonTrade(offer: TradeOffer): boolean;
+  /** Count a trade inquiry (打診) to `partner` on `day` (see TRADE_INQUIRY_LIMIT). */
+  recordTradeInquiry(partner: TeamKey, day: string, offerId: string): void;
   toggleDebugMode(): void;
   completeOffseason(
     teams: Teams,
@@ -185,7 +299,27 @@ interface GameContextValue extends RuntimeState {
 
 const DEBUG_MODE_KEY = 'pennant-sim:debugMode';
 const GameContext = createContext<GameContextValue | null>(null);
-function snapshotFromState(state: RuntimeState): GameSaveData | null {
+
+/** How far a running skip or おまかせ進行 has got. Kept out of the context: it changes every
+ * tenth of a second while one runs, and only the progress lines read it. */
+interface GameProgress {
+  skip: SkipProgress | null;
+  advance: AdvanceProgress | null;
+}
+
+/** The stores behind the selective hooks (useGameSelector, useSkipProgress, ...). */
+interface GameStores {
+  game: Store<GameContextValue | null>;
+  progress: Store<GameProgress>;
+}
+
+const GameStoresContext = createContext<GameStores | null>(null);
+/** The save of `state`. `rng` is where the random stream was when the state was made (taken
+ * as the state is handed to the save, before anything else draws). */
+function snapshotFromState(
+  state: RuntimeState,
+  rng: RandomState | null = mainRandomState(),
+): GameSaveData | null {
   // Never persist an unfinished team-select state (`playerTeam === null`) over a save slot.
   if (!state.teams || !state.playerTeam) return null;
   return {
@@ -193,7 +327,9 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     narrativeArticles: state.narrativeArticles,
     teams: state.teams,
     playerTeam: state.playerTeam,
-    viewTeam: state.viewTeam,
+    // Which club's roster is open is where the screen is, not part of the game: a reload
+    // opens the user's own club.
+    viewTeam: state.playerTeam,
     season: state.season,
     rotN: state.rotN,
     lineup: state.lineup,
@@ -224,8 +360,14 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     favorites: state.favorites,
     ...(Object.keys(state.coachingStaff).length ? { coachingStaff: state.coachingStaff } : {}),
     ...(state.retiredNumbers.length ? { retiredNumbers: state.retiredNumbers } : {}),
+    ...(state.tradeInquiries ? { tradeInquiries: state.tradeInquiries } : {}),
     ...(Object.keys(state.clubFacilities).length ? { clubFacilities: state.clubFacilities } : {}),
     ...(state.monthlyMvpHistory.length ? { monthlyMvpHistory: state.monthlyMvpHistory } : {}),
+    ...(state.mvpPeriodStats ? { mvpPeriodStats: state.mvpPeriodStats } : {}),
+    ...(state.rosterReviewDates ? { rosterReviewDates: state.rosterReviewDates } : {}),
+    ...(state.farm ? { farm: state.farm } : {}),
+    ...(state.streaks ? { streaks: state.streaks } : {}),
+    ...(rng ? { rng } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
@@ -234,22 +376,25 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
   };
 }
 /**
- * Best-effort autosave: fire-and-forget, silently ignore failures. Updaters only bump
- * `autosaveSeq`; the provider's effect calls this once per committed state, so a replayed
- * updater (StrictMode) never persists twice and saves are issued in commit order. A failed
- * autosave leaves the explicit save button as the fallback; it must never surface as an
- * error to the player. Resolves whether the save reached storage.
+ * Write a committed state to the active slot (or the slot a new game was started for).
+ * Updaters only bump `autosaveSeq`; the provider's effect hands each committed state to the
+ * autosave queue, which saves the newest one at a time, so a replayed updater (StrictMode)
+ * never persists twice and saves land in commit order. The state is the game's own, so the
+ * migration a loaded or imported save goes through is skipped.
  */
-async function autosave(next: RuntimeState, pendingSlot?: SaveSlot | null): Promise<boolean> {
-  const snapshot = snapshotFromState(next);
-  if (!snapshot) return true;
+async function persistState(
+  next: RuntimeState,
+  pendingSlot?: SaveSlot | null,
+  rng: RandomState | null = mainRandomState(),
+): Promise<SaveOutcome> {
+  const snapshot = snapshotFromState(next, rng);
+  if (!snapshot) return { ok: true };
   try {
     if (pendingSlot) await setActiveSaveSlot(pendingSlot);
-    return await saveGame(snapshot);
-  } catch (error: unknown) {
+  } catch (error) {
     console.error('Autosave failed', error);
-    return false;
   }
+  return trySaveGame(snapshot, undefined, { trusted: true });
 }
 
 /** Resolves after the browser has had a chance to paint (progress text, a spinner), or
@@ -265,6 +410,9 @@ const nextPaint = () =>
     window.requestAnimationFrame?.(() => setTimeout(finish, 0));
     setTimeout(finish, 60);
   });
+
+/** How long a month or season skip plays between paints of its progress. */
+const SKIP_PAINT_INTERVAL_MS = 120;
 
 /** The rest of the regular season, a month per task, with `onMonth` told before each. */
 async function playSeasonByMonth(
@@ -283,13 +431,31 @@ async function playSeasonByMonth(
   return run;
 }
 
-/** Whether a state still has what a played season was simulated from. */
-const samePlayInputs = (current: RuntimeState, start: RuntimeState) =>
-  current.season === start.season &&
-  current.teams === start.teams &&
-  current.rotN === start.rotN &&
-  current.leagueAccumulated === start.leagueAccumulated &&
-  current.playerTeam === start.playerTeam;
+/** What a new game opens on, the same whichever club is chosen: the settled league, its
+ * fictional twenty-year history and the opening rosters. */
+export interface OpeningWorld {
+  world: { teams: Teams; overseas: Player[] };
+  history: ReturnType<typeof createFictionalLeagueHistory>;
+  openingTeams: Teams;
+}
+
+function buildOpeningWorld(current: Pick<RuntimeState, 'teams' | 'overseasPlayers'>): OpeningWorld {
+  const world = current.teams
+    ? { teams: current.teams, overseas: current.overseasPlayers }
+    : initSettledWorld();
+  // A fixed literal seed here would give every new game the same 20-year fictional
+  // history (same legends, same past champions); it comes from the game's own stream, so
+  // each world seed has its own history and the same seed makes the same one again.
+  const history = createFictionalLeagueHistory(world.teams, {
+    endYear: 2025,
+    seasons: 20,
+    seed: Math.floor(random() * 2 ** 31),
+    legendsPerTeam: 2,
+  });
+  registerExistingNames(history.teams);
+  const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
+  return { world, history, openingTeams };
+}
 
 export function GameProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RuntimeState>(initialState);
@@ -306,6 +472,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // the parts of a year; `latest` is the committed state it can read back.
   const commitWaiter = useRef<(() => void) | null>(null);
   const latest = useRef<RuntimeState>(state);
+  // The world a new game opens on, built once the team select screen asks for it so each
+  // club's card can show the rosters the game will really start with.
+  const openingWorld = useRef<OpeningWorld | null>(null);
   useEffect(() => {
     latest.current = state;
     commitWaiter.current?.();
@@ -315,20 +484,66 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Target slot chosen on the title screen for a new game, activated only once a team is picked.
   const pendingSlotRef = useRef<SaveSlot | null>(null);
 
+  // Whether this tab writes the saves; a second tab opens read-only (see tabLock).
+  const [writeAccess, setWriteAccess] = useState<WriteAccess>('pending');
+  const releaseWriteAccess = useRef<() => void>(() => {});
+  useEffect(() => {
+    releaseWriteAccess.current = claimWriteAccess(setWriteAccess);
+    return () => releaseWriteAccess.current();
+  }, []);
+  const takeOverSaving = useCallback(() => {
+    releaseWriteAccess.current();
+    releaseWriteAccess.current = claimWriteAccess(
+      (access) => {
+        setWriteAccess(access);
+        // The other tab may have saved since this one loaded: start from its save.
+        if (access === 'held') {
+          prepareForReload();
+          window.location.reload();
+        }
+      },
+      { steal: true },
+    );
+  }, []);
+
   // The last sequence number known to be in storage. Until a change reaches it, leaving
   // for the title (and loading a slot there) or closing the tab could lose it.
   const lastAutosaveSeq = useRef(0);
   const [savedSeq, setSavedSeq] = useState(0);
+  const [saveFailure, setSaveFailure] = useState<{
+    kind: SaveFailureKind;
+    message: string;
+  } | null>(null);
+  const noteOutcome = useCallback((seq: number, outcome: SaveOutcome) => {
+    if (outcome.ok) {
+      setSavedSeq((current) => Math.max(current, seq));
+      setSaveFailure(null);
+    } else {
+      setSaveFailure({ kind: outcome.kind, message: outcome.message });
+    }
+  }, []);
+  const autosaves = useRef(
+    createAutosaveQueue<{ state: RuntimeState; slot: SaveSlot | null; rng: RandomState | null }>(
+      ({ state: next, slot, rng }) => persistState(next, slot, rng),
+      (seq, outcome) => noteOutcome(seq, outcome),
+      // A new game's slot is kept even when its first state is replaced by a later one.
+      (older, newer) => ({ ...newer, slot: newer.slot ?? older.slot }),
+    ),
+  );
   useEffect(() => {
-    if (state.autosaveSeq === lastAutosaveSeq.current) return;
+    if (state.autosaveSeq === lastAutosaveSeq.current || !canWrite(writeAccess)) return;
     const seq = state.autosaveSeq;
     lastAutosaveSeq.current = seq;
     const targetSlot = pendingSlotRef.current;
     if (targetSlot && state.playerTeam) pendingSlotRef.current = null;
-    void autosave(state, targetSlot && state.playerTeam ? targetSlot : null).then((saved) => {
-      if (saved) setSavedSeq((current) => Math.max(current, seq));
+    autosaves.current.request(seq, {
+      state,
+      slot: targetSlot && state.playerTeam ? targetSlot : null,
+      // Now, while the stream is where this state left it (a save waiting its turn would
+      // otherwise take a later one).
+      rng: mainRandomState(),
     });
-  }, [state]);
+  }, [state, writeAccess]);
   const unsaved = state.teams !== null && state.playerTeam !== null && state.autosaveSeq > savedSeq;
   useEffect(() => {
     if (!unsaved) return;
@@ -351,6 +566,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           return;
         }
         registerExistingNames(saved.teams);
+        // The stream picks up where the save left it; an older save starts a fresh one.
+        if (saved.rng) restoreMainRandom(saved.rng);
+        else seedMainRandom(freshSeed());
         const lineup =
           saved.lineup.length || !saved.playerTeam
             ? saved.lineup
@@ -358,7 +576,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState({
           ...initialState,
           ...saved,
+          // A save from before box scores were trimmed sheds the old seasons' on its next save.
+          gameBoxScores: retainedBoxScores({
+            ...saved,
+            year: saved.season.year,
+            gameBoxScores: saved.gameBoxScores ?? {},
+          }),
+          // Older saves kept the club last browsed; a reload opens the user's own.
+          viewTeam: saved.playerTeam ?? saved.viewTeam,
           worldId: saved.worldId ?? crypto.randomUUID(),
+          worldSeed: saved.rng?.seed ?? null,
           narrativeArticles: saved.narrativeArticles ?? {},
           narrativeEvents: saved.narrativeEvents ?? {},
           overseasPlayers: saved.overseasPlayers ?? [],
@@ -368,6 +595,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           favorites: saved.favorites ?? [],
           coachingStaff: saved.coachingStaff ?? {},
           retiredNumbers: saved.retiredNumbers ?? [],
+          ...(saved.tradeInquiries ? { tradeInquiries: saved.tradeInquiries } : {}),
           clubFacilities: normalizeClubFacilitiesMap(saved.clubFacilities, saved.teams),
           monthlyMvpHistory: saved.monthlyMvpHistory ?? [],
           tactics: saved.tactics ?? { ...DEFAULT_TEAM_TACTICS },
@@ -408,14 +636,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const startNewGame = useCallback((targetSlot?: SaveSlot) => {
-    pendingSlotRef.current = targetSlot ?? null;
+  /** A new world from `seed`: the world, its twenty years of history and the game that
+   * follows all come from it, so the same seed makes the same league. */
+  const newWorld = useCallback((seed: number) => {
+    openingWorld.current = null;
+    seedMainRandom(seed);
     // Rosters after twenty silent offseasons, so the first decades play at the same talent
     // level as the rest of the world's history (see initSettledTeams).
     const world = initSettledWorld();
     setState((current) => ({
       ...initialState,
       worldId: crypto.randomUUID(),
+      worldSeed: seed >>> 0,
       loading: false,
       screen: 'teamSelect',
       teams: ensureAllTeamsJerseyNumbers(world.teams, []),
@@ -426,75 +658,109 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const chooseTeam = useCallback((teamKey: TeamKey) => {
-    setState((current) => {
-      const world = current.teams
-        ? { teams: current.teams, overseas: current.overseasPlayers }
-        : initSettledWorld();
-      const initialTeams = world.teams;
-      // A fixed literal seed here would give every new game the same 20-year fictional
-      // history (same legends, same past champions); draw a fresh one per new game instead.
-      const history = createFictionalLeagueHistory(initialTeams, {
-        endYear: 2025,
-        seasons: 20,
-        seed: Math.floor(Date.now() % 2 ** 31),
-        legendsPerTeam: 2,
-      });
-      registerExistingNames(history.teams);
-      const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
-      const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026);
-      const schedule = generateSchedule(2026);
-      const rotations = createEmptyRotations();
-      // Opening day starts unplayed: the first advance plays it whole, like any other day.
-      return {
-        ...initialState,
-        worldId: current.worldId || crypto.randomUUID(),
-        loading: false,
-        screen: 'season',
-        teams: openingTeams,
-        playerTeam: teamKey,
-        viewTeam: teamKey,
-        lineup: recommendedLineup(openingTeams[teamKey]),
-        season: { year: 2026, schedule },
-        rotN: rotations,
-        standings: calcStandings(schedule),
-        leagueAccumulated: {},
-        careerAccumulated: history.careerStats,
-        leagueCareerAccumulated: history.careerStats,
-        yearlyStats: history.yearlyStats,
-        retiredPlayers: history.retiredPlayers,
-        overseasPlayers: world.overseas,
-        championHistory: history.championHistory,
-        clubFacilities: initAllClubFacilities(openingTeams),
-        monthlyMvpHistory: [],
-        manager: { trust: INITIAL_TRUST, expectation: openingExpectation, history: [] },
-        notices: [
-          expectationNotice(openingExpectation, teamKey, INITIAL_TRUST),
-          {
-            id: `system:2026:start:${teamKey}`,
-            kind: 'system',
-            title: `${history.teams[teamKey].ab}で新規開始`,
-            body: '新しいペナントレースが開幕しました。',
-            tone: 'good',
-            date: '2026年開幕',
-            teamKey,
-          },
-        ],
-        autosaveSeq: nextAutosaveSeq(),
-      };
-    });
+  const startNewGame = useCallback(
+    (targetSlot?: SaveSlot) => {
+      pendingSlotRef.current = targetSlot ?? null;
+      newWorld(freshSeed());
+    },
+    [newWorld],
+  );
+
+  /** The team select screen's 乱数シード: the same new game, on another world (the slot it
+   * was started for is kept). */
+  const reseedNewGame = useCallback((seed: number) => newWorld(seed), [newWorld]);
+
+  const prepareOpeningWorld = useCallback((): OpeningWorld => {
+    openingWorld.current ??= buildOpeningWorld(latest.current);
+    return openingWorld.current;
   }, []);
+
+  const chooseTeam = useCallback(
+    (teamKey: TeamKey, difficulty: Difficulty = DEFAULT_DIFFICULTY) => {
+      const prepared = openingWorld.current;
+      openingWorld.current = null;
+      setState((current) => {
+        const { world, history, openingTeams } = prepared ?? buildOpeningWorld(current);
+        const openingExpectation = seasonExpectation(openingTeams, teamKey, 2026, difficulty);
+        const openingPlan = midTermGoalFor(openingTeams, teamKey, 2026);
+        const schedule = generateSchedule(2026);
+        const rotations = createEmptyRotations();
+        // Opening day starts unplayed: the first advance plays it whole, like any other day.
+        return {
+          ...initialState,
+          worldId: current.worldId || crypto.randomUUID(),
+          worldSeed: current.worldSeed,
+          loading: false,
+          screen: 'season',
+          teams: openingTeams,
+          playerTeam: teamKey,
+          viewTeam: teamKey,
+          lineup: recommendedLineup(openingTeams[teamKey]),
+          season: { year: 2026, schedule },
+          rotN: rotations,
+          standings: calcStandings(schedule),
+          leagueAccumulated: {},
+          careerAccumulated: history.careerStats,
+          leagueCareerAccumulated: history.careerStats,
+          yearlyStats: history.yearlyStats,
+          retiredPlayers: history.retiredPlayers,
+          overseasPlayers: world.overseas,
+          championHistory: history.championHistory,
+          // The generated seasons' 快挙, so the first one played is not 「史上初」.
+          achievementHistory: history.feats,
+          clubFacilities: initAllClubFacilities(openingTeams),
+          monthlyMvpHistory: [],
+          manager: {
+            trust: INITIAL_TRUST,
+            expectation: openingExpectation,
+            history: [],
+            difficulty,
+            tenures: [{ teamKey, fromYear: 2026 }],
+            midTerm: openingPlan,
+          },
+          notices: [
+            expectationNotice(openingExpectation, teamKey, INITIAL_TRUST),
+            midTermNotice(openingPlan),
+            {
+              id: `system:2026:start:${teamKey}`,
+              kind: 'system',
+              title: `${history.teams[teamKey].ab}で新規開始`,
+              body: '新しいペナントレースが開幕しました。',
+              tone: 'good',
+              date: '2026年開幕',
+              teamKey,
+            },
+          ],
+          autosaveSeq: nextAutosaveSeq(),
+        };
+      });
+    },
+    [],
+  );
 
   // The next game goes through the same path as a skip: it plays whatever of the league
   // comes before the user's game, the game itself, and the rest of that day, so a single
   // game and a week always leave the league on the same day boundary.
-  const simulateNextGame = useCallback((onPlayedGameId?: (gameId: string | null) => void) => {
-    const before = latest.current;
-    const next = applySkip(before, 'next');
-    latest.current = next;
-    setState(next);
-    if (onPlayedGameId && next.playerTeam) {
+  // 采配モード: a managed game is played from a fixed seed, so it can be played again with
+  // the user's calls (each call changes only what comes after it). The season from before
+  // the game is kept to play it again from; the result stands as the season meanwhile.
+  const managedRun = useRef<ManagedRun | null>(null);
+  const [managedGameId, setManagedGameId] = useState<string | null>(null);
+
+  const simulateNextGame = useCallback(
+    (onPlayedGameId?: (gameId: string | null) => void, options?: { managed?: boolean }) => {
+      const before = latest.current;
+      managedRun.current = null;
+      setManagedGameId(null);
+      const seed = options?.managed ? newManagedSeed() : null;
+      const next =
+        seed === null
+          ? applySkip(before, 'next')
+          : playManagedGame({ kind: 'season', before, seed, choices: [] });
+      latest.current = next;
+      setState(next);
       const team = next.playerTeam;
+      if (!team) return;
       const beforePlayed = new Set(
         before.season.schedule.filter((game) => game.played).map((game) => game.id),
       );
@@ -504,17 +770,153 @@ export function GameProvider({ children }: { children: ReactNode }) {
           !beforePlayed.has(game.id) &&
           (game.homeKey === team || game.awayKey === team),
       );
-      onPlayedGameId(played && next.recentPlayLogs[played.id] ? played.id : null);
-    }
+      const playedId = played && next.recentPlayLogs[played.id] ? played.id : null;
+      if (seed !== null && playedId) {
+        managedRun.current = {
+          kind: 'season',
+          before,
+          seed,
+          choices: [],
+          gameId: playedId,
+          result: next,
+        };
+        setManagedGameId(playedId);
+      }
+      onPlayedGameId?.(playedId);
+    },
+    [],
+  );
+
+  const decideManagedMoment = useCallback(
+    (gameId: string, index: number, choice: ManagerChoice) => {
+      const run = managedRun.current;
+      const current = latest.current;
+      // Only while the season still stands where the managed game left it.
+      if (
+        !run ||
+        run.gameId !== gameId ||
+        current.season.schedule !== run.result.season.schedule ||
+        current.postseason !== run.result.postseason
+      )
+        return;
+      const choices = choicesWith(run.choices, index, choice);
+      if (sameCalls(choices, run.choices)) {
+        run.choices = choices;
+        return;
+      }
+      const played = playManagedGame({ ...run, choices });
+      // What the screens changed meanwhile (an article written, a player opened) stays.
+      const next: RuntimeState = {
+        ...played,
+        narrativeArticles: current.narrativeArticles,
+        selectedPlayer: current.selectedPlayer,
+        selectedGameId: current.selectedGameId,
+      };
+      managedRun.current = { ...run, choices, result: next };
+      latest.current = next;
+      setState(next);
+    },
+    [],
+  );
+
+  const endManagedGame = useCallback(() => {
+    managedRun.current = null;
+    setManagedGameId(null);
   }, []);
 
-  const skip = useCallback((mode: 'next' | 'week' | 'month' | 'season') => {
-    setState((current) => applySkip(current, mode));
+  const progressStore = useMemo(() => createStore<GameProgress>({ skip: null, advance: null }), []);
+  const setSkipProgress = useCallback(
+    (skip: SkipProgress | null) => progressStore.set({ ...progressStore.get(), skip }),
+    [progressStore],
+  );
+  const setAdvanceProgress = useCallback(
+    (advance: AdvanceProgress | null) => progressStore.set({ ...progressStore.get(), advance }),
+    [progressStore],
+  );
+  // Which kind of run is going on, for progressAtRisk (changes only when one starts or ends).
+  const [running, setRunning] = useState<'skip' | 'advance' | null>(null);
+  const skipRunning = useRef(false);
+  // Set while おまかせ進行 runs (advanceYears); the two never run at once.
+  const advanceRunning = useRef(false);
+  const skipCancelled = useRef(false);
+  const skip = useCallback(
+    async (mode: 'next' | 'week' | 'month' | 'season') => {
+      if (mode === 'next' || mode === 'week') {
+        setState((current) => applySkip(current, mode));
+        return;
+      }
+      if (skipRunning.current || advanceRunning.current) return;
+      const start = latest.current;
+      if (!start.teams || !start.playerTeam) return;
+      if (start.season.schedule.every((game) => game.played)) return;
+      skipRunning.current = true;
+      skipCancelled.current = false;
+      setRunning('skip');
+      try {
+        // A week per part, with a paint whenever about a tenth of a second has gone by: the
+        // screen shows how far the skip has got (and 「ここで止める」 answers) instead of
+        // freezing until the end, without a paint after every week slowing a fast device.
+        let run = startSkipRun(start, mode);
+        let painted = -Infinity;
+        while (!skipRunDone(run) && !skipCancelled.current) {
+          if (performance.now() - painted > SKIP_PAINT_INTERVAL_MS) {
+            setSkipProgress(skipRunProgress(run));
+            await nextPaint();
+            painted = performance.now();
+            if (skipCancelled.current) break;
+          }
+          run = playSkipPart(run);
+        }
+        const played = run;
+        const stopped = !skipRunDone(played);
+        setState((current) => {
+          // The parts apply to the state they were played from. If the lineup, 作戦方針 or
+          // anything else they read changed meanwhile, the skip is played again in one go
+          // from what stands now (or, when stopped, left unplayed).
+          if (skipRunStillApplies(current, played))
+            return finishSkipRun({ ...played, start: current });
+          return stopped ? current : applySkip(current, mode);
+        });
+      } catch (error) {
+        console.error('Skip failed', error);
+        setState((current) => ({
+          ...current,
+          notices: mergeNotices(current.notices, [
+            {
+              id: `system:skip-error:${Date.now()}`,
+              kind: 'system',
+              title: '試合の進行を中断しました',
+              body: '処理中にエラーが発生したため、進める前の状態のままです。',
+              tone: 'warn',
+              date: `${current.season.year}年`,
+            },
+          ]),
+        }));
+      } finally {
+        skipRunning.current = false;
+        setSkipProgress(null);
+        setRunning(null);
+      }
+    },
+    [setSkipProgress],
+  );
+  const cancelSkip = useCallback(() => {
+    skipCancelled.current = true;
   }, []);
 
   const saveCurrent = useCallback(async () => {
+    if (!canWrite(writeAccess)) return false;
+    // After any autosave in flight, so the newest state is the one left in storage.
+    await autosaves.current.idle();
+    const seq = state.autosaveSeq;
+    const outcome = await persistState(state);
+    noteOutcome(seq, outcome);
+    return outcome.ok;
+  }, [state, writeAccess, noteOutcome]);
+
+  const exportCurrent = useCallback(async () => {
     const snapshot = snapshotFromState(state);
-    return snapshot ? saveGame(snapshot) : false;
+    return snapshot ? downloadSaveData(snapshot, 'current') : false;
   }, [state]);
 
   const updatePlayer = useCallback((updated: Player) => {
@@ -617,7 +1019,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         id: `retired-num:${record.teamKey}:${record.number}:${record.playerId}`,
         kind: 'achievement',
         title: `背番号「${record.number}」を永久欠番に制定`,
-        body: `${record.playerName}（${record.reason}）の功績を讃え、${TINFO[record.teamKey].ab}の背番号${record.number}が永久欠番となりました。`,
+        body: `${record.playerName}（${record.reason}）の功績を讃え、${TINFO[record.teamKey].press}の背番号${record.number}が永久欠番となりました。`,
         tone: 'good',
         date: `${record.honoredYear}年`,
         playerId: record.playerId,
@@ -634,6 +1036,41 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const takeNewJob = useCallback((teamKey: TeamKey) => {
+    setState((current) => takeNewJobInRuntime(current, teamKey));
+  }, []);
+
+  const setDifficulty = useCallback((difficulty: Difficulty) => {
+    setState((current) => {
+      if (!current.playerTeam || current.manager.difficulty === difficulty) return current;
+      const notice: Notice = {
+        id: `difficulty:${current.season.year}:${difficulty}:${current.notices.length}`,
+        kind: 'system',
+        title: `難易度を「${DIFFICULTY_RULES[difficulty].label}」に変更`,
+        body: `${DIFFICULTY_RULES[difficulty].summary} 今季の目標はそのまま。信頼度と予算の査定は次のシーズン終了時から、移籍交渉とスカウトの条件はすぐに、他球団の冬の練習は次のオフから切り替わります。`,
+        tone: 'info',
+        date: `${current.season.year}年`,
+        teamKey: current.playerTeam,
+      };
+      // A change once the season is under way (and before its evaluation) leaves that
+      // season at no single difficulty: it counts for no difficulty's badge.
+      const year = current.season.year;
+      const midSeason =
+        current.season.schedule.some((game) => game.played) &&
+        !current.manager.history.some((season) => season.year === year);
+      return {
+        ...current,
+        manager: {
+          ...current.manager,
+          difficulty,
+          ...(midSeason ? { difficultyChangedYear: year } : {}),
+        },
+        notices: mergeNotices(current.notices, [notice]),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
   const appointCoach = useCallback((role: CoachRole, player: Player) => {
     setState((current) => {
       if (!current.playerTeam) return current;
@@ -643,7 +1080,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         id: `coach-appoint:${current.season.year}:${role}:${player.id}`,
         kind: 'system',
         title: `${player.name}が${COACH_ROLE_LABELS[role]}に就任`,
-        body: `指導分野「${appointment.specialtyLabel}」。オフシーズンごとに${TINFO[current.playerTeam].ab}の選手育成を後押しします。`,
+        body: `指導分野「${appointment.specialtyLabel}」。オフシーズンごとに${TINFO[current.playerTeam].press}の選手育成を後押しします。`,
         tone: 'good',
         date: `${current.season.year}年`,
         playerId: player.id,
@@ -703,6 +1140,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return upgradedOk;
   }, []);
 
+  const recordTradeInquiry = useCallback((partner: TeamKey, day: string, offerId: string) => {
+    setState((current) => ({
+      ...current,
+      tradeInquiries: recordInquiry(current.tradeInquiries, day, partner, offerId),
+      autosaveSeq: nextAutosaveSeq(),
+    }));
+  }, []);
+
   const executeInSeasonTrade = useCallback((offer: TradeOffer): boolean => {
     const before = latest.current;
     if (!before.teams || !before.playerTeam) return false;
@@ -729,8 +1174,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (traded === current.teams) return current;
       applied = true;
 
-      const nextUserTeam = assignActiveRoster(traded[current.playerTeam]);
-      const nextPartnerTeam = assignActiveRoster(traded[offer.fromTeam]);
+      // Each club re-registers as of its next game: the ten days still bind.
+      const registration = (teamKey: TeamKey) => ({
+        date: rosterMoveDate(current.season.schedule, teamKey),
+        farm: current.farm?.stats ?? null,
+      });
+      const nextUserTeam = assignActiveRoster(
+        traded[current.playerTeam],
+        registration(current.playerTeam),
+      );
+      const nextPartnerTeam = assignActiveRoster(
+        traded[offer.fromTeam],
+        registration(offer.fromTeam),
+      );
       const nextTeams: Teams = ensureAllTeamsJerseyNumbers(
         {
           ...traded,
@@ -751,8 +1207,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const tradeNotice: Notice = {
         id: `trade:inseason:${current.season.year}:${offer.id}:${Date.now()}`,
         kind: 'system',
-        title: `${TINFO[offer.fromTeam].ab}とのトレード成立`,
-        body: `${receiveNames} ⇄ ${giveNames} のトレードが成立し、一軍登録とオーダーを更新しました。`,
+        title: `${TINFO[offer.fromTeam].press}とのトレード成立`,
+        body: `${receiveNames}${offer.cash < 0 ? `＋金銭${formatManYen(-offer.cash)}` : ''} ⇄ ${giveNames} のトレードが成立し、一軍登録とオーダーを更新しました。`,
         tone: 'good',
         date: curDeadline.currentDate,
         teamKey: current.playerTeam,
@@ -790,12 +1246,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const playPostseason = useCallback(
-    (step: PostseasonStep, onPlayedGameId?: (gameId: string | null) => void) => {
+    (
+      step: PostseasonStep,
+      onPlayedGameId?: (gameId: string | null) => void,
+      options?: { managed?: boolean },
+    ) => {
       const before = latest.current;
-      const next = applyPostseasonStep(before, step);
+      managedRun.current = null;
+      setManagedGameId(null);
+      // Only a single game of the user's can be managed.
+      const seed = options?.managed && step === 'nextGame' ? newManagedSeed() : null;
+      const next =
+        seed === null
+          ? applyPostseasonStep(before, step)
+          : playManagedGame({ kind: 'postseason', before, seed, choices: [] });
       latest.current = next;
       setState(next);
-      if (onPlayedGameId && next.playerTeam && next.postseason) {
+      if (next.playerTeam && next.postseason) {
         const team = next.playerTeam;
         const beforeIds = new Set(
           before.postseason ? clubPostseasonGames(before.postseason, team).map((g) => g.id) : [],
@@ -804,7 +1271,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
           (g) => !beforeIds.has(g.id),
         );
         const single = fresh.length === 1 ? fresh[0] : undefined;
-        onPlayedGameId(single && next.recentPlayLogs[single.id] ? single.id : null);
+        const playedId = single && next.recentPlayLogs[single.id] ? single.id : null;
+        if (seed !== null && playedId) {
+          managedRun.current = {
+            kind: 'postseason',
+            before,
+            seed,
+            choices: [],
+            gameId: playedId,
+            result: next,
+          };
+          setManagedGameId(playedId);
+        }
+        onPlayedGameId?.(playedId);
       }
     },
     [],
@@ -837,94 +1316,100 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const [advanceProgress, setAdvanceProgress] = useState<AdvanceProgress | null>(null);
   const [advanceReport, setAdvanceReport] = useState<AutoAdvanceYear[] | null>(null);
-  const advanceRunning = useRef(false);
   const advanceCancelled = useRef(false);
-  const advanceYears = useCallback(async (years: number) => {
-    if (advanceRunning.current) return;
-    advanceRunning.current = true;
-    advanceCancelled.current = false;
-    let failed = false;
-    setAdvanceReport(null);
-    setAdvanceProgress({ done: 0, total: years });
-    const report: AutoAdvanceYear[] = [];
-    try {
-      // 「この年で止める」 lets the year in progress finish; an error stops at once.
-      for (let done = 0; done < years && !advanceCancelled.current; done += 1) {
-        const year = latest.current.season.year;
-        const beforeYearSnapshot = {
-          teams: latest.current.teams,
-          favorites: latest.current.favorites,
-        };
-        let afterPostseason: RuntimeState | null = null;
-        // A year runs in three parts (advanceOneYear's own), with a paint between them so
-        // the progress moves; the parts draw exactly what advanceOneYear would.
-        for (const phase of AUTO_ADVANCE_PHASES) {
-          if (failed) break;
-          setAdvanceProgress({ done, total: years, year, phase });
-          await nextPaint();
-          // The regular season goes a month at a time outside the state, painting the
-          // progress between months; the months together are one whole-season skip.
-          let season: AutoSeasonRun | null = null;
-          if (phase === 'season') {
-            try {
-              season = await playSeasonByMonth(latest.current, (month) =>
-                setAdvanceProgress({ done, total: years, year, phase, month }),
-              );
-            } catch (error) {
-              console.error('Automatic advance failed', error);
-              season = null;
-            }
-          }
-          await new Promise<void>((resolve) => {
-            commitWaiter.current = resolve;
-            setState((current) => {
+  const advanceYears = useCallback(
+    async (years: number) => {
+      if (advanceRunning.current || skipRunning.current) return;
+      advanceRunning.current = true;
+      advanceCancelled.current = false;
+      let failed = false;
+      setAdvanceReport(null);
+      setRunning('advance');
+      setAdvanceProgress({ done: 0, total: years });
+      const report: AutoAdvanceYear[] = [];
+      try {
+        // 「この年で止める」 lets the year in progress finish; an error stops at once.
+        for (let done = 0; done < years && !advanceCancelled.current; done += 1) {
+          const year = latest.current.season.year;
+          const beforeYearSnapshot = {
+            teams: latest.current.teams,
+            favorites: latest.current.favorites,
+          };
+          let afterPostseason: RuntimeState | null = null;
+          // A year runs in three parts (advanceOneYear's own), with a paint between them so
+          // the progress moves; the parts draw exactly what advanceOneYear would.
+          for (const phase of AUTO_ADVANCE_PHASES) {
+            if (failed) break;
+            setAdvanceProgress({ done, total: years, year, phase });
+            await nextPaint();
+            // The regular season goes a month at a time outside the state, painting the
+            // progress between months; the months together are one whole-season skip.
+            let season: AutoSeasonRun | null = null;
+            if (phase === 'season') {
               try {
-                // The months apply to the state they were played from; anything else
-                // (nothing should change meanwhile) plays the part again in one go.
-                if (season && samePlayInputs(current, season.start))
-                  return finishAutoSeason({ ...season, start: current });
-                // Always a new object, so the commit (and the waiter) happens even when a
-                // part has nothing left to do.
-                return { ...advanceYearPhase(current, phase) };
+                season = await playSeasonByMonth(latest.current, (month) =>
+                  setAdvanceProgress({ done, total: years, year, phase, month }),
+                );
               } catch (error) {
                 console.error('Automatic advance failed', error);
-                failed = true;
-                advanceCancelled.current = true;
-                return {
-                  ...current,
-                  notices: mergeNotices(current.notices, [
-                    {
-                      id: `system:advance-error:${Date.now()}`,
-                      kind: 'system',
-                      title: 'おまかせ進行を中断しました',
-                      body: '処理中にエラーが発生したため、直前の状態で停止しています。',
-                      tone: 'warn',
-                      date: `${current.season.year}年`,
-                    },
-                  ]),
-                };
+                season = null;
               }
+            }
+            await new Promise<void>((resolve) => {
+              commitWaiter.current = resolve;
+              setState((current) => {
+                try {
+                  // The months apply to the state they were played from; anything else
+                  // (nothing should change meanwhile) plays the part again in one go.
+                  if (season && skipRunStillApplies(current, season))
+                    return finishAutoSeason({ ...season, start: current });
+                  // Always a new object, so the commit (and the waiter) happens even when a
+                  // part has nothing left to do.
+                  return { ...advanceYearPhase(current, phase) };
+                } catch (error) {
+                  console.error('Automatic advance failed', error);
+                  failed = true;
+                  advanceCancelled.current = true;
+                  return {
+                    ...current,
+                    notices: mergeNotices(current.notices, [
+                      {
+                        id: `system:advance-error:${Date.now()}`,
+                        kind: 'system',
+                        title: 'おまかせ進行を中断しました',
+                        body: '処理中にエラーが発生したため、直前の状態で停止しています。',
+                        tone: 'warn',
+                        date: `${current.season.year}年`,
+                      },
+                    ]),
+                  };
+                }
+              });
             });
-          });
-          if (phase === 'postseason') afterPostseason = latest.current;
+            if (phase === 'postseason') afterPostseason = latest.current;
+          }
+          const closed = latest.current.season.year > year;
+          // A dismissal stops おまかせ after the postseason: the year is reported as far as it
+          // went, and the manager picks the next club before the winter.
+          const dismissed = Boolean(latest.current.manager.dismissal);
+          const summary =
+            (closed || dismissed) && afterPostseason
+              ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
+              : null;
+          if (summary) report.push(summary);
+          if (!closed) break;
+          setAdvanceProgress({ done: done + 1, total: years });
         }
-        const closed = latest.current.season.year > year;
-        const summary =
-          closed && afterPostseason
-            ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
-            : null;
-        if (summary) report.push(summary);
-        if (!closed) break;
-        setAdvanceProgress({ done: done + 1, total: years });
+      } finally {
+        advanceRunning.current = false;
+        setAdvanceProgress(null);
+        setRunning(null);
+        setAdvanceReport(report.length ? report : null);
       }
-    } finally {
-      advanceRunning.current = false;
-      setAdvanceProgress(null);
-      setAdvanceReport(report.length ? report : null);
-    }
-  }, []);
+    },
+    [setAdvanceProgress],
+  );
   const cancelAdvance = useCallback(() => {
     advanceCancelled.current = true;
   }, []);
@@ -942,11 +1427,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const progressAtRisk = advanceProgress
-    ? 'おまかせ進行の途中です。いま進めている年はまだ保存されていません。'
-    : unsaved
-      ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
-      : null;
+  const progressAtRisk =
+    running === 'advance'
+      ? 'おまかせ進行の途中です。いま進めている年はまだ保存されていません。'
+      : running === 'skip'
+        ? '試合を進めている途中です。この進行はまだ保存されていません。'
+        : unsaved && !canWrite(writeAccess)
+          ? 'このタブでの進行は保存されません（別のタブが保存を担当しています）。'
+          : unsaved
+            ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
+            : null;
 
   const value = useMemo<GameContextValue>(
     () => ({
@@ -956,12 +1446,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
         state.season.schedule.length > 0 && state.season.schedule.every((game) => game.played),
       debugMode,
       startNewGame,
+      reseedNewGame,
+      prepareOpeningWorld,
       chooseTeam,
+      setDifficulty,
+      takeNewJob,
       simulateNextGame,
+      managedGameId,
+      decideManagedMoment,
+      endManagedGame,
       skip,
+      cancelSkip,
       advanceYears,
       cancelAdvance,
-      advanceProgress,
       advanceReport,
       dismissAdvanceReport,
       openPostseason: openPostseasonScreen,
@@ -970,6 +1467,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       progressAtRisk,
       resumeFromTitle,
       saveCurrent,
+      saveFailure,
+      retrySave: saveCurrent,
+      exportCurrent,
+      writeAccess,
+      takeOverSaving,
       setScreen: (screen) => {
         if (screen === 'welcome') pendingSlotRef.current = null;
         setState((current) => {
@@ -979,6 +1481,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             current.screen !== 'teamSelect'
           )
             titleReturn.current = current.screen;
+          // A dismissed manager picks the next club before the winter opens.
+          if (screen === 'offseason' && current.manager.dismissal) return current;
           return { ...current, screen };
         });
       },
@@ -990,7 +1494,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState((current) => ({ ...current, pitcherPlan, autosaveSeq: nextAutosaveSeq() })),
       setTactics: (tactics) =>
         setState((current) => ({ ...current, tactics, autosaveSeq: nextAutosaveSeq() })),
-      selectPlayer: (selectedPlayer) => setState((current) => ({ ...current, selectedPlayer })),
+      selectPlayer: (selectedPlayer, tab) =>
+        setState((current) => ({
+          ...current,
+          selectedPlayer,
+          selectedPlayerTab: selectedPlayer ? (tab ?? null) : null,
+        })),
       toggleFavorite: (playerId: string) =>
         setState((current) => ({
           ...current,
@@ -1031,6 +1540,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       dismissCoach,
       upgradeFacility,
       executeInSeasonTrade,
+      recordTradeInquiry,
       toggleDebugMode: () => setDebugMode((current) => !current),
       completeOffseason,
     }),
@@ -1039,12 +1549,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       recordNarrativeArticle,
       debugMode,
       startNewGame,
+      reseedNewGame,
+      prepareOpeningWorld,
       chooseTeam,
+      setDifficulty,
+      takeNewJob,
       simulateNextGame,
+      managedGameId,
+      decideManagedMoment,
+      endManagedGame,
       skip,
+      cancelSkip,
       advanceYears,
       cancelAdvance,
-      advanceProgress,
       advanceReport,
       dismissAdvanceReport,
       openPostseasonScreen,
@@ -1053,6 +1570,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       progressAtRisk,
       resumeFromTitle,
       saveCurrent,
+      saveFailure,
+      exportCurrent,
+      writeAccess,
+      takeOverSaving,
       updatePlayer,
       assignJerseyNumber,
       retireJerseyNumber,
@@ -1060,12 +1581,97 @@ export function GameProvider({ children }: { children: ReactNode }) {
       dismissCoach,
       upgradeFacility,
       executeInSeasonTrade,
+      recordTradeInquiry,
       completeOffseason,
     ],
   );
 
-  return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
+  // The selective hooks read the same value from a store, updated once it is committed.
+  const stores = useMemo<GameStores>(
+    () => ({ game: createStore<GameContextValue | null>(null), progress: progressStore }),
+    [progressStore],
+  );
+  if (stores.game.get() === null) stores.game.set(value);
+  useLayoutEffect(() => stores.game.set(value), [stores, value]);
+
+  return (
+    <GameStoresContext.Provider value={stores}>
+      <GameContext.Provider value={value}>{children}</GameContext.Provider>
+    </GameStoresContext.Provider>
+  );
 }
+
+function useGameStores(): GameStores {
+  const stores = useContext(GameStoresContext);
+  if (!stores) throw new Error('Game hooks must be used inside GameProvider');
+  return stores;
+}
+
+/**
+ * The part of the game state `select` picks; the component re-renders only when that part
+ * changes, not on every change of the game as with useGameState. The selector should return
+ * a value from the state (or a primitive); one that builds a new object each time needs
+ * `equal`.
+ */
+export function useGameSelector<S>(
+  select: (game: GameContextValue) => S,
+  equal?: (previous: S, next: S) => boolean,
+): S {
+  const { game } = useGameStores();
+  const pick = useCallback(
+    (value: GameContextValue | null) => select(value as GameContextValue),
+    [select],
+  );
+  return useStoreSelector(game, pick, equal);
+}
+
+type GameActionKey = {
+  [K in keyof GameContextValue]-?: GameContextValue[K] extends (...args: never[]) => unknown
+    ? K
+    : never;
+}[keyof GameContextValue];
+export type GameActions = Pick<GameContextValue, GameActionKey>;
+
+/**
+ * The game's actions (skip, selectPlayer, saveCurrent, ...), the same object for the life of
+ * the game: a component that only acts never re-renders for the state. Each calls the
+ * newest version of the action.
+ */
+export function useGameActions(): GameActions {
+  const { game } = useGameStores();
+  return useMemo(() => {
+    const bound = new Map<PropertyKey, (...args: unknown[]) => unknown>();
+    return new Proxy({} as GameActions, {
+      get(_target, key) {
+        let action = bound.get(key);
+        if (!action) {
+          action = (...args: unknown[]) => {
+            const current = game.get() as unknown as Record<PropertyKey, unknown> | null;
+            const fn = current?.[key];
+            return typeof fn === 'function'
+              ? (fn as (...a: unknown[]) => unknown)(...args)
+              : undefined;
+          };
+          bound.set(key, action);
+        }
+        return action;
+      },
+    });
+  }, [game]);
+}
+
+/** How far a month or season skip has got, while one runs (else null). */
+export function useSkipProgress(): SkipProgress | null {
+  return useStoreSelector(useGameStores().progress, selectSkipProgress);
+}
+
+/** How far おまかせ進行 has got, while it runs (else null). */
+export function useAdvanceProgress(): AdvanceProgress | null {
+  return useStoreSelector(useGameStores().progress, selectAdvanceProgress);
+}
+
+const selectSkipProgress = (progress: GameProgress) => progress.skip;
+const selectAdvanceProgress = (progress: GameProgress) => progress.advance;
 
 export function useGameState(): GameContextValue {
   const value = useContext(GameContext);

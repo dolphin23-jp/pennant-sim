@@ -61,6 +61,8 @@ export interface LiveFrame {
   rbi: number;
   runs: number;
   pitches: number;
+  /** 申告敬遠: no pitches to show. */
+  intentional?: true;
   outsBefore: number;
   outs: number;
   basesBefore: Bases;
@@ -283,9 +285,15 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         notes.push(
           decision.type === 'pitchingChange'
             ? `投手交代：${decision.playerName}`
-            : decision.type === 'bunt'
-              ? `${decision.playerName}、送りバント${decision.success === false ? '失敗' : ''}`
-              : `${decision.playerName}、盗塁を試みる`,
+            : decision.type === 'pinchHitter'
+              ? `代打：${decision.playerName}`
+              : decision.type === 'pinchRunner'
+                ? `代走：${decision.playerName}`
+                : decision.type === 'defensiveSub'
+                  ? `守備交代：${decision.playerName}`
+                  : decision.type === 'bunt'
+                    ? `${decision.playerName}、送りバント${decision.success === false ? '失敗' : ''}`
+                    : `${decision.playerName}、盗塁を試みる`,
         );
         continue;
       }
@@ -341,6 +349,7 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         rbi: play.rbi,
         runs,
         pitches: play.pc ?? 0,
+        ...(play.intentional ? { intentional: true as const } : {}),
         outsBefore,
         outs: outsAfter,
         basesBefore,

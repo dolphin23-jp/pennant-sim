@@ -188,19 +188,24 @@ export function chargeError(stats: AccumulatedStats, fielderId: string): void {
   const line = (stats[fielderId] ??= createBatterStats(''));
   line.e = (line.e ?? 0) + 1;
 }
-export function accumulateStatsAll(
-  gameResult: GameState,
-  previous: AccumulatedStats,
-): AccumulatedStats {
-  const next: AccumulatedStats = { ...previous };
+/**
+ * Add one game's stats to `target` in place: its map and the lines in it. Returns the id of
+ * every line the game touched, in the order first touched. Only for a map the caller owns
+ * (a run's own totals); `accumulateStatsAll` leaves the map it is given as it was.
+ */
+export function accumulateStatsInto(gameResult: GameState, target: AccumulatedStats): Set<string> {
+  const next = target;
+  const touched = new Set<string>();
   // A line first opened without a name (a run scored or an error charged before the
   // player's own plate appearance) takes his name as soon as one is known.
   const ensureBatter = (id: string, name: string): BatterStats => {
+    touched.add(id);
     if (!next[id]) next[id] = createBatterStats(name);
     else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as BatterStats;
   };
   const ensurePitcher = (id: string, name: string): PitcherStats => {
+    touched.add(id);
     if (!next[id]) next[id] = createPitcherStats(name);
     else if (!next[id].name && name) next[id] = { ...next[id], name };
     return next[id] as PitcherStats;
@@ -210,7 +215,10 @@ export function accumulateStatsAll(
     applyPitchingEvent(ensurePitcher(entry.pitcherId, entry.pitcher), entry);
     applyScoredRuns(entry, ensurePitcher);
     for (const run of entry.runsScored ?? []) ensureBatter(run.runnerId, '').r += 1;
-    if (entry.errorFielderId) chargeError(next, entry.errorFielderId);
+    if (entry.errorFielderId) {
+      touched.add(entry.errorFielderId);
+      chargeError(next, entry.errorFielderId);
+    }
   }
   const pitchersSeen = new Set<string>();
   for (const entry of gameResult.atBatLog) {
@@ -226,6 +234,12 @@ export function accumulateStatsAll(
       battersSeen.add(entry.batterId);
     }
   }
+  // A pinch runner or defensive replacement who never came to the plate played the game.
+  for (const substitution of gameResult.substitutions ?? [])
+    if (!battersSeen.has(substitution.inId)) {
+      ensureBatter(substitution.inId, substitution.inName).g += 1;
+      battersSeen.add(substitution.inId);
+    }
   if (gameResult.starterH) ensurePitcher(gameResult.starterH.id, gameResult.starterH.name).gs += 1;
   if (gameResult.starterA) ensurePitcher(gameResult.starterA.id, gameResult.starterA.name).gs += 1;
   if (gameResult.winnerPitcherId) {
@@ -247,6 +261,14 @@ export function accumulateStatsAll(
     ensurePitcher(id, next[id]?.name || '').hld += 1;
   for (const id of gameResult.blownSavePitcherIds ?? [])
     ensurePitcher(id, next[id]?.name || '').bs += 1;
+  return touched;
+}
+export function accumulateStatsAll(
+  gameResult: GameState,
+  previous: AccumulatedStats,
+): AccumulatedStats {
+  const next: AccumulatedStats = { ...previous };
+  accumulateStatsInto(gameResult, next);
   return next;
 }
 export function accumulateStats(
@@ -300,6 +322,17 @@ export function accumulateStats(
       battersSeen.add(entry.batterId);
     }
   }
+  const playerSide =
+    gameResult.teams?.home.key === playerTeam
+      ? 'home'
+      : gameResult.teams?.away.key === playerTeam
+        ? 'away'
+        : null;
+  for (const substitution of gameResult.substitutions ?? [])
+    if (substitution.side === playerSide && !battersSeen.has(substitution.inId)) {
+      ensureBatter(substitution.inId, substitution.inName).g += 1;
+      battersSeen.add(substitution.inId);
+    }
   if (gameResult.starterH?.tk === playerTeam && next[gameResult.starterH.id])
     (next[gameResult.starterH.id] as PitcherStats).gs += 1;
   if (gameResult.starterA?.tk === playerTeam && next[gameResult.starterA.id])
@@ -326,31 +359,62 @@ export function accumulateStats(
     if (next[id]) (next[id] as PitcherStats).bs += 1;
   return next;
 }
+/**
+ * One player's line plus more of the same: the numbers added, a known name kept. A new
+ * object every time; neither line given is changed.
+ */
+export function mergeStatLine(base: PlayerStats | undefined, addition: PlayerStats): PlayerStats {
+  if (!base) return { ...addition } as PlayerStats;
+  const target = { ...base } as unknown as Record<string, number | string>;
+  for (const [key, value] of Object.entries(addition)) {
+    if (key !== 'type' && key !== 'name' && typeof value === 'number') {
+      target[key] = (typeof target[key] === 'number' ? target[key] : 0) + value;
+    }
+  }
+  // Keep a known name; a line opened without one (see accumulateStats) never erases it.
+  if (!target.name && addition.name) target.name = addition.name;
+  return target as unknown as PlayerStats;
+}
+
 export function mergeStatMaps(
   base: AccumulatedStats,
   addition: AccumulatedStats,
 ): AccumulatedStats {
+  // Every merged line is a copy (mergeStatLine): callers that reuse `base` across many
+  // merges (e.g. per-game season snapshots in a skip batch) never see it change.
   const output: AccumulatedStats = { ...base };
-  for (const [id, stats] of Object.entries(addition)) {
-    if (!output[id]) {
-      output[id] = { ...stats } as PlayerStats;
-      continue;
-    }
-    // output[id] still aliases base[id] here (the spread above only copied the top
-    // level), so copy it before mutating or callers that reuse `base` across many
-    // merges (e.g. per-game season snapshots in a skip batch) see their earlier
-    // players' totals silently double-counted.
-    const target = { ...output[id] } as unknown as Record<string, number | string>;
-    for (const [key, value] of Object.entries(stats)) {
-      if (key !== 'type' && key !== 'name' && typeof value === 'number') {
-        target[key] = (typeof target[key] === 'number' ? target[key] : 0) + value;
-      }
-    }
-    // Keep a known name; a line opened without one (see accumulateStats) never erases it.
-    if (!target.name && stats.name) target.name = stats.name;
-    output[id] = target as unknown as PlayerStats;
-  }
+  for (const [id, stats] of Object.entries(addition)) output[id] = mergeStatLine(output[id], stats);
   return output;
+}
+
+/**
+ * "The season so far" while a run of games is played: `before` (the season up to the run)
+ * plus every game of the run, kept current one game at a time. After each `add`, `season`
+ * equals `mergeStatMaps(before, run)` value for value, but costs only the players in that
+ * game instead of a copy of the whole league before every game.
+ */
+export interface RunningSeasonStats {
+  /** The run's own totals (what `accumulateStatsAll` would have built game by game). */
+  readonly run: AccumulatedStats;
+  /** The season so far, live: read it during a game; take `snapshot()` to keep it. */
+  readonly season: AccumulatedStats;
+  add(gameResult: GameState): void;
+  /** A copy that later games leave as it is (its lines are never changed, only replaced). */
+  snapshot(): AccumulatedStats;
+}
+
+export function createRunningSeasonStats(before: AccumulatedStats): RunningSeasonStats {
+  const run: AccumulatedStats = {};
+  const season: AccumulatedStats = { ...before };
+  return {
+    run,
+    season,
+    add(gameResult) {
+      for (const id of accumulateStatsInto(gameResult, run))
+        season[id] = mergeStatLine(before[id], run[id] as PlayerStats);
+    },
+    snapshot: () => ({ ...season }),
+  };
 }
 
 export interface TeamStatLine {

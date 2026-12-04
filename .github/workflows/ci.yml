@@ -1,14 +1,24 @@
 name: CI
 
+# Pull requests and main. A branch pushed without a pull request is checked once it has one.
+# The deploy workflow waits for this one ("CI") to pass on main.
 on:
   push:
+    branches:
+      - main
   pull_request:
 
 permissions:
   contents: read
 
+# A newer push to the same pull request (or branch) cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  quality:
+  static:
+    name: Lint, format, types
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -24,11 +34,74 @@ jobs:
         run: npm run lint
       - name: Format
         run: npm run format:check
-      - name: Test
-        run: npm test
-      - name: Narrative ledger 30/100-year audit
-        run: npm run test:narrative:long
-      - name: Worker bundle (no credentials)
-        run: npm run worker:check
+      - name: Types (app, worker, tests and scripts)
+        run: npm run typecheck
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Unit tests
+        run: npm run test:unit
+
+  baseline:
+    name: Balance baseline
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: 100-season baseline against the recorded one
+        run: npm run test:baseline
+
+  build:
+    name: Build and worker bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Build
         run: npm run build
+      - name: Worker bundle (no credentials)
+        run: npm run worker:check
+
+  # The one check to require: it passes only when every job above passed.
+  quality:
+    name: quality
+    if: always()
+    needs: [static, unit, baseline, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "A job did not pass ($result)."
+              exit 1
+            fi
+          done

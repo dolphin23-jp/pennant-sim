@@ -33,9 +33,20 @@ import './styles/season-ux.css';
 import './styles/tactics.css';
 import './styles/season-flow.css';
 import './styles/all-star.css';
-import './styles/sabermetrics-collection.css';
+import './styles/team-strength.css';
+import './styles/collection.css';
+import './styles/trade-builder.css';
+import './styles/honors-history.css';
+import './styles/prose.css';
+import './styles/player-career.css';
+import './styles/club-staff.css';
+import './styles/jerseys-retirement.css';
+import './styles/draft-scouting.css';
 import './styles/graphics-upgrade.css';
 import './styles/presentation.css';
+import './styles/pitch-arsenal.css';
+import './styles/save-status.css';
+import './styles/help.css';
 
 const root = document.getElementById('root');
 

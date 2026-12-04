@@ -1,3 +1,5 @@
+import { dateWhenReached } from './achievementDates';
+import type { GameBoxScore } from './boxScore';
 import { CENTRAL, PACIFIC } from '../data';
 import { holdPoints } from './statsFormat';
 import type { AccumulatedStats, Player, PlayerStats, TeamKey, Teams } from './types';
@@ -150,6 +152,8 @@ export function detectCrossedIntermediateMilestones(
   teams: Teams,
   year: number,
   date: string,
+  /** Every game the advance played, in order, to date each milestone to its game. */
+  boxes: readonly GameBoxScore[] = [],
 ): CrossedIntermediateMilestone[] {
   const lookup = buildPlayerLookup(teams);
   const results: CrossedIntermediateMilestone[] = [];
@@ -174,7 +178,7 @@ export function detectCrossedIntermediateMilestones(
             label: def.formatLabel(threshold),
             valueAfter: nextVal,
             year,
-            date,
+            date: dateWhenReached(boxes, playerId, beforeLine, def.read, threshold) ?? date,
           });
         }
       }

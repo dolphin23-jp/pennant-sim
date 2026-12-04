@@ -1,17 +1,85 @@
-import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
+import { FREE_AGENCY_BALANCE, PLAYER_DEVELOPMENT_BALANCE } from '../data';
+import { rehabGamesFor } from './farmLeague';
 import { applyInSeasonAwakening, growthParameters as developmentParameters } from './growth';
+import { fielderInjuryMultiplier } from './pitcherUsage';
 import { clamp, random, randomChoice, randomInt } from './random';
-import type { GrowthChange, InjuryEvent, Player, PostGameEvents, Team, TeamKey } from './types';
+import type {
+  GrowthChange,
+  InjuryEvent,
+  Player,
+  PostGameEvents,
+  Team,
+  TeamKey,
+  Teams,
+} from './types';
 
 function recoverPlayer(player: Player): Player {
   const remaining = player.injuryDays ?? 0;
   if (remaining <= 0) return player;
   const nextDays = Math.max(0, remaining - 1);
+  // Healed in the farm after a longer injury: a few rehab games there come first.
+  const rehab =
+    nextDays === 0 && player.activeRoster === false ? rehabGamesFor(player.injurySeverity) : 0;
   return {
     ...player,
     injuryDays: nextDays,
     injurySeverity: nextDays > 0 ? player.injurySeverity : undefined,
+    ...(rehab > 0 ? { rehabGames: rehab } : {}),
   };
+}
+
+/**
+ * A player after the winter off: injuries heal by the winter's recovery
+ * (PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames, longer than any injury), and the
+ * fatigue, the run of starts behind the plate and the form of the last games are gone, as are
+ * the season's registration moves and rehab (every club registers afresh for opening day).
+ * The same object when there is nothing to rest.
+ */
+export function restPlayerOverWinter(player: Player): Player {
+  const injury = player.injuryDays ?? 0;
+  if (
+    injury <= 0 &&
+    !player.fatigue &&
+    !player.catcherStreak &&
+    !player.form &&
+    !player.postingRefused &&
+    !player.demotedOn &&
+    !player.rehabGames
+  )
+    return player;
+  const injuryDays = Math.max(0, injury - PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames);
+  const { postingRefused, demotedOn: _demoted, rehabGames: _rehab, ...rest } = player;
+  void _demoted;
+  void _rehab;
+  return {
+    ...rest,
+    injuryDays,
+    injurySeverity: injuryDays > 0 ? player.injurySeverity : undefined,
+    fatigue: 0,
+    catcherStreak: 0,
+    // A player kept home against their wish opens the season out of sorts.
+    form: postingRefused ? FREE_AGENCY_BALANCE.postingRefusalForm : 0,
+  };
+}
+
+/** Every club after the winter off (restPlayerOverWinter); unchanged clubs keep their
+ * object. */
+export function restTeamsOverWinter(teams: Teams): Teams {
+  let changed = false;
+  const next = { ...teams };
+  for (const key of Object.keys(teams) as TeamKey[]) {
+    const team = teams[key];
+    const pitchers = team.pitchers.map(restPlayerOverWinter);
+    const fielders = team.fielders.map(restPlayerOverWinter);
+    if (
+      pitchers.every((player, index) => player === team.pitchers[index]) &&
+      fielders.every((player, index) => player === team.fielders[index])
+    )
+      continue;
+    changed = true;
+    next[key] = { ...team, pitchers, fielders };
+  }
+  return changed ? next : teams;
 }
 
 function chooseSeverity(): NonNullable<Player['injurySeverity']> {
@@ -61,7 +129,8 @@ function injuryChanceFor(player: Player, starterContext?: StarterInjuryContext):
     const fatigue = clamp((player.fatigue ?? 0) / 100, 0, 1) * balance.starterFatigueScale;
     return balance.starterGameRate + overwork + fatigue;
   }
-  return balance.participantGameRate;
+  // A position player worn down by playing every day gets hurt more often.
+  return balance.participantGameRate * fielderInjuryMultiplier(player);
 }
 
 function applyInjury(

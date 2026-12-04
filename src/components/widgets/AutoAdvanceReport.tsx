@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { buildAutoAdvanceEraChronicle } from '../../engine';
+import { buildAutoAdvanceEraChronicle } from '../../presentation/prose';
 import { buildNarrativeFeed } from '../../narrative/generate';
 import type { NarrativeArticle } from '../../narrative/types';
 import type { AutoAdvanceYear } from '../../state/autoAdvanceReport';
 import { useGameState } from '../../state/gameState';
 import { useOpenNewspaper } from '../newspaper/newspaperContext';
 import { Button } from '../ui';
-import { useFocusTrap } from './useFocusTrap';
+import { ModalShell } from './ModalShell';
 
 /** The 号外 of a year the club won its league or the Japan Series. */
 function useExtras(years: readonly AutoAdvanceYear[]): Map<number, NarrativeArticle[]> {
@@ -173,66 +173,48 @@ export function AutoAdvanceReport({
   /** A 号外 opened from the report is on top: keys and focus are its own until it closes. */
   suspended?: boolean;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const openNewspaper = useOpenNewspaper();
   const extras = useExtras(years);
-  useFocusTrap(dialogRef, !suspended);
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-  useEffect(() => {
-    if (suspended) return;
-    window.requestAnimationFrame(() => dialogRef.current?.focus());
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, suspended]);
   const first = years[0]!;
   const last = years.at(-1)!;
   const eraChronicle = useMemo(() => buildAutoAdvanceEraChronicle(years), [years]);
   return (
-    <div className="auto-report" role="presentation">
-      <div
-        ref={dialogRef}
-        className="auto-report__dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auto-report-title"
-        tabIndex={-1}
-      >
-        <header className="auto-report__header">
-          <h2 id="auto-report-title">おまかせ進行の結果</h2>
-          <p className="auto-report__lead">
-            {first.year === last.year ? `${first.year}年` : `${first.year}〜${last.year}年`}の
-            {TINFO[first.team].n}
-          </p>
-        </header>
-        {eraChronicle && (
-          <section className="prose-era-chronicle" aria-label="球団年代記総括">
-            <strong>{eraChronicle.title}</strong>
-            <p>{eraChronicle.body}</p>
-          </section>
-        )}
-        <div className="auto-report__body">
-          {years.map((year) => (
-            <YearRow
-              key={year.year}
-              year={year}
-              extras={extras.get(year.year) ?? []}
-              onOpenExtra={openNewspaper}
-            />
-          ))}
-        </div>
-        <footer className="auto-report__footer">
-          <Button onClick={onClose}>閉じる</Button>
-        </footer>
+    // Only its 閉じる button closes it, not a press beside it; focus comes back to it after a 号外.
+    <ModalShell
+      onClose={onClose}
+      backdropClassName="auto-report"
+      className="auto-report__dialog"
+      labelledBy="auto-report-title"
+      closeOnBackdrop={false}
+      refocusOnTop
+      suspended={suspended}
+    >
+      <header className="auto-report__header">
+        <h2 id="auto-report-title">おまかせ進行の結果</h2>
+        <p className="auto-report__lead">
+          {first.year === last.year ? `${first.year}年` : `${first.year}〜${last.year}年`}の
+          {TINFO[first.team].n}
+        </p>
+      </header>
+      {eraChronicle && (
+        <section className="prose-era-chronicle" aria-label="球団年代記総括">
+          <strong>{eraChronicle.title}</strong>
+          <p>{eraChronicle.body}</p>
+        </section>
+      )}
+      <div className="auto-report__body">
+        {years.map((year) => (
+          <YearRow
+            key={year.year}
+            year={year}
+            extras={extras.get(year.year) ?? []}
+            onOpenExtra={openNewspaper}
+          />
+        ))}
       </div>
-    </div>
+      <footer className="auto-report__footer">
+        <Button onClick={onClose}>閉じる</Button>
+      </footer>
+    </ModalShell>
   );
 }

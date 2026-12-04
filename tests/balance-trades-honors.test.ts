@@ -9,6 +9,7 @@ import {
   assignActiveRoster,
   budgetRoom,
   canAffordSalary,
+  configureRandom,
   effectiveBudget,
   financeOf,
   generateDraftProspects,
@@ -18,6 +19,7 @@ import {
   playingTimeGrowthMultiplier,
   random,
   relativeDraftNeedScores,
+  resetRandom,
   resolveFirstRoundWave,
   seededRandom,
   simulateGame,
@@ -109,14 +111,23 @@ test('WS-A1: overworked fatigued starting pitcher has higher injury rate than fi
   );
 });
 
-test('WS-A2: NPB hold decisions exclude W/L/SV, clear on ties, and credit middle relievers realistically', () => {
+test('WS-A2: NPB hold decisions exclude W/L/SV, count in ties, and credit middle relievers realistically', () => {
   withRandomSource(seededRandom(303), () => {
     const teams = initTeams();
     for (let i = 0; i < 60; i += 1) {
       const game = simulateGame('giants', 'tigers', teams, null, null, i % 6, i % 6);
       const holds = game.holdPitcherIds ?? [];
       if (game.score.home === game.score.away) {
-        assert.deepEqual(holds, []);
+        // A draw has no pitchers of record, but a hold is earned whatever the result:
+        // only a reliever who handed the game on (never the one who finished it) gets one.
+        assert.equal(game.winnerPitcherId ?? null, null);
+        const appearances = game.appearances ?? [];
+        const finishers = new Set(
+          (['home', 'away'] as const).map(
+            (side) => [...appearances].reverse().find((entry) => entry.side === side)?.pitcherId,
+          ),
+        );
+        for (const hId of holds) assert.ok(!finishers.has(hId));
       } else {
         for (const hId of holds) {
           assert.notEqual(hId, game.winnerPitcherId);
@@ -154,7 +165,9 @@ test('WS-A3 & WS-A4: catcher consecutive-start rest and youth RosterPolicy lineu
       f.id === mainCatcher!.id
         ? { ...f, catcherStreak: 6, injuryDays: 0 }
         : f.id === backupCatcher!.id
-          ? { ...f, catcherStreak: 0, injuryDays: 0 }
+          ? // A backup as good as the starter, so the rest rule decides, not a ratings gap
+            // that happens to come out of the seeded draw.
+            { ...f, p: { ...mainCatcher!.p }, catcherStreak: 0, injuryDays: 0 }
           : f,
     ),
   };
@@ -238,6 +251,8 @@ test('WS-C: surplus carryover reserve and merchandise revenue support powerhouse
         w: k === 'hawks' ? 88 : 68,
         l: k === 'hawks' ? 52 : 72,
         d: 3,
+        rs: 0,
+        ra: 0,
         g: 143,
         pct: k === 'hawks' ? 88 / 140 : 68 / 140,
         rank: k === 'hawks' ? 1 : 3,
@@ -260,7 +275,13 @@ test('WS-C: surplus carryover reserve and merchandise revenue support powerhouse
   assert.ok(canAffordSalary(updated.hawks, Math.max(1000, budgetRoom(updated.hawks) - 1000)));
 });
 
-test('WS-D: 12-club relative draft need has zero mean across all slots and disperses R1 bids', () => {
+const WS_D_CLOCK = 1_700_000_000_000;
+
+test('WS-D: 12-club relative draft need has zero mean across all slots and disperses R1 bids', (t) => {
+  // Player ids take the clock as well as the random stream, and scouting noise is keyed on
+  // them: a fixed clock keeps the class and the bids the same from run to run.
+  configureRandom(Math.random, () => WS_D_CLOCK);
+  t.after(resetRandom);
   const teams = withRandomSource(seededRandom(707), () => initTeams());
   const slots: AnalysisSlotId[] = ['先発', 'リリーフ', 'クローザー', '捕手', '遊撃手', '中堅手'];
   for (const slot of slots) {
@@ -343,12 +364,34 @@ test('WS-E & WS-F: trade proposal protections, package discount, July 31 deadlin
   assert.ok(overCapAttempt);
   assert.equal(overCapAttempt.accepted, false);
 
+  const leagueGame = { hs: null, as: null, seriesType: 'league', isInterleague: false } as const;
   const schedBefore: ScheduleGame[] = [
-    { id: 'g1', date: '2026-07-31', homeKey: 'giants', awayKey: 'tigers', played: false },
+    {
+      id: 'g1',
+      date: '2026-07-31',
+      homeKey: 'giants',
+      awayKey: 'tigers',
+      played: false,
+      ...leagueGame,
+    },
   ];
   const schedAfter: ScheduleGame[] = [
-    { id: 'g1', date: '2026-07-31', homeKey: 'giants', awayKey: 'tigers', played: true },
-    { id: 'g2', date: '2026-08-01', homeKey: 'giants', awayKey: 'tigers', played: false },
+    {
+      id: 'g1',
+      date: '2026-07-31',
+      homeKey: 'giants',
+      awayKey: 'tigers',
+      played: true,
+      ...leagueGame,
+    },
+    {
+      id: 'g2',
+      date: '2026-08-01',
+      homeKey: 'giants',
+      awayKey: 'tigers',
+      played: false,
+      ...leagueGame,
+    },
   ];
   assert.equal(tradeDeadlineStatus(schedBefore, 2026).open, true);
   assert.equal(tradeDeadlineStatus(schedAfter, 2026).open, false);

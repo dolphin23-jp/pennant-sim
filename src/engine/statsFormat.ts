@@ -56,6 +56,28 @@ export const inningsText = (outs: number): string => {
   return `${innings}${remainder ? `.${remainder}` : ''}`;
 };
 
+/** Innings the way Japanese box scores and articles write them: 7回1/3, 2/3回, 9回. */
+export const inningsTextJa = (outs: number): string => {
+  const innings = Math.floor(outs / 3);
+  const remainder = outs % 3;
+  if (!remainder) return `${innings}回`;
+  return innings ? `${innings}回${remainder}/3` : `${remainder}/3回`;
+};
+
+/** 2026-04-03 → 4月3日 (the year is left out; the surrounding text carries it). */
+export const monthDayJa = (date: string): string => {
+  const [, month, day] = date.split('-').map(Number);
+  return month && day ? `${month}月${day}日` : date;
+};
+
+/** The outs the way a broadcast or scorecard says them: 無死, 一死, 二死. */
+export const outsLabelJa = (outs: number): string =>
+  outs <= 0 ? '無死' : outs === 1 ? '一死' : outs === 2 ? '二死' : '三死';
+
+/** A pitching line for prose: 「7回1/3を2失点」「1回を無失点」. */
+export const pitchingLineJa = (outs: number, runs: number): string =>
+  `${inningsTextJa(outs)}を${runs > 0 ? `${runs}失点` : '無失点'}`;
+
 export const babip = (stats: BatterStats): number | null => {
   const denominator = stats.ab - stats.k - stats.hr;
   return denominator > 0 ? (stats.h - stats.hr) / denominator : null;

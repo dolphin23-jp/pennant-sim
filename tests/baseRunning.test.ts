@@ -96,9 +96,10 @@ test('盗塁イベントは走者本人の成績に加算され、打席数を�
   } as unknown as GameState;
 
   const stats = accumulateStatsAll(game, {});
-  assert.equal(stats[runner.id]?.type, 'bat');
-  if (stats[runner.id]?.type !== 'bat') assert.fail('runner stats must be batting stats');
-  assert.equal(stats[runner.id].sb, 1);
-  assert.equal(stats[runner.id].pa, 0);
-  assert.equal(stats[runner.id].ab, 0);
+  const runnerStats = stats[runner.id];
+  assert.equal(runnerStats?.type, 'bat');
+  if (runnerStats?.type !== 'bat') assert.fail('runner stats must be batting stats');
+  assert.equal(runnerStats.sb, 1);
+  assert.equal(runnerStats.pa, 0);
+  assert.equal(runnerStats.ab, 0);
 });

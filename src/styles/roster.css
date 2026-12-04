@@ -124,3 +124,64 @@
   gap: var(--space-2);
   flex: 0 0 auto;
 }
+
+/* 名簿モード (screens/season/RosterTab.tsx): the own club or all twelve, and the twelve-club
+   list's name search, club chips and upside cells (widgets/RosterTable.tsx). */
+.roster-mode-card {
+  margin-bottom: var(--space-3);
+}
+
+.roster-mode-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.roster-mode-card__lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.roster-filters__field--search {
+  min-width: 170px;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+
+.roster-filters__search {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.roster-filters__search::placeholder {
+  color: var(--color-text-faint);
+}
+
+.roster-filters__search:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.roster-club-chip {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-size: var(--text-xs);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.roster-cell--upside {
+  color: var(--color-growth);
+}

@@ -1,6 +1,7 @@
 import type {
   AccumulatedStats,
   BatterLine,
+  FormLevel,
   GameBoxScore,
   GamePlayLog,
   PitcherLine,
@@ -10,7 +11,7 @@ import { averageText } from '../../engine/statsFormat';
 
 /**
  * The starting lineups for the live viewer's pre-game card: both batting orders and the
- * starting pitchers, each with his season line as it stood before this game, so the card
+ * starting pitchers, each with the season line as it stood before this game, so the card
  * gives nothing away about the game itself.
  */
 export interface LineupBatter {
@@ -22,13 +23,16 @@ export interface LineupBatter {
   /** Season batting average before the game ('.---' without an at-bat), and home runs. */
   avg: string | null;
   hr: number | null;
+  /** The form brought into the game, when the box score has it and it is not 普通. */
+  form?: FormLevel;
 }
 
 export interface LineupPitcher {
   playerId: string;
   name: string;
-  /** 「2勝1敗 防2.06」, 「今季初登板」, or null when his season is not known. */
+  /** 「2勝1敗 防2.06」, 「今季初登板」, or null when the season is not known. */
   line: string | null;
+  form?: FormLevel;
 }
 
 export interface TeamLineup {
@@ -137,6 +141,7 @@ function batterFrom(
   name: string,
   position: string | null,
   season: SeasonBefore | null,
+  form?: FormLevel,
 ): LineupBatter {
   const sofar = season?.batting(playerId) ?? null;
   return {
@@ -146,16 +151,28 @@ function batterFrom(
     position,
     avg: sofar ? averageText(sofar.h, sofar.ab) : null,
     hr: sofar ? sofar.hr : null,
+    ...(form ? { form } : {}),
   };
 }
 
-function starterFrom(playerId: string, name: string, season: SeasonBefore | null): LineupPitcher {
-  return { playerId, name, line: season ? pitchingLine(season.pitching(playerId)) : null };
+function starterFrom(
+  playerId: string,
+  name: string,
+  season: SeasonBefore | null,
+  form?: FormLevel,
+): LineupPitcher {
+  return {
+    playerId,
+    name,
+    line: season ? pitchingLine(season.pitching(playerId)) : null,
+    ...(form ? { form } : {}),
+  };
 }
 
 function fromBox(box: GameBoxScore, team: TeamKey, season: SeasonBefore | null): TeamLineup {
+  // The starting nine: substitutes are listed in the box score under the starter.
   const batters = box.batterLines
-    .filter((line) => line.teamKey === team)
+    .filter((line) => line.teamKey === team && !line.substitution)
     .sort((first, second) => first.battingOrder - second.battingOrder)
     .map((line) =>
       batterFrom(
@@ -164,6 +181,7 @@ function fromBox(box: GameBoxScore, team: TeamKey, season: SeasonBefore | null):
         line.name,
         line.position ? POSITION_SHORT[line.position] : null,
         season,
+        line.form,
       ),
     );
   const starter: PitcherLine | undefined =
@@ -172,7 +190,7 @@ function fromBox(box: GameBoxScore, team: TeamKey, season: SeasonBefore | null):
   return {
     team,
     batters,
-    starter: starter ? starterFrom(starter.playerId, starter.name, season) : null,
+    starter: starter ? starterFrom(starter.playerId, starter.name, season, starter.form) : null,
   };
 }
 

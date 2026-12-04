@@ -1,5 +1,6 @@
 import { PLAYER_DEVELOPMENT_BALANCE, SPECIAL_INDEX } from '../../data';
-import type { FieldPosition, Player } from '../../engine';
+import type { Player } from '../../engine';
+import type { FieldPosition } from '../../presentation/prose';
 
 /** Ratings the engine is built for: current values up to the development cap, and
  * potentials up to the elite ceiling in debug mode whatever the player's class. */

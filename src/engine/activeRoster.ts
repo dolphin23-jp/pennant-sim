@@ -1,5 +1,6 @@
 import { ACTIVE_ROSTER_BALANCE, FIELD_POSITIONS, PITCHER_USAGE_BALANCE } from '../data';
 import { strategicBestLineup } from './aiStrategy';
+import { farmFormBonus, type FarmStats } from './farmLeague';
 import { bestLineup, calcOVR, effectiveOVR, hasPositionAptitude } from './ratings';
 import type { Player, Team, TeamKey, Teams } from './types';
 
@@ -7,6 +8,45 @@ const healthy = (player: Player) => (player.injuryDays ?? 0) <= 0;
 
 const daysBetween = (from: string, to: string) =>
   (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The first day a player taken off the 一軍 can be registered again (NPB's ten days: sent
+ * down on the 1st, back on the 11th at the earliest). Null for a player not sent down.
+ */
+export function registrationOpensOn(player: Player): string | null {
+  if (!player.demotedOn || Number.isNaN(Date.parse(`${player.demotedOn}T00:00:00Z`))) return null;
+  return addDays(player.demotedOn, ACTIVE_ROSTER_BALANCE.reregistrationDays);
+}
+
+/** Whether a player in the farm can be registered on `date` (any day when null: before the
+ * season's first game and outside the season, moves are free). */
+export function canRegisterOn(player: Player, date: string | null | undefined): boolean {
+  const opens = registrationOpensOn(player);
+  return !date || !opens || date >= opens;
+}
+
+export interface RosterMoveOptions {
+  /** The day of the moves, in season: a player sent down is stamped with it, and one sent
+   * down less than ten days before stays down. */
+  date?: string | null;
+  /** The season's 二軍成績: a farm line moves a player's rank for a place (昇格スコア). */
+  farm?: FarmStats | null;
+}
+
+/** A player's registration changed on `date`: sent down, he carries the day; called up, he
+ * no longer does. */
+function withRegistration(player: Player, active: boolean, date: string | null | undefined) {
+  if (active) {
+    if (!player.demotedOn) return { ...player, activeRoster: true };
+    const { demotedOn: _cleared, ...rest } = player;
+    void _cleared;
+    return { ...rest, activeRoster: true };
+  }
+  return { ...player, activeRoster: false, ...(date ? { demotedOn: date } : {}) };
+}
 
 function policyBonus(player: Player, team: Team): number {
   const policy = team.rosterPolicy;
@@ -32,13 +72,25 @@ function policyBonus(player: Player, team: Team): number {
 /**
  * The club's 一軍 (active) registration: the rotation, the closers and the best of the
  * bullpen up to ACTIVE_ROSTER_BALANCE.pitchers, then the lineup, two catchers and the
- * best remaining fielders up to the limit. Injured players are sent down. Players whose
- * status does not change keep their object, so unchanged saves stay unchanged.
+ * best remaining fielders up to the limit. Injured players are sent down. In season
+ * (`options.date`), a player sent down less than ten days before, or still playing his
+ * rehab games in the farm, stays down (a catcher only while another can be found), and a
+ * farm line moves a player's rank for a place. Players whose status does not change keep
+ * their object, so unchanged saves stay unchanged.
  */
-export function assignActiveRoster(team: Team): Team {
+export function assignActiveRoster(team: Team, options: RosterMoveOptions = {}): Team {
   const balance = ACTIVE_ROSTER_BALANCE;
-  const pitcherRank = (player: Player) => calcOVR(player) + policyBonus(player, team);
-  const pitchers = team.pitchers.filter(healthy).sort((a, b) => pitcherRank(b) - pitcherRank(a));
+  const { date, farm } = options;
+  const formBonus = (player: Player) =>
+    farm && player.activeRoster === false ? farmFormBonus(farm[player.id]) : 0;
+  // Rehab is played in the farm games: without them (a bare probe) nobody waits on it.
+  const available = (player: Player) =>
+    healthy(player) &&
+    (player.activeRoster !== false ||
+      ((!farm || (player.rehabGames ?? 0) <= 0) && canRegisterOn(player, date)));
+  const pitcherRank = (player: Player) =>
+    calcOVR(player) + policyBonus(player, team) + formBonus(player);
+  const pitchers = team.pitchers.filter(available).sort((a, b) => pitcherRank(b) - pitcherRank(a));
   const chosen = new Set<string>();
   const take = (players: Player[], count: number) => {
     for (const player of players) {
@@ -66,7 +118,14 @@ export function assignActiveRoster(team: Team): Team {
     pitcherSlots(),
   );
 
-  const fielders = team.fielders.filter(healthy);
+  // A club with no catcher it may register calls one up all the same.
+  const fielders = team.fielders.filter(
+    (player) =>
+      available(player) ||
+      (healthy(player) &&
+        hasPositionAptitude(player, '捕手') &&
+        !team.fielders.some((other) => available(other) && hasPositionAptitude(other, '捕手'))),
+  );
   const allActive = {
     ...team,
     fielders: fielders.map((player) => ({ ...player, activeRoster: true })),
@@ -95,7 +154,7 @@ export function assignActiveRoster(team: Team): Team {
       );
   const fielderSlots = balance.limit - balance.pitchers;
   const benchRank = (player: Player) =>
-    effectiveOVR(player, player.pos) + policyBonus(player, team);
+    effectiveOVR(player, player.pos) + policyBonus(player, team) + formBonus(player);
   take(
     [...fielders].sort((a, b) => benchRank(b) - benchRank(a)),
     fielderSlots - fielders.filter((player) => chosen.has(player.id)).length,
@@ -103,7 +162,7 @@ export function assignActiveRoster(team: Team): Team {
 
   const flag = (player: Player): Player => {
     const active = chosen.has(player.id);
-    return player.activeRoster === active ? player : { ...player, activeRoster: active };
+    return player.activeRoster === active ? player : withRegistration(player, active, date);
   };
   return { ...team, pitchers: team.pitchers.map(flag), fielders: team.fielders.map(flag) };
 }
@@ -135,6 +194,7 @@ export function manageActiveRosters(
   date: string,
   reviewed: Map<TeamKey, string>,
   excluded: TeamKey | null = null,
+  farm: FarmStats | null = null,
 ): void {
   for (const teamKey of teamKeys) {
     if (teamKey === excluded) continue;
@@ -154,7 +214,96 @@ export function manageActiveRosters(
           (player.fatigue ?? 0) >= PITCHER_USAGE_BALANCE.fatigue.maximumSelectable,
       ).length >= ACTIVE_ROSTER_BALANCE.tiredRelieversForMove;
     if (!due) continue;
-    teams[teamKey] = assignActiveRoster(team);
+    teams[teamKey] = assignActiveRoster(team, { date, farm });
     reviewed.set(teamKey, date);
   }
+}
+
+/** Why the user cannot make a registration move (null when it can be made). */
+export type RosterMoveBlock =
+  { kind: 'full' } | { kind: 'injured' } | { kind: 'reregistration'; opensOn: string };
+
+/** Whether a player in the farm can be called up on `date`, and why not. */
+export function promotionBlock(player: Player, date: string | null): RosterMoveBlock | null {
+  if (!healthy(player)) return { kind: 'injured' };
+  if (!canRegisterOn(player, date))
+    return { kind: 'reregistration', opensOn: registrationOpensOn(player)! };
+  return null;
+}
+
+const replacePlayers = (team: Team, update: (player: Player) => Player): Team => ({
+  ...team,
+  pitchers: team.pitchers.map(update),
+  fielders: team.fielders.map(update),
+});
+
+/**
+ * The user's move of one player between the 一軍 and the farm, on `date` (null before the
+ * season's first game, when moves are free). Refused, with the reason, when the 一軍 is
+ * full or the player cannot be registered yet; a call-up ends a player's rehab.
+ */
+export function toggleActiveRoster(
+  team: Team,
+  playerId: string,
+  date: string | null,
+): { team: Team } | { block: RosterMoveBlock } {
+  const player = [...team.pitchers, ...team.fielders].find((entry) => entry.id === playerId);
+  if (!player) return { team };
+  const promote = player.activeRoster === false;
+  if (promote) {
+    const block = promotionBlock(player, date);
+    if (block) return { block };
+    const activeTotal = [...team.pitchers, ...team.fielders].filter(
+      (entry) => entry.activeRoster !== false,
+    ).length;
+    if (activeTotal >= ACTIVE_ROSTER_BALANCE.limit) return { block: { kind: 'full' } };
+  }
+  return {
+    team: replacePlayers(team, (entry) => {
+      if (entry.id !== playerId) return entry;
+      const moved = withRegistration(entry, promote, date);
+      if (!promote || !moved.rehabGames) return moved;
+      const { rehabGames: _ended, ...rest } = moved;
+      void _ended;
+      return rest;
+    }),
+  };
+}
+
+/** A full 一軍 trades one player for another: the total never passes the limit. */
+export function swapActiveRoster(
+  team: Team,
+  promotedId: string,
+  demotedId: string,
+  date: string | null,
+): { team: Team } | { block: RosterMoveBlock } {
+  const players = [...team.pitchers, ...team.fielders];
+  const promoted = players.find((entry) => entry.id === promotedId);
+  const demoted = players.find((entry) => entry.id === demotedId);
+  if (!promoted || !demoted || promoted.activeRoster !== false || demoted.activeRoster === false)
+    return { team };
+  const block = promotionBlock(promoted, date);
+  if (block) return { block };
+  return {
+    team: replacePlayers(team, (entry) => {
+      if (entry.id === demotedId) return withRegistration(entry, false, date);
+      if (entry.id !== promotedId) return entry;
+      const { rehabGames: _ended, ...rest } = withRegistration(entry, true, date);
+      void _ended;
+      return rest;
+    }),
+  };
+}
+
+/**
+ * The day the user's moves count as made: the club's next game, once its season has
+ * begun (null before its first game and after its last, when moves are free).
+ */
+export function rosterMoveDate(
+  schedule: ReadonlyArray<{ date: string; homeKey: TeamKey; awayKey: TeamKey; played?: boolean }>,
+  teamKey: TeamKey,
+): string | null {
+  const own = schedule.filter((game) => game.homeKey === teamKey || game.awayKey === teamKey);
+  if (!own.some((game) => game.played)) return null;
+  return own.find((game) => !game.played)?.date ?? null;
 }

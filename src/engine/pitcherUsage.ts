@@ -1,8 +1,8 @@
-import { PITCHER_USAGE_BALANCE } from '../data';
+import { FIELDER_FATIGUE_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
 import { clamp } from './random';
 import { calcOVR } from './ratings';
 import { specialLevel } from './specials';
-import type { AtBatLogEntry, Player, Team } from './types';
+import type { FieldPosition, Player, Team, AtBatLogEntry } from './types';
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
@@ -42,11 +42,80 @@ export function recoverPitcherForGame(player: Player, gameDate: string): Player 
   };
 }
 
+/**
+ * A position player's fatigue on `gameDate`: each calendar day since it was last set takes
+ * off FIELDER_FATIGUE_BALANCE.recoveryBase and recoveryShare of what is left. The same
+ * object for one with nothing to recover.
+ */
+export function recoverFielderForGame(player: Player, gameDate: string): Player {
+  if (player.isP || !player.fatigueUpdatedOn) return player;
+  const days = calendarDaysBetween(player.fatigueUpdatedOn, gameDate);
+  if (days <= 0) return player;
+  let fatigue = player.fatigue ?? 0;
+  for (let day = 0; day < days && fatigue > 0; day += 1)
+    fatigue = Math.max(
+      0,
+      fatigue -
+        (FIELDER_FATIGUE_BALANCE.recoveryBase + fatigue * FIELDER_FATIGUE_BALANCE.recoveryShare),
+    );
+  return { ...player, fatigue: Math.round(fatigue * 10) / 10, fatigueUpdatedOn: gameDate };
+}
+
+/** Both clubs' players rested up to `gameDate`: pitchers and position players. */
 export function prepareTeamPitchersForGame(team: Team, gameDate?: string): Team {
   if (!gameDate) return team;
   return {
     ...team,
     pitchers: team.pitchers.map((pitcher) => recoverPitcherForGame(pitcher, gameDate)),
+    fielders: team.fielders.map((fielder) => recoverFielderForGame(fielder, gameDate)),
+  };
+}
+
+const fielderTiredness = (player: Pick<Player, 'fatigue'>): number =>
+  clamp(
+    ((player.fatigue ?? 0) - FIELDER_FATIGUE_BALANCE.effectFrom) /
+      (100 - FIELDER_FATIGUE_BALANCE.effectFrom),
+    0,
+    1,
+  );
+
+/** What a position player's fatigue takes off the batter's side of a plate appearance (1 = none). */
+export function fielderBattingMultiplier(player: Player): number {
+  if (player.isP) return 1;
+  return 1 - fielderTiredness(player) * FIELDER_FATIGUE_BALANCE.maximumBattingPenalty;
+}
+
+/** How much more likely a tired position player is to get hurt in a game (1 = rested). */
+export function fielderInjuryMultiplier(player: Player): number {
+  if (player.isP) return 1;
+  return 1 + fielderTiredness(player) * (FIELDER_FATIGUE_BALANCE.maximumInjuryMultiplier - 1);
+}
+
+/**
+ * The club's position players after a game: each who played carries the load of the
+ * position played (`positions`: 'DH' or a field position, by player id), a substitute
+ * `substituteShare` of it.
+ */
+export function applyFielderWorkloads(
+  team: Team,
+  played: ReadonlyMap<string, { position: FieldPosition | 'DH'; substitute: boolean }>,
+  gameDate?: string,
+): Team {
+  if (!gameDate || !played.size) return team;
+  return {
+    ...team,
+    fielders: team.fielders.map((fielder) => {
+      const game = played.get(fielder.id);
+      if (!game) return fielder;
+      const load =
+        FIELDER_FATIGUE_BALANCE.load[game.position] *
+        (game.substitute ? FIELDER_FATIGUE_BALANCE.substituteShare : 1);
+      return {
+        ...fielder,
+        fatigue: Math.round(clamp((fielder.fatigue ?? 0) + load, 0, 100) * 10) / 10,
+        fatigueUpdatedOn: gameDate,
+      };
+    }),
   };
 }
 
@@ -130,12 +199,16 @@ export function isPitcherSelectable(player: Player, emergency = false): boolean 
 }
 
 /**
- * Display only: the fatigue a pitcher carries into a game on `gameDate`, after the same
- * day-by-day recovery recoverPitcherForGame applies before it. The stored value is the one
- * left by his last game, so it reads high for anyone who has rested since.
+ * Display only: the fatigue a player carries into a game on `gameDate`, after the same
+ * day-by-day recovery the game applies before it (recoverPitcherForGame for a pitcher,
+ * recoverFielderForGame for a position player). The stored value is the one left by the
+ * last game, so it reads high for anyone who has rested since.
  */
 export function projectedFatigue(player: Player, gameDate: string): number {
-  return Math.round(recoverPitcherForGame(player, gameDate).fatigue ?? 0);
+  const recovered = player.isP
+    ? recoverPitcherForGame(player, gameDate)
+    : recoverFielderForGame(player, gameDate);
+  return Math.round(recovered.fatigue ?? 0);
 }
 
 /** Display only: projected fatigue from which a pitcher who can still go reads as tired. */

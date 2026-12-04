@@ -33,6 +33,73 @@
   margin-bottom: var(--space-5);
 }
 
+.team-select__difficulty {
+  margin-bottom: var(--space-5);
+}
+
+.team-select__difficulty-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.team-select__difficulty-summary {
+  margin: var(--space-2) 0 4px;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.team-select__difficulty-points {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+}
+
+.team-select__seed {
+  margin-bottom: var(--space-5);
+}
+
+.team-select__seed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.team-select__seed-value {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-select__seed-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.team-select__seed-input {
+  flex: 1 1 12em;
+  max-width: 16em;
+}
+
+.team-select__seed-input .ui-input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-select__difficulty-note {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
 /* Dark theme: the header text sits on the stadium photo, right under the floodlights.
    A darker top on the backdrop and a soft shadow keep it readable over the bright spots. */
 :root:not([data-theme='light']) .page-shell:has(.team-select__header) {
@@ -174,4 +241,63 @@
   .team-choice:focus-within {
     transform: none;
   }
+}
+
+/* The club's facts: stars, money, home park, the owner's goals */
+.team-choice__facts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: var(--text-sm);
+}
+
+.team-choice__facts > div {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.team-choice__facts dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.team-choice__facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+}
+
+.team-choice__facts small {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.team-choice__star {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  font-weight: 700;
+}
+
+.team-choice__room {
+  color: var(--color-success);
+  font-weight: 800;
+}
+
+.team-choice__room--over {
+  color: var(--color-warning);
+}
+
+.team-choice__note {
+  flex-basis: 100%;
+}
+
+.team-choice__facts-loading {
+  margin: 0 0 12px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }

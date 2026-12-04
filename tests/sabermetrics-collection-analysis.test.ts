@@ -68,16 +68,12 @@ function makePitcherStats(overrides: Partial<PitcherStats> = {}): PitcherStats {
     sv: 0,
     hld: 0,
     bs: 0,
-    cg: 2,
-    sho: 1,
-    qs: 20,
     ip3: 540, // 180.0 IP
     bf: 710,
     h: 138,
     hr: 11,
     bb: 36,
     hbp: 4,
-    wp: 3,
     k: 185,
     r: 44,
     er: 40,
@@ -255,6 +251,34 @@ test('teamAnalysis: evaluates all 12 clubs with valid ranks, 6 pillars, 11 posit
   assert.equal(overallRanks.size, 12);
 });
 
+test('teamAnalysis: slot ranks stay within 12 clubs and grades never contradict a low rank', () => {
+  const teams = withRandomSource(seededRandom(20260403), () => initTeams());
+  const allKeys: TeamKey[] = [...CENTRAL, ...PACIFIC];
+  for (const key of allKeys) {
+    const report = analyzeClubStrength(teams, key, {});
+    for (const slot of report.slots) {
+      assert.ok(
+        slot.leagueRank >= 1 && slot.leagueRank <= 12,
+        `${key} ${slot.label} rank ${slot.leagueRank}`,
+      );
+      if (slot.leagueRank >= 9) assert.notEqual(slot.grade, 'S', `${key} ${slot.label}`);
+      if (slot.leagueRank >= 11) assert.ok(['C', 'D'].includes(slot.grade), `${key} ${slot.label}`);
+    }
+    for (const pillar of report.pillars) {
+      assert.ok(pillar.rank >= 1 && pillar.rank <= 12);
+      if (pillar.rank >= 9) assert.notEqual(pillar.grade, 'S', `${key} ${pillar.label}`);
+    }
+  }
+  // Each slot's ranks across the league are a permutation-like set that starts at 1.
+  for (const slotIndex of [0, 5, 10]) {
+    const ranks = allKeys.map(
+      (key) => analyzeClubStrength(teams, key, {}).slots[slotIndex].leagueRank,
+    );
+    assert.ok(ranks.includes(1));
+    assert.ok(Math.max(...ranks) <= 12);
+  }
+});
+
 test('collection: starts cleanly at 0 unlocked badges for new career and unlocks badges & Dream Nine from records', () => {
   const teams = withRandomSource(seededRandom(20260402), () => initTeams());
   const emptySource: HistorySource = {
@@ -269,7 +293,7 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
     ],
     awardHistory: [],
     honorHistory: [],
-    narrativeEvents: [],
+    narrativeEvents: {},
   };
 
   const initialBadges = buildCollectionBadges({
@@ -289,7 +313,9 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
     historySource: emptySource,
   });
 
-  assert.equal(initialBadges.length, 24);
+  // 24 achievement badges and the 8 challenge badges (挑戦・縛りの実績).
+  assert.equal(initialBadges.length, 32);
+  assert.equal(initialBadges.filter((b) => b.category === 'challenge').length, 8);
   assert.equal(initialBadges.filter((b) => b.unlocked).length, 0);
 
   // Now simulate championships, elite WAR/UZR season, and a no-hitter in 2026-2027
@@ -339,7 +365,6 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
           hr: 7,
           er: 28,
           r: 30,
-          sho: 3,
         }),
       },
     ],
@@ -372,7 +397,6 @@ test('collection: starts cleanly at 0 unlocked badges for new career and unlocks
         teamKey: 'giants',
         playerId: 'g-ace',
         playerName: '菅野テスト',
-        metric: 'noHitter',
         metricLabel: 'ノーヒットノーラン',
         value: 1,
       },

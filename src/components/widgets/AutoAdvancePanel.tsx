@@ -1,6 +1,6 @@
 import { useSettings } from '../../state/settings';
 import { useConfirm } from '../ConfirmDialog';
-import { useGameState } from '../../state/gameState';
+import { useAdvanceProgress, useGameState, useSkipProgress } from '../../state/gameState';
 import type { AdvanceProgress } from '../../state/gameState';
 import { Button, Card, SectionTitle } from '../ui';
 
@@ -71,7 +71,8 @@ function AutoAdvanceProgress({
 export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
   const game = useGameState();
   const { skipConfirmations } = useSettings();
-  const progress = game.advanceProgress;
+  const progress = useAdvanceProgress();
+  const skipProgress = useSkipProgress();
 
   const confirm = useConfirm();
 
@@ -103,6 +104,7 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
             <Button
               key={years}
               onClick={() => void start(years)}
+              disabled={skipProgress !== null}
               color="var(--color-surface-muted)"
               ariaLabel={`${years}年分をおまかせで進める`}
             >

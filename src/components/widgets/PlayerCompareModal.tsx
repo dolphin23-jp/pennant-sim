@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import {
   displayOVR,
@@ -13,14 +13,13 @@ import {
   velocityKmhText,
 } from '../../engine';
 import type { AccumulatedStats, Player } from '../../engine';
-import { useGameState } from '../../state/gameState';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 import {
   AbilityRadarChart,
   type AbilityRadarItem,
   type AbilityRadarSeries,
 } from './AbilityRadarChart';
-import { useFocusTrap } from './useFocusTrap';
+import { ModalShell } from './ModalShell';
 
 const RADAR_COLORS = ['var(--color-accent)', 'var(--color-warning)', 'var(--color-growth)'];
 
@@ -327,9 +326,6 @@ export function PlayerCompareModal({
   onSelect(player: Player): void;
   onClose(): void;
 }) {
-  const game = useGameState();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const yielding = game.selectedPlayer !== null;
   const metrics = useMemo(() => currentMetrics(accumulated), [accumulated]);
   const hasBatter = players.some((player) => !player.isP);
   const hasPitcher = players.some((player) => player.isP);
@@ -344,130 +340,102 @@ export function PlayerCompareModal({
         }))
       : [];
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (yielding) return;
-    window.requestAnimationFrame(() => dialogRef.current?.focus());
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, yielding]);
-
-  useFocusTrap(dialogRef, !yielding);
-
   return (
-    <div
-      className="player-modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) onClose();
-      }}
+    // A player's detail opens over the comparison; focus comes back here after.
+    <ModalShell
+      onClose={onClose}
+      backdropClassName="player-modal-backdrop"
+      className="player-modal"
+      labelledBy="player-compare-title"
+      refocusOnTop
     >
-      <div
-        className="player-modal"
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="player-compare-title"
-        tabIndex={-1}
-      >
-        <header className="player-modal__header">
-          <div>
-            <h1 className="player-modal__title" id="player-compare-title">
-              選手比較
-            </h1>
-            <div className="player-modal__meta">
-              OVR・潜在上限・各基礎能力と今季成績を並べて比較します。
-            </div>
+      <header className="player-modal__header">
+        <div>
+          <h1 className="player-modal__title" id="player-compare-title">
+            選手比較
+          </h1>
+          <div className="player-modal__meta">
+            OVR・潜在上限・各基礎能力と今季成績を並べて比較します。
           </div>
-          <Button onClick={onClose} color="var(--color-surface-muted)" ariaLabel="選手比較を閉じる">
-            閉じる
-          </Button>
-        </header>
-        <div className="player-modal__body">
-          {players.length < 2 ? (
-            <EmptyState>比較する選手を2人以上選択してください。</EmptyState>
-          ) : (
-            <>
-              {radarSeries.length > 0 && (
-                <Card className="detail-card compare-radar" ariaLabel="能力比較レーダー">
-                  <SectionTitle>能力の比較</SectionTitle>
-                  <AbilityRadarChart series={radarSeries} />
-                </Card>
-              )}
-              <div className="table-scroll">
-                <table className="data-table compare-table" aria-label="選手能力と今季成績の比較">
-                  <thead>
-                    <tr>
-                      <th scope="col" className="compare-table__label">
-                        項目
-                      </th>
-                      {players.map((player) => (
-                        <th scope="col" key={player.id} className="compare-table__player">
-                          <button
-                            type="button"
-                            className="roster-player-button"
-                            aria-label={`${player.name}の詳細を表示`}
-                            onClick={() => onSelect(player)}
-                          >
-                            {player.name}
-                          </button>
-                          <div className="compare-table__role">
-                            {player.isP ? player.role : (player._assignedPos ?? player.pos)}
-                          </div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <th colSpan={players.length + 1} className="compare-table__section">
-                        <SectionTitle>基本情報</SectionTitle>
-                      </th>
-                    </tr>
-                    <MetricRows metrics={basicMetrics} players={players} />
-                    {hasBatter && (
-                      <>
-                        <tr>
-                          <th colSpan={players.length + 1} className="compare-table__section">
-                            <SectionTitle>打者能力</SectionTitle>
-                          </th>
-                        </tr>
-                        <MetricRows metrics={batterAbilityMetrics} players={players} />
-                      </>
-                    )}
-                    {hasPitcher && (
-                      <>
-                        <tr>
-                          <th colSpan={players.length + 1} className="compare-table__section">
-                            <SectionTitle>投手能力</SectionTitle>
-                          </th>
-                        </tr>
-                        <MetricRows metrics={pitcherAbilityMetrics} players={players} />
-                      </>
-                    )}
-                    <tr>
-                      <th colSpan={players.length + 1} className="compare-table__section">
-                        <SectionTitle>今季成績</SectionTitle>
-                      </th>
-                    </tr>
-                    <MetricRows metrics={metrics} players={players} />
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
         </div>
+        <Button onClick={onClose} color="var(--color-surface-muted)" ariaLabel="選手比較を閉じる">
+          閉じる
+        </Button>
+      </header>
+      <div className="player-modal__body">
+        {players.length < 2 ? (
+          <EmptyState>比較する選手を2人以上選択してください。</EmptyState>
+        ) : (
+          <>
+            {radarSeries.length > 0 && (
+              <Card className="detail-card compare-radar" ariaLabel="能力比較レーダー">
+                <SectionTitle>能力の比較</SectionTitle>
+                <AbilityRadarChart series={radarSeries} />
+              </Card>
+            )}
+            <div className="table-scroll">
+              <table className="data-table compare-table" aria-label="選手能力と今季成績の比較">
+                <thead>
+                  <tr>
+                    <th scope="col" className="compare-table__label">
+                      項目
+                    </th>
+                    {players.map((player) => (
+                      <th scope="col" key={player.id} className="compare-table__player">
+                        <button
+                          type="button"
+                          className="roster-player-button"
+                          aria-label={`${player.name}の詳細を表示`}
+                          onClick={() => onSelect(player)}
+                        >
+                          {player.name}
+                        </button>
+                        <div className="compare-table__role">
+                          {player.isP ? player.role : (player._assignedPos ?? player.pos)}
+                        </div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th colSpan={players.length + 1} className="compare-table__section">
+                      <SectionTitle>基本情報</SectionTitle>
+                    </th>
+                  </tr>
+                  <MetricRows metrics={basicMetrics} players={players} />
+                  {hasBatter && (
+                    <>
+                      <tr>
+                        <th colSpan={players.length + 1} className="compare-table__section">
+                          <SectionTitle>打者能力</SectionTitle>
+                        </th>
+                      </tr>
+                      <MetricRows metrics={batterAbilityMetrics} players={players} />
+                    </>
+                  )}
+                  {hasPitcher && (
+                    <>
+                      <tr>
+                        <th colSpan={players.length + 1} className="compare-table__section">
+                          <SectionTitle>投手能力</SectionTitle>
+                        </th>
+                      </tr>
+                      <MetricRows metrics={pitcherAbilityMetrics} players={players} />
+                    </>
+                  )}
+                  <tr>
+                    <th colSpan={players.length + 1} className="compare-table__section">
+                      <SectionTitle>今季成績</SectionTitle>
+                    </th>
+                  </tr>
+                  <MetricRows metrics={metrics} players={players} />
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

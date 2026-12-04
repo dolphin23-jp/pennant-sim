@@ -1,5 +1,6 @@
+import { PARAM_LABELS } from './paramLabels';
 import { CENTRAL, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../data';
-import { hashSeed, seededRandom } from './random';
+import { hashSeed, seededRandom, shuffled } from './random';
 import { playerCeilingOVR } from './teamAnalysis';
 import type { AccumulatedStats, GrowthChange, Player, PlayerParams, TeamKey, Teams } from './types';
 
@@ -14,21 +15,6 @@ export interface BreakthroughEventRecord {
   changes: GrowthChange[];
   summary: string;
 }
-
-const PARAM_LABELS: Partial<Record<keyof PlayerParams, string>> = {
-  vel: '球速',
-  ctrl: '制球',
-  stam: 'スタミナ',
-  nobi: '球威',
-  fld: '守備',
-  cf: '対右ミート',
-  cb: '対左ミート',
-  pw: 'パワー',
-  dc: '選球眼',
-  sp: '走力',
-  df: '守備力',
-  arm: '肩力',
-};
 
 /**
  * Young/mid-career players (aged 20..27) with modest initial ceilings (< 77) who logged
@@ -68,7 +54,7 @@ export function applyPlayingTimeBreakthroughs(
       const pool: Array<Exclude<keyof PlayerParams, 'pitches'>> = player.isP
         ? ['vel', 'ctrl', 'stam', 'nobi']
         : ['cf', 'cb', 'pw', 'dc', 'sp', 'df'];
-      const chosen = [...pool].sort(() => rng() - 0.5).slice(0, 2 + (rng() < 0.45 ? 1 : 0));
+      const chosen = shuffled(pool, rng).slice(0, 2 + (rng() < 0.45 ? 1 : 0));
 
       const nextP = { ...player.p };
       const nextPot = { ...player.pot };
@@ -102,7 +88,8 @@ export function applyPlayingTimeBreakthroughs(
         growthLog: [
           ...(player.growthLog ?? []),
           {
-            year,
+            // A growth log's year is the player's age, as every other entry has it.
+            year: player.age,
             type: 'awakening',
             isBreakthrough: true,
             changes,

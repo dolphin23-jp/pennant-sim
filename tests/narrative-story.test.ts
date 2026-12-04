@@ -7,6 +7,7 @@ import {
   type NarrativeSource,
 } from '../src/narrative/generate';
 import { buildNarrativeStoryContext, planNarrativeStory } from '../src/narrative/story';
+import type { GameBoxScore } from '../src/engine';
 
 const emptySource = (): NarrativeSource => ({
   gameBoxScores: {},
@@ -16,7 +17,7 @@ const emptySource = (): NarrativeSource => ({
   narrativeEvents: {},
 });
 
-function game(walkoff = false, comeback = false) {
+function game(walkoff = false, comeback = false): GameBoxScore {
   return {
     gameId: walkoff ? 'walkoff' : 'routine',
     date: '2034-06-01',
@@ -46,9 +47,7 @@ function game(walkoff = false, comeback = false) {
     hasBoxScore: true,
     batterLines: [],
     pitcherLines: [],
-    notableEvents: comeback
-      ? [{ type: 'comeback' as const, description: '巨人が逆転した。', playerId: null }]
-      : [],
+    notableEvents: comeback ? [{ type: 'comeback', description: '巨人が逆転した。' }] : [],
   };
 }
 

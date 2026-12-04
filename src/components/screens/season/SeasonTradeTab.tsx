@@ -6,6 +6,7 @@ import { seasonOutcome } from '../../../state/runtime';
 import {
   countUserTradesInYear,
   MAX_USER_TRADES_PER_YEAR,
+  TRADE_INQUIRY_LIMIT,
   tradeDeadlineStatus,
 } from '../../../state/tradeProposal';
 import { Card, EmptyState, PageIntro, SectionTitle } from '../../ui';
@@ -40,7 +41,7 @@ export function SeasonTradeTab() {
       <PageIntro
         className="page-intro--front-office"
         title="シーズン中トレード交渉（期限：7月31日）"
-        lead={`${game.season.year}年（現在日 ${deadline.currentDate} / 年間成立枠 ${tradesUsed}/${MAX_USER_TRADES_PER_YEAR}件）― 開幕から7月31日まで他球団へトレードを打診できます。相手球団の補強ポイントとプロテクト方針を踏まえてパッケージを組んでください。`}
+        lead={`${game.season.year}年（現在日 ${deadline.currentDate} / 年間成立枠 ${tradesUsed}/${MAX_USER_TRADES_PER_YEAR}件）― 開幕から7月31日まで他球団へトレードを打診できます（1球団につき1日${TRADE_INQUIRY_LIMIT.season}回まで）。相手球団の補強ポイントとプロテクト方針を踏まえてパッケージを組んでください。`}
       >
         <BudgetSummary
           finances={{
@@ -90,6 +91,13 @@ export function SeasonTradeTab() {
           playerTeam={game.playerTeam}
           outcome={outcome}
           tradesUsedThisYear={tradesUsed}
+          inquiry={{
+            day: deadline.currentDate,
+            limit: TRADE_INQUIRY_LIMIT.season,
+            log: game.tradeInquiries,
+            onInquire: (partner, offerId) =>
+              game.recordTradeInquiry(partner, deadline.currentDate, offerId),
+          }}
           onExecuteTrade={game.executeInSeasonTrade}
           onSelectPlayer={game.selectPlayer}
         />

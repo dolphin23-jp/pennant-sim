@@ -6,6 +6,7 @@ import {
   calcOVR,
   configureRandom,
   countForeignPlayers,
+  createBatterStats,
   genForeignMarket,
   initTeams,
   resetRandom,
@@ -145,8 +146,7 @@ test('contract review can release a disappointment and send a dominant player to
     };
     const stats: AccumulatedStats = {
       [weak.id]: {
-        type: 'bat',
-        name: weak.name,
+        ...createBatterStats(weak.name),
         g: 90,
         pa: 260,
         ab: 240,
@@ -164,8 +164,7 @@ test('contract review can release a disappointment and send a dominant player to
         sf: 0,
       },
       [star.id]: {
-        type: 'bat',
-        name: star.name,
+        ...createBatterStats(star.name),
         g: 143,
         pa: 620,
         ab: 550,

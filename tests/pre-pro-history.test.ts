@@ -55,8 +55,8 @@ test('draft pre-pro enrichment consumes no simulation RNG and changes no prospec
     enriched.every(
       (player) =>
         player.preProHistory?.origin === player.draftOrigin &&
-        player.preProHistory.entryAge === player.age &&
-        player.preProHistory.entryYear === 0,
+        player.preProHistory?.entryAge === player.age &&
+        player.preProHistory?.entryYear === 0,
     ),
   );
   resetRandom();

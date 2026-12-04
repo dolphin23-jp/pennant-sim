@@ -4,10 +4,12 @@ import { TINFO } from '../../data';
 import { deriveTeamForm, leagueRace, magicLit } from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { useSpoilerFreeSeason } from '../live/useSpoilerFreeSeason';
+import { useOpenGlossary } from '../glossaryContext';
 import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
 import { HeaderMenu } from './HeaderMenu';
 import { TeamCrest } from './TeamCrest';
+import { canWrite } from '../../state/tabLock';
 
 /**
  * The season screen's header as a ballpark scoreboard: the club and season on the left,
@@ -18,6 +20,7 @@ export function SeasonScoreboard() {
   const game = useGameState();
   const [saveStatus, setSaveStatus] = useState('');
   const openSettings = useOpenSettings();
+  const openGlossary = useOpenGlossary();
   // While the live viewer replays the game just played, the board shows the day before it.
   const { schedule, standings } = useSpoilerFreeSeason();
 
@@ -39,24 +42,33 @@ export function SeasonScoreboard() {
       : '';
 
   const handleSave = async () => {
+    if (!canWrite(game.writeAccess)) {
+      setSaveStatus('このタブでは保存できません');
+      window.setTimeout(() => setSaveStatus(''), 2400);
+      return;
+    }
     const success = await game.saveCurrent();
     setSaveStatus(success ? '保存しました' : '保存に失敗しました');
     window.setTimeout(() => setSaveStatus(''), 1800);
   };
 
+  // Before the club's first game there is no rank or gap to show, only the opener ahead.
+  const opened = record.w + record.l + record.d > 0;
   const cells: Array<{ label: string; value: string; className?: string }> = [
     {
       label: '順位',
-      value: record.rank ? `${record.rank}位` : '-',
+      value: !opened ? '開幕前' : record.rank ? `${record.rank}位` : '-',
       className: 'season-board__value--rank',
     },
     { label: '勝敗', value: `${record.w}-${record.l}-${record.d}` },
-    { label: '勝率', value: pct },
-    race?.clinchedPennant
-      ? { label: '優勝', value: '決定', className: 'season-board__value--rank' }
-      : magicLit(race)
-        ? { label: 'マジック', value: `M${race.magic}`, className: 'season-board__value--magic' }
-        : { label: '差', value: record.gb && record.gb !== '-' ? record.gb : '首位' },
+    { label: '勝率', value: opened ? pct : '.---' },
+    !opened
+      ? { label: '差', value: '―' }
+      : race?.clinchedPennant
+        ? { label: '優勝', value: '決定', className: 'season-board__value--rank' }
+        : magicLit(race)
+          ? { label: 'マジック', value: `M${race.magic}`, className: 'season-board__value--magic' }
+          : { label: '差', value: record.gb && record.gb !== '-' ? record.gb : '首位' },
     { label: '連続', value: form.streak, className: streakTone },
     { label: '残り', value: `${remaining}` },
   ];
@@ -98,6 +110,13 @@ export function SeasonScoreboard() {
         <HeaderMenu>
           <Button onClick={openSettings} color="var(--color-surface-muted)" ariaLabel="設定を開く">
             設定
+          </Button>
+          <Button
+            onClick={() => openGlossary()}
+            color="var(--color-surface-muted)"
+            ariaLabel="用語集を開く"
+          >
+            用語集
           </Button>
           <NewGameButton onStartNewGame={game.startNewGame} />
           <BackToTitleButton

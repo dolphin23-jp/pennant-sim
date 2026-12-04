@@ -1,8 +1,11 @@
+import { paramLabel } from './paramLabels';
 import { emitGrowth } from './narrativeEvents';
 import type { NarrativeEventContext } from '../narrative/types';
+import type { FarmLine, FarmStats } from './farmLeague';
 import {
   BS,
   CATCH_SP,
+  FARM_BALANCE,
   GROW_P,
   MATURITY_PEAK_AGE,
   PLAYER_DEVELOPMENT_BALANCE,
@@ -19,6 +22,7 @@ import {
   randomChoice,
   randomInt,
   seededRandom,
+  shuffled,
   withRandomSource,
 } from './random';
 import { ensureSpecialLevels, syncSpecialsFromLevels } from './specials';
@@ -123,19 +127,36 @@ export function growthParameters(player: Player): Array<keyof PlayerParams> {
 /**
  * Playing-time development bonus:
  * - Omitted `stats` (unit tests / silent pre-pro burn-in) returns 1.0 untouched.
- * - Farm / 0-game players retain 1.0x baseline minor-league training growth.
  * - Top-team regulars earn up to +35% faster development from live NPB plate appearances / innings.
+ * - With the season's farm games (`farm`, possibly with no line for this player), the time out
+ *   of the 一軍 is judged by the farm workload against a typical one (FARM_BALANCE.growth):
+ *   a farm regular gains a little, a player who played nowhere loses as much; without them,
+ *   farm / 0-game players keep 1.0x.
  */
-export function playingTimeGrowthMultiplier(player: Player, stats?: PlayerStats): number {
-  if (!stats) return 1;
-  if (!player.isP && stats.type === 'bat') {
-    return 1 + clamp(stats.pa / 450, 0, 1) * 0.35;
-  }
-  if (player.isP && stats.type === 'pit') {
-    const share = Math.max(stats.ip3 / 390, stats.g / 50);
-    return 1 + clamp(share, 0, 1) * 0.35;
-  }
-  return 1;
+export function playingTimeGrowthMultiplier(
+  player: Player,
+  stats?: PlayerStats,
+  farm?: { line: FarmLine | undefined },
+): number {
+  const firstTeamShare =
+    !player.isP && stats?.type === 'bat'
+      ? stats.pa / 450
+      : player.isP && stats?.type === 'pit'
+        ? Math.max(stats.ip3 / 390, stats.g / 50)
+        : 0;
+  const firstTeam = 1 + clamp(firstTeamShare, 0, 1) * 0.35;
+  if (!farm) return stats ? firstTeam : 1;
+  const balance = FARM_BALANCE.growth;
+  const line = farm.line;
+  const farmShare =
+    !player.isP && line?.type === 'bat'
+      ? line.pa / balance.regularPa
+      : player.isP && line?.type === 'pit'
+        ? Math.max(line.ip3 / balance.regularOuts, line.g / balance.regularGames)
+        : 0;
+  // Only the part of the season spent out of the 一軍 is the farm's to judge.
+  const outOfFirstTeam = 1 - clamp(firstTeamShare, 0, 1);
+  return firstTeam + outOfFirstTeam * (clamp(farmShare, 0, 1) - balance.pivot) * balance.slope;
 }
 
 export function ceilingBreakthroughMaxAge(maturity: Maturity): number {
@@ -192,11 +213,15 @@ function expandCeilingFromExperience(
   return nextPot;
 }
 
-export function growPlayer(player: Player, stats?: PlayerStats): Player {
+export function growPlayer(
+  player: Player,
+  stats?: PlayerStats,
+  farm?: { line: FarmLine | undefined },
+): Player {
   const params = { ...player.p },
     parameterNames = growthParameters(player),
     potential = expandCeilingFromExperience(player, { ...player.pot }, parameterNames, stats),
-    playingTimeMultiplier = playingTimeGrowthMultiplier(player, stats),
+    playingTimeMultiplier = playingTimeGrowthMultiplier(player, stats, farm),
     ageEffect = developmentAgeCoefficient(player.age, player.mat),
     currentOverall = calcOVR(player, player.pos),
     overallDeclineMultiplier =
@@ -428,7 +453,7 @@ export function checkAwakening(player: Player, inSeason: boolean): AwakeningResu
   const params = { ...player.p },
     potential = { ...player.pot },
     parameterNames = growthParameters(player),
-    chosenParameters = parameterNames.sort(() => random() - 0.5).slice(0, random() < 0.25 ? 2 : 1),
+    chosenParameters = shuffled(parameterNames).slice(0, random() < 0.25 ? 2 : 1),
     isBreakthrough = random() < 0.22,
     events: AwakeningEvent[] = [];
   for (const parameter of chosenParameters) {
@@ -483,6 +508,8 @@ export function growthPhase(
   teams: Teams,
   context?: NarrativeEventContext,
   seasonStats?: AccumulatedStats,
+  /** The season's 二軍成績: absent (a world before the farm games), the farm counts for nothing. */
+  farmStats?: FarmStats,
 ): {
   teams: Teams;
   awakeEvents: Array<AwakeningResult & { tk: string; name: string }>;
@@ -492,7 +519,11 @@ export function growthPhase(
   for (const teamKey of Object.keys(nextTeams) as Array<keyof Teams>) {
     const team = { ...nextTeams[teamKey] };
     team.pitchers = team.pitchers.map((pitcher) => {
-      const grown = growPlayer(pitcher, seasonStats?.[pitcher.id]);
+      const grown = growPlayer(
+        pitcher,
+        seasonStats?.[pitcher.id],
+        farmStats ? { line: farmStats[pitcher.id] } : undefined,
+      );
       emitGrowth(context, teamKey, grown);
       grown.seasonAwakenDone = false;
       const awakening = checkAwakening(grown, false);
@@ -518,7 +549,11 @@ export function growthPhase(
     });
     team.fielders = team.fielders.map((fielder) => {
       const grown = advancePositionConversion(
-        growPlayer(ensureCatcherAttributes(fielder), seasonStats?.[fielder.id]),
+        growPlayer(
+          ensureCatcherAttributes(fielder),
+          seasonStats?.[fielder.id],
+          farmStats ? { line: farmStats[fielder.id] } : undefined,
+        ),
       );
       emitGrowth(context, teamKey, grown);
       grown.seasonAwakenDone = false;
@@ -566,6 +601,8 @@ export function applyMidSeasonDevelopment(
   seasonStats: AccumulatedStats,
   year: number,
   checkpoint: 'interleague' | 'august',
+  /** Salts the stream so each save's midseason shifts are its own. */
+  worldId = '',
 ): { teams: Teams; shifts: MidSeasonShift[] } {
   const shifts: MidSeasonShift[] = [];
   const minBatterPa = checkpoint === 'interleague' ? 75 : 165;
@@ -575,7 +612,7 @@ export function applyMidSeasonDevelopment(
   const minRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.minimumRating;
 
   const nextTeams = withRandomSource(
-    seededRandom(hashSeed(`midseason:${year}:${checkpoint}`)),
+    seededRandom(hashSeed(`midseason:${worldId ? `${worldId}:` : ''}${year}:${checkpoint}`)),
     () => {
       const out = { ...teams };
       for (const teamKey of Object.keys(out) as TeamKey[]) {
@@ -594,24 +631,6 @@ export function applyMidSeasonDevelopment(
               : st.ip3 >= minPitcherOuts || st.g >= minPitcherGames);
 
           // 1. Young / prime player gaining from live NPB reps
-          const paramLabel = (k: keyof PlayerParams): string => {
-            const labels: Partial<Record<keyof PlayerParams, string>> = {
-              vel: '球速',
-              ctrl: '制球',
-              stam: 'スタミナ',
-              nobi: 'ノビ',
-              fld: '投手守備',
-              cf: 'ミート直',
-              cb: 'ミート変',
-              pw: 'パワー',
-              dc: '選球眼',
-              sp: '走力',
-              df: '守備力',
-              arm: '肩力',
-              ld: 'リード',
-            };
-            return labels[k] ?? String(k);
-          };
           const isLateBloomer = player.mat === '晩成' || player.mat === '超晩成';
           const midMaxAge = player.mat === '超晩成' ? 32 : player.mat === '晩成' ? 30 : 27;
           const midChance =

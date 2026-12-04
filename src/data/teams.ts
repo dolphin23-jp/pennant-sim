@@ -15,6 +15,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   giants: {
     n: '読売ジャイアンツ',
     ab: '巨人',
+    press: '巨人',
     lg: 'central',
     c: '#FF6D00',
     bd: 77,
@@ -24,6 +25,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   tigers: {
     n: '阪神タイガース',
     ab: '阪神',
+    press: '阪神',
     lg: 'central',
     c: '#FFB300',
     bd: 72,
@@ -33,6 +35,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   baystars: {
     n: '横浜DeNAベイスターズ',
     ab: 'De',
+    press: 'DeNA',
     lg: 'central',
     c: '#1565C0',
     bd: 69,
@@ -42,6 +45,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   dragons: {
     n: '中日ドラゴンズ',
     ab: '中日',
+    press: '中日',
     lg: 'central',
     c: '#5C6BC0',
     bd: 64,
@@ -51,6 +55,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   carp: {
     n: '広島東洋カープ',
     ab: '広島',
+    press: '広島',
     lg: 'central',
     c: '#C62828',
     bd: 61,
@@ -60,6 +65,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   swallows: {
     n: '東京ヤクルトスワローズ',
     ab: 'ヤク',
+    press: 'ヤクルト',
     lg: 'central',
     c: '#0277BD',
     bd: 63,
@@ -69,6 +75,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   hawks: {
     n: '福岡ソフトバンクホークス',
     ab: 'SB',
+    press: 'ソフトバンク',
     lg: 'pacific',
     c: '#F9A825',
     bd: 76,
@@ -78,6 +85,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   eagles: {
     n: '東北楽天ゴールデンイーグルス',
     ab: '楽天',
+    press: '楽天',
     lg: 'pacific',
     c: '#E53935',
     bd: 66,
@@ -87,6 +95,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   marines: {
     n: '千葉ロッテマリーンズ',
     ab: 'ロッテ',
+    press: 'ロッテ',
     lg: 'pacific',
     c: '#1A237E',
     bd: 65,
@@ -96,6 +105,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   lions: {
     n: '埼玉西武ライオンズ',
     ab: '西武',
+    press: '西武',
     lg: 'pacific',
     c: '#1976D2',
     bd: 64,
@@ -105,6 +115,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   buffaloes: {
     n: 'オリックス・バファローズ',
     ab: 'Orix',
+    press: 'オリックス',
     lg: 'pacific',
     c: '#3949AB',
     bd: 67,
@@ -114,6 +125,7 @@ export const TINFO: Record<TeamKey, TeamInfo> = {
   fighters: {
     n: '北海道日本ハムファイターズ',
     ab: '日ハム',
+    press: '日本ハム',
     lg: 'pacific',
     c: '#1E88E5',
     bd: 64,

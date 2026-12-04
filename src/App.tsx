@@ -1,36 +1,113 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { OffseasonScreen } from './components/screens/OffseasonScreen';
 import {
   OffseasonWorkspaceContext,
   PublishOffseasonWorkspaceContext,
   type OffseasonWorkspace,
 } from './components/screens/offseason/offseasonWorkspace';
-import { PostseasonScreen } from './components/screens/PostseasonScreen';
-import { SeasonScreen } from './components/screens/SeasonScreen';
-import { PennantClinchModal } from './components/screens/season/PennantClinchModal';
-import { TeamSelectScreen } from './components/screens/TeamSelectScreen';
 import { TitleScreen } from './components/screens/TitleScreen';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LiveGameViewer } from './components/live/LiveGameViewer';
 import { LiveGameIdContext, OpenLiveViewerContext } from './components/live/liveViewerContext';
-import { NewspaperFrontModal } from './components/newspaper/NewspaperFront';
 import { OpenNewspaperContext } from './components/newspaper/newspaperContext';
+import { OpenGlossaryContext } from './components/glossaryContext';
 import { OpenSettingsContext } from './components/settingsSheetContext';
 import { PageShell, SettingsButton } from './components/ui';
-import { GameDetailModal } from './components/widgets/GameDetailModal';
-import { MilestoneSpotlightModal } from './components/widgets/MilestoneSpotlightModal';
-import { PlayerDetailModal } from './components/widgets/PlayerDetailModal';
-import { SettingsSheet } from './components/widgets/SettingsSheet';
-import { AutoAdvanceReport } from './components/widgets/AutoAdvanceReport';
+import { SaveStatusBanner } from './components/widgets/SaveStatusBanner';
+import { TouchTitleTips } from './components/widgets/TouchTitleTips';
+import { lazyNamed, whenIdle } from './lazyLoad';
 import { CENTRAL, PACIFIC } from './data';
 import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey } from './engine';
 import type { NarrativeArticle } from './narrative/types';
-import { GameProvider, useGameState } from './state/gameState';
+import { GameProvider, useAdvanceProgress, useGameState } from './state/gameState';
 import { isHeadlineAchievement } from './state/milestoneSpotlight';
+import { guideActions } from './state/onboarding';
 import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
+
+// Every screen but the title, and every dialog, is its own chunk: the title paints without
+// them, and they are preloaded once it has (see GameRouter), so a screen rarely waits.
+const SeasonScreen = lazyNamed(() => import('./components/screens/SeasonScreen'), 'SeasonScreen');
+const TeamSelectScreen = lazyNamed(
+  () => import('./components/screens/TeamSelectScreen'),
+  'TeamSelectScreen',
+);
+const PostseasonScreen = lazyNamed(
+  () => import('./components/screens/PostseasonScreen'),
+  'PostseasonScreen',
+);
+const OffseasonScreen = lazyNamed(
+  () => import('./components/screens/OffseasonScreen'),
+  'OffseasonScreen',
+);
+const GameDetailModal = lazyNamed(
+  () => import('./components/widgets/GameDetailModal'),
+  'GameDetailModal',
+);
+const PlayerDetailModal = lazyNamed(
+  () => import('./components/widgets/PlayerDetailModal'),
+  'PlayerDetailModal',
+);
+const LiveGameViewer = lazyNamed(
+  () => import('./components/live/LiveGameViewer'),
+  'LiveGameViewer',
+);
+const SettingsSheet = lazyNamed(
+  () => import('./components/widgets/SettingsSheet'),
+  'SettingsSheet',
+);
+const GlossarySheet = lazyNamed(
+  () => import('./components/widgets/GlossarySheet'),
+  'GlossarySheet',
+);
+const JobOffersModal = lazyNamed(
+  () => import('./components/widgets/JobOffersModal'),
+  'JobOffersModal',
+);
+const PennantClinchModal = lazyNamed(
+  () => import('./components/screens/season/PennantClinchModal'),
+  'PennantClinchModal',
+);
+const MilestoneSpotlightModal = lazyNamed(
+  () => import('./components/widgets/MilestoneSpotlightModal'),
+  'MilestoneSpotlightModal',
+);
+const AutoAdvanceReport = lazyNamed(
+  () => import('./components/widgets/AutoAdvanceReport'),
+  'AutoAdvanceReport',
+);
+const NewspaperFrontModal = lazyNamed(
+  () => import('./components/newspaper/NewspaperFront'),
+  'NewspaperFrontModal',
+);
+// The screen a returning player most likely opens next goes first.
+const PRELOAD_ORDER = [
+  SeasonScreen,
+  PlayerDetailModal,
+  GameDetailModal,
+  LiveGameViewer,
+  SettingsSheet,
+  GlossarySheet,
+  TeamSelectScreen,
+  PostseasonScreen,
+  OffseasonScreen,
+  NewspaperFrontModal,
+  PennantClinchModal,
+  JobOffersModal,
+  MilestoneSpotlightModal,
+  AutoAdvanceReport,
+];
+
+/** Shown in place of a screen while its chunk loads (rarely seen: they are preloaded). */
+function ScreenLoading() {
+  return (
+    <PageShell ariaLabel="読み込み中">
+      <div className="screen-loading" role="status" aria-live="polite">
+        画面を読み込んでいます…
+      </div>
+    </PageShell>
+  );
+}
 
 /** The picture behind the season screens: spring camp before Opening Day, spring through
  * May, interleague clash in June, summer/autumn night games, and winter once over. */
@@ -49,7 +126,11 @@ function sceneFor(
 
 function GameRouter() {
   const game = useGameState();
+  const advanceProgress = useAdvanceProgress();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The 用語集, open at a term (or '' at the top); null while closed. */
+  const [glossaryTerm, setGlossaryTerm] = useState<string | null>(null);
+  const openGlossary = useCallback((termId?: string) => setGlossaryTerm(termId ?? ''), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const [liveGameId, setLiveGameId] = useState<string | null>(null);
   const [frontPage, setFrontPage] = useState<NarrativeArticle | null>(null);
@@ -66,6 +147,13 @@ function GameRouter() {
   } | null>(null);
   const pennantRef = useRef<{ key: string; clinched: boolean } | null>(null);
   const seenAchievementsRef = useRef<{ worldId: string; ids: Set<string> } | null>(null);
+
+  // The season screen at once (a returning player resumes there, while the save loads);
+  // the rest once the first screen has painted and the browser is idle.
+  useEffect(() => {
+    SeasonScreen.preload();
+    return whenIdle(() => PRELOAD_ORDER.forEach((component) => component.preload()));
+  }, []);
 
   const scene = sceneFor(game.screen, game.season.schedule);
   useEffect(() => {
@@ -88,7 +176,8 @@ function GameRouter() {
     }
     const wasClinched = pennantRef.current.clinched;
     pennantRef.current.clinched = clinched;
-    if (!wasClinched && clinched && !game.advanceReport) {
+    // おまかせ進行 reports the year itself: no celebration while it runs or after it.
+    if (!wasClinched && clinched && !game.advanceReport && !advanceProgress) {
       setPennantClinch({
         team,
         year: game.season.year,
@@ -106,6 +195,7 @@ function GameRouter() {
     game.screen,
     game.advanceReport,
     liveLog,
+    advanceProgress,
   ]);
 
   // Detect fresh major feats & milestones on the user's club after any live game viewer closes.
@@ -120,7 +210,8 @@ function GameRouter() {
     const fresh = game.achievementHistory.filter((entry) => !seen.has(entry.id));
     if (!fresh.length) return;
     for (const entry of fresh) seen.add(entry.id);
-    if (game.advanceReport) return;
+    // おまかせ進行's report lists the year's feats; no spotlight while it runs or after it.
+    if (game.advanceReport || advanceProgress) return;
     const ownHeadlines = fresh.filter(
       (entry) =>
         entry.teamKey === game.playerTeam &&
@@ -154,6 +245,7 @@ function GameRouter() {
     game.achievementHistory,
     game.advanceReport,
     liveLog,
+    advanceProgress,
   ]);
   const livePlayers = useMemo(() => {
     if (!liveLog) return undefined;
@@ -250,108 +342,159 @@ function GameRouter() {
 
   return (
     <OpenSettingsContext.Provider value={openSettings}>
-      <OpenLiveViewerContext.Provider value={setLiveGameId}>
-        <OpenNewspaperContext.Provider value={setFrontPage}>
-          {game.screen !== 'season' && <SettingsButton onClick={() => setSettingsOpen(true)} />}
-          {settingsOpen && (
-            <SettingsSheet
-              debugMode={game.debugMode}
-              onToggleDebugMode={game.toggleDebugMode}
-              hasActiveGame={Boolean(game.teams && game.playerTeam)}
-              onSaveCurrent={game.saveCurrent}
-              onActiveSlotCleared={() => {
-                game.startNewGame();
-                setSettingsOpen(false);
-              }}
-              onClose={() => setSettingsOpen(false)}
-            />
-          )}
-          <PublishOffseasonWorkspaceContext.Provider value={setOffseasonWorkspace}>
-            <OffseasonWorkspaceContext.Provider value={workspace}>
-              {/* The screens keep a watched game's result to themselves until the viewer closes. */}
-              <LiveGameIdContext.Provider value={liveLog?.gameId ?? null}>
-                {screen}
-              </LiveGameIdContext.Provider>
-            </OffseasonWorkspaceContext.Provider>
-          </PublishOffseasonWorkspaceContext.Provider>
-          <GameDetailModal
-            box={selectedGameBox}
-            playLog={game.selectedGameId ? game.recentPlayLogs[game.selectedGameId] : null}
-            yielding={resolvedPlayer !== null}
-            onSelectPlayer={selectBoxScorePlayer}
-            onClose={() => game.selectGame(null)}
-            onWatchLive={
-              game.selectedGameId && game.recentPlayLogs[game.selectedGameId]
-                ? () => {
-                    setLiveGameId(game.selectedGameId);
-                    game.selectGame(null);
+      <OpenGlossaryContext.Provider value={openGlossary}>
+        <OpenLiveViewerContext.Provider value={setLiveGameId}>
+          <OpenNewspaperContext.Provider value={setFrontPage}>
+            {game.screen !== 'season' && <SettingsButton onClick={() => setSettingsOpen(true)} />}
+            <Suspense fallback={null}>
+              {settingsOpen && (
+                <SettingsSheet
+                  debugMode={game.debugMode}
+                  onToggleDebugMode={game.toggleDebugMode}
+                  hasActiveGame={Boolean(game.teams && game.playerTeam)}
+                  difficulty={game.manager.difficulty}
+                  onChangeDifficulty={game.setDifficulty}
+                  worldSeed={game.worldSeed}
+                  onSaveCurrent={game.saveCurrent}
+                  onActiveSlotCleared={() => {
+                    game.startNewGame();
+                    setSettingsOpen(false);
+                  }}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              )}
+              {glossaryTerm !== null && (
+                <GlossarySheet
+                  initialTermId={glossaryTerm || undefined}
+                  onShowGuide={
+                    game.screen === 'season'
+                      ? () => {
+                          guideActions.restart();
+                        }
+                      : undefined
                   }
-                : undefined
-            }
-          />
-          <PlayerDetailModal
-            player={resolvedPlayer}
-            accumulated={ownTotals ? game.accumulated : game.leagueAccumulated}
-            careerAccumulated={ownTotals ? game.careerAccumulated : game.leagueCareerAccumulated}
-            yearlyStats={game.yearlyStats}
-            awardHistory={game.awardHistory}
-            honorHistory={game.honorHistory}
-            achievementHistory={game.achievementHistory}
-            roster={modalRoster}
-            onSelect={game.selectPlayer}
-            onClose={() => game.selectPlayer(null)}
-            debugMode={game.debugMode}
-            onUpdatePlayer={
-              workspace
-                ? (updated) => {
-                    workspace.updatePlayer(updated);
-                    game.selectPlayer(updated);
+                  onClose={() => setGlossaryTerm(null)}
+                />
+              )}
+            </Suspense>
+            <TouchTitleTips />
+            <PublishOffseasonWorkspaceContext.Provider value={setOffseasonWorkspace}>
+              <OffseasonWorkspaceContext.Provider value={workspace}>
+                <SaveStatusBanner />
+                {/* The screens keep a watched game's result to themselves until the viewer closes. */}
+                <LiveGameIdContext.Provider value={liveLog?.gameId ?? null}>
+                  <Suspense fallback={<ScreenLoading />}>{screen}</Suspense>
+                </LiveGameIdContext.Provider>
+              </OffseasonWorkspaceContext.Provider>
+            </PublishOffseasonWorkspaceContext.Provider>
+            <Suspense fallback={null}>
+              <GameDetailModal
+                box={selectedGameBox}
+                playLog={game.selectedGameId ? game.recentPlayLogs[game.selectedGameId] : null}
+                onSelectPlayer={selectBoxScorePlayer}
+                onClose={() => game.selectGame(null)}
+                onWatchLive={
+                  game.selectedGameId && game.recentPlayLogs[game.selectedGameId]
+                    ? () => {
+                        setLiveGameId(game.selectedGameId);
+                        game.selectGame(null);
+                      }
+                    : undefined
+                }
+              />
+              <PlayerDetailModal
+                player={resolvedPlayer}
+                accumulated={ownTotals ? game.accumulated : game.leagueAccumulated}
+                careerAccumulated={
+                  ownTotals ? game.careerAccumulated : game.leagueCareerAccumulated
+                }
+                initialTab={game.selectedPlayerTab ?? undefined}
+                roster={modalRoster}
+                onSelect={game.selectPlayer}
+                onClose={() => game.selectPlayer(null)}
+                onUpdatePlayer={
+                  workspace
+                    ? (updated) => {
+                        workspace.updatePlayer(updated);
+                        game.selectPlayer(updated);
+                      }
+                    : game.updatePlayer
+                }
+                isOwnTeam={isPlayerTeam}
+                onToggleFavorite={game.toggleFavorite}
+                scouting={
+                  resolvedPlayer ? (workspace?.scoutingFor?.(resolvedPlayer) ?? null) : null
+                }
+              />
+              {liveLog && (
+                <LiveGameViewer
+                  key={liveLog.gameId}
+                  log={liveLog}
+                  ownTeam={game.playerTeam}
+                  players={livePlayers}
+                  managed={game.managedGameId === liveLog.gameId}
+                  onDecide={(index, choice) =>
+                    game.decideManagedMoment(liveLog.gameId, index, choice)
                   }
-                : game.updatePlayer
-            }
-            isOwnTeam={isPlayerTeam}
-            isFavorite={Boolean(resolvedPlayer && game.favorites.includes(resolvedPlayer.id))}
-            onToggleFavorite={game.toggleFavorite}
-          />
-          {liveLog && (
-            <LiveGameViewer
-              key={liveLog.gameId}
-              log={liveLog}
-              ownTeam={game.playerTeam}
-              players={livePlayers}
-              onClose={() => setLiveGameId(null)}
-            />
-          )}
-          {pennantClinch && (
-            <PennantClinchModal
-              key={`pennant-${pennantClinch.year}-${pennantClinch.team}`}
-              team={pennantClinch.team}
-              year={pennantClinch.year}
-              record={pennantClinch.record}
-              suspended={Boolean(resolvedPlayer || selectedGameBox || frontPage || settingsOpen)}
-              onClose={() => setPennantClinch(null)}
-            />
-          )}
-          {milestoneSpotlight && !pennantClinch && (
-            <MilestoneSpotlightModal
-              key={milestoneSpotlight.event.id}
-              event={milestoneSpotlight.event}
-              extraCount={milestoneSpotlight.extraCount}
-              suspended={Boolean(resolvedPlayer || selectedGameBox || frontPage || settingsOpen)}
-              onOpenPlayer={selectBoxScorePlayer}
-              onClose={() => setMilestoneSpotlight(null)}
-            />
-          )}
-          {game.advanceReport && (
-            <AutoAdvanceReport
-              years={game.advanceReport}
-              onClose={game.dismissAdvanceReport}
-              suspended={Boolean(frontPage) || settingsOpen}
-            />
-          )}
-          {frontPage && <NewspaperFrontModal article={frontPage} onClose={closeFrontPage} />}
-        </OpenNewspaperContext.Provider>
-      </OpenLiveViewerContext.Provider>
+                  onClose={() => {
+                    // The game stands as it was played once its viewer closes.
+                    if (game.managedGameId === liveLog.gameId) game.endManagedGame();
+                    setLiveGameId(null);
+                  }}
+                />
+              )}
+              {/* A dismissed manager picks the next club; おまかせ's report is read first. */}
+              {game.manager.dismissal &&
+                game.teams &&
+                !advanceProgress &&
+                !game.advanceReport &&
+                game.screen !== 'welcome' &&
+                game.screen !== 'teamSelect' && (
+                  <JobOffersModal
+                    dismissal={game.manager.dismissal}
+                    teams={game.teams}
+                    standings={game.standings}
+                    trust={game.manager.trust}
+                    onTake={game.takeNewJob}
+                    onGoToTitle={() => game.setScreen('welcome')}
+                  />
+                )}
+              {pennantClinch && (
+                <PennantClinchModal
+                  key={`pennant-${pennantClinch.year}-${pennantClinch.team}`}
+                  team={pennantClinch.team}
+                  year={pennantClinch.year}
+                  record={pennantClinch.record}
+                  suspended={Boolean(
+                    resolvedPlayer || selectedGameBox || frontPage || settingsOpen,
+                  )}
+                  onClose={() => setPennantClinch(null)}
+                />
+              )}
+              {milestoneSpotlight && !pennantClinch && (
+                <MilestoneSpotlightModal
+                  key={milestoneSpotlight.event.id}
+                  event={milestoneSpotlight.event}
+                  extraCount={milestoneSpotlight.extraCount}
+                  suspended={Boolean(
+                    resolvedPlayer || selectedGameBox || frontPage || settingsOpen,
+                  )}
+                  onOpenPlayer={selectBoxScorePlayer}
+                  onClose={() => setMilestoneSpotlight(null)}
+                />
+              )}
+              {game.advanceReport && (
+                <AutoAdvanceReport
+                  years={game.advanceReport}
+                  onClose={game.dismissAdvanceReport}
+                  suspended={Boolean(frontPage) || settingsOpen || glossaryTerm !== null}
+                />
+              )}
+              {frontPage && <NewspaperFrontModal article={frontPage} onClose={closeFrontPage} />}
+            </Suspense>
+          </OpenNewspaperContext.Provider>
+        </OpenLiveViewerContext.Provider>
+      </OpenGlossaryContext.Provider>
     </OpenSettingsContext.Provider>
   );
 }

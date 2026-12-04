@@ -1,12 +1,6 @@
 import { TINFO } from '../data';
-import type {
-  AccumulatedStats,
-  FieldPosition,
-  Player,
-  PlayerStats,
-  SeasonHonorRecord,
-  TeamKey,
-} from '../engine';
+import type { AccumulatedStats, Player, PlayerStats, SeasonHonorRecord, TeamKey } from '../engine';
+import type { FieldPosition } from '../presentation/prose';
 import {
   seasonEnvironment,
   seasonWinsAboveReplacement,

@@ -138,6 +138,91 @@
   white-space: nowrap;
 }
 
+/* Honors under the titles: the Japan Series MVP, each league's awards and the full lists
+   folded under them (screens/postseason/SeasonTitlesPanel.tsx). */
+.postseason-titles__js-mvp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border-left: 4px solid var(--team-color, var(--color-gold));
+  background: color-mix(in srgb, var(--color-gold) 12%, var(--color-surface-raised));
+  font-size: var(--text-sm);
+}
+
+.postseason-titles__honors {
+  display: grid;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.postseason-titles__label--honor {
+  color: var(--color-gold);
+}
+
+/* An honor's summary (「打率.321 28本 95打点」) is long: it wraps instead of pushing the
+ * row past a phone's width, and drops under the name on narrow screens. */
+.postseason-titles__row--honor .postseason-titles__team {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .postseason-titles__row--honor {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .postseason-titles__row--honor .postseason-titles__team {
+    grid-column: 1 / -1;
+  }
+}
+
+.postseason-titles__awards-details {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.postseason-titles__details summary {
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-text-muted);
+  padding: 4px 0;
+}
+
+.postseason-titles__mini-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.postseason-titles__mini-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
+
+.postseason-titles__pos {
+  min-width: 56px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.postseason-titles__mini-team {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
 /* Team pills */
 .postseason-pill {
   display: flex;

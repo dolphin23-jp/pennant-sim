@@ -1,0 +1,68 @@
+/* The banner that stays while the game is not being saved (SaveStatusBanner). */
+.save-status-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--color-border, rgba(0, 0, 0, 0.15));
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.save-status-banner--failed {
+  background: color-mix(in srgb, var(--color-danger) 16%, var(--color-surface, #fff));
+  color: color-mix(in srgb, var(--color-danger) 70%, var(--color-text));
+}
+
+.save-status-banner--readonly {
+  background: color-mix(in srgb, var(--color-warning) 18%, var(--color-surface, #fff));
+  color: var(--color-text);
+}
+
+.save-status-banner__text {
+  flex: 1 1 24rem;
+  margin: 0;
+}
+
+.save-status-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.storage-usage {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted, inherit);
+}
+
+.storage-usage__bar {
+  height: 0.4rem;
+  margin-top: 0.25rem;
+  border-radius: 999px;
+  background: var(--color-surface-muted, rgba(0, 0, 0, 0.08));
+  overflow: hidden;
+}
+
+.storage-usage__fill {
+  height: 100%;
+  background: var(--color-accent);
+}
+
+.storage-usage__fill--high {
+  background: var(--color-danger);
+}
+
+/* In place of a screen while its chunk loads (App's ScreenLoading). */
+.screen-loading {
+  min-height: calc(100vh - 40px);
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted, inherit);
+  font-size: var(--text-sm, 0.9rem);
+}

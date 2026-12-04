@@ -3,9 +3,9 @@ import { useMemo, useState } from 'react';
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   analyzeClubStrength,
-  buildGmTradeDialogue,
   CLUB_PLAN_LABEL,
   clubPlanFor,
+  financeOf,
   formatManYen,
   playerCeilingOVR,
   salaryOf,
@@ -14,12 +14,17 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
+import { buildGmTradeDialogue } from '../../presentation/prose';
 import type { TradeOffer } from '../../state/offseason';
 import { uiPlayerOverall, roleLabel } from '../../state/offseasonView';
 import {
   evaluateUserTradeProposal,
+  inquiriesUsed,
   MAX_USER_TRADES_PER_YEAR,
   protectedPartnerPlayerIds,
+  tradeCashSteps,
+  wasAsked,
+  type TradeInquiryLog,
 } from '../../state/tradeProposal';
 import { Button, Card, SectionTitle } from '../ui';
 
@@ -109,11 +114,21 @@ function PlayerPickList({
   );
 }
 
+/** 打診: the day the GMs are called on, how many calls each takes, and the calls made. */
+export interface TradeInquiryAccess {
+  day: string;
+  /** Calls one club takes that day. */
+  limit: number;
+  log?: TradeInquiryLog;
+  onInquire(partner: TeamKey, offerId: string): void;
+}
+
 export function TradeProposalBuilder({
   teams,
   playerTeam,
   outcome,
   tradesUsedThisYear,
+  inquiry,
   onExecuteTrade,
   onSelectPlayer,
 }: {
@@ -121,6 +136,7 @@ export function TradeProposalBuilder({
   playerTeam: TeamKey;
   outcome?: SeasonOutcome;
   tradesUsedThisYear: number;
+  inquiry: TradeInquiryAccess;
   onExecuteTrade(offer: TradeOffer): void;
   onSelectPlayer(player: Player): void;
 }) {
@@ -128,6 +144,7 @@ export function TradeProposalBuilder({
   const [partnerKey, setPartnerKey] = useState<TeamKey>(rivalKeys[0] ?? 'tigers');
   const [userGiveIds, setUserGiveIds] = useState<string[]>([]);
   const [partnerGiveIds, setPartnerGiveIds] = useState<string[]>([]);
+  const [cash, setCash] = useState(0);
 
   const ownClub = teams[playerTeam];
   const partnerClub = teams[partnerKey];
@@ -162,6 +179,8 @@ export function TradeProposalBuilder({
     [partnerRoster, partnerGiveIds],
   );
 
+  const cashSteps = useMemo(() => tradeCashSteps(ownClub), [ownClub]);
+  const offeredCash = cashSteps.includes(cash) ? cash : 0;
   const evaluation = useMemo(
     () =>
       evaluateUserTradeProposal({
@@ -172,9 +191,30 @@ export function TradeProposalBuilder({
         partnerGive,
         outcome,
         tradesUsedThisYear,
+        cash: offeredCash,
       }),
-    [teams, playerTeam, partnerKey, userGive, partnerGive, outcome, tradesUsedThisYear],
+    [
+      teams,
+      playerTeam,
+      partnerKey,
+      userGive,
+      partnerGive,
+      outcome,
+      tradesUsedThisYear,
+      offeredCash,
+    ],
   );
+  // The GM's answer is known only once asked; the rules that block a deal are known now.
+  const answered = evaluation ? wasAsked(inquiry.log, inquiry.day, evaluation.offer.id) : false;
+  const callsLeft = Math.max(
+    0,
+    inquiry.limit - inquiriesUsed(inquiry.log, inquiry.day, partnerKey),
+  );
+  const clearSelection = () => {
+    setUserGiveIds([]);
+    setPartnerGiveIds([]);
+    setCash(0);
+  };
 
   const toggleUser = (id: string) =>
     setUserGiveIds((cur) =>
@@ -199,7 +239,9 @@ export function TradeProposalBuilder({
         <div>
           <SectionTitle>こちらからトレードを申し込む（最大2対2）</SectionTitle>
           <p className="trade-builder__lead">
-            相手球団の編成方針と補強ポイントに合う条件を提示するとトレードが成立します（主力のプロテクト選手は交渉不可・2人パッケージ放出時は2人目の評価が65%に減衰）。
+            条件を組んで相手球団のGMに打診し、合意が得られればトレードが成立します。打診は1球団につき
+            {inquiry.limit}回まで（{inquiry.day.endsWith('-off') ? 'このオフ' : '1日'}
+            ）で、同じ条件の回答は何度でも確認できます。相手の編成方針と補強ポイントに合う条件ほど合意しやすく、手元資金（内部留保）から金銭を添えることもできます（主力のプロテクト選手は交渉不可・2人パッケージ放出時は2人目の評価が65%に減衰）。
           </p>
         </div>
         <div className="trade-builder__quota">
@@ -233,7 +275,26 @@ export function TradeProposalBuilder({
           <span className="trade-builder__intel-chip">
             相手の補強ポイント：<strong>{partnerNeedsText || 'バランス補強'}</strong>
           </span>
+          <span className="trade-builder__intel-chip">
+            残り打診：<strong>{callsLeft}</strong> / {inquiry.limit}回
+          </span>
         </div>
+        <label className="ui-field">
+          金銭を付ける（手元資金 {formatManYen(financeOf(ownClub).reserve ?? 0)}）
+          <select
+            aria-label="トレードに添える金銭"
+            className="ui-select"
+            value={offeredCash}
+            onChange={(e) => setCash(Number(e.target.value))}
+            disabled={cashSteps.length <= 1}
+          >
+            {cashSteps.map((step) => (
+              <option key={step} value={step}>
+                {step ? formatManYen(step) : 'なし'}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       <div className="trade-builder__columns">
@@ -263,6 +324,51 @@ export function TradeProposalBuilder({
           <p className="trade-builder__hint">
             自球団から放出する選手と、相手球団から獲得したい選手をそれぞれ1〜2名選択してください。
           </p>
+        ) : evaluation.hardBlocked ? (
+          <>
+            <div className="trade-builder__verdict-head">
+              <strong>× この条件では成立しません</strong>
+              <div className="trade-builder__actions">
+                <Button
+                  color="var(--color-surface-muted)"
+                  onClick={clearSelection}
+                  ariaLabel="選択したトレード候補をクリア"
+                >
+                  選択クリア
+                </Button>
+              </div>
+            </div>
+            <ul className="trade-builder__reasons">
+              {evaluation.reasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          </>
+        ) : !answered ? (
+          <div className="trade-builder__verdict-head">
+            <p className="trade-builder__hint">
+              {callsLeft > 0
+                ? `この条件で${TINFO[partnerKey].press}のGMに打診できます（残り${callsLeft}回）。`
+                : `${TINFO[partnerKey].press}への打診は${inquiry.day.endsWith('-off') ? 'このオフ' : '本日'}の上限に達しました。${inquiry.day.endsWith('-off') ? '' : '日を改めて打診してください。'}`}
+            </p>
+            <div className="trade-builder__actions">
+              <Button
+                color="var(--color-surface-muted)"
+                onClick={clearSelection}
+                ariaLabel="選択したトレード候補をクリア"
+              >
+                選択クリア
+              </Button>
+              <Button
+                color={TINFO[playerTeam].c}
+                disabled={callsLeft <= 0}
+                onClick={() => inquiry.onInquire(partnerKey, evaluation.offer.id)}
+                ariaLabel={`${TINFO[partnerKey].press}のGMにこの条件を打診する`}
+              >
+                打診する
+              </Button>
+            </div>
+          </div>
         ) : (
           <>
             <div className="trade-builder__verdict-head">
@@ -270,10 +376,7 @@ export function TradeProposalBuilder({
               <div className="trade-builder__actions">
                 <Button
                   color="var(--color-surface-muted)"
-                  onClick={() => {
-                    setUserGiveIds([]);
-                    setPartnerGiveIds([]);
-                  }}
+                  onClick={clearSelection}
                   ariaLabel="選択したトレード候補をクリア"
                 >
                   選択クリア
@@ -284,8 +387,7 @@ export function TradeProposalBuilder({
                   onClick={() => {
                     if (!evaluation.accepted) return;
                     onExecuteTrade(evaluation.offer);
-                    setUserGiveIds([]);
-                    setPartnerGiveIds([]);
+                    clearSelection();
                   }}
                   ariaLabel="この条件でトレードを成立させる"
                 >

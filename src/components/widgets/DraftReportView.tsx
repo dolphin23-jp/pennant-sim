@@ -1,7 +1,8 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { buildDraftClassVerdictParagraph, type Player, type TeamKey } from '../../engine';
+import { type Player, type TeamKey } from '../../engine';
+import { buildDraftClassVerdictParagraph } from '../../presentation/prose';
 import {
   buildDraftReport,
   defaultDraftReportYear,

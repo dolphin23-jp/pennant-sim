@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
-import { describeDraftLotteryDrama } from '../../../engine';
+import { describeDraftLotteryDrama } from '../../../presentation/prose';
 import type { LotteryOutcome } from '../../../state/draftBoard';
 import { teamTextColor } from '../../ui';
 
@@ -9,7 +9,7 @@ import { teamTextColor } from '../../ui';
  * Persistent summary banner of the user's latest first-round nomination on DraftScreen.
  * Shows the vermilion 交渉権確定 hanko seal on a win and color-coded competing club chips.
  */
-export function LotteryBanner({ outcome }: { outcome: LotteryOutcome }) {
+export function LotteryBanner({ outcome, year }: { outcome: LotteryOutcome; year: number }) {
   const classes = [
     'draft-lottery',
     outcome.won ? 'draft-lottery--won' : 'draft-lottery--lost',
@@ -21,14 +21,14 @@ export function LotteryBanner({ outcome }: { outcome: LotteryOutcome }) {
   const dramaText =
     outcome.contested && outcome.prospectName && outcome.winner && bidders.length > 1
       ? describeDraftLotteryDrama({
-          year: 2026,
+          year,
           prospectName: outcome.prospectName,
           bidderKeys: bidders,
           winnerKey: outcome.winner,
           wave: outcome.wave,
         })
       : outcome.wave >= 2 && outcome.won && outcome.prospectName && outcome.playerTeam
-        ? `${TINFO[outcome.playerTeam].ab}は抽選外れのショックを引きずらず、素早い方針転換で外れ1位・${outcome.prospectName}の交渉権をしっかり確保した。`
+        ? `${TINFO[outcome.playerTeam].press}は抽選外れのショックを引きずらず、素早い方針転換で外れ1位・${outcome.prospectName}の交渉権をしっかり確保した。`
         : null;
 
   return (

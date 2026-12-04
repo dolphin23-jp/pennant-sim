@@ -31,7 +31,7 @@ test('breaking balls develop and fade with command and movement; the fastball mi
     { type: '直球', shr: 60, brk: 0, ctl: 50 },
     { type: 'スライダー', shr: 40, brk: 45, ctl: 45 },
   ];
-  const before = { vel: 60, ctrl: 40, nobi: 40, pitches };
+  const before = { vel: 60, ctrl: 40, nobi: 40, stam: 50, pitches };
   const grown = developPitchRepertoire(before, { ...before, vel: 64, ctrl: 46, nobi: 48 });
   assert.equal(grown[0]!.shr, 64);
   assert.equal(grown[1]!.shr, 47);

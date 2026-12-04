@@ -1,6 +1,9 @@
 import { CENTRAL, FINANCE_BALANCE, PACIFIC } from '../data';
 import { baseBudget, financeOf } from './contracts';
+import { difficultyRules, type Difficulty } from './difficulty';
 import { teamStrength } from './draft';
+import type { MidTermGoal, MidTermGoalKind, MidTermResult } from './midTermPlan';
+import { hashSeed, seededRandom } from './random';
 import type { Team, TeamKey, Teams } from './types';
 
 /** What the owner asks of the manager for one season, set on opening day. */
@@ -33,6 +36,38 @@ export interface ManagerSeason {
   /** Change to next year's budget the owner granted, as a share (0.03 = +3%). */
   budgetChange: number;
   comment: string;
+  /** The club managed that season. Missing on seasons recorded before clubs could change:
+   * the club of the manager's first tenure. */
+  teamKey?: TeamKey;
+  /** The owner dismissed the manager after this season. */
+  dismissed?: boolean;
+  /** The three-year plan that ended with this season, and the trust its end moved (already
+   * in trustAfter). */
+  midTerm?: { kind: MidTermGoalKind; result: Exclude<MidTermResult, 'abandoned'>; trust: number };
+  /** Where the club's payroll ranked in its league at the season's end (1 = the highest). */
+  payrollRank?: number;
+  /** Every regular that season began their career at the club (生え抜き). */
+  homegrownOnly?: boolean;
+  /** No regular that season was a foreign player. */
+  foreignFree?: boolean;
+  /** The difficulty the whole season was played at; missing when it changed mid-season. */
+  difficulty?: Difficulty;
+}
+
+/** One club the manager has led: from the first season to the last (open while still there). */
+export interface ManagerTenure {
+  teamKey: TeamKey;
+  fromYear: number;
+  toYear?: number;
+  /** The tenure ended with the owner's dismissal. */
+  dismissed?: boolean;
+}
+
+/** The owner let the manager go after `year`; the clubs that offer the job, until one is taken. */
+export interface ManagerDismissal {
+  year: number;
+  teamKey: TeamKey;
+  offers: TeamKey[];
 }
 
 export interface ManagerRecord {
@@ -40,9 +75,30 @@ export interface ManagerRecord {
   trust: number;
   expectation: SeasonExpectation | null;
   history: ManagerSeason[];
+  /** The game's difficulty; a save from before it plays at ふつう. */
+  difficulty?: Difficulty;
+  /** Every club led, oldest first. Missing on saves from before clubs could change: one
+   * tenure at the user's club (see managerTenures). */
+  tenures?: ManagerTenure[];
+  /** Set while the manager, just dismissed, has not yet taken a new job. */
+  dismissal?: ManagerDismissal;
+  /** The three-year plan running now; missing between one plan's end and the next one's
+   * start (set with the coming season's goal), and on saves from before plans. */
+  midTerm?: MidTermGoal;
+  /** Plans ended, oldest first. */
+  midTermHistory?: MidTermGoal[];
+  /** The season the difficulty was last changed in mid-season (that season counts at none). */
+  difficultyChangedYear?: number;
 }
 
 export const INITIAL_TRUST = 60;
+/** The trust a new club's owner starts a dismissed manager on: a second chance, not a blank
+ * cheque. */
+export const REHIRE_TRUST = 50;
+/** How close to the dismissal line trust has to fall for the owner to warn the manager. */
+export const DISMISSAL_WARNING_MARGIN = 15;
+/** How many clubs offer a dismissed manager the job. */
+export const JOB_OFFER_COUNT = 3;
 
 /** Goals by where the roster ranks in its six-club league. */
 const GOALS: Record<number, { targetRank: number; label: string }> = {
@@ -56,13 +112,22 @@ const GOALS: Record<number, { targetRank: number; label: string }> = {
 
 const leagueOf = (team: TeamKey) => (CENTRAL.includes(team) ? CENTRAL : PACIFIC);
 
-/** The owner's goal for the coming season, from how the roster ranks in its league. */
-export function seasonExpectation(teams: Teams, team: TeamKey, year: number): SeasonExpectation {
+/**
+ * The owner's goal for the coming season, from how the roster ranks in its league; at
+ * きびしい the owner asks one place higher, at やさしい one place lower.
+ */
+export function seasonExpectation(
+  teams: Teams,
+  team: TeamKey,
+  year: number,
+  difficulty?: Difficulty,
+): SeasonExpectation {
   const ranked = [...leagueOf(team)].sort(
     (first, second) => teamStrength(teams[second]) - teamStrength(teams[first]),
   );
   const strengthRank = ranked.indexOf(team) + 1;
-  const goal = GOALS[strengthRank] ?? GOALS[6]!;
+  const asked = Math.max(1, Math.min(6, strengthRank + difficultyRules(difficulty).goalShift));
+  const goal = GOALS[asked] ?? GOALS[6]!;
   return { year, strengthRank, ...goal };
 }
 
@@ -113,15 +178,19 @@ function ownerComment(
     : '期待を大きく裏切った。予算は削らせてもらう。';
 }
 
-/** The season's evaluation, and the owner's trust after it. */
+/** The season's evaluation, and the owner's trust after it, at the game's difficulty. */
 export function evaluateSeason(
   record: ManagerRecord,
   expectation: SeasonExpectation,
   finalRank: number,
   postseason: PostseasonReach,
 ): ManagerSeason {
+  const rules = difficultyRules(record.difficulty);
   const grade = gradeSeason(expectation, finalRank, postseason);
-  const trustAfter = Math.max(0, Math.min(100, record.trust + GRADE_TRUST[grade]));
+  const base = GRADE_TRUST[grade];
+  const moved = Math.round(base * (base >= 0 ? rules.trustGainScale : rules.trustLossScale));
+  const trustAfter = Math.max(0, Math.min(100, record.trust + moved));
+  const budgetChange = Math.round((GRADE_BUDGET[grade] + rules.budgetBias) * 1000) / 1000;
   return {
     year: expectation.year,
     targetRank: expectation.targetRank,
@@ -131,7 +200,7 @@ export function evaluateSeason(
     grade,
     trustBefore: record.trust,
     trustAfter,
-    budgetChange: GRADE_BUDGET[grade],
+    budgetChange,
     comment: ownerComment(grade, { finalRank, postseason }),
   };
 }
@@ -172,4 +241,66 @@ export const POSTSEASON_REACH_LABEL: Record<PostseasonReach, string> = {
 export function seasonResultLabel(season: Pick<ManagerSeason, 'finalRank' | 'postseason'>): string {
   const place = season.finalRank === 1 ? 'リーグ優勝' : `${season.finalRank}位`;
   return `${place}・${POSTSEASON_REACH_LABEL[season.postseason]}`;
+}
+
+/** Whether a season that leaves the owner's trust at `trust` costs the manager the job. */
+export function isDismissal(trust: number, difficulty: Difficulty | undefined): boolean {
+  const line = difficultyRules(difficulty).dismissalTrust;
+  return line !== null && trust <= line;
+}
+
+/**
+ * Whether trust is close enough to the dismissal line (or already on or under it, mid-season)
+ * for the owner to say so.
+ */
+export function isDismissalRisk(trust: number, difficulty: Difficulty | undefined): boolean {
+  const line = difficultyRules(difficulty).dismissalTrust;
+  return line !== null && trust <= line + DISMISSAL_WARNING_MARGIN;
+}
+
+/**
+ * The clubs the manager has led. A save from before clubs could change has none recorded:
+ * one tenure at `playerTeam`, from the first season evaluated (or `startYear`).
+ */
+export function managerTenures(
+  record: Pick<ManagerRecord, 'tenures' | 'history'>,
+  playerTeam: TeamKey,
+  startYear: number,
+): ManagerTenure[] {
+  if (record.tenures?.length) return record.tenures;
+  return [{ teamKey: playerTeam, fromYear: record.history[0]?.year ?? startYear }];
+}
+
+/** Whether the manager led `teamKey` in `year`. */
+export function managedIn(tenures: readonly ManagerTenure[], teamKey: TeamKey, year: number) {
+  return tenures.some(
+    (tenure) =>
+      tenure.teamKey === teamKey &&
+      year >= tenure.fromYear &&
+      (tenure.toYear === undefined || year <= tenure.toYear),
+  );
+}
+
+/**
+ * The clubs that offer a dismissed manager the job: clubs that finished in the bottom half
+ * of their league and want a rebuild, drawn from the year and the club left (the same
+ * offers on every reload). The rest of the league fills the list when too few did.
+ */
+export function jobOffers(
+  ranks: Readonly<Partial<Record<TeamKey, number>>>,
+  leaving: TeamKey,
+  year: number,
+): TeamKey[] {
+  const random = seededRandom(hashSeed(`job-offers:${year}:${leaving}`));
+  const clubs = [...CENTRAL, ...PACIFIC].filter((key) => key !== leaving);
+  const shuffled = clubs
+    .map((key) => ({ key, draw: random() }))
+    .sort((first, second) => first.draw - second.draw)
+    .map((entry) => entry.key);
+  const rank = (key: TeamKey) => ranks[key] ?? 6;
+  const rebuilding = shuffled.filter((key) => rank(key) >= 4);
+  const others = shuffled
+    .filter((key) => rank(key) < 4)
+    .sort((first, second) => rank(second) - rank(first));
+  return [...rebuilding, ...others].slice(0, JOB_OFFER_COUNT);
 }

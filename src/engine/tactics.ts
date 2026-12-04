@@ -2,8 +2,9 @@ import { PITCHER_USAGE_BALANCE } from '../data';
 import { clamp } from './random';
 
 /**
- * 作戦方針: how the user's manager runs his club's games - how freely runners steal, how often
- * batters bunt, how long the starter stays in, and whether the closer comes in tied.
+ * 作戦方針: how the user's manager runs the club's games - how freely runners steal, how often
+ * batters bunt, how long the starter stays in, whether the closer comes in tied, and how
+ * freely the bench is used late in a game.
  * Only the user's club has one. CPU clubs always play the standard rules, and the standard
  * setting is exactly those rules: the same rates, so the same random draws and decisions.
  */
@@ -11,12 +12,15 @@ export type StealTactic = 'aggressive' | 'standard' | 'cautious';
 export type BuntTactic = 'often' | 'standard' | 'rarely';
 export type BullpenTactic = 'early' | 'standard' | 'starterLong';
 export type CloserTactic = 'saveOnly' | 'tiedToo';
+/** 控えの起用: pinch hitters, pinch runners and defensive replacements late in a game. */
+export type BenchTactic = 'active' | 'standard' | 'none';
 
 export interface TeamTactics {
   steal: StealTactic;
   bunt: BuntTactic;
   bullpen: BullpenTactic;
   closer: CloserTactic;
+  bench: BenchTactic;
 }
 
 /** Today's managing, which every CPU club uses: the closer comes in tied as well. */
@@ -25,6 +29,7 @@ export const DEFAULT_TEAM_TACTICS: Readonly<TeamTactics> = Object.freeze({
   bunt: 'standard',
   bullpen: 'standard',
   closer: 'tiedToo',
+  bench: 'standard',
 });
 
 /** The choices for each setting, in the order the picker shows them. */
@@ -33,6 +38,7 @@ export const TACTIC_CHOICES: { readonly [K in keyof TeamTactics]: readonly TeamT
   bunt: ['often', 'standard', 'rarely'],
   bullpen: ['early', 'standard', 'starterLong'],
   closer: ['saveOnly', 'tiedToo'],
+  bench: ['active', 'standard', 'none'],
 };
 
 export const TACTIC_CATEGORY_LABEL: Record<keyof TeamTactics, string> = {
@@ -40,6 +46,7 @@ export const TACTIC_CATEGORY_LABEL: Record<keyof TeamTactics, string> = {
   bunt: '送りバント',
   bullpen: '継投',
   closer: '抑えの起用',
+  bench: '控えの起用',
 };
 
 export const TACTIC_LABEL: { readonly [K in keyof TeamTactics]: Record<TeamTactics[K], string> } = {
@@ -47,6 +54,7 @@ export const TACTIC_LABEL: { readonly [K in keyof TeamTactics]: Record<TeamTacti
   bunt: { often: '多用', standard: '標準', rarely: '少なめ' },
   bullpen: { early: '早め', standard: '標準', starterLong: '先発に任せる' },
   closer: { saveOnly: 'セーブ機会のみ', tiedToo: '同点でも' },
+  bench: { active: '積極的', standard: '標準', none: '使わない' },
 };
 
 /**
@@ -124,6 +132,7 @@ export function normalizeTeamTactics(value: unknown): TeamTactics {
     bunt: isChoice('bunt', raw.bunt) ? raw.bunt : DEFAULT_TEAM_TACTICS.bunt,
     bullpen: isChoice('bullpen', raw.bullpen) ? raw.bullpen : DEFAULT_TEAM_TACTICS.bullpen,
     closer: isChoice('closer', raw.closer) ? raw.closer : DEFAULT_TEAM_TACTICS.closer,
+    bench: isChoice('bench', raw.bench) ? raw.bench : DEFAULT_TEAM_TACTICS.bench,
   };
 }
 

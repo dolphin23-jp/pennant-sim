@@ -1,14 +1,14 @@
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
-  buildForeignAdaptationNote,
-  calcOVR,
-  describeInjuryReturnWelcome,
   displayOVR,
+  farmPlayerLine,
   featOrdinalText,
+  featPreviousText,
   isCombinedPerfectGame,
   magicLit,
 } from '../engine';
+import { buildForeignAdaptationNote, describeInjuryReturnWelcome } from '../presentation/prose';
 import type {
   ForeignLifecycleEvent,
   LineupSubstitution,
@@ -17,7 +17,9 @@ import type {
   RaceStatus,
 } from '../engine';
 import type {
+  AccumulatedStats,
   AchievementEvent,
+  FarmStats,
   GameBoxScore,
   InSeasonAwakeningEvent,
   Player,
@@ -136,6 +138,48 @@ function awakeningEntries(player: Player) {
   return (player.growthLog ?? []).filter((entry) => entry.type === 'awakening');
 }
 
+/**
+ * The user's players who finished their rehab games (リハビリ登板) in the farm during an
+ * advance: ready for the 一軍 again, with what they did there.
+ */
+export function createRehabNotices(
+  beforeTeam: Team,
+  afterTeam: Team,
+  playerTeam: TeamKey,
+  date: string,
+  farmStats: FarmStats,
+): Notice[] {
+  const inRehab = new Set(
+    [...beforeTeam.pitchers, ...beforeTeam.fielders]
+      .filter((player) => (player.rehabGames ?? 0) > 0)
+      .map((player) => player.id),
+  );
+  if (!inRehab.size) return [];
+  return [...afterTeam.pitchers, ...afterTeam.fielders]
+    .filter(
+      (player) =>
+        inRehab.has(player.id) &&
+        !player.rehabGames &&
+        player.activeRoster === false &&
+        (player.injuryDays ?? 0) <= 0,
+    )
+    .map((player) => {
+      const line = farmPlayerLine(player, farmStats[player.id]);
+      return {
+        id: noticeId(['rehab-done', date, player.id]),
+        kind: 'growth',
+        title: `${player.name} 調整完了`,
+        body: `故障明けの二軍戦での調整（リハビリ）を終え、一軍に戻れる状態です。${
+          line ? `今季の${line.compactLine}。` : ''
+        }`,
+        tone: 'info',
+        date,
+        playerId: player.id,
+        teamKey: playerTeam,
+      } satisfies Notice;
+    });
+}
+
 export function createSkippedInSeasonDevelopmentNotices(
   beforeTeam: Team,
   afterTeam: Team,
@@ -189,8 +233,9 @@ export function createOffseasonDevelopmentNotices(
     .map((player): Notice | null => {
       const original = originalById.get(player.id);
       if (!original) return null;
-      const before = calcOVR(original, original.pos);
-      const after = calcOVR(player, player.pos);
+      // The overall OVR, as the growth cards and every list show it.
+      const before = displayOVR(original, original.isP ? undefined : original.pos);
+      const after = displayOVR(player, player.isP ? undefined : player.pos);
       const delta = after - before;
       if (Math.abs(delta) < 3) return null;
       const latest = latestAnnualGrowth(player);
@@ -246,7 +291,7 @@ export function createOffseasonDevelopmentNotices(
 }
 
 function achievementTitle(event: AchievementEvent): string {
-  const team = TINFO[event.teamKey].ab;
+  const team = TINFO[event.teamKey].press;
   const label = ACHIEVEMENT_KIND_LABEL[event.kind];
   if (event.kind === 'milestone') {
     return `【メモリアル達成】${team} ${event.playerName} ${event.metricLabel}${event.value}到達`;
@@ -269,14 +314,15 @@ function achievementBody(event: AchievementEvent): string {
   if (event.kind === 'feat') {
     const feat = event.feat;
     if (!feat) return `${event.metricLabel}を達成しました。`;
-    const opponent = TINFO[feat.opponentKey].ab;
+    const opponent = TINFO[feat.opponentKey].press;
     const how =
       feat.type === 'combinedNoHitter'
         ? `${(feat.pitcherNames ?? [event.playerName]).join('→')}の継投で${opponent}打線を${isCombinedPerfectGame(event) ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`
         : feat.type === 'cycle'
           ? `${opponent}戦で単打・二塁打・三塁打・本塁打を放ちました。`
           : `${opponent}打線を${feat.type === 'perfectGame' ? '一人の走者も出さずに' : '無安打無得点に'}抑えました。`;
-    return `${how}${featOrdinalText(feat)}。`;
+    const since = featPreviousText(feat, event.year);
+    return `${how}${featOrdinalText(feat)}${since ? `、${since}` : ''}。`;
   }
   if (!event.previousHolderName || event.previousValue == null) {
     return `現在チームが把握している中で最多の${event.metricLabel}です。`;
@@ -308,7 +354,7 @@ export function createGameResultNotice(box: GameBoxScore, playerTeam: TeamKey): 
   return {
     id: noticeId(['game', box.gameId]),
     kind: 'game',
-    title: `${TINFO[opponentKey].ab}戦 ${outcome}（${teamScore}-${opponentScore}）`,
+    title: `${TINFO[opponentKey].press}戦 ${outcome}（${teamScore}-${opponentScore}）`,
     body: box.headline || box.decisions.winnerText || '試合が終了しました。',
     tone,
     date: box.date,
@@ -352,12 +398,83 @@ export function createForeignLifecycleNotices(
     }));
 }
 
+/** Playing time after which a first-year foreign player's adaptation shows itself. */
+export const FOREIGN_DEBUT_PLATE_APPEARANCES = 80;
+export const FOREIGN_DEBUT_OUTS = 75;
+
+function foreignDebutVerdict(factor: number): Pick<Notice, 'title' | 'tone'> & { note: string } {
+  if (factor >= 1.04)
+    return {
+      title: '日本野球に順応',
+      tone: 'good',
+      note: 'スカウトの見立て以上に日本の野球が合っている。配球への対応も早く、本領発揮が近い。',
+    };
+  if (factor <= 0.94)
+    return {
+      title: '日本野球への対応に苦戦',
+      tone: 'warn',
+      note: '変化球攻めとストライクゾーンへの対応に苦しみ、本来の力を出し切れていない。',
+    };
+  return {
+    title: 'まずまずの適応ぶり',
+    tone: 'info',
+    note: '日本の野球にも大きな戸惑いはなく、ほぼ見立てどおりの働きを見せている。',
+  };
+}
+
+/**
+ * A first-year foreign player of the user's club, once enough of the season is in (80 plate
+ * appearances, or 25 innings): how Japan suits them, which the scouts could only guess at
+ * when they were signed, shows itself. Announced once, as the line is crossed.
+ */
+export function createForeignDebutNotices(
+  team: Team,
+  before: AccumulatedStats,
+  after: AccumulatedStats,
+  year: number,
+  date: string,
+): Notice[] {
+  const notices: Notice[] = [];
+  for (const player of [...team.fielders, ...team.pitchers]) {
+    const profile = player.foreignProfile;
+    if (!profile || profile.npbSeasons > 0) continue;
+    const was = before[player.id];
+    const now = after[player.id];
+    if (!now) continue;
+    let line: string | null = null;
+    if (now.type === 'bat') {
+      const pa = was?.type === 'bat' ? was.pa : 0;
+      if (pa >= FOREIGN_DEBUT_PLATE_APPEARANCES || now.pa < FOREIGN_DEBUT_PLATE_APPEARANCES)
+        continue;
+      const average = now.ab > 0 ? (now.h / now.ab).toFixed(3).replace(/^0/, '') : '.---';
+      line = `${now.pa}打席で打率${average}・${now.hr}本塁打`;
+    } else {
+      const outs = was?.type === 'pit' ? was.ip3 : 0;
+      if (outs >= FOREIGN_DEBUT_OUTS || now.ip3 < FOREIGN_DEBUT_OUTS) continue;
+      const era = ((now.er * 27) / now.ip3).toFixed(2);
+      line = `${Math.floor(now.ip3 / 3)}回${now.ip3 % 3 ? `${now.ip3 % 3}/3` : ''}を投げて防御率${era}`;
+    }
+    const verdict = foreignDebutVerdict(profile.adaptationFactor);
+    notices.push({
+      id: `foreignDebut:${year}:${player.id}`,
+      kind: 'system',
+      title: `来日1年目の${player.name}、${verdict.title}`,
+      body: `${profile.origin}出身。${line}。${verdict.note}（適応 ${profile.adaptationFactor.toFixed(2)}）`,
+      tone: verdict.tone,
+      date,
+      playerId: player.id,
+      teamKey: team.key,
+    });
+  }
+  return notices;
+}
+
 function freeAgencyNotice(
   event: TransactionNarrativeEvent,
   playerTeam: TeamKey,
 ): Pick<Notice, 'title' | 'tone'> | null {
-  const from = event.fromTeamKey ? TINFO[event.fromTeamKey].ab : null;
-  const to = event.toTeamKey ? TINFO[event.toTeamKey].ab : null;
+  const from = event.fromTeamKey ? TINFO[event.fromTeamKey].press : null;
+  const to = event.toTeamKey ? TINFO[event.toTeamKey].press : null;
   if (event.transactionKind === 'faSigning') {
     if (event.fromTeamKey === playerTeam && event.toTeamKey === playerTeam)
       return { title: `${event.playerName}がFA宣言残留`, tone: 'good' };
@@ -478,7 +595,7 @@ export function createInjuryNotices(events: readonly NarrativeEvent[], team: Tea
     id: noticeId(['injury', event.id]),
     kind: 'system',
     title: `${INJURY_LABEL[event.severity]}で離脱：${event.playerName}`,
-    body: `${monthDay(event.date)}に負傷。復帰まであと${injured.get(event.playerId)?.injuryDays ?? event.days}日の見込みです。${event.seasonLine ? `今季は${event.seasonLine}。` : ''}`,
+    body: `${monthDay(event.date)}に負傷。復帰まであと${injured.get(event.playerId)?.injuryDays ?? event.days}試合の見込みです。${event.seasonLine ? `今季は${event.seasonLine}。` : ''}`,
     tone: 'warn',
     date: event.date,
     playerId: event.playerId,
@@ -554,11 +671,11 @@ function raceStandingText(
       .filter((key) => key !== playerTeam)
       .sort((first, other) => (standings[first]?.rank ?? 9) - (standings[other]?.rank ?? 9))[0];
     const gap = second ? standings[second]?.gb : undefined;
-    return second && gap && gap !== '-' ? `首位、2位${TINFO[second].ab}と${gap}差` : '首位タイ';
+    return second && gap && gap !== '-' ? `首位、2位${TINFO[second].press}と${gap}差` : '首位タイ';
   }
   const leader = byRank(1);
   return leader && record.gb && record.gb !== '-'
-    ? `首位${TINFO[leader].ab}と${record.gb}差`
+    ? `首位${TINFO[leader].press}と${record.gb}差`
     : null;
 }
 
@@ -656,12 +773,18 @@ export function orderAdvanceNotices(parts: {
   const followed = (notice: Notice) =>
     notice.teamKey === parts.playerTeam ||
     (notice.playerId !== undefined && parts.favorites.includes(notice.playerId));
+  // Within a kind, the newest first, as across advances: a month's skip found its feats
+  // oldest first. A notice without a date is about now (the sort is stable).
+  const newestFirst = (notices: readonly Notice[]) =>
+    [...notices].sort((first, second) =>
+      (second.date ?? '9999').localeCompare(first.date ?? '9999'),
+    );
   return [
     ...parts.race,
     ...(parts.lineupRepair ? [parts.lineupRepair] : []),
-    ...parts.development,
-    ...parts.injuries,
-    ...parts.achievements.filter(followed),
+    ...newestFirst(parts.development),
+    ...newestFirst(parts.injuries),
+    ...newestFirst(parts.achievements.filter(followed)),
     ...(parts.interleague ? [parts.interleague] : []),
     ...(parts.allStar ?? []),
     ...(parts.digest ? [parts.digest] : [...parts.games].reverse()),
@@ -681,7 +804,7 @@ export function createRaceNotices(
   date: string,
 ): Notice[] {
   if (!after) return [];
-  const team = TINFO[playerTeam].ab;
+  const team = TINFO[playerTeam].press;
   const notice = (key: string, title: string, body: string, tone: Notice['tone']): Notice => ({
     id: noticeId(['race', year, playerTeam, key]),
     title,

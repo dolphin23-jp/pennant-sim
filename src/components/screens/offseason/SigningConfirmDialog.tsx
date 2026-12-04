@@ -11,12 +11,12 @@ import {
   type SigningPreview,
 } from '../../../state/offseasonView';
 import { Button } from '../../ui';
-import { useFocusTrap } from '../../widgets/useFocusTrap';
+import { useDialog } from '../../widgets/useDialog';
 
 /**
  * Before signing another club's A/B-rank free agent: the terms, and the 人的補償 it
- * brings. Protection is automatic and the former club's choice is fixed by the rosters,
- * so the player who would leave is named here.
+ * brings. The former club's choice is fixed by the rosters and the club's protected list,
+ * so the player who would leave (or the cash paid instead) is named here.
  */
 export function SigningConfirmDialog({
   player,
@@ -33,7 +33,7 @@ export function SigningConfirmDialog({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, true);
+  useDialog(dialogRef, { onClose: onCancel });
   useEffect(() => {
     const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Start on キャンセル: losing a player is not a choice for a stray Enter.
@@ -90,12 +90,14 @@ export function SigningConfirmDialog({
             </div>
           ) : (
             <p className="signing-confirm__note">
-              プロテクト外に補償の対象となる選手がいないため、選手の移籍はありません。
+              プロテクト外に補償の対象となる選手がいないため、選手の移籍はなく、金銭補償
+              {formatManYen(preview.cash)}を内部留保から支払います。
             </p>
           )}
           <p className="signing-confirm__note">
-            プロテクトされるのは、OVRと伸びしろの上位{FREE_AGENCY_BALANCE.protectedPlayers}
-            人と外国人選手です。補償選手は{former?.ab ?? '相手球団'}の補強ポイントで決まります。
+            プロテクトリスト（{FREE_AGENCY_BALANCE.protectedPlayers}
+            人）と外国人選手は対象外です。補償選手は{former?.ab ?? '相手球団'}
+            の補強ポイントで決まります。リストはFA市場の上部で変更できます。
           </p>
           <p className="signing-confirm__room">獲得後 {roomText(room)}</p>
         </div>

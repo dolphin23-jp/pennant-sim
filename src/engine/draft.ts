@@ -4,7 +4,7 @@ import { generateBatter, generatePitcher } from './players';
 import { clamp, gaussian, hashSeed, random, randomChoice, randomInt } from './random';
 import { bestLineup, calcOVR, effectiveOVR, topStarters } from './ratings';
 import { buildDraftProspectSnapshotMap, type DraftProspectSnapshot } from './draftEvaluation';
-import { scoutProspectForClub } from './draftScouting';
+import { applyProEntryAdaptation, scoutProspectForClub } from './draftScouting';
 import { potentialUpside, teamNeedsScore } from './market';
 import { relativeDraftNeedScores, type AnalysisSlotId } from './teamAnalysis';
 import type {
@@ -450,7 +450,13 @@ export function applyDraftPicks(
     )
       continue;
     const team = { ...next[pick.teamKey] };
-    const signed = { ...pick, tk: pick.teamKey, rookieSeason: true, draftRound: pick.round };
+    const signed = {
+      ...pick,
+      tk: pick.teamKey,
+      originTeam: pick.teamKey,
+      rookieSeason: true,
+      draftRound: pick.round,
+    };
     if (signed.isP) team.pitchers = [...team.pitchers, signed];
     else team.fielders = [...team.fielders, signed];
     next[pick.teamKey] = team;
@@ -473,36 +479,66 @@ export function applyDraftPicks(
   return next;
 }
 
+/**
+ * How the in-app draft is run, for a draft the CPU plays on the user's behalf (おまかせ):
+ * every club bids on what its own scouts see, and the class meets the pro game (新人の
+ *適応) once it is in, exactly as the draft screen does. Without it, the bare engine draft
+ * (used to build the generated league's past) picks on true value.
+ */
+export interface CpuDraftOptions {
+  scoutingByTeam?: Partial<Record<TeamKey, number>>;
+  /** The draft's year, for the scouting reports and the 新人の適応 draw. */
+  year?: number;
+  adaptRookies?: boolean;
+  /** The class to draft from; a fresh one is drawn when not given. */
+  prospects?: readonly Player[];
+}
+
 export function runCpuDraft(
   teams: Teams,
   rounds = 6,
   context?: NarrativeEventContext,
   /** Waiver order; defaults to reverse team strength when standings are not available. */
   order: TeamKey[] = draftOrder(teams),
+  options: CpuDraftOptions = {},
 ): { teams: Teams; picks: DraftPick[] } {
-  let prospects = generateDraftProspects();
+  let prospects = options.prospects ? [...options.prospects] : generateDraftProspects();
   const prospectSnapshots = buildDraftProspectSnapshotMap(prospects);
+  const scouted = { scoutingByTeam: options.scoutingByTeam, year: options.year };
+  // The draft screen fills rosters pick by pick as the draft goes and announces the class
+  // once, adapted, at the end; the bare draft announces each pick as it is made.
+  const pickContext = options.adaptRookies ? undefined : context;
   let nextTeams = teams;
   const picks: DraftPick[] = [];
   let unresolved = [...order];
   while (unresolved.length && rounds >= 1) {
-    const wave = resolveFirstRoundWave(nextTeams, prospects, unresolved);
+    const wave = resolveFirstRoundWave(nextTeams, prospects, unresolved, null, null, scouted);
     if (!wave.picks.length) throw new Error('Draft first-round bidding could not resolve.');
     picks.push(...wave.picks);
-    nextTeams = applyDraftPicks(nextTeams, wave.picks, context, prospectSnapshots);
+    nextTeams = applyDraftPicks(nextTeams, wave.picks, pickContext, prospectSnapshots);
     const wonIds = new Set(wave.picks.map((pick) => pick.id));
     prospects = prospects.filter((prospect) => !wonIds.has(prospect.id));
     unresolved = wave.unresolvedTeams;
   }
   for (let round = 2; round <= rounds; round += 1) {
     for (const teamKey of draftRoundOrder(order, round)) {
-      const selected = cpuDraftPick(nextTeams[teamKey], prospects, { teams: nextTeams, round });
+      const selected = cpuDraftPick(nextTeams[teamKey], prospects, {
+        teams: nextTeams,
+        round,
+        scoutingPower: options.scoutingByTeam?.[teamKey],
+        year: options.year,
+      });
       if (!selected) throw new Error(`Draft pool exhausted in round ${round}.`);
       const pick = { ...selected, teamKey, round };
       picks.push(pick);
-      nextTeams = applyDraftPicks(nextTeams, [pick], context, prospectSnapshots);
+      nextTeams = applyDraftPicks(nextTeams, [pick], pickContext, prospectSnapshots);
       prospects = prospects.filter((prospect) => prospect.id !== selected.id);
     }
   }
-  return { teams: nextTeams, picks };
+  if (!options.adaptRookies) return { teams: nextTeams, picks };
+  const adapted = applyProEntryAdaptation(picks, options.year ?? 2026);
+  return {
+    teams: applyDraftPicks(teams, adapted.picks, context, prospectSnapshots),
+    picks: adapted.picks,
+  };
 }

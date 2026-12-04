@@ -13,6 +13,7 @@ import {
   settleSeries,
   type GameBoxScore,
   type GamePlayLog,
+  type ManagerChoice,
   type PlayedPostseasonGame,
   type PostseasonSeries,
   type PostseasonSeriesId,
@@ -117,7 +118,12 @@ const involves = (played: PlayedPostseasonGame, team: TeamKey) =>
  * games keep their play-by-play for the live viewer. When the Japan Series ends the
  * championship is recorded at once, so a reload shows the same October.
  */
-export function applyPostseasonStep(current: RuntimeState, step: PostseasonStep): RuntimeState {
+export function applyPostseasonStep(
+  current: RuntimeState,
+  step: PostseasonStep,
+  /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
+  userGameChoices?: readonly ManagerChoice[] | null,
+): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const team = current.playerTeam;
   let state = currentPostseason(current);
@@ -133,6 +139,7 @@ export function applyPostseasonStep(current: RuntimeState, step: PostseasonStep)
       lineup: current.lineup.length ? current.lineup : null,
       pitcherPlan: plan.rotationOrder.length || plan.closerPriority.length ? plan : null,
       tactics: current.tactics,
+      choices: userGameChoices ?? null,
     },
   };
   const played: PlayedPostseasonGame[] = [];
@@ -140,6 +147,8 @@ export function applyPostseasonStep(current: RuntimeState, step: PostseasonStep)
     const day = playPostseasonDay(state, teams, options);
     state = day.state;
     played.push(...day.played);
+    // The user's calls were for the first of the user's games.
+    if (day.played.some((game) => involves(game, team))) options.manager.choices = null;
     if (mode === 'day') break;
     if (mode === 'nextGame' && day.played.some((game) => involves(game, team))) break;
     if (mode === 'series' && target && state.series[target]?.finished) break;

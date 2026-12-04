@@ -5,6 +5,48 @@ import type { PitchDefinition, Player, SkillLabHistoryEntry, SkillLabKind } from
 
 export const MAX_SKILL_LAB_USES_PER_OFFSEASON = 2;
 
+export const SKILL_LAB_LIMITS = {
+  /** Sessions one player may take over a career. */
+  careerSessions: 3,
+  /** Past this age a remodel works within the player's potential and no longer widens it. */
+  potentialExpansionMaxAge: 28,
+} as const;
+
+/** Kinds a player takes once in a career; a new pitch is limited by the pitch itself. */
+const ONCE_PER_CAREER: ReadonlySet<SkillLabKind> = new Set([
+  'sharpenPitch',
+  'powerRemodel',
+  'contactRemodel',
+  'eyeRemodel',
+]);
+
+/** Sessions the player has taken over the career. */
+export function skillLabSessions(player: Player): number {
+  return (player.skillLabHistory ?? []).length;
+}
+
+/** Whether the player already took a session in the winter after the given season. */
+export function hadSkillLabIn(player: Player, year: number): boolean {
+  return (player.skillLabHistory ?? []).some((entry) => entry.year === year);
+}
+
+/** Whether a remodel at the player's age still widens the potential it works in. */
+export function skillLabWidensPotential(player: Player): boolean {
+  return player.age <= SKILL_LAB_LIMITS.potentialExpansionMaxAge;
+}
+
+/**
+ * Why the player cannot take a session this winter, or null when the player can: one a
+ * winter, three in a career, and only while a menu is left to take.
+ */
+export function skillLabBlock(player: Player, year: number): string | null {
+  if (hadSkillLabIn(player, year)) return '今オフは実施済み';
+  if (skillLabSessions(player) >= SKILL_LAB_LIMITS.careerSessions)
+    return `通算${SKILL_LAB_LIMITS.careerSessions}回の上限に到達`;
+  if (!availableSkillLabOptions(player).length) return '受けられるメニューがありません';
+  return null;
+}
+
 export interface SkillLabOption {
   id: string;
   kind: SkillLabKind;
@@ -14,6 +56,15 @@ export interface SkillLabOption {
 }
 
 export function availableSkillLabOptions(player: Player): SkillLabOption[] {
+  const taken = new Set((player.skillLabHistory ?? []).map((entry) => entry.kind));
+  return skillLabMenu(player).filter(
+    (option) => !(ONCE_PER_CAREER.has(option.kind) && taken.has(option.kind)),
+  );
+}
+
+function skillLabMenu(player: Player): SkillLabOption[] {
+  const widens = skillLabWidensPotential(player);
+  const within = `（${SKILL_LAB_LIMITS.potentialExpansionMaxAge + 1}歳以上は潜在の範囲内で伸びる）`;
   if (player.isP) {
     const owned = new Set((player.p.pitches ?? []).map((p) => p.type));
     const options: SkillLabOption[] = [];
@@ -48,19 +99,25 @@ export function availableSkillLabOptions(player: Player): SkillLabOption[] {
       id: 'powerRemodel',
       kind: 'powerRemodel',
       label: '長打開花フォーム改造',
-      preview: 'パワー+3〜5・潜在パワー拡張（引き換えにミート直がわずかに低下する場合あり）',
+      preview: widens
+        ? 'パワー+3〜5・潜在パワー拡張（引き換えにミート直がわずかに低下する場合あり）'
+        : `パワー+3〜5${within}（ミート直がわずかに低下する場合あり）`,
     },
     {
       id: 'contactRemodel',
       kind: 'contactRemodel',
       label: '広角アジャスト打法改造',
-      preview: 'ミート直・ミート変+2〜4（引き換えにパワーがわずかに低下する場合あり）',
+      preview: widens
+        ? 'ミート直・ミート変+2〜4・潜在拡張（引き換えにパワーがわずかに低下する場合あり）'
+        : `ミート直・ミート変+2〜4${within}（パワーがわずかに低下する場合あり）`,
     },
     {
       id: 'eyeRemodel',
       kind: 'eyeRemodel',
       label: '選球・粘りアプローチ改造',
-      preview: '選球眼+4〜6・ミート変+1〜2（出塁率と球数稼ぎを強化）',
+      preview: widens
+        ? '選球眼+4〜6・ミート変+1〜2・潜在拡張（出塁率と球数稼ぎを強化）'
+        : `選球眼+4〜6・ミート変+1〜2${within}`,
     },
   ];
 }
@@ -73,25 +130,19 @@ export interface SkillLabResult {
 }
 
 /**
- * Applies an offseason new-pitch or batting-form remodel challenge (#3).
+ * Applies an offseason new-pitch or batting-form remodel challenge (#3), or null when the
+ * player cannot take it (see skillLabBlock) or the menu is not one the player can take.
  * Uses `seededRandom(hashSeed(...))` so main game RNG is 100% untouched.
  */
 export function applySkillLabChallenge(
   player: Player,
   optionId: string,
   year: number,
-): SkillLabResult {
-  const options = availableSkillLabOptions(player);
-  const option = options.find((o) => o.id === optionId) ?? options[0];
-  if (!option) {
-    const noopEntry: SkillLabHistoryEntry = {
-      year,
-      kind: player.isP ? 'sharpenPitch' : 'contactRemodel',
-      label: 'フォーム微調整',
-      summary: '現状維持',
-    };
-    return { player, entry: noopEntry, deltaOvr: 0, tradeoffNote: null };
-  }
+): SkillLabResult | null {
+  if (skillLabBlock(player, year)) return null;
+  const option = availableSkillLabOptions(player).find((o) => o.id === optionId);
+  if (!option) return null;
+  const widens = skillLabWidensPotential(player);
 
   const rng = seededRandom(hashSeed(`skilllab:v1:${year}:${player.id}:${option.id}`));
   const maxRating = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.maximumRating;
@@ -100,6 +151,14 @@ export function applySkillLabChallenge(
   const pot = { ...player.pot };
   let tradeoffNote: string | null = null;
   let summary = '';
+  // An older player's remodel raises a rating only as far as its potential allows.
+  const raised = (key: 'pw' | 'cf' | 'cb' | 'dc', gain: number): number => {
+    const before = Number(params[key] ?? 50);
+    const ceiling = widens
+      ? maxRating
+      : Math.min(maxRating, Math.max(before, Number(pot[key] ?? before)));
+    return clamp(before + gain, 1, ceiling);
+  };
 
   if (player.isP && option.kind === 'newPitch' && option.pitchType) {
     const baseCtrl = Number(params.ctrl ?? 52);
@@ -139,26 +198,28 @@ export function applySkillLabChallenge(
   } else if (!player.isP && option.kind === 'powerRemodel') {
     const pwGain = 3 + Math.floor(rng() * 3);
     const beforePw = Number(params.pw ?? 50);
-    const afterPw = clamp(beforePw + pwGain, 1, maxRating);
+    const afterPw = raised('pw', pwGain);
     params.pw = afterPw;
-    pot.pw = Math.min(maxPot, Math.max(Number(pot.pw ?? afterPw + 3) + 3, afterPw + 3));
+    if (widens) pot.pw = Math.min(maxPot, Math.max(Number(pot.pw ?? afterPw + 3) + 3, afterPw + 3));
     const cfDrop = rng() < 0.55 ? 1 : 0;
     if (cfDrop > 0 && Number(params.cf ?? 50) > 30) {
       params.cf = Number(params.cf ?? 50) - cfDrop;
       tradeoffNote = `フルスイング化に伴いミート直-${cfDrop}`;
-      summary = `パワー+${afterPw - beforePw}・潜在拡張（ミート直-${cfDrop}）`;
+      summary = `パワー+${afterPw - beforePw}${widens ? '・潜在拡張' : ''}（ミート直-${cfDrop}）`;
     } else {
-      summary = `パワー+${afterPw - beforePw}・潜在パワー拡張`;
+      summary = `パワー+${afterPw - beforePw}${widens ? '・潜在パワー拡張' : ''}`;
     }
   } else if (!player.isP && option.kind === 'contactRemodel') {
     const cfGain = 2 + Math.floor(rng() * 3);
     const cbGain = 2 + Math.floor(rng() * 3);
     const beforeCf = Number(params.cf ?? 50);
     const beforeCb = Number(params.cb ?? 50);
-    params.cf = clamp(beforeCf + cfGain, 1, maxRating);
-    params.cb = clamp(beforeCb + cbGain, 1, maxRating);
-    pot.cf = Math.min(maxPot, Math.max(Number(pot.cf ?? params.cf + 2) + 2, params.cf + 2));
-    pot.cb = Math.min(maxPot, Math.max(Number(pot.cb ?? params.cb + 2) + 2, params.cb + 2));
+    params.cf = raised('cf', cfGain);
+    params.cb = raised('cb', cbGain);
+    if (widens) {
+      pot.cf = Math.min(maxPot, Math.max(Number(pot.cf ?? params.cf + 2) + 2, params.cf + 2));
+      pot.cb = Math.min(maxPot, Math.max(Number(pot.cb ?? params.cb + 2) + 2, params.cb + 2));
+    }
     const pwDrop = rng() < 0.45 ? 1 : 0;
     if (pwDrop > 0 && Number(params.pw ?? 50) > 30) {
       params.pw = Number(params.pw ?? 50) - pwDrop;
@@ -172,9 +233,10 @@ export function applySkillLabChallenge(
     const cbGain = 1 + Math.floor(rng() * 2);
     const beforeDc = Number(params.dc ?? 50);
     const beforeCb = Number(params.cb ?? 50);
-    params.dc = clamp(beforeDc + dcGain, 1, maxRating);
-    params.cb = clamp(beforeCb + cbGain, 1, maxRating);
-    pot.dc = Math.min(maxPot, Math.max(Number(pot.dc ?? params.dc + 3) + 3, params.dc + 3));
+    params.dc = raised('dc', dcGain);
+    params.cb = raised('cb', cbGain);
+    if (widens)
+      pot.dc = Math.min(maxPot, Math.max(Number(pot.dc ?? params.dc + 3) + 3, params.dc + 3));
     summary = `選球眼+${params.dc - beforeDc}・ミート変+${params.cb - beforeCb}`;
   }
 

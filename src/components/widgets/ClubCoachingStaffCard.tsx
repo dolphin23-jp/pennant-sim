@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react';
 
 import {
-  buildRetiredNumberPlaque,
   displayOVR,
   COACH_ROLE_LABELS,
-  describeCoachAppointmentQuote,
   evaluateRetiredNumberEligibility,
   type CoachRole,
   type Player,
   type TeamKey,
 } from '../../engine';
+import { buildRetiredNumberPlaque, describeCoachAppointmentQuote } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 

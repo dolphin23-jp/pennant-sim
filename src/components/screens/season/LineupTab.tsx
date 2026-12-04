@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { FOREIGN_PLAYER_BALANCE } from '../../../data';
-import {
-  calcOVR,
-  describeLineupIdentity,
-  effectiveOVR,
-  isForeignPlayer,
-  recommendedLineup,
-} from '../../../engine';
-import type { AccumulatedStats, FieldPosition, Player, Team } from '../../../engine';
+import { calcOVR, effectiveOVR, isForeignPlayer, recommendedLineup } from '../../../engine';
+import { describeLineupIdentity } from '../../../presentation/prose';
+import type { AccumulatedStats, Player, Team } from '../../../engine';
+import type { FieldPosition } from '../../../presentation/prose';
 import { useGameState } from '../../../state/gameState';
 import { Button, Card, SectionTitle } from '../../ui';
 import { BattingOrderList } from '../../widgets/BattingOrderList';
@@ -21,6 +17,7 @@ import {
   type LineupAssignments,
   type LineupSlot,
 } from '../../widgets/FieldDiagram';
+import { nextGameDate } from '../../widgets/playerLines';
 import { PositionPickerSheet } from '../../widgets/PositionPickerSheet';
 import { TacticsCard } from '../../widgets/TacticsCard';
 
@@ -186,6 +183,7 @@ function LineupEditor({
   lineup,
   accumulated,
   seasonYear,
+  restDate,
   onCommit,
   onSelectPlayer,
   onDirtyChange,
@@ -194,6 +192,8 @@ function LineupEditor({
   lineup: Player[];
   accumulated: AccumulatedStats;
   seasonYear: number;
+  /** The next game's date, for 好調・不調 and 疲労 beside each player. */
+  restDate: string | null;
   onCommit(lineup: Player[]): void;
   onSelectPlayer(player: Player): void;
   onDirtyChange(dirty: boolean): void;
@@ -451,6 +451,7 @@ function LineupEditor({
           players={battingOrder}
           assignments={liveEditor.assignments}
           accumulated={accumulated}
+          restDate={restDate}
           onMove={moveBatter}
           onReorder={reorderBatters}
           onSelectPlayer={onSelectPlayer}
@@ -460,6 +461,7 @@ function LineupEditor({
       <BenchPanel
         players={benchPlayers}
         accumulated={accumulated}
+        restDate={restDate}
         armedPlayerId={armedBenchId}
         assignments={liveEditor.assignments}
         onToggleArm={toggleArmBench}
@@ -479,6 +481,7 @@ function LineupEditor({
           slot={selectedSlot}
           players={activeFielders}
           assignments={liveEditor.assignments}
+          restDate={restDate}
           onSelect={(player) => assignPlayer(selectedSlot, player)}
           onClose={closePicker}
         />
@@ -497,6 +500,7 @@ export function LineupTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): vo
         lineup={game.lineup}
         accumulated={game.accumulated}
         seasonYear={game.season.year}
+        restDate={nextGameDate(game.season.schedule, game.playerTeam)}
         onCommit={game.setLineup}
         onSelectPlayer={game.selectPlayer}
         onDirtyChange={onDirtyChange}

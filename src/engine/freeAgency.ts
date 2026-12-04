@@ -2,6 +2,7 @@ import type { NarrativeEventContext } from '../narrative/types';
 import { CENTRAL, FREE_AGENCY_BALANCE, PACIFIC, TINFO } from '../data';
 import {
   budgetRoom,
+  financeOf,
   hasDomesticFreeAgency,
   hasOverseasFreeAgency,
   marketSalary,
@@ -55,22 +56,69 @@ function mlbChance(player: Player, route: MlbDeparture['route'], winPct: number)
   return clamp(chance, 0, balance.mlbMaximumChance);
 }
 
+/** A player leaving for MLB: the record of the exit, the player as MLB has them, and the
+ * news of it. */
+function departForMlb(
+  teamKey: TeamKey,
+  player: Player,
+  route: MlbDeparture['route'],
+  year: number,
+  context?: NarrativeEventContext,
+): { exit: RosterExit; abroad: Player } {
+  context?.emit({
+    type: 'transaction',
+    id: `transaction:release:${context.year}:${teamKey}:${player.id}`,
+    year: context.year,
+    date: context.date,
+    transactionKind: 'release',
+    playerId: player.id,
+    playerName: player.name,
+    fromTeamKey: teamKey,
+    exitReason: 'mlbTransfer',
+    terms:
+      route === 'posting'
+        ? 'ポスティングシステムを利用してMLB球団と契約した。'
+        : '海外FA権を行使してMLB球団と契約した。',
+  });
+  return {
+    exit: {
+      teamKey,
+      playerId: player.id,
+      name: player.name,
+      age: player.age,
+      isPitcher: player.isP,
+      ovr: playerOvr(player),
+      reason: 'mlbTransfer',
+      player,
+    },
+    abroad: { ...player, tk: 'foreign', abroadSince: year, homeTeam: teamKey },
+  };
+}
+
 /**
  * The league's stars leaving for MLB: with overseas FA rights once their contract is up,
- * or earlier through the posting system with their club's consent. `consentWithheldBy`
- * is a club that never posts: the user's, whether the user or the CPU runs its winter, so
- * neither an agreed extension nor a multi-year deal there ends in a posting. Every
- * candidate's move is drawn all the same, so the draws never depend on that club.
+ * or earlier through the posting system with their club's consent. `consentWithheldBy` is
+ * the club whose consent is the user's to give: its players who want to be posted are
+ * returned as `postingRequests` for the user to answer (a winter the CPU runs leaves them
+ * at home). Every candidate's move is drawn all the same, so the draws never depend on
+ * that club.
  */
 export function resolveMlbDepartures(
   teams: Teams,
   options: { year: number; outcome?: SeasonOutcome; consentWithheldBy?: TeamKey | null },
   context?: NarrativeEventContext,
-): { teams: Teams; exits: RosterExit[]; departures: MlbDeparture[]; abroad: Player[] } {
+): {
+  teams: Teams;
+  exits: RosterExit[];
+  departures: MlbDeparture[];
+  abroad: Player[];
+  postingRequests: MlbDeparture[];
+} {
   const next = { ...teams };
   const exits: RosterExit[] = [];
   const departures: MlbDeparture[] = [];
   const abroad: Player[] = [];
+  const postingRequests: MlbDeparture[] = [];
   for (const teamKey of teamKeys()) {
     const team = next[teamKey];
     const leaving = new Set<string>();
@@ -84,39 +132,69 @@ export function resolveMlbDepartures(
             : null;
       if (!route || random() >= mlbChance(player, route, winPctOf(options.outcome, teamKey)))
         continue;
-      if (route === 'posting' && teamKey === options.consentWithheldBy) continue;
+      if (route === 'posting' && teamKey === options.consentWithheldBy) {
+        postingRequests.push({ teamKey, player, route });
+        continue;
+      }
       leaving.add(player.id);
       departures.push({ teamKey, player, route });
-      abroad.push({ ...player, tk: 'foreign', abroadSince: options.year, homeTeam: teamKey });
-      exits.push({
-        teamKey,
-        playerId: player.id,
-        name: player.name,
-        age: player.age,
-        isPitcher: player.isP,
-        ovr: playerOvr(player),
-        reason: 'mlbTransfer',
-        player,
-      });
-      context?.emit({
-        type: 'transaction',
-        id: `transaction:release:${context.year}:${teamKey}:${player.id}`,
-        year: context.year,
-        date: context.date,
-        transactionKind: 'release',
-        playerId: player.id,
-        playerName: player.name,
-        fromTeamKey: teamKey,
-        exitReason: 'mlbTransfer',
-        terms:
-          route === 'posting'
-            ? 'ポスティングシステムを利用してMLB球団と契約した。'
-            : '海外FA権を行使してMLB球団と契約した。',
-      });
+      const departed = departForMlb(teamKey, player, route, options.year, context);
+      abroad.push(departed.abroad);
+      exits.push(departed.exit);
     }
     if (leaving.size) next[teamKey] = withoutPlayers(team, leaving);
   }
-  return { teams: next, exits, departures, abroad };
+  return { teams: next, exits, departures, abroad, postingRequests };
+}
+
+/** The transfer fee (譲渡金) an MLB club pays for a posted player. */
+export function postingFee(player: Player): number {
+  return roundSalary(
+    Math.max(salaryOf(player), marketSalary(player)) * FREE_AGENCY_BALANCE.postingFeeSalaryYears,
+  );
+}
+
+/**
+ * The user's club consents to a posting: the player signs with an MLB club, and the
+ * transfer fee goes into the club's reserve (内部留保).
+ */
+export function postPlayerToMlb(
+  teams: Teams,
+  teamKey: TeamKey,
+  playerId: string,
+  year: number,
+  context?: NarrativeEventContext,
+): { teams: Teams; exit: RosterExit; abroad: Player; fee: number } | null {
+  const team = teams[teamKey];
+  const player = [...team.pitchers, ...team.fielders].find((entry) => entry.id === playerId);
+  if (!player) return null;
+  const fee = postingFee(player);
+  const departed = departForMlb(teamKey, player, 'posting', year, context);
+  const finance = financeOf(team);
+  return {
+    teams: {
+      ...teams,
+      [teamKey]: {
+        ...withoutPlayers(team, new Set([playerId])),
+        finance: { ...finance, reserve: (finance.reserve ?? 0) + fee },
+      },
+    },
+    exit: departed.exit,
+    abroad: departed.abroad,
+    fee,
+  };
+}
+
+/** The user's club keeps a player who asked to be posted: the player stays, and opens the
+ * next season out of sorts (調子 starts low; see restPlayerOverWinter). */
+export function refusePosting(teams: Teams, teamKey: TeamKey, playerId: string): Teams {
+  const team = teams[teamKey];
+  const sulk = (player: Player): Player =>
+    player.id === playerId ? { ...player, postingRefused: true } : player;
+  return {
+    ...teams,
+    [teamKey]: { ...team, pitchers: team.pitchers.map(sulk), fielders: team.fielders.map(sulk) },
+  };
 }
 
 /**
@@ -149,7 +227,7 @@ export function advanceOverseasPlayers(
       staying.push(grown);
       continue;
     }
-    const home = grown.homeTeam ? TINFO[grown.homeTeam].ab : null;
+    const home = grown.homeTeam ? TINFO[grown.homeTeam].press : null;
     returning.push({
       ...grown,
       mlbSeasons: yearsAbroad,

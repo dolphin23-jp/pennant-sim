@@ -504,7 +504,7 @@ function highlights(gameState: GameState, clubs: Map<string, TeamKey>): string[]
     .filter((entry) => entry.result === 'HR')
     .map((entry) => {
       const club = clubs.get(entry.batterId);
-      return `${entry.inning}回${entry.isBot ? '裏' : '表'} ${entry.batter}${club ? `（${TINFO[club].ab}）` : ''}の${resultLabel(entry.rbi)}`;
+      return `${entry.inning}回${entry.isBot ? '裏' : '表'} ${entry.batter}${club ? `（${TINFO[club].press}）` : ''}の${resultLabel(entry.rbi)}`;
     });
 }
 
@@ -535,7 +535,7 @@ function gameRecord(
   });
   const decisionText = (label: string, playerId: string | null | undefined) => {
     const line = pitcherLines.find((candidate) => candidate.playerId === playerId);
-    return line ? `${label}：${line.name}（${TINFO[line.teamKey].ab}）` : null;
+    return line ? `${label}：${line.name}（${TINFO[line.teamKey].press}）` : null;
   };
   const record: AllStarGameRecord = {
     number,

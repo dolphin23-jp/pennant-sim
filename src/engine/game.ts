@@ -1,4 +1,4 @@
-import { AT_BAT_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
+import { AT_BAT_BALANCE, MANAGER_MODE_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
 import {
   lineupHitterValue,
   sacrificeBuntDecision,
@@ -19,7 +19,9 @@ import {
 import { advBases, buildDesc, simAB } from './atBat';
 import { applyPostGamePlayerEvents } from './playerEvents';
 import { resolveClosers, resolveStarterRotation, type PitcherPlanInput } from './pitcherPlan';
+import { formLevel, formLevelsOf, formOf, updateTeamForm } from './form';
 import {
+  applyFielderWorkloads,
   applyPitcherWorkloads,
   bullpenSelectionScore,
   isPitcherSelectable,
@@ -34,10 +36,28 @@ import {
 } from './scoring';
 import { specialLevel } from './specials';
 import {
+  AUTO_CHOICE,
+  choiceFor,
+  isBattingMoment,
+  isFieldingMoment,
+  MANAGER_REASON,
+  type GameManager,
+} from './managerMode';
+import {
+  chooseDefensiveMoves,
+  choosePinchHitter,
+  choosePinchRunner,
+  lineupPosition,
+  makeSubstitution,
+  managerPinchHitter,
+  pinchHitCandidates,
+} from './substitutions';
+import {
   decidedByTactic,
   normalizeTeamTactics,
   starterTacticRules,
   TACTIC_REASON,
+  type BenchTactic,
   type CloserTactic,
   type StarterTacticRules,
   type TeamTactics,
@@ -51,6 +71,9 @@ import type {
   GameState,
   HalfInningResult,
   ManagementDecision,
+  FormLevel,
+  ManagerChoice,
+  ManagerMoment,
   PlateAppearanceResult,
   Player,
   ScoredRun,
@@ -112,6 +135,13 @@ interface HalfInningManagement {
   /** The user's 作戦方針 for whichever side is the user's club; CPU sides leave it out. */
   battingTactics?: TeamTactics | null;
   fieldingTactics?: TeamTactics | null;
+  /** How freely each side uses its bench (pinch hitters and runners for the batting side,
+   * defensive replacements for the fielding side). Left out, nobody comes off the bench:
+   * the All-Star game makes its own changes. */
+  battingBench?: BenchTactic;
+  fieldingBench?: BenchTactic;
+  /** The user's calls at the 勝負所, in a game the user manages (采配モード). */
+  manager?: GameManager | null;
 }
 
 function orderByPriority(
@@ -202,7 +232,37 @@ export function simHalf(
     stealTactic = management?.battingTactics?.steal ?? 'standard',
     buntTactic = management?.battingTactics?.bunt ?? 'standard',
     fieldingTactics = management?.fieldingTactics ?? null,
-    decisionStart = (gameState.managementLog ??= []).length;
+    battingBench = management?.battingBench ?? 'none',
+    fieldingBench = management?.fieldingBench ?? 'none',
+    manager = management?.manager ?? null,
+    decisionStart = (gameState.managementLog ??= []).length,
+    isBot = battingSide === 'home',
+    fieldingLeadAtStart =
+      fieldingSide === 'home'
+        ? gameState.score.home - gameState.score.away
+        : gameState.score.away - gameState.score.home;
+  // Before the first pitch: pinch hitters and runners left in the game take the field (or
+  // make way for someone who can), and a late lead may bring in a better glove.
+  for (const move of chooseDefensiveMoves(
+    gameState,
+    fieldingSide,
+    { inning, lead: fieldingLeadAtStart },
+    fieldingBench,
+  ))
+    makeSubstitution(
+      gameState,
+      fieldingSide,
+      move,
+      { inning: inning + 1, isBot },
+      {
+        inning: inning + 1,
+        playIndex: 0,
+        scoreDifference: fieldingLeadAtStart,
+        outs: 0,
+        bases: [false, false, false],
+        runsAtDecision: 0,
+      },
+    );
   const catcher = gameState.lineups[fieldingSide].find(
       (player) => !player._isDH && (player._assignedPos === '捕手' || player.pos === '捕手'),
     ),
@@ -228,7 +288,10 @@ export function simHalf(
       }
     return { hits, baserunners };
   };
-  const maybeChangePitcher = (): void => {
+  // Whether the pitcher on the mound comes out before the next batter, and for whom: the
+  // AI's call. The random draw for the pitch limit is made here every time, whatever the
+  // call turns out to be.
+  const planPitchingChange = (): { pitcher: Player; reason: string } | null => {
     const currentPitcher = gameState.curP[fieldingSide],
       pitchCount = gameState.pc[fieldingSide],
       pitchBalance = PITCHER_USAGE_BALANCE.pitchCount,
@@ -302,10 +365,10 @@ export function simHalf(
             ? pitchBalance.exhaustedBullpenStretch
             : pitchBalance.exhaustedBullpenReliefStretch)
     )
-      return;
+      return null;
     const available =
       rested.length > 0 ? rested : bullpen.filter((pitcher) => isPitcherSelectable(pitcher, true));
-    if (!available.length) return;
+    if (!available.length) return null;
     const liveScore = {
         home: gameState.score.home + (battingSide === 'home' ? runs : 0),
         away: gameState.score.away + (battingSide === 'away' ? runs : 0),
@@ -351,7 +414,7 @@ export function simHalf(
       return { lateClose, change: pitchCount >= limit || forceLateCloser };
     };
     const call = callUnder(starterRules, maximumPitchCount, fieldingTactics?.closer ?? 'tiedToo');
-    if (!call.change) return;
+    if (!call.change) return null;
     // What the standard rules would do, to tell when the user's setting made the call.
     const standardRules = starterTacticRules('standard'),
       standardCall = fieldingTactics
@@ -394,6 +457,16 @@ export function simHalf(
     if (!standardCall.change && fieldingTactics?.bullpen === 'early')
       reason = TACTIC_REASON.earlyHook;
     else if (standardCall.lateClose && !lateClose) reason = TACTIC_REASON.closerHeld;
+    return { pitcher: nextPitcher, reason };
+  };
+  // Bring in `nextPitcher` for whoever is on the mound.
+  const changePitcher = (nextPitcher: Player, reason: string): void => {
+    const liveScore = {
+        home: gameState.score.home + (battingSide === 'home' ? runs : 0),
+        away: gameState.score.away + (battingSide === 'away' ? runs : 0),
+      },
+      fieldingLead =
+        fieldingSide === 'home' ? liveScore.home - liveScore.away : liveScore.away - liveScore.home;
     gameState.changes.push({
       inning: inning + 1,
       isBot: battingSide === 'home',
@@ -428,6 +501,31 @@ export function simHalf(
       runsAtDecision: runs,
     });
   };
+  // The relievers the user can bring in: the 一軍 bullpen not yet used and fit to pitch by
+  // the same rules the AI picks by (rested enough, not on a run of days in a row; a tired
+  // arm only once every rested one is gone), in the order the AI rates them.
+  const relieverChoices = (): Player[] => {
+    const bullpen = gameState.teams[fieldingSide].pitchers.filter(
+      (pitcher) =>
+        pitcher.role !== '先発' &&
+        pitcher.activeRoster !== false &&
+        (pitcher.injuryDays ?? 0) <= 0 &&
+        !gameState.usedR[fieldingSide].has(pitcher.id),
+    );
+    const rested = bullpen.filter((pitcher) => isPitcherSelectable(pitcher));
+    const unused = rested.length
+      ? rested
+      : bullpen.filter((pitcher) => isPitcherSelectable(pitcher, true));
+    const scores = new Map(
+      strategicPitcherOrder(
+        gameState.teams[fieldingSide],
+        'bullpen',
+        fieldingStrategy,
+        accumulatedStats,
+      ).map((entry) => [entry.playerId, entry.score]),
+    );
+    return orderByPriority(unused, bullpenPriority, scores);
+  };
   const atBats: AtBatLogEntry[] = [];
   const currentOuts = (): number => outs;
   const basesOccupied = (): number => bases.filter(Boolean).length;
@@ -458,9 +556,167 @@ export function simHalf(
   let outs = 0,
     bases: BaseState = [false, false, false],
     runs = 0;
+  // The batting side's lead (negative: behind), this half-inning's runs included.
+  const battingLead = (): number =>
+    (battingSide === 'home'
+      ? gameState.score.home - gameState.score.away
+      : gameState.score.away - gameState.score.home) + runs;
+  const occupied = (): [boolean, boolean, boolean] => [
+    Boolean(bases[0]),
+    Boolean(bases[1]),
+    Boolean(bases[2]),
+  ];
+  const momentsThisHalf = (): number =>
+    (gameState.managerMoments ?? []).filter(
+      (moment) => moment.inning === inning + 1 && moment.isBot === isBot,
+    ).length;
+  // A 勝負所 of the user's club in a managed game: recorded with what could be done there,
+  // and answered by the user's call (or left to the AI).
+  const recordMoment = (
+    side: 'batting' | 'fielding',
+    detail: Partial<ManagerMoment> & { involved?: readonly Player[] },
+  ): ManagerChoice => {
+    const moments = (gameState.managerMoments ??= []);
+    const index = moments.length;
+    const choice = manager ? choiceFor(manager, index) : AUTO_CHOICE;
+    const lineupNow = gameState.lineups[battingSide];
+    const batterNow = lineupNow[gameState.batIdx[battingSide] % lineupNow.length] as Player;
+    const pitcherNow = gameState.curP[fieldingSide];
+    // What the panel shows of each player: the form and, in the field, the fatigue, as
+    // they stand at the moment.
+    const everyone = [batterNow, pitcherNow, ...(detail.involved ?? [])];
+    const forms: Record<string, FormLevel> = {};
+    for (const player of everyone) {
+      const level = formLevel(formOf(player));
+      if (level !== 'even') forms[player.id] = level;
+    }
+    const fatigue: Record<string, number> = {};
+    if (side === 'fielding')
+      for (const player of everyone)
+        if (player.isP) fatigue[player.id] = Math.round(player.fatigue ?? 0);
+    const recorded: Partial<ManagerMoment> & { involved?: unknown } = { ...detail };
+    delete recorded.involved;
+    moments.push({
+      index,
+      side,
+      inning: inning + 1,
+      isBot,
+      playIndex: atBats.length,
+      outs,
+      bases: occupied(),
+      lead: side === 'batting' ? battingLead() : -battingLead(),
+      batterId: batterNow.id,
+      batterName: batterNow.name,
+      pitcherId: pitcherNow.id,
+      pitcherName: pitcherNow.name,
+      pitcherPitches: gameState.pc[fieldingSide],
+      ...recorded,
+      ...(Object.keys(forms).length ? { forms } : {}),
+      ...(Object.keys(fatigue).length ? { fatigue } : {}),
+      choice,
+    });
+    return choice;
+  };
   while (outs < 3) {
-    maybeChangePitcher();
+    let pitchingPlan = planPitchingChange();
+    // In the field, the user's club may keep the pitcher, bring in someone else, or walk
+    // the batter.
+    let intentionalWalk = false;
+    if (
+      manager?.side === fieldingSide &&
+      momentsThisHalf() < MANAGER_MODE_BALANCE.perHalfInning &&
+      isFieldingMoment({
+        inning,
+        lead: -battingLead(),
+        outs,
+        bases,
+        aiChange: Boolean(pitchingPlan),
+      })
+    ) {
+      const relievers = relieverChoices();
+      const choice = recordMoment('fielding', {
+        involved: relievers,
+        relieverIds: relievers.map((pitcher) => pitcher.id),
+        aiPitcherId: pitchingPlan?.pitcher.id ?? null,
+      });
+      if (choice.kind === 'pitch') {
+        if (choice.pitcherId === null) pitchingPlan = null;
+        else {
+          const chosen = relievers.find((pitcher) => pitcher.id === choice.pitcherId);
+          if (chosen) pitchingPlan = { pitcher: chosen, reason: MANAGER_REASON.relieve };
+        }
+        intentionalWalk = choice.walk;
+      }
+    }
+    if (pitchingPlan) changePitcher(pitchingPlan.pitcher, pitchingPlan.reason);
     const pitcher = gameState.curP[fieldingSide];
+    // At bat, the user's club may let the batter hit, send up a pinch hitter, steal or bunt.
+    let battingChoice: ManagerChoice = AUTO_CHOICE;
+    if (
+      manager?.side === battingSide &&
+      momentsThisHalf() < MANAGER_MODE_BALANCE.perHalfInning &&
+      isBattingMoment({ inning, lead: battingLead(), outs, bases })
+    ) {
+      const lineupNow = gameState.lineups[battingSide];
+      const slotNow = gameState.batIdx[battingSide] % lineupNow.length;
+      const aiMove = choosePinchHitter(
+        gameState,
+        battingSide,
+        slotNow,
+        pitcher,
+        { inning, lead: battingLead(), bases },
+        battingBench,
+      );
+      const candidates = pinchHitCandidates(gameState, battingSide, slotNow, pitcher);
+      battingChoice = recordMoment('batting', {
+        involved: candidates,
+        pinchHitterIds: candidates.map((player) => player.id),
+        canSteal:
+          (typeof bases[0] === 'object' && !bases[1]) ||
+          (!bases[0] && typeof bases[1] === 'object' && !bases[2] && outs < 2),
+        canBunt: outs < 2 && !bases[2] && Boolean(bases[0] || bases[1]),
+        ...(aiMove ? { aiPinchHitterId: aiMove.incoming.id } : {}),
+      });
+    }
+    const userCalled = battingChoice.kind !== 'auto';
+    // Why a steal or bunt was not tried when the user's call (or the walk) ruled it out.
+    const heldReason = intentionalWalk ? MANAGER_REASON.intentionalWalk : MANAGER_REASON.hold;
+    // A pinch runner for a slow runner whose run matters, before any steal is tried.
+    const runnerMove = userCalled
+      ? null
+      : choosePinchRunner(
+          gameState,
+          battingSide,
+          bases,
+          { inning, lead: battingLead() },
+          battingBench,
+        );
+    if (runnerMove) {
+      const outgoing = bases[runnerMove.base] as Player;
+      const entering = makeSubstitution(
+        gameState,
+        battingSide,
+        runnerMove,
+        { inning: inning + 1, isBot },
+        {
+          inning: inning + 1,
+          playIndex: atBats.length,
+          scoreDifference: battingLead(),
+          outs,
+          bases: occupied(),
+          runsAtDecision: runs,
+        },
+      );
+      const next = [...bases] as BaseState;
+      next[runnerMove.base] = entering;
+      bases = next;
+      // The runner's run stays charged to the pitcher who let the original runner on.
+      const responsibility = runnerResponsibility.get(outgoing.id);
+      if (responsibility) {
+        runnerResponsibility.set(entering.id, responsibility);
+        runnerResponsibility.delete(outgoing.id);
+      }
+    }
     if (bases[0] && !bases[1]) {
       const runner = bases[0],
         runnerPlayer = typeof runner === 'object' ? runner : undefined;
@@ -487,7 +743,9 @@ export function simHalf(
               ? attemptRate
               : stealAttemptRate(runnerPlayer, catcher, pitcher, battingStrategy, stealContext),
           roll = random(),
-          attempted = roll < attemptRate,
+          attempted =
+            !intentionalWalk &&
+            (battingChoice.kind === 'steal' || (!userCalled && roll < attemptRate)),
           decision: ManagementDecision = {
             teamKey: teamKeyForSide(gameState, battingSide),
             inning: inning + 1,
@@ -503,7 +761,12 @@ export function simHalf(
               boolean,
               boolean,
             ],
-            reason: stealReason('second', roll, attemptRate, standardRate, stealContext),
+            reason:
+              battingChoice.kind === 'steal'
+                ? MANAGER_REASON.steal
+                : userCalled || intentionalWalk
+                  ? heldReason
+                  : stealReason('second', roll, attemptRate, standardRate, stealContext),
             runsAtDecision: runs,
           };
         decision.playIndex = atBats.length;
@@ -605,7 +868,9 @@ export function simHalf(
                   stealContext,
                 ),
           roll = random(),
-          attempted = roll < attemptRate,
+          attempted =
+            !intentionalWalk &&
+            (battingChoice.kind === 'steal' || (!userCalled && roll < attemptRate)),
           decision: ManagementDecision = {
             teamKey: teamKeyForSide(gameState, battingSide),
             inning: inning + 1,
@@ -621,7 +886,12 @@ export function simHalf(
               boolean,
               boolean,
             ],
-            reason: stealReason('third', roll, attemptRate, standardRate, stealContext),
+            reason:
+              battingChoice.kind === 'steal'
+                ? MANAGER_REASON.steal
+                : userCalled || intentionalWalk
+                  ? heldReason
+                  : stealReason('third', roll, attemptRate, standardRate, stealContext),
             runsAtDecision: runs,
           };
         decision.playIndex = atBats.length;
@@ -684,7 +954,44 @@ export function simHalf(
         `Cannot simulate an at-bat: ${teamKeyForSide(gameState, battingSide)} has no eligible fielders in its lineup.`,
       );
     }
-    const batter = lineup[gameState.batIdx[battingSide] % lineup.length] as Player;
+    const slot = gameState.batIdx[battingSide] % lineup.length;
+    const hitterMove = intentionalWalk
+      ? null
+      : battingChoice.kind === 'pinchHit'
+        ? managerPinchHitter(
+            gameState,
+            battingSide,
+            slot,
+            pitcher,
+            battingChoice.playerId,
+            MANAGER_REASON.pinchHit,
+          )
+        : userCalled
+          ? null
+          : choosePinchHitter(
+              gameState,
+              battingSide,
+              slot,
+              pitcher,
+              { inning, lead: battingLead(), bases },
+              battingBench,
+            );
+    if (hitterMove)
+      makeSubstitution(
+        gameState,
+        battingSide,
+        hitterMove,
+        { inning: inning + 1, isBot },
+        {
+          inning: inning + 1,
+          playIndex: atBats.length,
+          scoreDifference: battingLead(),
+          outs,
+          bases: occupied(),
+          runsAtDecision: runs,
+        },
+      );
+    const batter = lineup[slot] as Player;
     gameState.batIdx[battingSide] += 1;
     const staminaPercentage = clamp(
         100 -
@@ -744,7 +1051,11 @@ export function simHalf(
       buntRate = buntDecision?.rate ?? 0,
       // The roll is drawn only in a bunt situation, as it always has been.
       buntRoll = buntSituation ? random() : 1,
-      buntAttempted = buntSituation && buntRoll < buntRate,
+      // The user may call a bunt with a runner on first or second and fewer than two out.
+      userBunt =
+        battingChoice.kind === 'bunt' && outs < 2 && !bases[2] && Boolean(bases[0] || bases[1]),
+      buntAttempted =
+        !intentionalWalk && (userBunt || (!userCalled && buntSituation && buntRoll < buntRate)),
       buntSucceeded = buntAttempted && random() < sacrificeBuntSuccessRate(batter);
     // A failed sacrifice: the batter swings away after fouling it off, or the bunt goes
     // straight to a fielder who cuts down the lead runner (the batter safe at first), or it
@@ -759,7 +1070,7 @@ export function simHalf(
             ? 'leadRunnerForced'
             : 'poppedUp';
     }
-    if (buntSituation) {
+    if (buntSituation || userBunt) {
       gameState.managementLog?.push({
         teamKey: teamKeyForSide(gameState, battingSide),
         inning: inning + 1,
@@ -775,19 +1086,28 @@ export function simHalf(
         bases: basesBefore,
         // The reason follows what the manager actually did on this pitch, and names the
         // user's 送りバント setting when it decided the roll.
-        reason: !buntDecision
-          ? '犠打の場面ではない'
-          : decidedByTactic(buntRoll, buntRate, buntDecision.standardRate)
-            ? buntAttempted
-              ? TACTIC_REASON.buntAttempt
-              : TACTIC_REASON.buntHold
-            : buntAttempted
-              ? buntDecision.attemptReason
-              : buntDecision.holdReason,
+        reason: userBunt
+          ? MANAGER_REASON.bunt
+          : userCalled || intentionalWalk
+            ? heldReason
+            : !buntDecision
+              ? '犠打の場面ではない'
+              : decidedByTactic(buntRoll, buntRate, buntDecision.standardRate)
+                ? buntAttempted
+                  ? TACTIC_REASON.buntAttempt
+                  : TACTIC_REASON.buntHold
+                : buntAttempted
+                  ? buntDecision.attemptReason
+                  : buntDecision.holdReason,
         runsAtDecision: runs,
       });
     }
-    if (buntSucceeded) {
+    if (intentionalWalk) {
+      // 申告敬遠: the batter is sent to first without a pitch.
+      result = 'BB';
+      pitchCount = 0;
+      direction = null;
+    } else if (buntSucceeded) {
       result = 'SH';
       pitchCount = randomInt(1, 4);
       direction = randomChoice(['投犠', '一犠', '三犠']);
@@ -985,12 +1305,15 @@ export function simHalf(
       ...(spray ? { spray } : {}),
       ...(forceOutAt ? { forceOutAt } : {}),
       basesAfter: [Boolean(bases[0]), Boolean(bases[1]), Boolean(bases[2])],
-      desc: buildDesc(batter.name, officialResult, direction, runsBattedIn, {
-        fieldingSlot,
-        forceOutAt,
-        failedBunt: Boolean(failedBunt),
-        runs: runsScored.length,
-      }),
+      ...(intentionalWalk ? { intentional: true as const } : {}),
+      desc: intentionalWalk
+        ? `${batter.name}、申告敬遠${runsBattedIn ? `（押し出し${runsBattedIn}点）` : ''}`
+        : buildDesc(batter.name, officialResult, direction, runsBattedIn, {
+            fieldingSlot,
+            forceOutAt,
+            failedBunt: Boolean(failedBunt),
+            runs: runsScored.length,
+          }),
     });
     if (battingSide === 'home' && inning >= 8 && snapshot.home > snapshot.away) {
       outs = 3;
@@ -1062,19 +1385,8 @@ export function assignDecisions(gameState: GameState): void {
     gameState.winnerPitcherId = (effective ?? starter)?.pitcherId ?? null;
   }
 
-  // --- Save, hold and blown save ---
+  // --- Save ---
   const finisher = winners[winners.length - 1];
-  const lastBySide: Record<Side, (typeof appearances)[number] | undefined> = {
-    home: [...appearances].reverse().find((entry) => entry.side === 'home'),
-    away: [...appearances].reverse().find((entry) => entry.side === 'away'),
-  };
-  const isSaveSituationFor = (side: Side, entry: (typeof appearances)[number]): boolean => {
-    const leadOnEntry = leadFor(side, entry.scoreOnEntry);
-    if (leadOnEntry <= 0) return false;
-    // Ahead by no more than three, or the tying run already at bat or on deck.
-    if (leadOnEntry <= 3) return true;
-    return leadOnEntry - entry.enteredRunners <= 2;
-  };
   // Official save: finish a win without being the winning pitcher, and either (a) enter
   // with a lead of three or fewer and pitch at least an inning, (b) enter with the tying
   // run on base, at bat or on deck, or (c) pitch at least three innings.
@@ -1094,6 +1406,26 @@ export function assignDecisions(gameState: GameState): void {
     earnsSave(finisher)
       ? finisher.pitcherId
       : null;
+  assignHoldsAndBlownSaves(gameState);
+}
+
+/**
+ * Holds and blown saves, on either side. They do not depend on the game having a winner,
+ * so a drawn game credits them too (NPB counts a hold in a 引き分け).
+ */
+export function assignHoldsAndBlownSaves(gameState: GameState): void {
+  const appearances = gameState.appearances ?? [];
+  const lastBySide: Record<Side, (typeof appearances)[number] | undefined> = {
+    home: [...appearances].reverse().find((entry) => entry.side === 'home'),
+    away: [...appearances].reverse().find((entry) => entry.side === 'away'),
+  };
+  const isSaveSituationFor = (side: Side, entry: (typeof appearances)[number]): boolean => {
+    const leadOnEntry = leadFor(side, entry.scoreOnEntry);
+    if (leadOnEntry <= 0) return false;
+    // Ahead by no more than three, or the tying run already at bat or on deck.
+    if (leadOnEntry <= 3) return true;
+    return leadOnEntry - entry.enteredRunners <= 2;
+  };
   // NPB Official Hold rule: awarded to middle relievers on either side who record >= 1 out
   // without being the winning, losing, or save pitcher, and either:
   // (a) enter in a save situation and leave with the lead intact, or
@@ -1149,7 +1481,8 @@ function finalizeGame(
   teams: Teams,
   homeKey: TeamKey,
   awayKey: TeamKey,
-  gameDate?: string,
+  gameDate: string | undefined,
+  seasonBefore: AccumulatedStats,
 ): GameState {
   const pitchesByPitcher = new Map<string, number>();
   for (const entry of gameState.atBatLog) {
@@ -1165,8 +1498,39 @@ function finalizeGame(
         if (entry.bSide === teamKey) ids.add(entry.batterId);
         if (entry.pSide === teamKey) ids.add(entry.pitcherId);
       }
+      // Substitutes who ran or fielded without coming to the plate played too.
+      for (const substitution of gameState.substitutions ?? [])
+        if (substitution.side === side) ids.add(substitution.inId);
       return ids;
     },
+    // Who played where, for the position players' fatigue: the starters at their starting
+    // positions, substitutes (a share of the load) where they played, or as a DH when they
+    // only batted or ran.
+    fieldersPlayed = (side: Side) => {
+      const played = new Map<string, { position: FieldPosition | 'DH'; substitute: boolean }>();
+      for (const starter of gameState.startingLineups?.[side] ?? gameState.lineups[side])
+        played.set(starter.id, { position: lineupPosition(starter), substitute: false });
+      for (const substitution of gameState.substitutions ?? [])
+        if (substitution.side === side)
+          played.set(substitution.inId, {
+            position: substitution.position ?? 'DH',
+            substitute: true,
+          });
+      return played;
+    },
+    finish = (team: Team, side: Side, starterId: string): Team =>
+      updateCatcherStreaks(
+        updateTeamForm(
+          applyFielderWorkloads(
+            applyPitcherWorkloads(team, gameState.atBatLog, gameDate, starterId),
+            fieldersPlayed(side),
+            gameDate,
+          ),
+          gameState.atBatLog,
+          seasonBefore,
+        ),
+        gameState.startingLineups?.[side] ?? gameState.lineups[side],
+      ),
     homePostGame = applyPostGamePlayerEvents(gameState.teams.home, participantIds('home'), {
       starterId: gameState.starterH.id,
       pitches: pitchesByPitcher.get(gameState.starterH.id) ?? 0,
@@ -1175,14 +1539,13 @@ function finalizeGame(
       starterId: gameState.starterA.id,
       pitches: pitchesByPitcher.get(gameState.starterA.id) ?? 0,
     }),
-    homeAfterWorkload = updateCatcherStreaks(
-      applyPitcherWorkloads(homePostGame.team, gameState.atBatLog, gameDate, gameState.starterH.id),
-      gameState.lineups.home,
-    ),
-    awayAfterWorkload = updateCatcherStreaks(
-      applyPitcherWorkloads(awayPostGame.team, gameState.atBatLog, gameDate, gameState.starterA.id),
-      gameState.lineups.away,
-    );
+    homeAfterWorkload = finish(homePostGame.team, 'home', gameState.starterH.id),
+    awayAfterWorkload = finish(awayPostGame.team, 'away', gameState.starterA.id);
+  // Read before the teams below replace them: the form the players brought into the game.
+  gameState.formBefore = formLevelsOf(
+    [gameState.teams.home, gameState.teams.away],
+    new Set([...participantIds('home'), ...participantIds('away')]),
+  );
   gameState.teams = { home: homeAfterWorkload, away: awayAfterWorkload };
   gameState.postGameEvents = {
     awakenings: [...homePostGame.events.awakenings, ...awayPostGame.events.awakenings],
@@ -1232,6 +1595,8 @@ export interface SimulateGameOptions {
   awayTactics?: TeamTactics | null;
   /** When skipping multiple games (week/month/season), allow backup catchers to spell tired starters. */
   allowCatcherRest?: boolean;
+  /** 采配モード: the club the user manages in this game and the calls made at its 勝負所. */
+  manager?: { teamKey: TeamKey; choices: readonly ManagerChoice[] } | null;
 }
 
 export function simulateGame(
@@ -1251,6 +1616,14 @@ export function simulateGame(
 ): GameState {
   const homeTactics = options.homeTactics ? normalizeTeamTactics(options.homeTactics) : null,
     awayTactics = options.awayTactics ? normalizeTeamTactics(options.awayTactics) : null;
+  const managedSide: Side | null =
+    options.manager?.teamKey === homeKey
+      ? 'home'
+      : options.manager?.teamKey === awayKey
+        ? 'away'
+        : null;
+  const manager: GameManager | null =
+    managedSide && options.manager ? { side: managedSide, choices: options.manager.choices } : null;
   const homeTeam = prepareTeamPitchersForGame(teams[homeKey], gameDate),
     awayTeam = prepareTeamPitchersForGame(teams[awayKey], gameDate),
     homeStrategy = strategyForTeam(homeTeam),
@@ -1267,6 +1640,8 @@ export function simulateGame(
     stage,
     teams: { home: homeTeam, away: awayTeam },
     lineups: { home: resolvedHomeLineup, away: resolvedAwayLineup },
+    startingLineups: { home: [...resolvedHomeLineup], away: [...resolvedAwayLineup] },
+    substitutions: [],
     park: homeTeam.park,
     matchupCounts: {},
     score: { home: 0, away: 0 },
@@ -1299,6 +1674,9 @@ export function simulateGame(
         bullpenPriority: resolvedHomePitcherPlan.bullpenPriority ?? [],
         battingTactics: awayTactics,
         fieldingTactics: homeTactics,
+        battingBench: awayTactics?.bench ?? 'standard',
+        fieldingBench: homeTactics?.bench ?? 'standard',
+        manager,
       });
     inningScore.away = awayHalf.runs;
     gameState.score.away += awayHalf.runs;
@@ -1314,6 +1692,9 @@ export function simulateGame(
       bullpenPriority: resolvedAwayPitcherPlan.bullpenPriority ?? [],
       battingTactics: homeTactics,
       fieldingTactics: awayTactics,
+      battingBench: homeTactics?.bench ?? 'standard',
+      fieldingBench: awayTactics?.bench ?? 'standard',
+      manager,
     });
     inningScore.home = homeHalf.runs;
     gameState.score.home += homeHalf.runs;
@@ -1327,13 +1708,16 @@ export function simulateGame(
     gameState.winnerPitcherId = null;
     gameState.loserPitcherId = null;
     gameState.savePitcherId = null;
-    gameState.holdPitcherIds = [];
-    gameState.blownSavePitcherIds = [];
-    return finalizeGame(gameState, teams, homeKey, awayKey, gameDate);
+    // Holds and blown saves still count in a draw: a reliever who held a tie through
+    // the eighth earned his hold whatever happened after him.
+    closeAppearance(gameState, 'home');
+    closeAppearance(gameState, 'away');
+    assignHoldsAndBlownSaves(gameState);
+    return finalizeGame(gameState, teams, homeKey, awayKey, gameDate, accumulatedStats);
   }
   // Every pitcher still on the mound gets his exit score stamped.
   closeAppearance(gameState, 'home');
   closeAppearance(gameState, 'away');
   assignDecisions(gameState);
-  return finalizeGame(gameState, teams, homeKey, awayKey, gameDate);
+  return finalizeGame(gameState, teams, homeKey, awayKey, gameDate, accumulatedStats);
 }

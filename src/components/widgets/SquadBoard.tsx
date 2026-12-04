@@ -2,15 +2,17 @@ import { useMemo, useState } from 'react';
 
 import { ACTIVE_ROSTER_BALANCE } from '../../data';
 import {
-  buildFarmManagerReport,
   computeExperienceGauge,
-  computeFarmPlayerLine,
-  describeFarmPlayerAppeal,
   displayOVR,
+  farmPlayerLine,
+  promotionBlock,
+  registrationOpensOn,
   selectFarmPromotionCandidates,
 } from '../../engine';
-import type { AccumulatedStats, Player, Team } from '../../engine';
+import { buildFarmManagerReport, describeFarmPlayerAppeal } from '../../presentation/prose';
+import type { AccumulatedStats, FarmStats, Player, Team } from '../../engine';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+import { Term } from './Term';
 import { compactSeasonText } from './playerLines';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 
@@ -20,16 +22,20 @@ function playerOverall(player: Player): number {
 
 const injured = (player: Player) => (player.injuryDays ?? 0) > 0;
 
+/** 5/13 for 2026-05-13. */
+const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+
 /** What a row's button does now: the plain move, a swap with a full 一軍, or nothing. */
 type RowAction =
   | { kind: 'toggle' }
   | { kind: 'startSwap' }
   | { kind: 'swapOut' }
-  | { kind: 'blocked'; reason: string };
+  | { kind: 'blocked'; reason: string; ariaReason?: string };
 
 function SquadRow({
   player,
   statsSource,
+  farmStats,
   year,
   teamGamesPlayed,
   restDate,
@@ -41,6 +47,7 @@ function SquadRow({
 }: {
   player: Player;
   statsSource: AccumulatedStats;
+  farmStats: FarmStats;
   year: number;
   teamGamesPlayed: number;
   restDate: string | null;
@@ -53,11 +60,11 @@ function SquadRow({
   const active = player.activeRoster !== false;
   const firstTeamSt = statsSource[player.id];
   const farmLine =
-    !active && !injured(player) && teamGamesPlayed > 0
-      ? computeFarmPlayerLine(player, year, teamGamesPlayed, firstTeamSt)
-      : null;
+    !active && !injured(player) ? farmPlayerLine(player, farmStats[player.id]) : null;
   const expGauge =
-    active && teamGamesPlayed > 0 ? computeExperienceGauge(player, firstTeamSt) : null;
+    active && teamGamesPlayed > 0
+      ? computeExperienceGauge(player, firstTeamSt, { line: farmStats[player.id] })
+      : null;
 
   const label =
     action.kind === 'blocked'
@@ -71,7 +78,7 @@ function SquadRow({
             : '一軍へ';
   const ariaLabel =
     action.kind === 'blocked'
-      ? `${player.name}は${action.reason}のため一軍へ登録できません`
+      ? `${player.name}は${action.ariaReason ?? action.reason}のため一軍へ登録できません`
       : action.kind === 'startSwap'
         ? `${player.name}を一軍へ。入れ替える一軍選手を選ぶ`
         : action.kind === 'swapOut'
@@ -103,7 +110,7 @@ function SquadRow({
         </div>
         <div className="squad-row__stats">
           {injured(player)
-            ? `故障 復帰まで${player.injuryDays}日`
+            ? `故障 復帰まで${player.injuryDays}試合`
             : farmLine
               ? `${farmLine.compactLine}${(firstTeamSt?.g ?? 0) > 0 ? ` ／ 一軍 ${compactSeasonText(player, statsSource)}` : ''}`
               : compactSeasonText(player, statsSource)}
@@ -152,6 +159,7 @@ function SquadColumn({
   emptyText,
   rowState,
   statsSource,
+  farmStats,
   year,
   teamGamesPlayed,
   restDate,
@@ -164,6 +172,7 @@ function SquadColumn({
   emptyText: string;
   rowState(player: Player): { action: RowAction; dimmed: boolean; selected: boolean };
   statsSource: AccumulatedStats;
+  farmStats: FarmStats;
   year: number;
   teamGamesPlayed: number;
   restDate: string | null;
@@ -185,6 +194,7 @@ function SquadColumn({
               key={player.id}
               player={player}
               statsSource={statsSource}
+              farmStats={farmStats}
               year={year}
               teamGamesPlayed={teamGamesPlayed}
               restDate={restDate}
@@ -202,6 +212,8 @@ function SquadColumn({
 export function SquadBoard({
   team,
   statsSource,
+  farmStats = {},
+  moveDate = null,
   year = 2026,
   teamGamesPlayed = 0,
   restDate,
@@ -213,6 +225,11 @@ export function SquadBoard({
   team: Team;
   /** This season's stats for the line under each name. */
   statsSource: AccumulatedStats;
+  /** This season's farm games (二軍成績). */
+  farmStats?: FarmStats;
+  /** The day a move made now counts from (the next game, in season; null when moves are
+   * free): a player sent down less than ten days before it cannot come up. */
+  moveDate?: string | null;
   year?: number;
   teamGamesPlayed?: number;
   /** The next game's date, for how rested each 一軍 pitcher is. */
@@ -260,9 +277,20 @@ export function SquadBoard({
         selected: player.id === swapIn.id,
       };
     }
-    if (!active && injured(player))
+    const block = active ? null : promotionBlock(player, moveDate);
+    if (block?.kind === 'injured')
       return {
         action: { kind: 'blocked', reason: '故障中' } as RowAction,
+        dimmed: false,
+        selected: false,
+      };
+    if (block?.kind === 'reregistration')
+      return {
+        action: {
+          kind: 'blocked',
+          reason: `${shortDate(block.opensOn)}から`,
+          ariaReason: `登録抹消から10日たっていない（${shortDate(block.opensOn)}から登録可）`,
+        } as RowAction,
         dimmed: false,
         selected: false,
       };
@@ -288,10 +316,15 @@ export function SquadBoard({
       );
       return;
     }
+    // In season a player sent down comes back ten days later at the earliest.
+    const backOn = moveDate ? registrationOpensOn({ ...player, demotedOn: moveDate }) : null;
+    const backNote = backOn ? `（再登録は${shortDate(backOn)}から）` : '';
     if (action.kind === 'swapOut' && swapIn) {
       onSwap(swapIn, player);
       setSwapInId(null);
-      setMessage(`${swapIn.name}（一軍へ） ⇄ ${player.name}（二軍へ）を入れ替えました。`);
+      setMessage(
+        `${swapIn.name}（一軍へ） ⇄ ${player.name}（二軍へ）を入れ替えました。${backNote}`,
+      );
       return;
     }
     if (action.kind === 'toggle') {
@@ -299,14 +332,14 @@ export function SquadBoard({
       setMessage(
         player.activeRoster === false
           ? `${player.name}を一軍に登録しました。`
-          : `${player.name}を二軍に回しました。`,
+          : `${player.name}を二軍に回しました。${backNote}`,
       );
     }
   };
 
   const farmRecommendations = useMemo(
-    () => selectFarmPromotionCandidates(team, year, teamGamesPlayed, statsSource, 3),
-    [team, year, teamGamesPlayed, statsSource],
+    () => selectFarmPromotionCandidates(team, farmStats, 3),
+    [team, farmStats],
   );
   const farmManagerNote = useMemo(
     () => buildFarmManagerReport(farmRecommendations, year, teamGamesPlayed),
@@ -324,6 +357,7 @@ export function SquadBoard({
           emptyText={`一軍登録の${label}がいません。`}
           rowState={rowState}
           statsSource={statsSource}
+          farmStats={farmStats}
           year={year}
           teamGamesPlayed={teamGamesPlayed}
           restDate={restDate}
@@ -336,6 +370,7 @@ export function SquadBoard({
           emptyText={`二軍登録の${label}はいません。`}
           rowState={rowState}
           statsSource={statsSource}
+          farmStats={farmStats}
           year={year}
           teamGamesPlayed={teamGamesPlayed}
           restDate={restDate}
@@ -353,7 +388,7 @@ export function SquadBoard({
         選手のボタンで一軍・二軍を切り替えます。一軍登録は{ACTIVE_ROSTER_BALANCE.limit}
         人までです。開幕時とおまかせ進行中は、投手{ACTIVE_ROSTER_BALANCE.pitchers}
         人・野手{ACTIVE_ROSTER_BALANCE.limit - ACTIVE_ROSTER_BALANCE.pitchers}
-        人を自動で登録します。CPU球団は毎週、故障者の抹消と入れ替えを行います。
+        人を自動で登録します。CPU球団は毎週、故障者の抹消と入れ替えを行い、二軍で結果を出した選手を引き上げます。シーズン中に一軍登録を抹消した選手は、10日間は再登録できません。故障明けの選手は二軍戦で数試合の調整（リハビリ）を経てから戻るのが通例です。
       </div>
       {farmManagerNote && farmRecommendations.length > 0 && (
         <div className="farm-report-banner" aria-label="二軍監督・昇格推薦レポート">
@@ -379,7 +414,7 @@ export function SquadBoard({
         aria-live="polite"
         className={`squad-board__count${full ? ' squad-board__count--full' : ''}`}
       >
-        一軍登録 {activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}人（投手
+        <Term id="activeRoster">一軍登録</Term> {activeTotal}/{ACTIVE_ROSTER_BALANCE.limit}人（投手
         {grouped.pitchers.active.length}・野手{grouped.fielders.active.length}）
       </div>
       {full && !swapIn && (

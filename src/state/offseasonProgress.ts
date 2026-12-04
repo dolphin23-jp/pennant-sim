@@ -1,15 +1,8 @@
-import {
-  applyClubCoachingBonus,
-  applyFarmFacilityOffseasonBonus,
-  applyPlayingTimeBreakthroughs,
-  describeBreakthroughAwakeningProse,
-  describeCoachingImpactNote,
-  ensureAllTeamsJerseyNumbers,
-  genForeignMarket,
-  openOffseason,
-} from '../engine';
+import { ensureAllTeamsJerseyNumbers, genForeignMarket, openOffseason } from '../engine';
 import type {
   AccumulatedStats,
+  FarmStats,
+  PendingCompensation,
   ClubCoachingStaff,
   ClubFacilitiesMap,
   DraftPick,
@@ -28,6 +21,11 @@ import {
 } from './notices';
 import type { TradeOffer } from './offseason';
 import type { Notice } from './storage';
+import {
+  applyWinterDevelopment,
+  winterCoachingNotes,
+  winterDevelopmentNotices,
+} from './winterDevelopment';
 
 export type OffseasonPhase = 'growth' | 'retire' | 'fa' | 'foreign' | 'trade' | 'draft';
 
@@ -78,6 +76,14 @@ export interface MentorshipSessionLog {
   prose: string;
 }
 
+/** A player of the user's club who asked to be posted to MLB, and the club's answer. The
+ * transfer fee (譲渡金) is the player's as they stand when the club consents (postingFee). */
+export interface PostingRequest {
+  player: Player;
+  /** Unanswered until the user decides; an unanswered request is turned down. */
+  decision?: 'posted' | 'refused';
+}
+
 export interface SkillLabSessionLog {
   playerId: string;
   playerName: string;
@@ -117,6 +123,14 @@ export interface OffseasonProgress {
   skillLabLogs?: SkillLabSessionLog[];
   /** Coaching staff winter boost notes (#10). */
   coachingNotes?: string[];
+  /** Market players who turned the user's offer down this winter: their answer stands. */
+  refused?: string[];
+  /** The user's players who asked to be posted to MLB this winter. */
+  postingRequests?: PostingRequest[];
+  /** The user's 人的補償 protected list; absent, the default (the best 28) applies. */
+  protectedIds?: string[];
+  /** The user's free agents other clubs signed: a player or cash for the user to choose. */
+  pendingCompensations?: PendingCompensation[];
 }
 
 /**
@@ -129,12 +143,16 @@ export function openOffseasonProgress(input: {
   teams: Teams;
   year: number;
   seasonStats: AccumulatedStats;
+  /** The season's 二軍成績, for growth. */
+  farmStats?: FarmStats | null;
   outcome: SeasonOutcome;
   playerTeam: TeamKey;
   overseas: Player[];
   coachingStaff?: ClubCoachingStaff;
   retiredNumbers?: readonly RetiredJerseyRecord[];
   clubFacilities?: ClubFacilitiesMap;
+  /** Whether the CPU clubs train over the winter (難易度). On unless said otherwise. */
+  cpuTraining?: boolean;
 }): OffseasonProgress {
   const {
     teams,
@@ -146,66 +164,29 @@ export function openOffseasonProgress(input: {
     coachingStaff,
     retiredNumbers,
     clubFacilities,
+    cpuTraining,
   } = input;
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
     teams,
-    { year, seasonStats, outcome, userTeam: playerTeam, overseas },
+    { year, seasonStats, farmStats: input.farmStats, outcome, userTeam: playerTeam, overseas },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
   const foreignMarket = genForeignMarket(year + 1);
   const { foreignReview, growth } = opened;
 
-  // Apply coaching staff winter training bonus on the user's club using isolated hash RNG (#10).
-  const coachedGrown = applyClubCoachingBonus(growth.teams[playerTeam], coachingStaff, year);
-  const coachedPrepared = applyClubCoachingBonus(opened.teams[playerTeam], coachingStaff, year);
-  const coachingNotes = coachedPrepared.summaries.map((s) => describeCoachingImpactNote(s, year));
-
-  let evolvedGrowthTeams: Teams = { ...growth.teams, [playerTeam]: coachedGrown.team };
-  let evolvedPreparedTeams: Teams = { ...opened.teams, [playerTeam]: coachedPrepared.team };
-
-  if (clubFacilities && Object.keys(clubFacilities).length > 0) {
-    evolvedGrowthTeams = applyFarmFacilityOffseasonBonus(evolvedGrowthTeams, clubFacilities, year);
-    evolvedPreparedTeams = applyFarmFacilityOffseasonBonus(
-      evolvedPreparedTeams,
-      clubFacilities,
-      year,
-    );
-  }
-
-  const brkGrowth = applyPlayingTimeBreakthroughs(evolvedGrowthTeams, seasonStats, year);
-  const brkPrepared = applyPlayingTimeBreakthroughs(evolvedPreparedTeams, seasonStats, year);
-  evolvedGrowthTeams = brkGrowth.teams;
-  evolvedPreparedTeams = brkPrepared.teams;
-
-  const coachedTeams = ensureAllTeamsJerseyNumbers(evolvedPreparedTeams, retiredNumbers ?? []);
-  const grown = evolvedGrowthTeams[playerTeam];
-
-  const coachingNotices: Notice[] = coachingNotes.map((note, idx) => ({
-    id: `coach-bonus:${year}:${playerTeam}:${idx}`,
-    kind: 'growth',
-    title: 'コーチ陣の冬季特別指導成果',
-    body: note,
-    tone: 'good',
-    date: `${year}年オフ`,
-    teamKey: playerTeam,
-  }));
-
-  const breakthroughNotices: Notice[] = brkPrepared.breakthroughs
-    .filter((b) => b.teamKey === playerTeam)
-    .map((b) => ({
-      id: `breakthrough:${year}:${b.playerId}`,
-      kind: 'awakening',
-      title: `大覚醒！${b.playerName}がブレイクスルー！`,
-      body: `${b.summary} ${describeBreakthroughAwakeningProse(b)}`,
-      tone: 'good',
-      date: `${year}年オフ`,
-      playerId: b.playerId,
-      teamKey: b.teamKey,
-    }));
+  // The winter's training, on the rosters the screens show (growth) and the ones the
+  // winter goes on with (opened); the same seeded draws on both.
+  const winter = { year, seasonStats, playerTeam, coachingStaff, clubFacilities, cpuTraining };
+  const developedGrowth = applyWinterDevelopment(growth.teams, winter);
+  const developed = applyWinterDevelopment(opened.teams, winter);
+  const coachingNotes = winterCoachingNotes(developed, year);
+  const coachedTeams = ensureAllTeamsJerseyNumbers(developed.teams, retiredNumbers ?? []);
+  const grown = developedGrowth.teams[playerTeam];
+  const winterNotices = winterDevelopmentNotices(developed, winter);
 
   const developmentNotices = [
-    ...breakthroughNotices,
+    ...winterNotices.breakthroughs,
     ...createOffseasonDevelopmentNotices(
       foreignReview.teams[playerTeam],
       grown,
@@ -213,7 +194,7 @@ export function openOffseasonProgress(input: {
       playerTeam,
       year,
     ),
-    ...coachingNotices,
+    ...winterNotices.coaching,
     ...createForeignLifecycleNotices(foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
   ];
@@ -242,5 +223,10 @@ export function openOffseasonProgress(input: {
     mentorshipLogs: [],
     skillLabLogs: [],
     coachingNotes,
+    refused: [],
+    postingRequests: opened.mlb.postingRequests
+      .filter((request) => request.teamKey === playerTeam)
+      .map((request) => ({ player: request.player })),
+    pendingCompensations: [],
   };
 }

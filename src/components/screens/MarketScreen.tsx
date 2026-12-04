@@ -1,13 +1,23 @@
-import { useCallback, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TINFO } from '../../data';
 import {
-  describeMarketCandidatePitch,
-  describeMarketOverview,
+  askYearsOf,
+  canAffordSalary,
+  formatManYen,
+  offerAt,
+  offerShares,
+  offerYearRange,
+  withOffer,
+  type ClubProspectScoutView,
+  type NegotiationOutlook,
   type Player,
+  type SigningOffer,
   type TeamKey,
   type Teams,
+  owesCompensation,
 } from '../../engine';
+import { describeMarketCandidatePitch, describeMarketOverview } from '../../presentation/prose';
 import {
   askText,
   filterByPosition,
@@ -30,26 +40,135 @@ import { FilterGroup } from './offseason/FilterGroup';
 import { ForeignRosterPanel } from './offseason/ForeignRosterPanel';
 import { SigningConfirmDialog } from './offseason/SigningConfirmDialog';
 
-/** Whether signing him hands his former club a 人的補償 (another club's A/B rank). */
-const owesCompensation = (player: Player, playerTeam: TeamKey) =>
-  player.faFrom != null &&
-  player.faFrom !== playerTeam &&
-  (player.faRank === 'A' || player.faRank === 'B');
+/** The scouts' estimate for a player the club has not seen play in Japan. */
+type ScoutingOf = (player: Player) => ClubProspectScoutView | null;
+
+/** The chance shown for an offer, rounded to 5%: never 0 or 100 while either can happen. */
+function chanceText(chance: number): string {
+  if (chance >= 0.975) return 'ほぼ確実';
+  if (chance < 0.025) return 'ごくわずか';
+  return `約${Math.min(95, Math.max(5, Math.round((chance * 100) / 5) * 5))}%`;
+}
+
+function Stepper({
+  label,
+  value,
+  canDown,
+  canUp,
+  onDown,
+  onUp,
+}: {
+  label: string;
+  value: string;
+  canDown: boolean;
+  canUp: boolean;
+  onDown(): void;
+  onUp(): void;
+}) {
+  return (
+    <span className="market-offer__stepper">
+      <span className="market-offer__label">{label}</span>
+      <button
+        type="button"
+        className="market-offer__step"
+        onClick={onDown}
+        disabled={!canDown}
+        aria-label={`${label}を下げる`}
+      >
+        −
+      </button>
+      <strong className="market-offer__value" aria-live="polite">
+        {value}
+      </strong>
+      <button
+        type="button"
+        className="market-offer__step"
+        onClick={onUp}
+        disabled={!canUp}
+        aria-label={`${label}を上げる`}
+      >
+        ＋
+      </button>
+    </span>
+  );
+}
+
+/** What the user offers, which clubs bid against it, and the chance the player takes it.
+ * The player answers once: an offer turned down is not made again this winter. */
+function OfferControls({
+  offer,
+  share,
+  shares,
+  years,
+  yearRange,
+  outlook,
+  onShare,
+  onYears,
+}: {
+  offer: SigningOffer;
+  share: number;
+  /** The shares of the ask the club can afford. */
+  shares: number[];
+  years: number;
+  yearRange: { minimum: number; maximum: number };
+  outlook: NegotiationOutlook | null;
+  onShare(share: number): void;
+  onYears(years: number): void;
+}) {
+  const index = shares.indexOf(share);
+  return (
+    <div className="market-offer" role="group" aria-label="提示条件">
+      <Stepper
+        label="提示額"
+        value={`${formatManYen(offer.salary)}（要求の${Math.round(share * 100)}%）`}
+        canDown={index > 0}
+        canUp={index >= 0 && index < shares.length - 1}
+        onDown={() => onShare(shares[index - 1]!)}
+        onUp={() => onShare(shares[index + 1]!)}
+      />
+      <Stepper
+        label="年数"
+        value={`${years}年`}
+        canDown={years > yearRange.minimum}
+        canUp={years < yearRange.maximum}
+        onDown={() => onYears(years - 1)}
+        onUp={() => onYears(years + 1)}
+      />
+      {outlook && (
+        <span className="market-offer__outlook">
+          {outlook.rivals.length
+            ? `競合：${outlook.rivals.map((rival) => TINFO[rival.teamKey].press).join('・')}`
+            : '競合なし'}
+          <span className="market-offer__chance">
+            獲得の見込み <strong>{chanceText(outlook.chance)}</strong>
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 「OVR 72」, or 「推定 68〜76」 for a scouted player. */
+function overallText(player: Player, view: ClubProspectScoutView | null): string {
+  return view ? `推定 ${view.ovrRange[0]}〜${view.ovrRange[1]}` : `OVR ${uiPlayerOverall(player)}`;
+}
 
 function MarketCard({
   player,
   playerTeam,
   active,
   blocked,
+  view,
   onToggle,
 }: {
   player: Player;
   playerTeam: TeamKey;
   active: boolean;
   blocked: string | null;
+  view: ClubProspectScoutView | null;
   onToggle(): void;
 }) {
-  const overall = uiPlayerOverall(player);
+  const overall = view ? `${view.ovrRange[0]}〜${view.ovrRange[1]}` : uiPlayerOverall(player);
   const former = player.faFrom ? TINFO[player.faFrom] : null;
   const ownPlayer = player.faFrom != null && player.faFrom === playerTeam;
   const terms = askText(player);
@@ -60,12 +179,19 @@ function MarketCard({
       role="option"
       aria-selected={active}
       aria-pressed={active}
-      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、OVR ${overall}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
+      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${overallText(player, view)}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
       onClick={onToggle}
     >
       <span className="market-card__head">
         <span className="market-card__name">{player.name}</span>
-        <span className="market-card__ovr">{overall}</span>
+        <span
+          className={`market-card__ovr${view ? ' market-card__ovr--scouted' : ''}`}
+          title={
+            view ? `スカウトの推定（${view.confidenceLabel}）。日本への適応は未知数` : undefined
+          }
+        >
+          {overall}
+        </span>
       </span>
       <span className="market-card__meta">
         <span className="market-card__meta-item">{roleLabel(player)}</span>
@@ -113,10 +239,15 @@ function MarketActionBar({
   onNext,
   onDetail,
   onSign,
+  view,
+  offerControls,
 }: {
   kind: 'fa' | 'foreign';
   title: string;
   selected: Player | null;
+  view: ClubProspectScoutView | null;
+  /** The offer being made for the selected player (none while it cannot be signed). */
+  offerControls: ReactNode;
   preview: SigningPreview | null;
   finances: Finances;
   blockedReason: string | null;
@@ -129,7 +260,9 @@ function MarketActionBar({
 }) {
   const resign = selected?.faFrom != null && selected.faFrom === playerTeam;
   const lost = preview?.compensation;
-  const pitch = selected ? describeMarketCandidatePitch(kind, selected, playerTeam) : null;
+  const pitch = selected
+    ? describeMarketCandidatePitch(kind, selected, playerTeam, view ? view.estimatedOvr : undefined)
+    : null;
   return (
     <div className="market-bar" role="region" aria-label={`${title}の操作`}>
       <div className="market-bar__selection" aria-live="polite">
@@ -138,16 +271,23 @@ function MarketActionBar({
             <span className="market-bar__name">
               {selected.name}
               <span className="market-bar__role">
-                （{roleLabel(selected)}・OVR {uiPlayerOverall(selected)}）
+                （{roleLabel(selected)}・{overallText(selected, view)}）
               </span>
             </span>
-            <span className="market-bar__terms">{askText(selected)}</span>
+            <span className="market-bar__terms">要求 {askText(selected)}</span>
             {preview && (
               <span className="market-bar__after">
                 獲得後 {roomText(finances.budget - preview.payroll)}
                 {lost && `（人的補償で${lost.player.name}が移籍）`}
+                {!lost && preview.cash > 0 && `（金銭補償 ${formatManYen(preview.cash)}）`}
               </span>
             )}
+            {view && (
+              <span className="market-bar__scouted">
+                スカウト評価 {view.confidenceLabel}・日本への適応は来日後に分かります
+              </span>
+            )}
+            {offerControls}
             {pitch && <p className="prose-market-pitch">{pitch}</p>}
           </>
         ) : (
@@ -171,9 +311,11 @@ function MarketActionBar({
           onClick={() => selected && onSign(selected)}
           disabled={!selected || blockedReason != null}
           color={accent}
-          ariaLabel={blockedReason ?? (selected ? `${selected.name}を獲得` : '選手を選択して獲得')}
+          ariaLabel={
+            blockedReason ?? (selected ? `${selected.name}に条件を提示` : '選手を選択して獲得')
+          }
         >
-          {blockedReason ?? (!selected ? '選手を選択' : resign ? '再契約する' : '獲得する')}
+          {blockedReason ?? (!selected ? '選手を選択' : resign ? '再契約を提示' : '条件を提示')}
         </Button>
       </div>
     </div>
@@ -194,6 +336,7 @@ export function MarketScreen({
   teams,
   accent,
   onSign,
+  negotiate,
   onNext,
   nextLabel = 'スキップして次へ',
   signDisabled = false,
@@ -205,6 +348,9 @@ export function MarketScreen({
   unavailableReason,
   onSelectPlayer,
   ownForeign,
+  scouting,
+  protectedIds,
+  panel,
 }: {
   kind: 'fa' | 'foreign';
   title: string;
@@ -213,7 +359,10 @@ export function MarketScreen({
   /** The offseason's rosters, to preview a signing (payroll, 人的補償). */
   teams: Teams;
   accent: string;
-  onSign(player: Player): void;
+  /** Make the offer: the player answers at once. */
+  onSign(player: Player, offer: SigningOffer): void;
+  /** Who else bids for the player, and the chance the offer is taken. */
+  negotiate?(player: Player, offer: SigningOffer): NegotiationOutlook;
   onNext(): void;
   nextLabel?: string;
   signDisabled?: boolean;
@@ -228,6 +377,13 @@ export function MarketScreen({
   onSelectPlayer(player: Player): void;
   /** The club's own foreign players, with 自由契約 to make room (the foreign step). */
   ownForeign?: { players: Player[]; onRelease(player: Player): void };
+  /** The scouts' estimate for each player the club can only estimate (new foreign
+   * players): shown, and sorted by, in place of the true OVR. */
+  scouting?: ScoutingOf;
+  /** The club's 人的補償 protected list (the FA step), for the signing preview. */
+  protectedIds?: readonly string[];
+  /** A panel shown above the market (the FA step's protected list). */
+  panel?: ReactNode;
 }) {
   const { skipConfirmations } = useSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -236,23 +392,65 @@ export function MarketScreen({
   const [confirming, setConfirming] = useState<Player | null>(null);
   const cancelConfirm = useCallback(() => setConfirming(null), []);
   const selected = players.find((player) => player.id === selectedId) ?? null;
+  // The offer for the selected player: the ask, until the user changes it.
+  const [terms, setTerms] = useState<{ id: string; share: number; years: number } | null>(null);
+  const askedShare = selected && terms?.id === selected.id ? terms.share : 1;
+  const years =
+    selected && terms?.id === selected.id ? terms.years : selected ? askYearsOf(selected) : 1;
+  const affordableShares = useMemo(
+    () =>
+      selected
+        ? offerShares().filter((candidate) =>
+            canAffordSalary(teams[playerTeam], offerAt(selected, candidate, years).salary),
+          )
+        : [],
+    [selected, teams, playerTeam, years],
+  );
+  // The ask may be out of reach while a lower offer is not: the highest the club can pay.
+  const share = affordableShares.includes(askedShare)
+    ? askedShare
+    : ([...affordableShares].reverse().find((candidate) => candidate < askedShare) ??
+      affordableShares[0] ??
+      askedShare);
+  const offer = selected ? offerAt(selected, share, years) : null;
+  const offered = selected && offer ? withOffer(selected, offer) : null;
+  const outlook = useMemo(
+    () => (selected && offer && negotiate ? negotiate(selected, offer) : null),
+    // The offer is rebuilt each render; its terms are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selected, negotiate, offer?.salary, offer?.years],
+  );
   const preview = useMemo(
-    () => (selected ? previewSigning(teams, playerTeam, selected) : null),
-    [teams, playerTeam, selected],
+    () => (offered ? previewSigning(teams, playerTeam, offered, protectedIds) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [teams, playerTeam, offered?.id, offered?.ask, offered?.askYears, protectedIds],
   );
   const overview = useMemo(
-    () => describeMarketOverview(kind, players, players.length),
-    [kind, players],
+    () =>
+      describeMarketOverview(
+        kind,
+        players,
+        players.length,
+        scouting
+          ? (player) => scouting(player)?.estimatedOvr ?? uiPlayerOverall(player)
+          : undefined,
+      ),
+    [kind, players, scouting],
   );
+  const selectedView = selected ? (scouting?.(selected) ?? null) : null;
   const selectedBlocked = selected ? (unavailableReason?.(selected) ?? null) : null;
   const blockedReason = signDisabled ? (signDisabledReason ?? '獲得上限です') : selectedBlocked;
   const groups = (['all', 'pitcher', 'catcher', 'infield', 'outfield'] as const).filter(
     (id) => id === 'all' || players.some((player) => positionGroupOf(player) === id),
   );
-  const shown = sortMarket(filterByPosition(players, groups.includes(group) ? group : 'all'), sort);
+  const shown = sortMarket(
+    filterByPosition(players, groups.includes(group) ? group : 'all'),
+    sort,
+    scouting ? (player) => scouting(player)?.estimatedOvr ?? uiPlayerOverall(player) : undefined,
+  );
 
   const sign = (player: Player) => {
-    onSign(player);
+    onSign(player, offer ?? offerAt(player, 1, askYearsOf(player)));
     setSelectedId(null);
     setConfirming(null);
   };
@@ -260,6 +458,19 @@ export function MarketScreen({
     if (owesCompensation(player, playerTeam) && !skipConfirmations) setConfirming(player);
     else sign(player);
   };
+  const offerControls =
+    selected && offer && !blockedReason ? (
+      <OfferControls
+        offer={offer}
+        share={share}
+        shares={affordableShares}
+        years={years}
+        yearRange={offerYearRange(selected)}
+        outlook={outlook}
+        onShare={(next) => setTerms({ id: selected.id, share: next, years })}
+        onYears={(next) => setTerms({ id: selected.id, share, years: next })}
+      />
+    ) : null;
 
   return (
     <section
@@ -284,6 +495,7 @@ export function MarketScreen({
           foreignRoster={foreignRoster}
           done={{ label: '獲得済み', names: signed.map((player) => player.name) }}
         />
+        {panel}
         {ownForeign && foreignRoster && (
           <ForeignRosterPanel
             players={ownForeign.players}
@@ -333,6 +545,7 @@ export function MarketScreen({
                   playerTeam={playerTeam}
                   active={player.id === selectedId}
                   blocked={unavailableReason?.(player) ?? null}
+                  view={scouting?.(player) ?? null}
                   onToggle={() => setSelectedId(player.id === selectedId ? null : player.id)}
                 />
               ))}
@@ -352,11 +565,13 @@ export function MarketScreen({
           onNext={onNext}
           onDetail={onSelectPlayer}
           onSign={requestSign}
+          view={selectedView}
+          offerControls={offerControls}
         />
       </Card>
       {confirming && preview && confirming.id === selected?.id && (
         <SigningConfirmDialog
-          player={confirming}
+          player={offered ?? confirming}
           preview={preview}
           budget={finances.budget}
           onConfirm={() => sign(confirming)}

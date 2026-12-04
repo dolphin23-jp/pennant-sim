@@ -3,16 +3,20 @@ import { useMemo, useState, type CSSProperties } from 'react';
 
 import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
+  earnedRunAverage,
+  probableStarter,
+  recommendedLineup,
+  repairLineup,
+} from '../../../engine';
+import {
   buildPennantRaceNarration,
   buildTitleDeadHeatAlerts,
   describeLatestGameOneLiner,
   describeOpeningDayIntro,
-  earnedRunAverage,
-  probableStarter,
-  recommendedLineup,
-} from '../../../engine';
+} from '../../../presentation/prose';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
-import { useGameState } from '../../../state/gameState';
+import { useAdvanceProgress, useGameState, useSkipProgress } from '../../../state/gameState';
+import { meetingRivalries } from '../../../state/meetingStory';
 import { useSettings } from '../../../state/settings';
 import { useConfirm } from '../../ConfirmDialog';
 import { useSpoilerFreeSeason } from '../../live/useSpoilerFreeSeason';
@@ -21,9 +25,12 @@ import { AllStarCard } from '../../widgets/AllStarCard';
 import { AutoAdvancePanel } from '../../widgets/AutoAdvancePanel';
 import { Linescore } from '../../widgets/Linescore';
 import { NoticeCenter } from '../../widgets/NoticeCenter';
+import { ColorTag } from '../../widgets/PaperDeck';
 import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
 import { RecordPaceBand } from '../../widgets/RecordPaceBand';
+import { OnboardingGuide, type GuideTarget } from '../../widgets/OnboardingGuide';
+import { StoryDeskCard } from '../../widgets/StoryDeskCard';
 import { LeagueTable } from '../../widgets/StandingsTable';
 import { SeasonEndCard } from './SeasonEndCard';
 import { TacticsSummary } from '../../widgets/TacticsCard';
@@ -89,6 +96,28 @@ function MatchupSide({
 /** Tonight's game as the page's lead: who plays whom, where, and the probable starters. */
 function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   const game = useGameState();
+  const { schedule: visibleSchedule } = useSpoilerFreeSeason();
+  // Last October, the season series, the historic cards: counted from the games the user has
+  // seen, so an unwatched result is not given away.
+  const rivalries = useMemo(
+    () =>
+      nextGame
+        ? meetingRivalries(
+            {
+              season: { year: game.season.year, schedule: visibleSchedule },
+              championHistory: game.championHistory,
+              yearlyStats: game.yearlyStats,
+            },
+            {
+              homeKey: nextGame.homeKey,
+              awayKey: nextGame.awayKey,
+              date: nextGame.date,
+              year: game.season.year,
+            },
+          )
+        : [],
+    [nextGame, game.season.year, visibleSchedule, game.championHistory, game.yearlyStats],
+  );
   const starters = useMemo(() => {
     if (!nextGame || !game.teams) return null;
     const plan =
@@ -105,6 +134,16 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
       );
     return { home: pick(nextGame.homeKey), away: pick(nextGame.awayKey) };
   }, [nextGame, game.teams, game.pitcherPlan, game.rotN, game.leagueAccumulated, game.playerTeam]);
+  // The 4番 the game will actually bat: the user's saved order, or the lineup the CPU plays.
+  const cleanupHitters = useMemo(() => {
+    if (!nextGame || !game.teams) return null;
+    const fourth = (teamKey: TeamKey) =>
+      (teamKey === game.playerTeam
+        ? // The game rests a catcher on his sixth straight start, every way of advancing.
+          repairLineup(game.teams![teamKey], game.lineup, { allowCatcherRest: true }).lineup
+        : recommendedLineup(game.teams![teamKey]))[3] ?? null;
+    return { home: fourth(nextGame.homeKey), away: fourth(nextGame.awayKey) };
+  }, [nextGame, game.teams, game.lineup, game.playerTeam]);
 
   if (!nextGame) {
     return (
@@ -139,6 +178,14 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
               春季キャンプ完了・開幕戦
             </span>
           )}
+          {rivalries.map((rivalry) => (
+            <span
+              key={rivalry.kind}
+              className={`matchup-hero__scene-pill matchup-hero__scene-pill--rivalry matchup-hero__scene-pill--${rivalry.kind}`}
+            >
+              {rivalry.title}
+            </span>
+          ))}
         </div>
         <span className="matchup-hero__date">
           {shortDate(nextGame.date)}
@@ -157,8 +204,18 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
         {park.name}（{TINFO[nextGame.homeKey].ab}本拠地 ・ {park.surfaceLabel}）
         {nextGame.postponedFrom ? ` ・ 雨天順延（当初 ${shortDate(nextGame.postponedFrom)}）` : ''}
       </div>
+      {rivalries.some((rivalry) => rivalry.fact) && (
+        <ul className="matchup-hero__facts" aria-label="この対戦の記録">
+          {rivalries
+            .filter((rivalry) => rivalry.fact)
+            .map((rivalry) => (
+              <li key={rivalry.kind}>{rivalry.fact}</li>
+            ))}
+        </ul>
+      )}
       {game.teams && (
         <p className="prose-matchup-preview">
+          <ColorTag />{' '}
           {describeOpeningDayIntro({
             gameId: nextGame.id,
             year: game.season.year,
@@ -166,8 +223,8 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
             homeKey: nextGame.homeKey,
             awayStarter: starters?.away ?? null,
             homeStarter: starters?.home ?? null,
-            awayCleanup: game.teams[nextGame.awayKey].fielders[0] ?? null,
-            homeCleanup: game.teams[nextGame.homeKey].fielders[0] ?? null,
+            awayCleanup: cleanupHitters?.away ?? null,
+            homeCleanup: cleanupHitters?.home ?? null,
             isOpeningGame: preOpening,
           })}
         </p>
@@ -176,18 +233,23 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   );
 }
 
+/** The club's most recent played game, the one the latest-game card shows. */
+function latestOwnGame(schedule: readonly ScheduleGame[], team: TeamKey | null) {
+  if (!team) return undefined;
+  return [...schedule]
+    .filter(
+      (scheduled) => scheduled.played && (scheduled.homeKey === team || scheduled.awayKey === team),
+    )
+    .sort((first, second) => second.date.localeCompare(first.date))[0];
+}
+
 /** The user's latest game, whether played one at a time or skipped, with a way into its
  * box score and play-by-play. */
 function LatestGameCard() {
   const game = useGameState();
   const { schedule } = useSpoilerFreeSeason();
   const playerTeam = game.playerTeam;
-  const latest = [...schedule]
-    .filter(
-      (scheduled) =>
-        scheduled.played && (scheduled.homeKey === playerTeam || scheduled.awayKey === playerTeam),
-    )
-    .sort((first, second) => second.date.localeCompare(first.date))[0];
+  const latest = latestOwnGame(schedule, playerTeam);
   const box = latest ? (game.gameBoxScores[latest.id] ?? game.gameSummaries[latest.id]) : null;
   if (!latest || !box || !playerTeam) {
     return (
@@ -346,14 +408,21 @@ export function DashboardTab({
   onSelectTeam,
   onOpenYearReview,
   onOpenGameResults,
+  onOpenNews,
+  onOpenGuideTarget,
 }: {
   onSelectTeam?(teamKey: TeamKey): void;
   onOpenYearReview?(): void;
   onOpenGameResults?(): void;
+  onOpenNews?(): void;
+  /** The first-season guide's steps open their screens. */
+  onOpenGuideTarget?(target: GuideTarget): void;
 }) {
   const game = useGameState();
   const spoilerFree = useSpoilerFreeSeason();
-  const busy = game.advanceProgress !== null;
+  const advanceProgress = useAdvanceProgress();
+  const skipProgress = useSkipProgress();
+  const busy = advanceProgress !== null || skipProgress !== null;
   const nextGame = useMemo(
     () =>
       game.season.schedule.find(
@@ -373,6 +442,7 @@ export function DashboardTab({
     ? game.season.year - 1
     : null;
 
+  const latestOwnGameId = latestOwnGame(spoilerFree.schedule, game.playerTeam)?.id ?? null;
   // Once every game is played, the season-end card takes the matchup's place.
   const seasonOver = game.isSeasonOver && !spoilerFree.hiddenGameId;
   const raceNarration = buildPennantRaceNarration({
@@ -389,34 +459,24 @@ export function DashboardTab({
   return (
     <div className="stack">
       <ExtraBanner />
-      <Card ariaLabel="ペナント戦況ナレーション" className="prose-narration-banner">
-        <div className="prose-narration-banner__top">
-          <span className="prose-kicker-pill">{raceNarration.tag}</span>
-          <strong className="prose-narration-banner__headline">{raceNarration.headline}</strong>
-        </div>
-        <p className="prose-narration-banner__detail">{raceNarration.detail}</p>
-        {titleDeadHeat.length > 0 && (
-          <div className="prose-deadheat-list">
-            {titleDeadHeat.map((line) => (
-              <div key={line} className="prose-deadheat-item">
-                {line}
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
       {seasonOver && <SeasonEndCard onSelectTeam={onSelectTeam} />}
       <div className={`dashboard-lead${seasonOver ? ' dashboard-lead--season-over' : ''}`}>
         {!seasonOver && <MatchupHero nextGame={nextGame} />}
         <LatestGameCard />
       </div>
+      {onOpenGuideTarget && (
+        <OnboardingGuide userHasPlayed={latestOwnGameId !== null} onOpen={onOpenGuideTarget} />
+      )}
 
       <RaceCard
         schedule={spoilerFree.schedule}
         standings={spoilerFree.standings}
         team={game.playerTeam}
         manager={game.manager}
+        narration={raceNarration}
+        alerts={titleDeadHeat}
       />
+      <StoryDeskCard onOpenNews={onOpenNews} />
       <RecordPaceBand />
       <AllStarCard />
 
@@ -435,13 +495,16 @@ export function DashboardTab({
       <FavoritesCard />
 
       <NoticeCenter
-        notices={
-          spoilerFree.hiddenGameId
-            ? game.notices.filter((notice) => notice.gameId !== spoilerFree.hiddenGameId)
-            : game.notices
-        }
+        notices={game.notices.filter(
+          (notice) =>
+            !notice.gameId ||
+            (notice.gameId !== spoilerFree.hiddenGameId &&
+              // The latest game has a card of its own above; its result notice would repeat it.
+              !(notice.kind === 'game' && notice.gameId === latestOwnGameId)),
+        )}
         teams={game.teams}
         onSelectPlayer={game.selectPlayer}
+        onOpenPlayerStory={(player) => game.selectPlayer(player, 'narrative')}
         onSelectGame={game.selectGame}
         onOpenGameResults={onOpenGameResults}
         onDismiss={game.dismissNotice}

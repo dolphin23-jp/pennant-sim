@@ -7,9 +7,11 @@ import {
   displayOVRBreakdown,
   effectiveOVR,
 } from '../../engine';
-import type { FieldPosition, Player } from '../../engine';
+import type { Player } from '../../engine';
+import type { FieldPosition } from '../../presentation/prose';
 import { Card, LampFigure, SectionTitle, TermTooltip } from '../ui';
 import { aptitudeToneColor } from './aptitudeDisplay';
+import { OVR_DESCRIPTIONS, ovrKindClass, ovrLabelAt } from '../ovrLabels';
 import type { PointerDragHandleProps } from './usePointerDrag';
 import { usePointerDrag } from './usePointerDrag';
 
@@ -76,6 +78,7 @@ function SlotButton({
   const breakdown = player ? displayOVRBreakdown(player, position) : null;
   const aptitude = slotAptitude(slot, player);
   const rank = aptitude === null ? null : aptitudeRank(aptitude);
+  const ovrLabel = ovrLabelAt(player, position);
   const aptitudeColor = aptitudeToneColor(aptitude);
   const label = slot === 'extra' ? 'DH' : slot;
   const armedTarget = Boolean(armedHint) && !dropTarget;
@@ -108,7 +111,7 @@ function SlotButton({
       <button
         type="button"
         className="field-slot__card"
-        aria-label={`${label}${player ? `、${player.name}、OVR ${breakdown?.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${player.activeRoster === false ? '、二軍登録中' : ''}` : '、未選択'}を変更${armedHint ? `。${armedHint}をここに配置` : ''}`}
+        aria-label={`${label}${player ? `、${player.name}、${ovrLabel.label} ${breakdown?.total}${aptitude === null ? '' : `、適性ランク${rank}、${aptitude}%`}${player.activeRoster === false ? '、二軍登録中' : ''}` : '、未選択'}を変更${armedHint ? `。${armedHint}をここに配置` : ''}`}
         aria-pressed={selected}
         onClick={() => onSelect(slot)}
       >
@@ -126,7 +129,9 @@ function SlotButton({
             'OVR -'
           ) : (
             <>
-              OVR{' '}
+              <span className={ovrKindClass(ovrLabel.kind)} title={OVR_DESCRIPTIONS[ovrLabel.kind]}>
+                {ovrLabel.label}
+              </span>{' '}
               <strong className={breakdown.total >= 80 ? 'metric-highlight' : undefined}>
                 {breakdown.total}
               </strong>

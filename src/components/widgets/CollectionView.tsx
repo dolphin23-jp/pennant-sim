@@ -1,13 +1,8 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import {
-  buildDreamNineCaption,
-  buildRetiredNumberPlaque,
-  formatWar,
-  type Player,
-  type TeamKey,
-} from '../../engine';
+import { formatWar, managerTenures, type Player, type TeamKey } from '../../engine';
+import { buildDreamNineCaption, buildRetiredNumberPlaque } from '../../presentation/prose';
 import {
   BADGE_CATEGORY_LABEL,
   buildCollectionBadges,
@@ -28,6 +23,7 @@ const CATEGORY_OPTIONS: Array<{ id: CategoryFilter; label: string }> = [
   { id: 'batting', label: '打撃・守備' },
   { id: 'pitching', label: '投手・快挙' },
   { id: 'legend', label: '名球会・育成' },
+  { id: 'challenge', label: '挑戦' },
 ];
 
 export function CollectionView({ source }: { source: HistorySource }) {
@@ -49,6 +45,9 @@ export function CollectionView({ source }: { source: HistorySource }) {
         playerTeam: ownTeam,
         currentYear: game.season.year,
         startYear,
+        tenures: managerTenures(game.manager, ownTeam, startYear),
+        managerHistory: game.manager.history,
+        midTermHistory: game.manager.midTermHistory,
         teams: game.teams,
         retiredPlayers: game.retiredPlayers,
         overseasPlayers: game.overseasPlayers,
@@ -65,6 +64,7 @@ export function CollectionView({ source }: { source: HistorySource }) {
       ownTeam,
       game.season.year,
       startYear,
+      game.manager,
       game.teams,
       game.retiredPlayers,
       game.overseasPlayers,

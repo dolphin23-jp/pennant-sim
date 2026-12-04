@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { configureRandom, initTeams, resetRandom } from '../src/engine';
-import type { PostGameEvents } from '../src/engine';
+import type { PostGameEvents, SpecialAbility } from '../src/engine';
 import {
   createInSeasonDevelopmentNotices,
   createOffseasonDevelopmentNotices,
@@ -115,6 +115,14 @@ test('offseason notices include major OVR changes and awakening details', () => 
     { year: 2026, changes, ovrBefore: 50, ovrAfter: 60, delta: 10 },
   ];
 
+  const newSpecial: SpecialAbility = {
+    id: 'test',
+    n: '鉄砲肩',
+    c: '#fff',
+    p: 1,
+    tierMax: 1,
+    rarity: 'normal',
+  };
   const notices = createOffseasonDevelopmentNotices(
     originalTeam,
     grownTeam,
@@ -125,7 +133,7 @@ test('offseason notices include major OVR changes and awakening details', () => 
         player,
         events: [{ param: 'arm', boost: 10 }],
         isBreakthrough: true,
-        newSpecial: { id: 'test', n: '鉄砲肩', c: '#fff', p: 1, tierMax: 1, rarity: 'normal' },
+        newSpecial,
       },
     ],
     'tigers',

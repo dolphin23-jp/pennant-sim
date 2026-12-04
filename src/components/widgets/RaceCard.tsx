@@ -4,19 +4,23 @@ import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
   CLIMAX_SERIES_SPOTS,
   deriveTeamForm,
-  describeRaceCardCommentary,
   lossesUntilOut,
   MAGIC_SHOWN_FROM_REMAINING,
   magicLit,
   pennantRace,
   raceTimeline,
   trustLabel,
+  isDismissalRisk,
+  MID_TERM_LABEL,
+  difficultyRules,
   type ManagerRecord,
   type ScheduleGame,
   type StandingRecord,
   type TeamKey,
 } from '../../engine';
+import { describeRaceCardCommentary } from '../../presentation/prose';
 import { Card, SectionTitle } from '../ui';
+import { Term } from './Term';
 import { RaceChart } from './RaceChart';
 
 /** How many games left before a series against a close rival is called out. */
@@ -59,12 +63,21 @@ export function RaceCard({
   standings,
   team,
   manager,
+  narration,
+  alerts = [],
 }: {
   schedule: ScheduleGame[];
   standings: Record<TeamKey, StandingRecord>;
   team: TeamKey;
   /** The owner's goal for the season, shown against where the club stands. */
   manager?: ManagerRecord;
+  /**
+   * The season's running story, told in place of the card's own one-line commentary: the
+   * home screen tells the race once, here, instead of in a banner of its own above it.
+   */
+  narration?: { tag: string; headline: string; detail: string };
+  /** Extra one-line alerts (a title race too close to call), listed with the card's lines. */
+  alerts?: readonly string[];
 }) {
   const league = CENTRAL.includes(team) ? CENTRAL : PACIFIC;
   const race = useMemo(() => pennantRace(schedule, league), [schedule, league]);
@@ -146,17 +159,19 @@ export function RaceCard({
 
   const isMagic = !status.clinchedPennant && magicLit(status);
   const seasonYear = Number(schedule[0]?.date.slice(0, 4) || 2026);
-  const raceCommentary = describeRaceCardCommentary({
-    team,
-    rank,
-    record,
-    status,
-    leaderKey,
-    leaderStatus,
-    secondGapNum,
-    streak: form.streak,
-    year: seasonYear,
-  });
+  const raceCommentary = narration
+    ? null
+    : describeRaceCardCommentary({
+        team,
+        rank,
+        record,
+        status,
+        leaderKey,
+        leaderStatus,
+        secondGapNum,
+        streak: form.streak,
+        year: seasonYear,
+      });
 
   return (
     <Card ariaLabel="ペナントレース" className="race-card">
@@ -186,7 +201,17 @@ export function RaceCard({
           headline
         )}
       </div>
-      <p className="prose-race-card-commentary">{raceCommentary}</p>
+      {narration ? (
+        <div className="prose-race-card-commentary race-card__story">
+          <div className="race-card__story-top">
+            <span className="prose-kicker-pill">{narration.tag}</span>
+            <strong>{narration.headline}</strong>
+          </div>
+          <p className="race-card__story-detail">{narration.detail}</p>
+        </div>
+      ) : (
+        <p className="prose-race-card-commentary">{raceCommentary}</p>
+      )}
       {manager?.expectation && (
         <div className="race-card__goal">
           <span className="race-card__goal-label">オーナーの目標</span>
@@ -201,7 +226,25 @@ export function RaceCard({
             </span>
           )}
           <span className="race-card__trust">
-            信頼度 {manager.trust}・{trustLabel(manager.trust)}
+            <Term id="trust">信頼度</Term> {manager.trust}・{trustLabel(manager.trust)}
+            {isDismissalRisk(manager.trust, manager.difficulty) &&
+              `（解任ライン${difficultyRules(manager.difficulty).dismissalTrust}）`}
+          </span>
+        </div>
+      )}
+      {manager?.midTerm && manager.midTerm.teamKey === team && (
+        <div className="race-card__goal race-card__goal--plan">
+          <span className="race-card__goal-label">
+            <Term id="midTermPlan">中期計画</Term>
+          </span>
+          <strong>{MID_TERM_LABEL[manager.midTerm.kind]}</strong>
+          <span className="race-card__goal-status">
+            {manager.midTerm.fromYear}〜{manager.midTerm.toYear}年
+            {(() => {
+              const year = schedule[0] ? Number(schedule[0].date.slice(0, 4)) : null;
+              const left = year === null ? null : manager.midTerm.toYear - year + 1;
+              return left !== null && left > 0 ? `（今季を含めあと${left}季）` : '';
+            })()}
           </span>
         </div>
       )}
@@ -211,6 +254,11 @@ export function RaceCard({
           <span className="race-card__line race-card__line--danger">{eliminationLine}</span>
         )}
         {climaxLine && <span className="race-card__line">{climaxLine}</span>}
+        {alerts.map((line) => (
+          <span key={line} className="race-card__line race-card__line--key">
+            {line}
+          </span>
+        ))}
         {keySeries && (
           <span className="race-card__line race-card__line--key">
             {keySeries.label}：{Number(keySeries.date.slice(5, 7))}/

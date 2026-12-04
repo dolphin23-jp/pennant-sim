@@ -16,14 +16,8 @@ import {
 import { configureRandom, resetRandom } from '../src/engine/random';
 import { simulateGame } from '../src/engine/game';
 import { initTeams } from '../src/engine/players';
-import type {
-  FieldPosition,
-  GameState,
-  ManagementDecision,
-  Player,
-  TeamKey,
-  TeamStrategy,
-} from '../src/engine';
+import type { GameState, ManagementDecision, Player, TeamKey, TeamStrategy } from '../src/engine';
+import type { FieldPosition } from '../src/presentation/prose';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -227,12 +221,13 @@ test('ordinary CPU games use strategic batting orders and pitcher plans', () => 
       '2026-03-28',
     );
 
+    // The nine that started; `lineups` is who finished the game.
     assert.deepEqual(
-      result.lineups.home.map((player) => player.id),
+      result.startingLineups?.home.map((player) => player.id),
       expectedHomeLineup,
     );
     assert.deepEqual(
-      result.lineups.away.map((player) => player.id),
+      result.startingLineups?.away.map((player) => player.id),
       expectedAwayLineup,
     );
     assert.equal(result.starterH.id, expectedHomeStarter);

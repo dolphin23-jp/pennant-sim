@@ -1,6 +1,7 @@
 import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import type { DraftPick } from './draft';
-import { clamp, hashSeed, seededRandom } from './random';
+import { clamp, hashSeed, seededRandom, shuffled } from './random';
+import { unadaptedPlayer } from './foreign';
 import { displayOVR, velocityToKmh } from './ratings';
 import { playerCeilingOVR } from './teamAnalysis';
 import type { Player, PlayerParams, TeamKey } from './types';
@@ -105,9 +106,11 @@ export function scoutProspectForClub(
   teamKey: TeamKey,
   scoutingPower = 68,
   year = 2026,
+  /** How well-known the player is, in place of the amateur track record's (0..1). */
+  knownCertainty?: number,
 ): ClubProspectScoutView {
   const power = clamp(scoutingPower, 45, 98);
-  const certainty = prospectTrackRecordCertainty(prospect);
+  const certainty = knownCertainty ?? prospectTrackRecordCertainty(prospect);
   // 0.08 (elite scouting + national star) .. 1.0 (weak scouting + unknown raw prospect)
   const skillAccuracyFactor = clamp((102 - power) / 54, 0.14, 1.05);
   const ovrHalfBand = Math.max(1, Math.round(8.5 * skillAccuracyFactor * (1 - certainty * 0.58)));
@@ -295,7 +298,7 @@ export function applyProEntryAdaptation(
 
     if (roll < wallThreshold) {
       const nextPot = { ...pick.pot };
-      const chosen = [...keys].sort(() => rng() - 0.5).slice(0, 2);
+      const chosen = shuffled(keys, rng).slice(0, 2);
       const delta = certainty >= 0.8 ? 3 : 4 + Math.floor(rng() * 4); // -3 .. -7 (moderate!)
       for (const k of chosen) {
         const cur = Number(pick.p[k] ?? 45);
@@ -316,7 +319,7 @@ export function applyProEntryAdaptation(
         pick.potentialClass === 'elite'
           ? PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.elite
           : PLAYER_DEVELOPMENT_BALANCE.potentialCeiling.standard;
-      const chosen = [...keys].sort(() => rng() - 0.5).slice(0, 2);
+      const chosen = shuffled(keys, rng).slice(0, 2);
       for (const k of chosen) {
         const cur = Number(nextP[k] ?? 45);
         const pot = Number(nextPot[k] ?? cur);
@@ -340,4 +343,35 @@ export function applyProEntryAdaptation(
   });
 
   return { picks: adapted, outcomes };
+}
+
+/** How well a foreign player's record abroad is known: years of minor- and major-league
+ * numbers, video and radar guns, but not one game against Japanese pitching or hitting. */
+const FOREIGN_TRACK_RECORD_CERTAINTY = 0.5;
+
+/** Whether a club can only estimate this foreign player: one who has yet to play a season
+ * in Japan (how they take to it is anyone's guess). */
+export function isScoutedForeignPlayer(player: Player): boolean {
+  return Boolean(player.foreignProfile && player.foreignProfile.npbSeasons <= 0);
+}
+
+/**
+ * A club's scouting report on a foreign player who has not yet played in Japan: the
+ * player's abilities read with the club's scouting error, around what they are before any
+ * adaptation. The adaptation itself (ForeignPlayerProfile.adaptationFactor) is not in it:
+ * that only shows once the player plays here.
+ */
+export function scoutForeignPlayerForClub(
+  player: Player,
+  teamKey: TeamKey,
+  scoutingPower: number,
+  year: number,
+): ClubProspectScoutView {
+  return scoutProspectForClub(
+    unadaptedPlayer(player),
+    teamKey,
+    scoutingPower,
+    year,
+    FOREIGN_TRACK_RECORD_CERTAINTY,
+  );
 }

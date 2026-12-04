@@ -10,9 +10,11 @@ import type {
 } from '../engine';
 import {
   ACHIEVEMENT_KIND_LABEL,
+  featPreviousText,
   featOrdinalText,
   isCombinedPerfectGame,
 } from '../engine/achievements';
+import { formatManYen } from '../engine/contracts';
 import type { ChampionRecord } from '../state/storage';
 import {
   NARRATIVE_GENERATOR_VERSION,
@@ -99,13 +101,13 @@ function gameHeadline(box: GameBoxScore): string {
   if (box.headline) return box.headline;
   const home = TINFO[box.homeKey];
   const away = TINFO[box.awayKey];
-  if (box.tie) return `${away.ab}と${home.ab}、${scoreText(box)}で引き分け`;
+  if (box.tie) return `${away.press}と${home.press}、${scoreText(box)}で引き分け`;
   const homeWon = box.homeScore > box.awayScore;
   const winner = homeWon ? home : away;
   const loser = homeWon ? away : home;
-  if (box.walkoff && homeWon) return `${winner.ab}、${loser.ab}にサヨナラ勝ち`;
-  if (box.shutoutTeam) return `${winner.ab}、${loser.ab}を零封`;
-  return `${winner.ab}が${loser.ab}を${Math.max(box.homeScore, box.awayScore)}-${Math.min(
+  if (box.walkoff && homeWon) return `${winner.press}、${loser.press}にサヨナラ勝ち`;
+  if (box.shutoutTeam) return `${winner.press}、${loser.press}を零封`;
+  return `${winner.press}が${loser.press}を${Math.max(box.homeScore, box.awayScore)}-${Math.min(
     box.homeScore,
     box.awayScore,
   )}で下す`;
@@ -156,7 +158,7 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
 
   segments.push(
     factual(
-      `安打は${away.ab}${box.awayHits}、${home.ab}${box.homeHits}。失策は${away.ab}${box.awayErrors}、${home.ab}${box.homeErrors}だった。`,
+      `安打は${away.press}${box.awayHits}、${home.press}${box.homeHits}。失策は${away.press}${box.awayErrors}、${home.press}${box.homeErrors}だった。`,
       [resultRef],
     ),
   );
@@ -194,7 +196,7 @@ export function articleFromGameBoxScore(box: GameBoxScore): NarrativeArticle {
     asOfDate: normalizeAsOfDate(box.date, box.seasonYear),
     viewMode: 'archival',
     headline: gameHeadline(box),
-    dek: `${away.ab} ${box.awayScore} - ${box.homeScore} ${home.ab}`,
+    dek: `${away.press} ${box.awayScore} - ${box.homeScore} ${home.press}`,
     teamKeys: [box.awayKey, box.homeKey],
     playerIds: unique([
       ...box.batterLines.map((line) => line.playerId),
@@ -219,7 +221,15 @@ function articleFromFeat(event: AchievementEvent): NarrativeArticle {
       [eventRef],
     ),
   ];
-  if (feat) segments.push(factual(`${featOrdinalText(feat)}の快挙となった。`, [eventRef]));
+  if (feat) {
+    const since = featPreviousText(feat, event.year);
+    const ordinal = featOrdinalText(feat);
+    segments.push(
+      factual(since ? `${ordinal}の快挙で、${since}となった。` : `${ordinal}の快挙となった。`, [
+        eventRef,
+      ]),
+    );
+  }
   return makeArticle({
     id: `achievement:${event.id}`,
     kind: 'achievement',
@@ -227,7 +237,7 @@ function articleFromFeat(event: AchievementEvent): NarrativeArticle {
     publishedAt: event.date,
     asOfDate: normalizeAsOfDate(event.date, event.year),
     viewMode: 'archival',
-    headline: `【${ACHIEVEMENT_KIND_LABEL.feat}】${combined ? info.ab : event.playerName}、${event.metricLabel}`,
+    headline: `【${ACHIEVEMENT_KIND_LABEL.feat}】${combined ? info.press : event.playerName}、${event.metricLabel}`,
     teamKeys: unique([event.teamKey, ...(feat ? [feat.opponentKey] : [])]),
     playerIds: [event.playerId],
     segments,
@@ -339,7 +349,7 @@ export function articleFromSeasonAwards(
       `${label}：${rows
         .map(
           (record) =>
-            `${record.titleLabel} ${record.playerName}（${TINFO[record.teamKey].ab}、${record.displayValue}）`,
+            `${record.titleLabel} ${record.playerName}（${TINFO[record.teamKey].press}、${record.displayValue}）`,
         )
         .join(' / ')}`,
       rows.map((record) =>
@@ -422,7 +432,9 @@ function articleFromTransaction(event: TransactionNarrativeEvent): NarrativeArti
   }
   const segments = [factual(sentence, [eventRef])];
   if (event.cashAmountManYen)
-    segments.push(factual(`金銭${event.cashAmountManYen}万円を含むトレードとなった。`, [eventRef]));
+    segments.push(
+      factual(`金銭${formatManYen(event.cashAmountManYen)}を含むトレードとなった。`, [eventRef]),
+    );
   if (event.exitReason === 'mlbTransfer' && !event.terms)
     segments.push(factual('MLBへの移籍に伴い退団した。', [eventRef]));
   if (event.terms) segments.push(factual(event.terms, [eventRef]));
@@ -564,7 +576,7 @@ function articleFromPennantClinch(event: PennantClinchNarrativeEvent): Narrative
     const { opponentKey, runsFor, runsAgainst } = event.clinchingGame;
     const outcome = runsFor > runsAgainst ? '勝利' : runsFor < runsAgainst ? '敗戦' : '引き分け';
     segments.push(
-      factual(`この日は${TINFO[opponentKey].ab}戦で${runsFor}対${runsAgainst}の${outcome}。`, [
+      factual(`この日は${TINFO[opponentKey].press}戦で${runsFor}対${runsAgainst}の${outcome}。`, [
         clinchRef,
       ]),
     );
@@ -584,7 +596,7 @@ function articleFromPennantClinch(event: PennantClinchNarrativeEvent): Narrative
     publishedAt: event.date,
     asOfDate: normalizeAsOfDate(event.date, event.year),
     viewMode: 'archival',
-    headline: `${team.ab}、${event.year}年${league}優勝`,
+    headline: `${team.press}、${event.year}年${league}優勝`,
     dek: event.remaining
       ? `${day}、残り${event.remaining}試合で決める`
       : `${day}、全日程を終えて決まる`,
@@ -608,7 +620,9 @@ function articleFromInjury(event: InjuryNarrativeEvent): NarrativeArticle {
     teamKeys: [event.teamKey],
     playerIds: [event.playerId],
     segments: [
-      factual(`${event.playerName}は${severityLabel}で、離脱見込みは${event.days}日。`, [eventRef]),
+      factual(`${event.playerName}は${severityLabel}で、離脱見込みは${event.days}試合。`, [
+        eventRef,
+      ]),
       ...(event.seasonLine
         ? [factual(`離脱前までの今季成績は${event.seasonLine}。`, [eventRef])]
         : []),

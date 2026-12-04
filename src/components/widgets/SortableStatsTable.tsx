@@ -29,10 +29,10 @@ import { CompactPlayerRow, ShowMoreRows } from './CompactPlayerRow';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { hasGoldSpecial } from './specialDisplay';
 import { PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
+import { sortComparator, useTableSort, type SortDirection, type SortValue } from './useTableSort';
 
 type StatsSource = 'current' | 'career' | 'yearly';
 type PlayerKind = 'bat' | 'pit';
-type SortDirection = 'asc' | 'desc';
 type SortKey =
   | 'name'
   | 'team'
@@ -153,7 +153,7 @@ function sourceStats(
   return yearlyRows(yearlyStats, player.id).find((row) => row.year === year)?.stats;
 }
 
-function sortValue(row: StatsRow, key: SortKey): number | string | null {
+function sortValue(row: StatsRow, key: SortKey): SortValue {
   if (key === 'name') return row.player.name;
   if (key === 'team') return row.teamKey ? TINFO[row.teamKey].ab : '';
   const stats = row.stats;
@@ -256,20 +256,13 @@ function formattedValue(row: StatsRow, key: SortKey): string {
   return '-';
 }
 
-function compareValues(
-  first: number | string | null,
-  second: number | string | null,
-  direction: SortDirection,
-): number {
-  if (first === null && second === null) return 0;
-  if (first === null) return 1;
-  if (second === null) return -1;
-  const comparison =
-    typeof first === 'string' && typeof second === 'string'
-      ? first.localeCompare(second, 'ja')
-      : Number(first) - Number(second);
-  return direction === 'asc' ? comparison : -comparison;
+/** Names, clubs and the ERA-like columns read best low to high; the rest high to low. */
+function firstDirection(key: SortKey): SortDirection {
+  return key === 'name' || key === 'team' || key === 'era' || key === 'fip' ? 'asc' : 'desc';
 }
+
+const byName = (first: StatsRow, second: StatsRow) =>
+  first.player.name.localeCompare(second.player.name, 'ja');
 
 function highlightedValue(row: StatsRow, key: SortKey): boolean {
   const value = sortValue(row, key);
@@ -362,10 +355,6 @@ export function SortableStatsTable({
   // column goes back to that default; the checkbox overrides it until then.
   const [qualifiedChoice, setQualifiedChoice] = useState<boolean | null>(null);
   const [year, setYear] = useState('');
-  const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({
-    key: 'average',
-    direction: 'desc',
-  });
 
   const availableYears = useMemo(
     () => Object.keys(yearlyStats).sort((first, second) => second.localeCompare(first)),
@@ -377,7 +366,18 @@ export function SortableStatsTable({
     playerKind === 'bat'
       ? { key: 'average' as SortKey, direction: 'desc' as SortDirection }
       : { key: 'era' as SortKey, direction: 'asc' as SortDirection };
-  const effectiveSort = columns.some((column) => column.key === sort.key) ? sort : defaultSort;
+  const {
+    sort: effectiveSort,
+    toggle,
+    choose,
+    reverse,
+    ariaSort,
+  } = useTableSort<SortKey>({
+    initial: { key: 'average', direction: 'desc' },
+    firstDirection,
+    fallback: defaultSort,
+    available: (key) => columns.some((column) => column.key === key),
+  });
   const qualifiedOnly = qualifiedChoice ?? RATE_SORT_KEYS.has(effectiveSort.key);
   const seasonUnplayed =
     source === 'current' && !Object.values(gamesByTeam).some((games) => (games ?? 0) > 0);
@@ -406,14 +406,13 @@ export function SortableStatsTable({
       if (qualifiedOnly && !qualifiesForRate(stats, qualificationGames)) continue;
       result.push({ player, stats, teamKey, qualificationGames });
     }
-    result.sort((first, second) => {
-      const comparison = compareValues(
-        sortValue(first, effectiveSort.key),
-        sortValue(second, effectiveSort.key),
-        effectiveSort.direction,
-      );
-      return comparison || first.player.name.localeCompare(second.player.name, 'ja');
-    });
+    result.sort(
+      sortComparator(
+        { key: effectiveSort.key, direction: effectiveSort.direction },
+        sortValue,
+        byName,
+      ),
+    );
     return { rows: result, unfilteredCount: unfiltered };
   }, [
     careerStats,
@@ -448,14 +447,7 @@ export function SortableStatsTable({
 
   const handleSort = (key: SortKey) => {
     setQualifiedChoice(null);
-    setSort((current) => {
-      if (current.key === key) {
-        return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
-      }
-      const direction: SortDirection =
-        key === 'name' || key === 'team' || key === 'era' || key === 'fip' ? 'asc' : 'desc';
-      return { key, direction };
-    });
+    toggle(key);
   };
 
   return (
@@ -533,15 +525,8 @@ export function SortableStatsTable({
                 aria-label="成績カードの並び順"
                 value={effectiveSort.key}
                 onChange={(event) => {
-                  const key = event.target.value as SortKey;
                   setQualifiedChoice(null);
-                  setSort({
-                    key,
-                    direction:
-                      key === 'name' || key === 'team' || key === 'era' || key === 'fip'
-                        ? 'asc'
-                        : 'desc',
-                  });
+                  choose(event.target.value as SortKey);
                 }}
               >
                 {columns.map((column) => (
@@ -554,12 +539,7 @@ export function SortableStatsTable({
             <button
               type="button"
               aria-label={`現在${effectiveSort.direction === 'asc' ? '昇順' : '降順'}。順序を反転`}
-              onClick={() =>
-                setSort({
-                  key: effectiveSort.key,
-                  direction: effectiveSort.direction === 'asc' ? 'desc' : 'asc',
-                })
-              }
+              onClick={reverse}
             >
               {effectiveSort.direction === 'asc' ? '昇順 ↑' : '降順 ↓'}
             </button>
@@ -584,6 +564,7 @@ export function SortableStatsTable({
                         <th
                           key={column.key}
                           scope="col"
+                          aria-sort={ariaSort(column.key)}
                           title={column.description}
                           className={column.align === 'left' ? 'sortable-stats__left' : undefined}
                         >

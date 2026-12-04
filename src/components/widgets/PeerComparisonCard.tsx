@@ -1,11 +1,7 @@
 import { useMemo, useState } from 'react';
 
-import {
-  buildPeerComparison,
-  describePeerRivalrySummary,
-  formatWar,
-  type Player,
-} from '../../engine';
+import { buildPeerComparison, formatWar, type Player } from '../../engine';
+import { describePeerRivalrySummary } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { Card, SectionTitle, SegmentedControl } from '../ui';
 

@@ -18,7 +18,8 @@ import {
   type SeasonOutcome,
 } from './contracts';
 import { clubPlanFor, planRetentionAdjustment, type ClubPlan } from './clubPlan';
-import type { DraftPick } from './draft';
+import type { CpuDraftOptions, DraftPick } from './draft';
+import type { FarmStats } from './farmLeague';
 import { runCpuDraft } from './draftPrePro';
 import { foreignPerformanceMultiplier, isForeignPlayer } from './foreign';
 import {
@@ -29,12 +30,14 @@ import {
   type MlbDeparture,
 } from './freeAgency';
 import { growthPhase } from './growth';
+import { restTeamsOverWinter } from './playerEvents';
 import {
   cpuAutoSignMarketRounds,
   cpuAutoTradeBetweenTeams,
   genForeignMarket,
   genFreeAgentMarket,
   withoutMarketFields,
+  type PendingCompensation,
 } from './market';
 import { clamp, gaussian, random, randomChoice, randomInt } from './random';
 import { generateBatter, generatePitcher, initTeams } from './players';
@@ -500,6 +503,7 @@ function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosi
   const promoted: Player = {
     ...generated,
     tk: teamKey,
+    originTeam: teamKey,
     draftOrigin: age <= 20 ? '高卒' : '大卒',
     signedVia: '育成から支配下登録',
     serviceYears: 0,
@@ -581,6 +585,8 @@ export function openOffseason(
   options: {
     year: number;
     seasonStats?: AccumulatedStats;
+    /** The season's 二軍成績: a farm regular grows a little faster (growthPhase). */
+    farmStats?: FarmStats | null;
     outcome?: SeasonOutcome;
     userTeam?: TeamKey | null;
     /** The club that never posts a player to MLB; `userTeam` unless given. The CPU-run
@@ -593,14 +599,16 @@ export function openOffseason(
 ) {
   const seasonStats = options.seasonStats ?? {};
   const abroad = advanceOverseasPlayers(options.overseas ?? [], options.year);
+  // The winter off comes first: the markets, the trades and the reviews below see a
+  // player who is over last season's injury and rested, as he will be by spring.
   const foreignReview = reviewForeignPlayers(
-    withTeamContractDefaults(teams),
+    withTeamContractDefaults(restTeamsOverWinter(teams)),
     seasonStats,
     options.year,
     context,
   );
   const served = accrueServiceTime(foreignReview.teams, seasonStats);
-  const growth = growthPhase(served, context, seasonStats);
+  const growth = growthPhase(served, context, seasonStats, options.farmStats ?? undefined);
   const funded = updateTeamFinances(growth.teams, options.outcome);
   const mlb = resolveMlbDepartures(
     funded,
@@ -636,7 +644,13 @@ export function openOffseason(
 export function settleFreeAgency(
   teams: Teams,
   market: Player[],
-  options: { excludedTeam?: TeamKey | null; outcome?: SeasonOutcome; rounds?: number } = {},
+  options: {
+    excludedTeam?: TeamKey | null;
+    outcome?: SeasonOutcome;
+    rounds?: number;
+    /** The club (the user's) that chooses its own 人的補償 or 金銭補償 afterwards. */
+    deferCompensationFor?: TeamKey | null;
+  } = {},
   context?: NarrativeEventContext,
 ): {
   teams: Teams;
@@ -645,6 +659,8 @@ export function settleFreeAgency(
   moved: number;
   /** Players back from MLB whom no club signed; they stay abroad. */
   unsignedReturnees: Player[];
+  /** Compensation owed to `deferCompensationFor`, for it to choose. */
+  pendingCompensations: PendingCompensation[];
 } {
   const bidding = cpuAutoSignMarketRounds(
     teams,
@@ -654,6 +670,7 @@ export function settleFreeAgency(
     options.excludedTeam ?? null,
     context,
     options.outcome,
+    { deferCompensationFor: options.deferCompensationFor ?? null },
   );
   const unsigned = returnUnsignedFreeAgents(bidding.teams, bidding.remaining, context);
   const remainingIds = new Set(bidding.remaining.map((player) => player.id));
@@ -677,6 +694,7 @@ export function settleFreeAgency(
     signed: signed.length,
     moved: signed.filter((player) => player.faFrom && onRoster.get(player.id) !== player.faFrom)
       .length,
+    pendingCompensations: bidding.pendingCompensations,
   };
 }
 
@@ -773,24 +791,40 @@ export function runFullOffseason(
   options: {
     year: number;
     seasonStats: AccumulatedStats;
+    farmStats?: FarmStats | null;
     draftOrder: TeamKey[];
     userTeam: TeamKey;
     outcome?: SeasonOutcome;
     overseas?: readonly Player[];
+    /**
+     * The winter training that follows growth (the club's coaches, the farm facility, the
+     * playing-time breakthroughs), applied where the offseason screen applies it: to the
+     * opened rosters, before the markets.
+     */
+    develop?: (teams: Teams) => Teams;
+    /** How the draft is run (each club's scouts, 新人の適応); the bare draft without. */
+    draft?: CpuDraftOptions;
+    /**
+     * CPU trades again after the user's own trade window, as the offseason screen runs a
+     * second, shorter round (3) once the user is done.
+     */
+    lateTradeRounds?: number;
   },
   context?: NarrativeEventContext,
 ): FullOffseasonResult {
-  const opened = openOffseason(
+  const opening = openOffseason(
     teams,
     {
       year: options.year,
       seasonStats: options.seasonStats,
+      farmStats: options.farmStats,
       outcome: options.outcome,
       consentWithheldBy: options.userTeam,
       overseas: options.overseas,
     },
     context,
   );
+  const opened = options.develop ? { ...opening, teams: options.develop(opening.teams) } : opening;
   const rosterOptions: CpuRosterOptions = {
     excludedTeam: null,
     year: options.year,
@@ -812,14 +846,29 @@ export function runFullOffseason(
     context,
     options.outcome,
   );
-  const traded = cpuAutoTradeBetweenTeams(
+  const firstTrades = cpuAutoTradeBetweenTeams(
     afterForeign.teams,
     options.userTeam,
     8,
     context,
     options.outcome,
   );
-  const draft = runCpuDraft(traded, DEFAULTS.draftRounds, context, options.draftOrder);
+  const traded = options.lateTradeRounds
+    ? cpuAutoTradeBetweenTeams(
+        firstTrades,
+        options.userTeam,
+        options.lateTradeRounds,
+        context,
+        options.outcome,
+      )
+    : firstTrades;
+  const draft = runCpuDraft(
+    traded,
+    DEFAULTS.draftRounds,
+    context,
+    options.draftOrder,
+    options.draft,
+  );
   const finalized = finalizeCpuRosters(draft.teams, rosterOptions, context);
   return {
     teams: renewContracts(finalized.teams, options.seasonStats),

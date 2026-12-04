@@ -182,10 +182,14 @@ export function topPerformers(box: GameBoxScore, winner: TeamKey | null): EndPer
         line: pitcherText(line),
       },
     }));
-  const ranked = [
-    ...batters.sort((a, b) => b.score - a.score).slice(0, 2),
-    ...pitchers.sort((a, b) => b.score - a.score).slice(0, 1),
-  ].sort((a, b) => b.score - a.score);
+  const sortedBatters = batters.sort((a, b) => b.score - a.score);
+  // Whoever ended it with a walk-off always stands out, even behind two bigger days.
+  const hero = sortedBatters.find((entry) => entry.performer.playerId === walkoff);
+  const topBatters = sortedBatters.slice(0, 2);
+  if (hero && !topBatters.includes(hero)) topBatters.splice(1, 1, hero);
+  const ranked = [...topBatters, ...pitchers.sort((a, b) => b.score - a.score).slice(0, 1)].sort(
+    (a, b) => b.score - a.score,
+  );
   if (ranked.length) return ranked.slice(0, 3).map((entry) => entry.performer);
   const best = box.batterLines
     .filter((line) => line.teamKey === winner && (line.h > 0 || line.rbi > 0))

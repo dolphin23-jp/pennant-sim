@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildHistoricalRanking } from '../src/engine/historicalRankings';
+import { createBatterStats, createPitcherStats } from '../src/engine/stats';
 import type {
   BatterStats,
   PlayerSeasonRecord,
@@ -11,8 +12,7 @@ import type {
 } from '../src/engine/types';
 
 const batter = (name: string, hr: number, h = 100, ab = 400): BatterStats => ({
-  type: 'bat',
-  name,
+  ...createBatterStats(name),
   g: 100,
   pa: ab + 40,
   ab,
@@ -31,8 +31,7 @@ const batter = (name: string, hr: number, h = 100, ab = 400): BatterStats => ({
 });
 
 const pitcher = (name: string, w: number, er: number, ip3 = 450): PitcherStats => ({
-  type: 'pit',
-  name,
+  ...createPitcherStats(name),
   g: 25,
   gs: 25,
   w,

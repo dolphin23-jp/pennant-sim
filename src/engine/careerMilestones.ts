@@ -1,6 +1,7 @@
 import { BALLPARKS, TINFO } from '../data';
 import type { GameBoxScore } from './boxScore';
 import { calcOVR } from './ratings';
+import { monthDayJa, pitchingLineJa } from './statsFormat';
 import {
   batterWar,
   fieldingContextFromPlayer,
@@ -99,7 +100,7 @@ export function applyFirstCareerMarksToTeams(
   };
 
   for (const box of sortedBoxes) {
-    const parkName = BALLPARKS[box.homeKey]?.name ?? `${TINFO[box.homeKey].ab}本拠地`;
+    const parkName = BALLPARKS[box.homeKey]?.name ?? `${TINFO[box.homeKey].press}本拠地`;
 
     for (const line of box.batterLines) {
       if (!playerLookup.has(line.playerId)) continue;
@@ -118,7 +119,7 @@ export function applyFirstCareerMarksToTeams(
           opponentKey,
           venueKey: box.homeKey,
           counterpartName: oppStarter?.name,
-          detail: `${box.date} 対${TINFO[opponentKey].ab}戦（${parkName}）${oppStarter ? `・${oppStarter.name}らから` : ''}`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で${oppStarter ? `、先発${oppStarter.name}らの投手陣から` : ''}放ったプロ初安打`,
         });
       }
       if (prevHr === 0 && line.hr > 0) {
@@ -129,7 +130,7 @@ export function applyFirstCareerMarksToTeams(
           opponentKey,
           venueKey: box.homeKey,
           counterpartName: oppStarter?.name,
-          detail: `${box.date} 対${TINFO[opponentKey].ab}戦（${parkName}）で記念すべきプロ第1号アーチ`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で記念すべきプロ第1号アーチ`,
         });
       }
       runningHits.set(line.playerId, prevH + line.h);
@@ -143,9 +144,6 @@ export function applyFirstCareerMarksToTeams(
       const prevSv = runningSaves.get(line.playerId) ?? 0;
       const won = line.decision === 'W' ? 1 : 0;
       const saved = line.decision === 'S' ? 1 : 0;
-      const ipWhole = Math.floor(line.ip3 / 3);
-      const ipRem = line.ip3 % 3;
-      const ipStr = ipRem === 0 ? `${ipWhole}回` : `${ipWhole}回${ipRem}/3`;
 
       if (prevW === 0 && won > 0) {
         pushMark(line.playerId, line.name, line.teamKey, {
@@ -154,7 +152,7 @@ export function applyFirstCareerMarksToTeams(
           date: box.date,
           opponentKey,
           venueKey: box.homeKey,
-          detail: `${box.date} 対${TINFO[opponentKey].ab}戦（${parkName}）${ipStr}${line.er}自責${line.k}奪三振でプロ初白星`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）、${pitchingLineJa(line.ip3, line.r)}${line.k > 0 ? `・${line.k}奪三振` : ''}に抑えてプロ初白星`,
         });
       }
       if (prevSv === 0 && saved > 0) {
@@ -164,7 +162,7 @@ export function applyFirstCareerMarksToTeams(
           date: box.date,
           opponentKey,
           venueKey: box.homeKey,
-          detail: `${box.date} 対${TINFO[opponentKey].ab}戦（${parkName}）最終回を締めプロ初セーブ`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で最終回を締めてプロ初セーブ`,
         });
       }
       runningWins.set(line.playerId, prevW + won);
@@ -419,7 +417,7 @@ export function selectTeamCareerHighBreakouts(
         prevBestWar,
         isLateBloomer,
         statLine,
-        badge: isLateBloomer ? '遅咲き大ブレイク' : 'Career High!',
+        badge: isLateBloomer ? '遅咲き大ブレイク' : 'キャリアハイ更新',
       });
     }
   } else if (teams) {
@@ -465,7 +463,7 @@ export function selectTeamCareerHighBreakouts(
         prevBestWar,
         isLateBloomer,
         statLine,
-        badge: isLateBloomer ? '遅咲き大ブレイク' : 'Career High!',
+        badge: isLateBloomer ? '遅咲き大ブレイク' : 'キャリアハイ更新',
       });
     }
   }
@@ -513,18 +511,18 @@ export function buildPeerComparison(
       for (const p of [...team.pitchers, ...team.fielders]) {
         if (seen.has(p.id)) continue;
         seen.add(p.id);
-        pool.push({ player: p, teamLabel: TINFO[tk].ab, isRetired: false });
+        pool.push({ player: p, teamLabel: TINFO[tk].press, isRetired: false });
       }
     }
   }
   for (const p of retiredPlayers) {
     if (seen.has(p.id)) continue;
     seen.add(p.id);
-    const tkLabel = p.tk in TINFO ? `${TINFO[p.tk as TeamKey].ab}（引退）` : '引退';
+    const tkLabel = p.tk in TINFO ? `${TINFO[p.tk as TeamKey].press}（引退）` : '引退';
     pool.push({ player: p, teamLabel: tkLabel, isRetired: true });
   }
   if (!seen.has(target.id)) {
-    const tkLabel = target.tk in TINFO ? TINFO[target.tk as TeamKey].ab : '所属';
+    const tkLabel = target.tk in TINFO ? TINFO[target.tk as TeamKey].press : '所属';
     pool.push({ player: target, teamLabel: tkLabel, isRetired: false });
   }
 

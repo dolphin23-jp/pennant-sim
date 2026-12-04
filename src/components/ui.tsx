@@ -239,7 +239,15 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-export function StatChip({ label, value, tone }: { label: string; value: string; tone?: string }) {
+export function StatChip({
+  label,
+  value,
+  tone,
+}: {
+  label: ReactNode;
+  value: string;
+  tone?: string;
+}) {
   return (
     <div className="stat-chip">
       <div className="stat-chip__label">{label}</div>

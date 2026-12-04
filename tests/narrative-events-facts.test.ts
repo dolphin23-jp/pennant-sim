@@ -102,14 +102,14 @@ test('season reviews carry titles, games behind, the clinch day, crowds and the 
     titles,
     ownerReview: { teamKey: 'tigers', targetLabel: 'CS進出', grade: 'C', gradeLabel: '不満' },
   });
-  const tigers = events.find((event) => event.teamKey === 'tigers');
+  const tigers = events.find((event) => 'teamKey' in event && event.teamKey === 'tigers');
   assert.ok(tigers && tigers.type === 'seasonReview');
   assert.equal(tigers.gamesBehind, 5);
   assert.deepEqual(tigers.titleHolders, [
     { playerId: 'p1', playerName: '本塁打 王', titleLabel: '本塁打王' },
   ]);
   assert.deepEqual(tigers.ownerReview, { targetLabel: 'CS進出', grade: 'C', gradeLabel: '不満' });
-  const giants = events.find((event) => event.teamKey === 'giants');
+  const giants = events.find((event) => 'teamKey' in event && event.teamKey === 'giants');
   assert.ok(giants && giants.type === 'seasonReview' && giants.ownerReview === undefined);
 });
 

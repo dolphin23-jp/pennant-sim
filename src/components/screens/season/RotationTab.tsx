@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   calcOVR,
   CLOSER_SLOT_COUNT,
-  describePitchingStaffIdentity,
   resolveCloserOrder,
   strategicPitcherPlan,
   teamStrategyFor,
 } from '../../../engine';
+import { describePitchingStaffIdentity } from '../../../presentation/prose';
 import type { AccumulatedStats, Player, Team } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import type { PitcherPlan } from '../../../state/storage';

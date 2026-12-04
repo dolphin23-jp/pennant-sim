@@ -255,8 +255,32 @@ test('injury notices cover the user players still out when the advance ends', ()
     assert.equal(notices.length, 1);
     assert.equal(notices[0]!.playerId, stillOut!.id);
     assert.equal(notices[0]!.title, `故障で離脱：${stillOut!.name}`);
-    assert.match(notices[0]!.body, /^5\/3に負傷。復帰まであと9日の見込みです。$/);
+    assert.match(notices[0]!.body, /^5\/3に負傷。復帰まであと9試合の見込みです。$/);
   } finally {
     resetRandom();
   }
+});
+
+test("within a kind, an advance lists the newest first (a month's skip found them oldest first)", () => {
+  const ordered = orderAdvanceNotices({
+    playerTeam: 'giants',
+    favorites: [],
+    race: [],
+    lineupRepair: null,
+    development: [],
+    injuries: [],
+    achievements: [
+      notice('april-2', 'achievement', { teamKey: 'giants', date: '2026-04-02' }),
+      notice('april-11', 'achievement', { teamKey: 'giants', date: '2026-04-11' }),
+      notice('undated', 'achievement', { teamKey: 'giants' }),
+      notice('april-7', 'achievement', { teamKey: 'giants', date: '2026-04-07' }),
+    ],
+    interleague: null,
+    games: [],
+    digest: notice('games:1:2', 'game', { date: '2026-04-27' }),
+  });
+  assert.deepEqual(
+    ordered.map((entry) => entry.id),
+    ['undated', 'april-11', 'april-7', 'april-2', 'games:1:2'],
+  );
 });

@@ -71,12 +71,35 @@ export function playerCeilingOVR(player: Player): number {
   return player.isP ? displayOVR(boosted) : displayOVR(boosted, player._assignedPos ?? player.pos);
 }
 
+/**
+ * A grade from the club's rank among the 12, nudged up one step at most by an absolute
+ * score above the elite floor. The floor used to grant S or A outright, so in a strong
+ * league a club ranked 11th could read S next to a rank that said otherwise.
+ */
+/**
+ * How rare a generational prospect is, for the words used about him. Measured over 40
+ * seeded draft classes: a class holds about four flagged talents, and only about one class
+ * in ten has one whose ceiling reaches 132, so only that one is 「10年に1人」.
+ */
+export type ProspectTalentTier = 'onceADecade' | 'classHeadliner' | 'national';
+
+export function prospectTalentTier(player: Player): ProspectTalentTier | null {
+  if (!player.generationalTalent) return null;
+  const ceiling = playerCeilingOVR(player);
+  if (ceiling >= 132) return 'onceADecade';
+  if (ceiling >= 118) return 'classHeadliner';
+  return 'national';
+}
+
 function gradeFromRank(rank: number, score: number, eliteFloor = 70): StrengthGrade {
-  if (rank <= 2 || score >= eliteFloor + 5) return 'S';
-  if (rank <= 5 || score >= eliteFloor) return 'A';
-  if (rank <= 8) return 'B';
-  if (rank <= 10) return 'C';
-  return 'D';
+  const byRank: StrengthGrade =
+    rank <= 2 ? 'S' : rank <= 5 ? 'A' : rank <= 8 ? 'B' : rank <= 10 ? 'C' : 'D';
+  const ladder: StrengthGrade[] = ['D', 'C', 'B', 'A', 'S'];
+  const lifted =
+    (score >= eliteFloor + 5 && rank <= 4) || (score >= eliteFloor && rank <= 7)
+      ? ladder[Math.min(ladder.length - 1, ladder.indexOf(byRank) + 1)]
+      : byRank;
+  return lifted ?? byRank;
 }
 
 function futureFromCeiling(ceiling: number, hasYoung: boolean): FutureOutlook {
@@ -216,7 +239,7 @@ export function analyzeClubStrength(
 
   const rankAmong12 = (getter: (k: TeamKey) => number): number => {
     const myVal = getter(teamKey);
-    return 1 + allKeys.filter((k) => getter(k) > myVal).length;
+    return 1 + allKeys.filter((k) => k !== teamKey && getter(k) > myVal).length;
   };
 
   const myRaw = rawByTeam[teamKey];
@@ -293,8 +316,12 @@ export function analyzeClubStrength(
     const prospectPotentialOvr = topYoung?.potOvr ?? 0;
     const futureOutlook = futureFromCeiling(prospectPotentialOvr, Boolean(topYoung));
 
-    const score = Math.round(rawSlotScore(target, slot) * 10) / 10;
-    const leagueRank = 1 + allKeys.filter((k) => rawSlotScore(teams[k], slot) > score).length;
+    // Rank on the raw scores: comparing the others' raw scores with this club's rounded
+    // one could count the club above itself and print 13位.
+    const rawScore = rawSlotScore(target, slot);
+    const score = Math.round(rawScore * 10) / 10;
+    const leagueRank =
+      1 + allKeys.filter((k) => k !== teamKey && rawSlotScore(teams[k], slot) > rawScore).length;
     const grade = gradeFromRank(leagueRank, score, 68);
 
     const minHealthyCount = slot === '先発' ? 6 : slot === 'リリーフ' ? 7 : 2;

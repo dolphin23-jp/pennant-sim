@@ -1,0 +1,46 @@
+name: Narrative audit
+
+# The 30/100-year narrative ledger audit takes minutes, so it runs nightly, on demand, on main,
+# and on pull requests that touch the narrative, rather than on every change.
+on:
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - 'src/narrative/**'
+      - 'src/engine/narrativeEvents.ts'
+      - 'src/engine/storylines.ts'
+      - 'src/engine/prose/**'
+      - 'src/presentation/prose/**'
+      - 'src/state/storage.ts'
+      - 'src/state/save/**'
+      - 'scripts/audit-narrative-ledger.ts'
+      - '.github/workflows/narrative-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: narrative-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Narrative ledger 30/100-year audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Audit
+        run: npm run test:narrative:long

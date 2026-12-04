@@ -1,19 +1,23 @@
 import { useMemo, type ReactNode } from 'react';
 import { TINFO } from '../../data';
 import {
-  buildHeroInterview,
-  buildManagerPostGameQuotes,
-  buildSportsPaperDeck,
-  describeBallparkFlavor,
   type BatterLine,
   type GameBoxScore,
   type GameSummary,
   type PitcherLine,
   type Player,
 } from '../../engine';
+import {
+  buildHeroInterview,
+  buildManagerPostGameQuotes,
+  buildSportsPaperDeck,
+  describeBallparkFlavor,
+} from '../../presentation/prose';
 import { useOptionalGameState } from '../../state/gameState';
+import { deckStoryFor } from '../../state/meetingStory';
 import { Card, EmptyState, SectionTitle, teamTextColor } from '../ui';
 import { Linescore } from './Linescore';
+import { ColorTag, PaperDeck } from './PaperDeck';
 
 function StatusBadge({
   tone,
@@ -78,6 +82,27 @@ const POSITION_SHORT: Record<NonNullable<BatterLine['position']>, string> = {
 const positionTitle = (position: NonNullable<BatterLine['position']>) =>
   position === 'DH' ? '指名打者' : position;
 
+/** How a substitute came in, before the position as in a newspaper box score (打左 etc.). */
+const SUBSTITUTION_SHORT: Record<NonNullable<BatterLine['substitution']>, string> = {
+  PH: '打',
+  PR: '走',
+  DEF: '',
+};
+
+const SUBSTITUTION_NAME: Record<NonNullable<BatterLine['substitution']>, string> = {
+  PH: '代打',
+  PR: '代走',
+  DEF: '守備交代',
+};
+
+function substitutionTitle(line: BatterLine): string | undefined {
+  const position = line.position ? positionTitle(line.position) : null;
+  if (!line.substitution) return position ?? undefined;
+  return position
+    ? `${SUBSTITUTION_NAME[line.substitution]}で出場（${position}）`
+    : `${SUBSTITUTION_NAME[line.substitution]}で出場`;
+}
+
 export function BatterTable({
   title,
   lines,
@@ -114,8 +139,13 @@ export function BatterTable({
             </thead>
             <tbody>
               {lines.map((line) => (
-                <tr key={line.playerId}>
-                  <td className="game-detail-table__cell">{line.battingOrder}</td>
+                <tr
+                  key={line.playerId}
+                  className={line.substitution ? 'game-detail-table__row--sub' : undefined}
+                >
+                  <td className="game-detail-table__cell">
+                    {line.substitution ? '' : line.battingOrder}
+                  </td>
                   <th scope="row" className="game-detail-table__player">
                     {onSelectPlayer ? (
                       <button
@@ -130,11 +160,13 @@ export function BatterTable({
                       line.name
                     )}
                   </th>
-                  <td
-                    className="game-detail-table__cell"
-                    title={line.position ? positionTitle(line.position) : undefined}
-                  >
-                    {line.position ? (POSITION_SHORT[line.position] ?? line.position) : '-'}
+                  <td className="game-detail-table__cell" title={substitutionTitle(line)}>
+                    {line.substitution && SUBSTITUTION_SHORT[line.substitution]}
+                    {line.position
+                      ? (POSITION_SHORT[line.position] ?? line.position)
+                      : line.substitution
+                        ? ''
+                        : '-'}
                   </td>
                   {BATTER_COLUMNS.map((column) => (
                     <td key={column.key} className="game-detail-table__cell">
@@ -284,8 +316,11 @@ export function GameDetailView({
     return map;
   }, [ctx?.teams, box.awayKey, box.homeKey]);
   const paperDeck = useMemo(
-    () => (fullBox ? buildSportsPaperDeck(fullBox, ctx?.standings) : null),
-    [fullBox, ctx?.standings],
+    () =>
+      fullBox
+        ? buildSportsPaperDeck(fullBox, ctx?.standings, ctx ? deckStoryFor(ctx, fullBox) : {})
+        : null,
+    [fullBox, ctx],
   );
   const hero = useMemo(
     () => (fullBox ? buildHeroInterview(fullBox, playerLookup) : null),
@@ -323,15 +358,10 @@ export function GameDetailView({
           </div>
         </div>
         {box.headline && <div className="game-detail__headline">{box.headline}</div>}
-        {paperDeck && (
-          <div className="prose-paper-deck">
-            {paperDeck.showdownLead && (
-              <div className="prose-paper-deck__lead">{paperDeck.showdownLead}</div>
-            )}
-            <p className="prose-paper-deck__subhead">{paperDeck.subhead}</p>
-          </div>
-        )}
-        <div className="prose-park-banner">{parkFlavor}</div>
+        {paperDeck && <PaperDeck deck={paperDeck} />}
+        <div className="prose-park-banner">
+          <ColorTag /> {parkFlavor}
+        </div>
         <div className="game-detail__section">
           <Linescore
             homeAbbreviation={home.ab}
@@ -355,6 +385,7 @@ export function GameDetailView({
           {hero && (
             <Card ariaLabel="ヒーローインタビュー">
               <SectionTitle>お立ち台・ヒーローインタビュー</SectionTitle>
+              <ColorTag />
               <div className="prose-quote-card">
                 <div className="prose-quote-card__header">
                   <span
@@ -373,6 +404,7 @@ export function GameDetailView({
           {managerQuotes && (
             <Card ariaLabel="両監督の試合後談話">
               <SectionTitle>両監督の試合後コメント</SectionTitle>
+              <ColorTag />
               <div className="prose-manager-quotes">
                 <div className="prose-quote-card prose-quote-card--compact">
                   <div className="prose-quote-card__header">

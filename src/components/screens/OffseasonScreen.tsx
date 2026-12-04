@@ -3,7 +3,12 @@ import { retirePlayers } from '../../engine/offseason';
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { FOREIGN_PLAYER_BALANCE, TINFO } from '../../data';
+import {
+  FOREIGN_PLAYER_BALANCE,
+  FREE_AGENCY_BALANCE,
+  NEGOTIATION_BALANCE,
+  TINFO,
+} from '../../data';
 import {
   applyMentorshipPair,
   applySkillLabChallenge,
@@ -13,10 +18,14 @@ import {
   countForeignPlayers,
   cpuAutoSignMarketRounds,
   cpuAutoTradeBetweenTeams,
-  describeMentorshipStory,
-  describeSkillLabStory,
   draftOrderFromStandings,
   effectiveBudget,
+  effectiveScoutingPower,
+  isScoutedForeignPlayer,
+  normalizeClubFacilitiesMap,
+  scoutForeignPlayerForClub,
+  scoutProspectForClub,
+  type ClubProspectScoutView,
   finalizeCpuRosters,
   financeOf,
   isForeignPlayer,
@@ -27,8 +36,34 @@ import {
   signFreeAgent,
   signPlayerToTeam,
   teamPayroll,
+  contractTerms,
+  difficultyRules,
+  negotiationOutlook,
+  offerAt,
+  resolveNegotiation,
+  withOffer,
+  compensationCandidates,
+  defaultProtectedIds,
+  formatManYen,
+  monetaryCompensation,
+  owesCompensation,
+  payMonetaryCompensation,
+  postPlayerToMlb,
+  refusePosting,
+  takeCompensation,
+  userScoutingPower,
 } from '../../engine';
-import type { Player, TeamKey, Teams } from '../../engine';
+import { describeMentorshipStory, describeSkillLabStory } from '../../presentation/prose';
+import type {
+  ClubOffer,
+  MarketKind,
+  NegotiationContext,
+  PendingCompensation,
+  Player,
+  SigningOffer,
+  TeamKey,
+  Teams,
+} from '../../engine';
 import { useGameState } from '../../state/gameState';
 import { createFreeAgencyNotices } from '../../state/notices';
 import {
@@ -36,6 +71,7 @@ import {
   type DraftProgressSnapshot,
   type MentorshipSessionLog,
   type OffseasonProgress,
+  type PostingRequest,
   type SkillLabSessionLog,
 } from '../../state/offseasonProgress';
 import {
@@ -57,7 +93,11 @@ import {
   remainingTradeOffers,
   type TradeOffer,
 } from '../../state/offseason';
-import { countUserTradesInYear } from '../../state/tradeProposal';
+import {
+  countUserTradesInYear,
+  TRADE_INQUIRY_LIMIT,
+  winterInquiryDay,
+} from '../../state/tradeProposal';
 import { useSettings } from '../../state/settings';
 import { PageShell } from '../ui';
 import { DraftScreen } from './DraftScreen';
@@ -70,6 +110,9 @@ import {
   PressConferenceModal,
   type PressConferenceSigning,
 } from './offseason/PressConferenceModal';
+import { CompensationChoiceModal } from './offseason/CompensationChoiceModal';
+import { PostingRequestsPanel } from './offseason/PostingRequestsPanel';
+import { ProtectionListPanel } from './offseason/ProtectionListPanel';
 import { RetirementStep } from './offseason/RetirementStep';
 import { SigningToast, type SigningToastMessage } from './offseason/SigningToast';
 
@@ -88,18 +131,23 @@ export function OffseasonScreen() {
   );
 }
 
-/** The toast after a signing: the contract, and the player a 人的補償 takes away. */
+/** The toast after a signing: the contract, and the player a 人的補償 takes away (or the
+ * 金銭補償 paid instead). */
 function signingMessage(player: Player, playerTeam: TeamKey, lost: Player[]): SigningToastMessage {
   const resigned = player.faFrom === playerTeam;
   const terms = askText(player);
   const compensation = lost[0];
+  const former = player.faFrom ? TINFO[player.faFrom].ab : null;
   return {
     id: `${player.id}:${Date.now()}`,
     text: `${player.name}と${resigned ? '再契約' : '契約'}しました${terms ? `（${terms}）` : ''}。`,
-    detail:
-      compensation && player.faFrom
-        ? `人的補償で${compensation.name}が${TINFO[player.faFrom].ab}へ移籍します。`
-        : undefined,
+    detail: !former
+      ? undefined
+      : compensation
+        ? `人的補償で${compensation.name}が${former}へ移籍します。`
+        : owesCompensation(player, playerTeam)
+          ? `${former}へ金銭補償${formatManYen(monetaryCompensation(player))}を支払いました。`
+          : undefined,
   };
 }
 
@@ -125,12 +173,14 @@ function OffseasonContent({
         teams: initialTeams,
         year: game.season.year,
         seasonStats: game.leagueAccumulated,
+        farmStats: game.farm?.stats,
         outcome,
         playerTeam,
         overseas: game.overseasPlayers,
         coachingStaff: game.coachingStaff,
         retiredNumbers: game.retiredNumbers,
         clubFacilities: game.clubFacilities,
+        cpuTraining: difficultyRules(game.manager.difficulty).cpuWinterTraining,
       }),
   );
   const { opening } = initial;
@@ -166,6 +216,18 @@ function OffseasonContent({
   const [releaseIds, setReleaseIds] = useState<string[]>([]);
   const [signed, setSigned] = useState<{ fa: Player[]; foreign: Player[] }>(initial.signed);
   const [toast, setToast] = useState<SigningToastMessage | null>(null);
+  // Players who turned the user's offer down: their answer stands for the winter.
+  const [refused, setRefused] = useState<string[]>(initial.refused ?? []);
+  // The club's players who asked to be posted to MLB, and the club's answers.
+  const [postingRequests, setPostingRequests] = useState<PostingRequest[]>(
+    initial.postingRequests ?? [],
+  );
+  // The 人的補償 protected list, once the user edits it (until then, the default one).
+  const [protectedIds, setProtectedIds] = useState<string[] | undefined>(initial.protectedIds);
+  // The user's free agents other clubs signed: a player or cash, for the user to choose.
+  const [pendingCompensations, setPendingCompensations] = useState<PendingCompensation[]>(
+    initial.pendingCompensations ?? [],
+  );
   // Foreign or domestic players the user let go (自由契約 / 戦力外通告) this winter.
   const [released, setReleased] = useState<Player[]>(initial.released);
   // The winter's trade offers, asked for once when the trade step opens: the open ones,
@@ -200,6 +262,10 @@ function OffseasonContent({
       mentorshipLogs,
       skillLabLogs,
       coachingNotes,
+      refused,
+      postingRequests,
+      ...(protectedIds ? { protectedIds } : {}),
+      pendingCompensations,
     });
   }, [
     saveOffseasonProgress,
@@ -219,6 +285,10 @@ function OffseasonContent({
     mentorshipLogs,
     skillLabLogs,
     coachingNotes,
+    refused,
+    postingRequests,
+    protectedIds,
+    pendingCompensations,
   ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
@@ -249,6 +319,41 @@ function OffseasonContent({
       return { ...current, initialProspects, prospects, picks, finished };
     });
   }, []);
+  // What the club's scouts make of the players it can only estimate: new foreign players
+  // (before they play in Japan) and draft prospects not yet picked. The detail shows these
+  // estimates instead of the true abilities.
+  const difficulty = game.manager.difficulty;
+  const scoutingPower = useMemo(
+    () =>
+      userScoutingPower(
+        effectiveScoutingPower(
+          workTeams[playerTeam],
+          normalizeClubFacilitiesMap(game.clubFacilities, workTeams)[playerTeam],
+        ),
+        difficulty,
+      ),
+    [workTeams, playerTeam, game.clubFacilities, difficulty],
+  );
+  const foreignScouting = useMemo(() => {
+    const views = new Map<string, ClubProspectScoutView>();
+    for (const player of foreignMarket)
+      if (isScoutedForeignPlayer(player))
+        views.set(
+          player.id,
+          scoutForeignPlayerForClub(player, playerTeam, scoutingPower, game.season.year),
+        );
+    return (player: Player) => views.get(player.id) ?? null;
+  }, [foreignMarket, playerTeam, scoutingPower, game.season.year]);
+  const scoutingFor = useCallback(
+    (player: Player): ClubProspectScoutView | null => {
+      const foreign = foreignScouting(player);
+      if (foreign) return foreign;
+      return draft?.prospects.some((prospect) => prospect.id === player.id)
+        ? scoutProspectForClub(player, playerTeam, scoutingPower, game.season.year)
+        : null;
+    },
+    [foreignScouting, draft, playerTeam, scoutingPower, game.season.year],
+  );
   const workspace = useMemo(() => {
     const draftPicks = draft?.finished ?? draft?.picks ?? [];
     const ownDraftIds = new Set(
@@ -264,6 +369,7 @@ function OffseasonContent({
       retired: [...retired, ...released, ...opening.exits],
       overseas,
       ownDraftIds,
+      scoutingFor,
       updatePlayer: updateWorkPlayer,
     };
   }, [
@@ -276,6 +382,7 @@ function OffseasonContent({
     released,
     opening.exits,
     overseas,
+    scoutingFor,
     updateWorkPlayer,
   ]);
   usePublishOffseasonWorkspace(workspace);
@@ -314,10 +421,54 @@ function OffseasonContent({
     [playerTeam, workTeams],
   );
 
-  const completeRetirements = () => {
-    const retiredResult = capture((context) =>
-      retirePlayers(workTeams, playerTeam, retireIds, context),
+  const decidePosting = (request: PostingRequest, decision: PostingRequest['decision']) =>
+    setPostingRequests((current) =>
+      current.map((entry) =>
+        entry.player.id === request.player.id ? { ...entry, decision } : entry,
+      ),
     );
+  /** Consent: the player signs with an MLB club, and the transfer fee is banked. */
+  const postPlayer = (request: PostingRequest) => {
+    const result = capture((context) =>
+      postPlayerToMlb(workTeams, playerTeam, request.player.id, year, context),
+    );
+    if (!result) return;
+    setWorkTeams(result.teams);
+    setOverseas((current) => [...current, result.abroad]);
+    // Kept in the record books, like everyone who leaves a roster this winter.
+    setReleased((current) => [...current, result.exit.player]);
+    setRetireIds((current) => current.filter((id) => id !== request.player.id));
+    setReleaseIds((current) => current.filter((id) => id !== request.player.id));
+    decidePosting(request, 'posted');
+    setToast({
+      id: `posting:${request.player.id}`,
+      text: `${request.player.name}のポスティングを容認しました。`,
+      detail: `MLB球団と契約し、譲渡金${formatManYen(result.fee)}が内部留保に入りました。`,
+    });
+  };
+  /** Refusal: the player stays, and opens the season out of sorts. */
+  const refusePlayerPosting = (request: PostingRequest) => {
+    setWorkTeams((current) => refusePosting(current, playerTeam, request.player.id));
+    decidePosting(request, 'refused');
+    setToast({
+      id: `posting:${request.player.id}`,
+      text: `${request.player.name}のポスティングを認めませんでした。`,
+      detail: '残留しますが、不満から調子を落として来季の開幕を迎えます。',
+    });
+  };
+
+  const completeRetirements = () => {
+    // A request left unanswered is turned down.
+    const unanswered = postingRequests.filter((request) => !request.decision);
+    const kept = unanswered.reduce(
+      (teams, request) => refusePosting(teams, playerTeam, request.player.id),
+      workTeams,
+    );
+    if (unanswered.length)
+      setPostingRequests((current) =>
+        current.map((entry) => (entry.decision ? entry : { ...entry, decision: 'refused' })),
+      );
+    const retiredResult = capture((context) => retirePlayers(kept, playerTeam, retireIds, context));
     const releasedResult = capture((context) =>
       releaseDomesticPlayers(retiredResult.teams, playerTeam, releaseIds, context),
     );
@@ -334,36 +485,202 @@ function OffseasonContent({
   const { reduceEffects } = useSettings();
   const [pressConf, setPressConf] = useState<PressConferenceSigning | null>(null);
 
+  // A player is out of reach when even the lowest offer is over budget, or has already
+  // turned the user down.
   const unaffordable = (player: Player): string | null =>
-    canAffordSalary(workTeams[playerTeam], player.ask ?? 0) ? null : '予算が足りません';
+    refused.includes(player.id)
+      ? '交渉決裂'
+      : canAffordSalary(
+            workTeams[playerTeam],
+            offerAt(player, NEGOTIATION_BALANCE.minimumOfferShare, 1).salary,
+          )
+        ? null
+        : '予算が足りません';
   const foreignFull =
     countForeignPlayers(workTeams[playerTeam]) >= FOREIGN_PLAYER_BALANCE.registeredLimit;
-  const signMarketFreeAgent = (player: Player) => {
-    if (unaffordable(player)) return;
-    const next = capture((context) => signFreeAgent(workTeams, playerTeam, player, context));
-    // The engine hands the rosters back untouched when he cannot join.
+  // How hard the other clubs bid for the players the user wants (難易度).
+  const competition = difficultyRules(difficulty).faCompetition;
+  const negotiationContext = (kind: MarketKind): NegotiationContext => ({
+    kind,
+    year,
+    outcome,
+    competition,
+  });
+  const outlookFa = useCallback(
+    (player: Player, offer: SigningOffer) =>
+      negotiationOutlook(workTeams, playerTeam, player, offer, {
+        kind: 'fa',
+        year,
+        outcome,
+        competition,
+      }),
+    [workTeams, playerTeam, year, outcome, competition],
+  );
+  const outlookForeign = useCallback(
+    (player: Player, offer: SigningOffer) =>
+      negotiationOutlook(workTeams, playerTeam, player, offer, {
+        kind: 'foreign',
+        year,
+        outcome,
+        competition,
+      }),
+    [workTeams, playerTeam, year, outcome, competition],
+  );
+  const removeFromMarket = (kind: MarketKind, player: Player) =>
+    (kind === 'fa' ? setFaMarket : setForeignMarket)((market) =>
+      market.filter((candidate) => candidate.id !== player.id),
+    );
+  /** The player took another club's offer: that club signs them now. */
+  const loseToRival = (kind: MarketKind, player: Player, rival: ClubOffer) => {
+    const contracted = withOffer(player, rival);
+    const next = capture((context) =>
+      kind === 'fa'
+        ? signFreeAgent(workTeams, rival.teamKey, contracted, context, rival.salary, {
+            deferCompensationFor: playerTeam,
+          })
+        : signPlayerToTeam(workTeams, rival.teamKey, contracted, context, rival.salary),
+    );
+    // The user's own free agent leaving: the club chooses its compensation.
+    const owed =
+      kind === 'fa' &&
+      next !== workTeams &&
+      player.faFrom === playerTeam &&
+      owesCompensation(player, rival.teamKey);
+    setWorkTeams(next);
+    removeFromMarket(kind, player);
+    if (owed)
+      setPendingCompensations((current) => [
+        ...current,
+        { formerTeam: playerTeam, signingTeam: rival.teamKey, freeAgent: contracted },
+      ]);
+    const club = TINFO[rival.teamKey].press;
+    setToast({
+      id: `${player.id}:lost`,
+      text: `${player.name}は${club}を選びました。`,
+      detail: [
+        `${club}が${contractTerms(rival.salary, rival.years)}で獲得しました。`,
+        owed ? '補償を選んでください。' : '',
+      ].join(''),
+    });
+  };
+  /**
+   * Make an offer. The player answers once: signed, gone to a rival, or (with nobody else
+   * bidding) not interested, and then not to be asked again this winter.
+   */
+  const negotiate = (kind: MarketKind, player: Player, offer: SigningOffer): boolean => {
+    const answer = resolveNegotiation(
+      workTeams,
+      playerTeam,
+      player,
+      offer,
+      negotiationContext(kind),
+    );
+    if (answer.outcome === 'rival') {
+      loseToRival(kind, player, answer.rival);
+      return false;
+    }
+    if (answer.outcome === 'declined') {
+      setRefused((current) => [...current, player.id]);
+      setToast({
+        id: `${player.id}:declined`,
+        text: `${player.name}は条件に納得せず、交渉は決裂しました。`,
+        detail: '今オフ、この選手との交渉はもうできません。',
+      });
+      return false;
+    }
+    return true;
+  };
+  const signMarketFreeAgent = (player: Player, offer: SigningOffer) => {
+    if (unaffordable(player) || !negotiate('fa', player, offer)) return;
+    const contracted = withOffer(player, offer);
+    const next = capture((context) =>
+      signFreeAgent(workTeams, playerTeam, contracted, context, offer.salary, { protectedIds }),
+    );
+    // The engine hands the rosters back untouched when the player cannot join.
     if (next === workTeams) return;
     const lost = departedPlayers(workTeams[playerTeam], next[playerTeam]);
     setWorkTeams(next);
-    setFaMarket((market) => market.filter((candidate) => candidate.id !== player.id));
-    setSigned((current) => ({ ...current, fa: [...current.fa, player] }));
-    setToast(signingMessage(player, playerTeam, lost));
+    removeFromMarket('fa', player);
+    setSigned((current) => ({ ...current, fa: [...current.fa, contracted] }));
+    setToast(signingMessage(contracted, playerTeam, lost));
     if (!reduceEffects) {
-      setPressConf({ player, kind: 'fa', compensationLost: lost[0] ?? null });
+      setPressConf({ player: contracted, kind: 'fa', compensationLost: lost[0] ?? null });
     }
   };
-  const signForeignPlayer = (player: Player) => {
-    if (foreignFull || unaffordable(player)) return;
-    const next = capture((context) => signPlayerToTeam(workTeams, playerTeam, player, context));
+  const signForeignPlayer = (player: Player, offer: SigningOffer) => {
+    if (foreignFull || unaffordable(player) || !negotiate('foreign', player, offer)) return;
+    const contracted = withOffer(player, offer);
+    const next = capture((context) =>
+      signPlayerToTeam(workTeams, playerTeam, contracted, context, offer.salary),
+    );
     if (next === workTeams) return;
     setWorkTeams(next);
-    setForeignMarket((market) => market.filter((candidate) => candidate.id !== player.id));
-    setSigned((current) => ({ ...current, foreign: [...current.foreign, player] }));
-    setToast(signingMessage(player, playerTeam, []));
+    removeFromMarket('foreign', player);
+    setSigned((current) => ({ ...current, foreign: [...current.foreign, contracted] }));
+    setToast(signingMessage(contracted, playerTeam, []));
     if (!reduceEffects) {
-      setPressConf({ player, kind: 'foreign', compensationLost: null });
+      setPressConf({ player: contracted, kind: 'foreign', compensationLost: null });
     }
   };
+  // The protected list: the user's own, kept to the domestic players still on the roster.
+  const ownDomesticIds = useMemo(
+    () =>
+      [...workTeams[playerTeam].pitchers, ...workTeams[playerTeam].fielders]
+        .filter((player) => !isForeignPlayer(player))
+        .map((player) => player.id),
+    [workTeams, playerTeam],
+  );
+  const shownProtection = useMemo(() => {
+    if (!protectedIds) return defaultProtectedIds(workTeams[playerTeam]);
+    const onRoster = new Set(ownDomesticIds);
+    return protectedIds.filter((id) => onRoster.has(id));
+  }, [protectedIds, ownDomesticIds, workTeams, playerTeam]);
+  const toggleProtection = (playerId: string) =>
+    setProtectedIds(() =>
+      shownProtection.includes(playerId)
+        ? shownProtection.filter((id) => id !== playerId)
+        : shownProtection.length >= FREE_AGENCY_BALANCE.protectedPlayers
+          ? shownProtection
+          : [...shownProtection, playerId],
+    );
+  // Another club's A/B-rank free agent is on the market: the list matters.
+  const compensationAtStake = faMarket.some((player) => owesCompensation(player, playerTeam));
+
+  // The compensation to choose now (the user's free agent who signed elsewhere).
+  const owedCompensation = pendingCompensations[0] ?? null;
+  const owedCandidates = useMemo(
+    () =>
+      owedCompensation
+        ? compensationCandidates(
+            workTeams,
+            owedCompensation.formerTeam,
+            owedCompensation.signingTeam,
+            owedCompensation.freeAgent,
+          )
+        : [],
+    [owedCompensation, workTeams],
+  );
+  const settleCompensation = (choice: Player | null) => {
+    if (!owedCompensation) return;
+    const { formerTeam, signingTeam, freeAgent } = owedCompensation;
+    const next = choice
+      ? capture((context) =>
+          takeCompensation(workTeams, formerTeam, signingTeam, freeAgent, context, {
+            pickId: choice.id,
+          }),
+        )
+      : payMonetaryCompensation(workTeams, formerTeam, signingTeam, freeAgent);
+    setWorkTeams(next);
+    setPendingCompensations((current) => current.slice(1));
+    setToast({
+      id: `compensation:${freeAgent.id}`,
+      text: choice
+        ? `人的補償で${choice.name}を獲得しました。`
+        : `金銭補償${formatManYen(monetaryCompensation(freeAgent))}を受け取りました。`,
+      detail: `${freeAgent.name}の${TINFO[signingTeam].press}へのFA移籍に伴う補償です。`,
+    });
+  };
+
   const ownForeignPlayers = [
     ...workTeams[playerTeam].pitchers,
     ...workTeams[playerTeam].fielders,
@@ -424,6 +741,7 @@ function OffseasonContent({
     const apprentice = all.find((p) => p.id === apprenticeId);
     if (!mentor || !apprentice) return;
     const result = applyMentorshipPair(mentor, apprentice, year);
+    if (!result) return;
     const prose = describeMentorshipStory(mentor.name, apprentice.name, result.entry);
     updateWorkPlayer(result.apprentice);
     setMentorshipLogs((cur) => [
@@ -449,6 +767,7 @@ function OffseasonContent({
     const target = [...club.fielders, ...club.pitchers].find((p) => p.id === playerId);
     if (!target) return;
     const result = applySkillLabChallenge(target, optionId, year);
+    if (!result) return;
     const prose = describeSkillLabStory(result.player, result.entry);
     updateWorkPlayer(result.player);
     setSkillLabLogs((cur) => [
@@ -523,6 +842,15 @@ function OffseasonContent({
       )}
 
       {phase === 'retire' && (
+        <PostingRequestsPanel
+          requests={postingRequests}
+          team={workTeams[playerTeam]}
+          onPost={postPlayer}
+          onRefuse={refusePlayerPosting}
+          onSelectPlayer={game.selectPlayer}
+        />
+      )}
+      {phase === 'retire' && (
         <RetirementStep
           candidates={candidates}
           previous={beforeWinter}
@@ -569,7 +897,7 @@ function OffseasonContent({
         <MarketScreen
           kind="fa"
           title="FA市場"
-          subtitle="FA宣言した選手と自由契約の選手です。提示額（年俸×年数）で獲得できます。自球団から宣言した選手は、ここで再契約しなければ他球団と交渉します。Aランク・Bランクの選手を他球団から獲得すると、人的補償で1人が移籍することがあります。"
+          subtitle="FA宣言した選手と自由契約の選手です。年俸と年数を提示して交渉します。獲得を狙う他球団があれば、選手は条件・球団の勢い・出場機会などを比べて選び、断られた選手とは今オフ再交渉できません。自球団から宣言した選手は、ここで再契約しなければ他球団と交渉し、移籍すれば補償（選手か金銭）を選べます。Aランク・Bランクの選手を他球団から獲得すると、プロテクト外から1人が人的補償で移籍します（対象がいなければ金銭補償）。"
           players={faMarket}
           teams={workTeams}
           accent={teamInfo.c}
@@ -578,15 +906,35 @@ function OffseasonContent({
           signed={signed.fa}
           unavailableReason={unaffordable}
           onSign={signMarketFreeAgent}
+          negotiate={outlookFa}
+          protectedIds={protectedIds}
+          panel={
+            compensationAtStake ? (
+              <ProtectionListPanel
+                team={workTeams[playerTeam]}
+                protectedIds={shownProtection}
+                custom={protectedIds != null}
+                onToggle={toggleProtection}
+                onReset={() => setProtectedIds(undefined)}
+                onSelectPlayer={game.selectPlayer}
+              />
+            ) : null
+          }
           onSelectPlayer={game.selectPlayer}
           nextLabel={signed.fa.length ? '次へ（外国人補強）' : 'スキップして次へ'}
           onNext={() => {
             const result = capture((context) =>
-              settleFreeAgency(workTeams, faMarket, { excludedTeam: playerTeam, outcome }, context),
+              settleFreeAgency(
+                workTeams,
+                faMarket,
+                { excludedTeam: playerTeam, outcome, deferCompensationFor: playerTeam },
+                context,
+              ),
             );
             setWorkTeams(result.teams);
             setFaMarket(result.remaining);
             setOverseas((current) => [...current, ...result.unsignedReturnees]);
+            setPendingCompensations((current) => [...current, ...result.pendingCompensations]);
             setToast(null);
             setPhase('foreign');
           }}
@@ -608,9 +956,11 @@ function OffseasonContent({
             limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
           }}
           ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
+          scouting={foreignScouting}
           signed={signed.foreign}
           unavailableReason={unaffordable}
           onSign={signForeignPlayer}
+          negotiate={outlookForeign}
           onSelectPlayer={game.selectPlayer}
           signDisabled={foreignFull}
           signDisabledReason={`外国人登録枠（${FOREIGN_PLAYER_BALANCE.registeredLimit}人）が満員です`}
@@ -655,6 +1005,13 @@ function OffseasonContent({
           tradesUsedThisYear={tradesUsedThisYear}
           playerTeam={playerTeam}
           finances={finances}
+          inquiry={{
+            day: winterInquiryDay(year),
+            limit: TRADE_INQUIRY_LIMIT.winter,
+            log: game.tradeInquiries,
+            onInquire: (partner, offerId) =>
+              game.recordTradeInquiry(partner, winterInquiryDay(year), offerId),
+          }}
           onSelectPlayer={game.selectPlayer}
           onAccept={acceptTrade}
           onSkip={() => {
@@ -676,6 +1033,7 @@ function OffseasonContent({
           order={draftOrder}
           narrativeYear={game.season.year}
           clubFacilities={game.clubFacilities}
+          difficulty={difficulty}
           onSelectPlayer={game.selectPlayer}
           resume={draft}
           onProgress={setDraft}
@@ -717,6 +1075,17 @@ function OffseasonContent({
           signing={pressConf}
           playerTeam={playerTeam}
           onClose={() => setPressConf(null)}
+        />
+      )}
+      {owedCompensation && !pressConf && (
+        <CompensationChoiceModal
+          key={owedCompensation.freeAgent.id}
+          pending={owedCompensation}
+          candidates={owedCandidates}
+          cash={monetaryCompensation(owedCompensation.freeAgent)}
+          remaining={pendingCompensations.length - 1}
+          onChoosePlayer={settleCompensation}
+          onChooseCash={() => settleCompensation(null)}
         />
       )}
       <SigningToast message={toast} onDismiss={() => setToast(null)} />
