@@ -110,6 +110,8 @@ export function SettingsSheet({
     setReduceEffects,
     autoLiveWatch,
     setAutoLiveWatch,
+    managerMode,
+    setManagerMode,
   } = useSettings();
 
   useEffect(() => {
@@ -233,6 +235,16 @@ export function SettingsSheet({
                 checked={autoLiveWatch}
                 onChange={setAutoLiveWatch}
                 ariaLabel="次の試合をライブで観戦する"
+              />
+            </SettingRow>
+            <SettingRow
+              label="勝負所で采配する"
+              description="観戦中、7回以降の競った場面（得点圏や継投の判断どころ）で試合が止まり、代打・盗塁・バント・継投・申告敬遠を自分で指示できます。指示しなければ従来どおりAIの采配で進みます。"
+            >
+              <Switch
+                checked={managerMode}
+                onChange={setManagerMode}
+                ariaLabel="観戦中の勝負所で采配する"
               />
             </SettingRow>
           </section>

@@ -107,12 +107,14 @@ export function PostseasonControlBar({
   const { busy: stepping, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
   const busy = stepping || advanceProgress !== null;
-  const { autoLiveWatch, setAutoLiveWatch } = useSettings();
+  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const [flash, setFlash] = useState<Flash | null>(null);
   const pressed = useRef<'watch' | 'result' | 'other' | null>(null);
-  const pendingFlash = useRef<{ gameId: string; flash: Flash } | null>(null);
+  // The game being watched: its result (which the user's calls can still change) is
+  // worked out when the viewer closes.
+  const pendingFlash = useRef<{ gameId: string } | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const playLogs = game.recentPlayLogs;
 
@@ -130,7 +132,7 @@ export function PostseasonControlBar({
     const described = describe(fresh, team);
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
       // Live viewer already opened in the same render; hold the flash until it closes.
-      pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
+      pendingFlash.current = { gameId: described.gameId };
       if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
@@ -138,13 +140,15 @@ export function PostseasonControlBar({
     sound.play(described.tone === 'win' ? 'win' : described.tone === 'loss' ? 'lose' : 'chime');
   }, [state, team, advanceProgress, openLive, playLogs, liveGameId]);
 
-  // The watched game's result lights up once its replay closes.
+  // The watched game's result, as it finally stands, lights up once its replay closes.
   useEffect(() => {
     const pending = pendingFlash.current;
     if (!pending || liveGameId === pending.gameId) return;
     pendingFlash.current = null;
-    if (liveGameId === null) setFlash(pending.flash);
-  }, [liveGameId]);
+    if (liveGameId !== null || !team) return;
+    const watched = clubPostseasonGames(state, team).filter((entry) => entry.id === pending.gameId);
+    if (watched.length) setFlash({ key: Date.now(), ...describe(watched, team) });
+  }, [liveGameId, state, team]);
 
   const step = (mode: PostseasonStep, press: 'watch' | 'result' | 'other') => {
     sound.unlock();
@@ -160,6 +164,7 @@ export function PostseasonControlBar({
               if (playedId) openLive(playedId);
             }
           : undefined,
+        { managed: press === 'watch' && managerMode },
       ),
     );
   };

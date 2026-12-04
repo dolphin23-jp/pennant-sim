@@ -174,11 +174,12 @@ export function GameControlBar() {
   const seen = useRef<{ year: number; ids: Set<string> } | null>(null);
   // Set when a next-game button is pressed, so only that (not a skip) can open the viewer.
   const pressedNext = useRef<'watch' | 'result' | null>(null);
-  // The result of a game being watched, shown once the viewer closes.
-  const pendingFlash = useRef<{ gameId: string; flash: Flash } | null>(null);
+  // The game being watched, whose result is shown once the viewer closes: worked out then,
+  // since the user's calls in a managed game can change it while it is watched.
+  const pendingFlash = useRef<{ gameId: string } | null>(null);
   const team = game.playerTeam;
   // The last choice between 観戦する and 結果だけ, remembered as the settings' live watch.
-  const { autoLiveWatch, setAutoLiveWatch } = useSettings();
+  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const playLogs = game.recentPlayLogs;
@@ -203,7 +204,7 @@ export function GameControlBar() {
     const described = describe(fresh, team, game.standings[team]?.rank);
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
       // No flash and no sound yet: the replay tells the result.
-      pendingFlash.current = { gameId: described.gameId, flash: { key: Date.now(), ...described } };
+      pendingFlash.current = { gameId: described.gameId };
       if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
@@ -220,13 +221,15 @@ export function GameControlBar() {
     liveGameId,
   ]);
 
-  // The watched game's result lights up once its replay closes.
+  // The watched game's result, as it finally stands, lights up once its replay closes.
   useEffect(() => {
     const pending = pendingFlash.current;
     if (!pending || liveGameId === pending.gameId) return;
     pendingFlash.current = null;
-    if (liveGameId === null) setFlash(pending.flash);
-  }, [liveGameId]);
+    const watched = game.season.schedule.find((scheduled) => scheduled.id === pending.gameId);
+    if (liveGameId !== null || !team || !watched?.played) return;
+    setFlash({ key: Date.now(), ...describe([watched], team, game.standings[team]?.rank) });
+  }, [liveGameId, game.season.schedule, game.standings, team]);
 
   /** Plays the next game; `mode` is remembered for the next time. */
   const playNext = (mode: 'watch' | 'result') => {
@@ -242,6 +245,7 @@ export function GameControlBar() {
               if (playedId) openLive(playedId);
             }
           : undefined,
+        { managed: mode === 'watch' && managerMode },
       ),
     );
   };

@@ -459,6 +459,20 @@ export const SUBSTITUTION_BALANCE = {
  * moves a plate appearance by `effectPerPoint` a point, the same both ways, so the league
  * average stays where it is.
  */
+/**
+ * 采配モード: the 勝負所 at which a game the user watches stops for the user's call, a few
+ * a game at most. From the seventh inning, at bat when the user's club is tied or behind by
+ * up to two with a runner in scoring position (or on first with nobody out); in the field
+ * when it is tied or ahead by up to three and the AI would change pitchers, or a runner is
+ * in scoring position with fewer than two out. No more than `perHalfInning` stops a half.
+ */
+export const MANAGER_MODE_BALANCE = {
+  fromInning: 7,
+  batting: { minimumLead: -2, maximumLead: 0 },
+  fielding: { minimumLead: 0, maximumLead: 3 },
+  perHalfInning: 2,
+} as const;
+
 export const FORM_BALANCE = {
   limit: 10,
   persistence: 0.8,

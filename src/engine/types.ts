@@ -381,6 +381,58 @@ export interface AtBatLogEntry {
   pHand?: '右' | '左';
   /** Batter handedness ('右' | '左' | '両') for pitcher platoon split accounting. */
   bHand?: '右' | '左' | '両';
+  /** A walk the fielding side's manager called for (申告敬遠: no pitches). */
+  intentional?: true;
+}
+/**
+ * The user's call at a 勝負所 in a game the user manages (采配モード). 'auto' leaves it to
+ * the AI, as every other moment is. At bat: let the batter hit (no pinch hitter, steal or
+ * bunt), send up a pinch hitter, steal, or bunt. In the field: keep the pitcher (null) or
+ * bring in a reliever, and walk the batter or not.
+ */
+export type ManagerChoice =
+  | { kind: 'auto' }
+  | { kind: 'swingAway' }
+  | { kind: 'pinchHit'; playerId: string }
+  | { kind: 'steal' }
+  | { kind: 'bunt' }
+  | { kind: 'pitch'; pitcherId: string | null; walk: boolean };
+/** A 勝負所 the user's club reached in a managed game, with what could be done there. */
+export interface ManagerMoment {
+  /** Its place among the game's moments, from 0: the n-th call answers it. */
+  index: number;
+  side: 'batting' | 'fielding';
+  /** 1-based inning and half, and the plays already made in that half: the moment comes
+   * just before the next one. */
+  inning: number;
+  isBot: boolean;
+  playIndex: number;
+  outs: number;
+  bases: [boolean, boolean, boolean];
+  /** The user's club's lead (negative: behind). */
+  lead: number;
+  batterId: string;
+  batterName: string;
+  pitcherId: string;
+  pitcherName: string;
+  /** Pitches the pitcher on the mound has thrown in this game. */
+  pitcherPitches: number;
+  /** At bat: who could pinch-hit, best against this pitcher first; whether a steal (of
+   * second, or of third) and a bunt are on. */
+  pinchHitterIds?: string[];
+  canSteal?: boolean;
+  canBunt?: boolean;
+  /** The pinch hitter the AI would send up now, if any. */
+  aiPinchHitterId?: string;
+  /** In the field: the relievers who could come in, and the AI's call (null: stay). */
+  relieverIds?: string[];
+  aiPitcherId?: string | null;
+  /** The form, when not 普通, of the batter, the pitcher and everyone who could come in. */
+  forms?: Record<string, FormLevel>;
+  /** In the field: the fatigue (0-100) of the pitcher on the mound and of each reliever. */
+  fatigue?: Record<string, number>;
+  /** What was done (the user's call, or 'auto'). */
+  choice: ManagerChoice;
 }
 export type ManagementDecisionType =
   'bunt' | 'steal' | 'pitchingChange' | 'pinchHitter' | 'pinchRunner' | 'defensiveSub';
@@ -518,6 +570,8 @@ export interface GameState {
   substitutions?: GameSubstitution[];
   /** The form each player who took part carried into the game, for those not 普通. */
   formBefore?: Record<string, FormLevel>;
+  /** The 勝負所 of the user's club in a managed game (采配モード), in order. */
+  managerMoments?: ManagerMoment[];
   postGameEvents: PostGameEvents;
 }
 export interface HalfInningResult {

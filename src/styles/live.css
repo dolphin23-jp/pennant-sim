@@ -1407,3 +1407,201 @@
   gap: 8px;
   align-items: center;
 }
+
+/* 采配モード: the game waits here at a 勝負所 for the user's call. */
+.live-decision {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 12px;
+  background: linear-gradient(180deg, rgb(10 17 12 / 96%) 0%, rgb(5 9 7 / 97%) 100%);
+  color: var(--lamp-text);
+}
+
+.live-decision__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.live-decision__title {
+  margin: 0;
+  color: var(--color-signature);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.live-decision__situation {
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.live-decision__matchup {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 5%);
+  font-size: var(--text-sm);
+}
+
+.live-decision__who,
+.live-decision__candidate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.live-decision__role {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.live-decision__hand,
+.live-decision__line {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+}
+
+.live-decision__line {
+  font-family: var(--font-display);
+}
+
+.live-decision__body {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.live-decision__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.live-decision__list-title {
+  margin: 4px 0 0;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.live-decision__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-decision__candidate {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid #2f3e31;
+  border-radius: 8px;
+  background: #16211a;
+  color: var(--lamp-text);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.live-decision__candidate:hover {
+  border-color: var(--color-signature);
+}
+
+.live-decision__candidate:focus-visible {
+  outline: 2px solid var(--color-signature);
+  outline-offset: 2px;
+}
+
+.live-decision__edge,
+.live-decision__fatigue,
+.live-decision__ai {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.live-decision__edge--good {
+  background: rgb(255 138 101 / 18%);
+  color: #ff8a65;
+}
+
+.live-decision__edge--bad {
+  background: rgb(127 178 255 / 16%);
+  color: #7fb2ff;
+}
+
+.live-decision__fatigue {
+  background: rgb(255 255 255 / 8%);
+  color: var(--lamp-text-muted);
+}
+
+.live-decision__fatigue--tired {
+  color: #ffb74d;
+}
+
+.live-decision__ai {
+  margin-left: 4px;
+  background: color-mix(in srgb, var(--color-signature) 22%, transparent);
+  color: var(--color-signature);
+}
+
+.live-decision__walk {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.live-decision__warn {
+  color: #ffb74d;
+  font-size: var(--text-xs);
+}
+
+.live-decision__empty {
+  margin: 0;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-sm);
+}
+
+.live-decision__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.live-decision__ai-plan {
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 480px) {
+  .live-decision {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .live-decision__candidate {
+    min-height: 36px;
+    padding: 4px 8px;
+  }
+}

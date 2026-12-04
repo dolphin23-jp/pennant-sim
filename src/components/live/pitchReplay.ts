@@ -149,7 +149,8 @@ export function replayAtBat(
   const throws = pitcher?.throws === '左' ? 'L' : 'R';
   const batterSide: 'R' | 'L' =
     batter?.bats === '左' ? 'L' : batter?.bats === '両' ? (throws === 'R' ? 'L' : 'R') : 'R';
-  if (frame.result === 'SB' || frame.result === 'CS') return { batterSide, throws, pitches: [] };
+  if (frame.result === 'SB' || frame.result === 'CS' || frame.intentional)
+    return { batterSide, throws, pitches: [] };
   const next = randomFor(`${gameId}:${frame.index}:pitches`);
   const inside = batterSide === 'R' ? -1 : 1;
   const away = -inside;

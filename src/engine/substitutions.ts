@@ -145,6 +145,48 @@ export function choosePinchHitter(
   };
 }
 
+/** The bench players who could bat for the player in `slot` now (for the 采配 panel),
+ * the best against this pitcher first. */
+export function pinchHitCandidates(
+  gameState: GameState,
+  side: Side,
+  slot: number,
+  pitcher: Player,
+): Player[] {
+  const lineup = gameState.lineups[side];
+  const batter = lineup[slot];
+  if (!batter) return [];
+  const bench = benchPlayers(gameState, side);
+  return bench
+    .filter(
+      (candidate) =>
+        keepsCatcher(batter, candidate, bench) && foreignRoom(lineup, batter, candidate),
+    )
+    .sort((first, second) => pinchHitValue(second, pitcher) - pinchHitValue(first, pitcher));
+}
+
+/** The user's pinch hitter for the batter in `slot`, when that player can bat for them. */
+export function managerPinchHitter(
+  gameState: GameState,
+  side: Side,
+  slot: number,
+  pitcher: Player,
+  playerId: string,
+  reason: string,
+): SubstitutionMove | null {
+  const batter = gameState.lineups[side][slot];
+  const incoming = pinchHitCandidates(gameState, side, slot, pitcher).find(
+    (candidate) => candidate.id === playerId,
+  );
+  if (!batter || !incoming) return null;
+  return {
+    slot,
+    incoming,
+    kind: 'pinchHitter',
+    reason: `${batter.name}に代えて（${reason}）`,
+  };
+}
+
 /**
  * Whether to run for a slow runner whose run matters (the tying or go-ahead run, or the one
  * that would put the game further out of reach), and whom: the fastest bench player clearly

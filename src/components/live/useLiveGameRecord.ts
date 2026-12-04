@@ -9,6 +9,8 @@ import type { LiveGame, TeamTally } from './liveTimeline';
 
 export interface LiveGameRecord {
   lineups: Lineups;
+  /** Everyone's season as it stood before the game (null when it is not known). */
+  season: SeasonBefore | null;
   end: EndSummary;
   /** The box score's hits and errors, so the last out agrees with 試合詳細; null without
    * a box score. */
@@ -38,9 +40,8 @@ export function useLiveGameRecord(
   const box: GameBoxScore | null = recordedBoxScore(state, log.gameId);
   const summary = box ?? gameSummaries[log.gameId] ?? null;
 
-  const lineups = useMemo(() => {
+  const season = useMemo((): SeasonBefore | null => {
     const index = schedule.findIndex((scheduled) => scheduled.id === log.gameId);
-    let season: SeasonBefore | null = null;
     if (index >= 0) {
       // The season so far, less this game and the later ones: the lines as they stood.
       const played = schedule
@@ -48,13 +49,14 @@ export function useLiveGameRecord(
         .flatMap((scheduled) =>
           gameBoxScores[scheduled.id] ? [gameBoxScores[scheduled.id]!] : [],
         );
-      season = seasonBeforeGame(leagueAccumulated, played);
-    } else if (Number(log.date.slice(0, 4)) === year) {
-      // A postseason game: the regular season as it finished.
-      season = seasonBeforeGame(leagueAccumulated, []);
+      return seasonBeforeGame(leagueAccumulated, played);
     }
-    return lineupsFor(log, box, season);
-  }, [log, box, schedule, gameBoxScores, leagueAccumulated, year]);
+    // A postseason game: the regular season as it finished.
+    if (Number(log.date.slice(0, 4)) === year) return seasonBeforeGame(leagueAccumulated, []);
+    return null;
+  }, [log.gameId, log.date, schedule, gameBoxScores, leagueAccumulated, year]);
+
+  const lineups = useMemo(() => lineupsFor(log, box, season), [log, box, season]);
 
   const end = useMemo(
     () => endSummary({ game, box, summary, schedule, ownTeam }),
@@ -82,5 +84,5 @@ export function useLiveGameRecord(
     return own.find((scheduled) => !scheduled.played) ?? null;
   }, [schedule, ownTeam, log.gameId]);
 
-  return { lineups, end, finalTotals, hasDetail: Boolean(summary), nextGame };
+  return { lineups, season, end, finalTotals, hasDetail: Boolean(summary), nextGame };
 }

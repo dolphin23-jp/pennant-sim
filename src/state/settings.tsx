@@ -13,6 +13,7 @@ const SOUND_ENABLED_KEY = 'pennant-sim:soundEnabled';
 const VOLUME_KEY = 'pennant-sim:volume';
 const REDUCE_EFFECTS_KEY = 'pennant-sim:reduceEffects';
 const AUTO_LIVE_WATCH_KEY = 'pennant-sim:autoLiveWatch';
+const MANAGER_MODE_KEY = 'pennant-sim:managerMode';
 
 export const NOTICE_KIND_ORDER: NoticeKind[] = [
   'race',
@@ -101,6 +102,9 @@ interface SettingsContextValue {
   /** Open the live viewer after each 次の試合. */
   autoLiveWatch: boolean;
   setAutoLiveWatch(value: boolean): void;
+  /** 采配モード: a watched game of the user's stops at its 勝負所 for the user's call. */
+  managerMode: boolean;
+  setManagerMode(value: boolean): void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -135,9 +139,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem(REDUCE_EFFECTS_KEY, reduceEffects ? '1' : '0');
   }, [reduceEffects]);
 
+  const [managerMode, setManagerMode] = useState<boolean>(() =>
+    initialFlag(MANAGER_MODE_KEY, true),
+  );
+
   useEffect(() => {
     window.localStorage.setItem(AUTO_LIVE_WATCH_KEY, autoLiveWatch ? '1' : '0');
   }, [autoLiveWatch]);
+
+  useEffect(() => {
+    window.localStorage.setItem(MANAGER_MODE_KEY, managerMode ? '1' : '0');
+  }, [managerMode]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -178,6 +190,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setReduceEffects,
         autoLiveWatch,
         setAutoLiveWatch,
+        managerMode,
+        setManagerMode,
       }}
     >
       {children}

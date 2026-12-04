@@ -13,7 +13,7 @@ const FORM_MARK: Record<FormLevel, string> = {
 };
 
 /** 今日の調子: an arrow after the name for a player who came in hot or cold. */
-function FormMark({ form }: { form?: FormLevel }) {
+export function FormMark({ form }: { form?: FormLevel }) {
   if (!form || form === 'even') return null;
   const label = FORM_LEVEL_LABEL[form];
   const tone = form === 'hot' || form === 'good' ? 'up' : 'down';

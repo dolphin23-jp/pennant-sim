@@ -67,6 +67,7 @@ import {
   seasonExpectation,
   trustLabel,
   updateSeasonPopularity,
+  type ManagerChoice,
   type ManagerRecord,
   type MidSeasonShift,
   type SeasonDayContext,
@@ -364,6 +365,8 @@ export function applySkip(
     allStarRecord?: AllStarRecord | null;
     reviews?: Map<TeamKey, string>;
   },
+  /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
+  userGameChoices?: readonly ManagerChoice[] | null,
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
@@ -388,7 +391,7 @@ export function applySkip(
     manageUserRoster ? null : current.tactics,
     reviews,
     allStar?.hook ?? null,
-    seasonDayContext(current),
+    userGameChoices ? { ...seasonDayContext(current), userGameChoices } : seasonDayContext(current),
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
   // The lineup the day loop carried game to game, made playable for the next game; the

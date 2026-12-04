@@ -9,6 +9,8 @@ import {
   describeNinthInningDrama,
   describeOpeningDayIntro,
   type GamePlayLog,
+  type ManagerChoice,
+  type ManagerMoment,
   type Player,
   type TeamKey,
 } from '../../engine';
@@ -16,6 +18,7 @@ import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { useFocusTrap } from '../widgets/useFocusTrap';
 import { ballparkImageSrc } from './ballparkImages';
+import { LiveDecisionPanel } from './LiveDecisionPanel';
 import { LiveEndPanel } from './LiveEndPanel';
 import { matchupText } from './liveEndSummary';
 import { readSkipLineups, storeSkipLineups } from './liveLineups';
@@ -33,6 +36,7 @@ import {
   type LiveMoment,
 } from './liveTimeline';
 import { useLiveNextGame } from './liveViewerContext';
+import { momentSituation } from './managerMoment';
 import { replayAtBat, type ReplayPitch } from './pitchReplay';
 import { StrikeZoneView } from './StrikeZoneView';
 import { useLiveGameRecord } from './useLiveGameRecord';
@@ -136,20 +140,73 @@ function pitchSound(pitch: ReplayPitch | undefined) {
   else if (pitch.call !== 'inPlay') sound.play('mitt');
 }
 
+/** The frame each 勝負所 comes just before, by the moment's index. */
+function momentFrames(log: GamePlayLog, frames: readonly LiveFrame[]): Map<number, number> {
+  const firstOfHalf = new Map<string, number>();
+  for (const frame of frames) {
+    const key = `${frame.inning}:${frame.isBot}`;
+    if (!firstOfHalf.has(key)) firstOfHalf.set(key, frame.index);
+  }
+  const placed = new Map<number, number>();
+  for (const moment of log.managerMoments ?? []) {
+    const first = firstOfHalf.get(`${moment.inning}:${moment.isBot}`);
+    if (first === undefined) continue;
+    const index = first + moment.playIndex;
+    const frame = frames[index];
+    if (frame && frame.inning === moment.inning && frame.isBot === moment.isBot)
+      placed.set(moment.index, index);
+  }
+  return placed;
+}
+
 export function LiveGameViewer({
   log,
   ownTeam,
   players,
+  managed = false,
+  onDecide,
   onClose,
 }: {
   log: GamePlayLog;
   ownTeam: TeamKey | null;
   /** Everyone who might have played, to replay pitches with the pitcher's own. */
   players?: ReadonlyMap<string, Player>;
+  /** 采配モード: the replay stops before each of the user's 勝負所 for a call. */
+  managed?: boolean;
+  /** The user's call at a 勝負所: the game is played again from there with it. */
+  onDecide?(index: number, choice: ManagerChoice): void;
   onClose(): void;
 }) {
   const game = useMemo(() => buildLiveGame(log), [log]);
   const record = useLiveGameRecord(log, game, ownTeam);
+  // 采配モード: the moments not yet reached stop the replay just before their play; once
+  // answered (or passed by a jump) they are left as they are.
+  const momentFrame = useMemo(
+    () => (managed ? momentFrames(log, game.frames) : new Map<number, number>()),
+    [managed, log, game.frames],
+  );
+  const [decidedThrough, setDecidedThrough] = useState(0);
+  const [awaiting, setAwaiting] = useState<ManagerMoment | null>(null);
+  const upcomingMoment = useCallback(
+    (frameIndex: number): ManagerMoment | null => {
+      for (const moment of log.managerMoments ?? [])
+        if (moment.index >= decidedThrough && momentFrame.get(moment.index) === frameIndex)
+          return moment;
+      return null;
+    },
+    [log.managerMoments, decidedThrough, momentFrame],
+  );
+  /** Moments up to and including those at `frameIndex` are left to the AI. */
+  const passMoments = useCallback(
+    (frameIndex: number) => {
+      setAwaiting(null);
+      let through = decidedThrough;
+      for (const [index, at] of momentFrame)
+        if (at <= frameIndex) through = Math.max(through, index + 1);
+      setDecidedThrough(through);
+    },
+    [decidedThrough, momentFrame],
+  );
   const state = useGameState();
   const { selectGame } = state;
   const { reduceEffects, autoLiveWatch } = useSettings();
@@ -215,12 +272,12 @@ export function LiveGameViewer({
       if (event.key === ' ' && event.target === dialogRef.current) {
         event.preventDefault();
         if (lineupsOpen) startFromLineups();
-        else setPlaying((value) => !value);
+        else if (!awaiting) setPlaying((value) => !value);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, lineupsOpen, startFromLineups]);
+  }, [onClose, lineupsOpen, startFromLineups, awaiting]);
 
   // Sounds for each step of the replay.
   useEffect(() => {
@@ -275,9 +332,16 @@ export function LiveGameViewer({
 
   // The replay clock.
   useEffect(() => {
-    if (!playing || finished || lineupsOpen) return;
+    if (!playing || finished || lineupsOpen || awaiting) return;
     let delay: number;
     let next: Stage;
+    // A 勝負所 just ahead: the play stays up for its moment, then the game waits for the
+    // user's call.
+    const ahead = stage.resolved ? upcomingMoment(stage.frame + 1) : null;
+    if (ahead && frame) {
+      const timer = window.setTimeout(() => setAwaiting(ahead), holdMs(frame) / speed);
+      return () => window.clearTimeout(timer);
+    }
     if (stage.frame < 0) {
       delay = 1400;
       next = { frame: 0, pitch: 0, resolved: false };
@@ -296,7 +360,32 @@ export function LiveGameViewer({
     }
     const timer = window.setTimeout(() => setStage(next), delay / speed);
     return () => window.clearTimeout(timer);
-  }, [stage, playing, speed, finished, lineupsOpen, frame, pitches.length]);
+  }, [
+    stage,
+    playing,
+    speed,
+    finished,
+    lineupsOpen,
+    awaiting,
+    upcomingMoment,
+    frame,
+    pitches.length,
+  ]);
+
+  const decide = (choice: ManagerChoice) => {
+    const moment = awaiting;
+    if (!moment) return;
+    sound.unlock();
+    setAwaiting(null);
+    setDecidedThrough(Math.max(decidedThrough, moment.index + 1));
+    // The game is played again from the call: everything before it stays as it was, and
+    // the replay goes straight on to the play the call changed.
+    onDecide?.(moment.index, choice);
+    const at = momentFrame.get(moment.index);
+    if (at !== undefined) setStage({ frame: at, pitch: 0, resolved: false });
+    setPlaying(true);
+    dialogRef.current?.focus();
+  };
 
   // After the last out the end panel comes up, once the final play has had its moment; at
   // once when the user jumped to the result.
@@ -316,6 +405,9 @@ export function LiveGameViewer({
   const replay = () => {
     sound.unlock();
     jumpedToEnd.current = false;
+    // Watched again, the game is as it was played: no more stops.
+    setDecidedThrough(Number.POSITIVE_INFINITY);
+    setAwaiting(null);
     setEndOpen(false);
     jumpTo(0);
     setPlaying(true);
@@ -330,12 +422,17 @@ export function LiveGameViewer({
         candidate.index > (frame?.index ?? -1) &&
         (candidate.inning !== current.inning || candidate.isBot !== current.isBot),
     );
-    if (index >= 0) jumpTo(index);
-    else toEnd();
+    if (index >= 0) {
+      // The 勝負所 jumped over are left to the AI.
+      passMoments(index - 1);
+      jumpTo(index);
+    } else toEnd();
   };
 
   const toEnd = () => {
     jumpedToEnd.current = true;
+    setDecidedThrough(Number.POSITIVE_INFINITY);
+    setAwaiting(null);
     setLineupsOpen(false);
     setStage({ frame: game.frames.length - 1, pitch: 99, resolved: true });
     setPlaying(false);
@@ -351,12 +448,14 @@ export function LiveGameViewer({
     : finalBoard;
   const shownCount = stage.resolved ? pitches.length : Math.min(stage.pitch, pitches.length);
   const lastShown = pitches[shownCount - 1];
-  const count = endOpen
-    ? { balls: 0, strikes: 0 }
-    : {
-        balls: Math.min(3, lastShown?.balls ?? 0),
-        strikes: Math.min(2, lastShown?.strikes ?? 0),
-      };
+  // At a 勝負所 the next batter has not stepped in yet.
+  const count =
+    endOpen || awaiting
+      ? { balls: 0, strikes: 0 }
+      : {
+          balls: Math.min(3, lastShown?.balls ?? 0),
+          strikes: Math.min(2, lastShown?.strikes ?? 0),
+        };
   const zoneActive = Boolean(shownFrame && atBat && !fieldView);
   const banner =
     shownFrame && stage.resolved && (fieldView || !onField(shownFrame))
@@ -755,6 +854,14 @@ export function LiveGameViewer({
               ))}
             </div>
           )}
+          {awaiting && !lineupsOpen && (
+            <LiveDecisionPanel
+              moment={awaiting}
+              players={players}
+              season={record.season}
+              onDecide={decide}
+            />
+          )}
           {lineupsOpen && (
             <LiveLineupCard
               lineups={record.lineups}
@@ -775,11 +882,17 @@ export function LiveGameViewer({
             <span className="live__park-tag">
               {park.name}・{park.surfaceLabel}
             </span>
-            {shownFrame && (
+            {awaiting ? (
               <span>
-                {isRunningPlay(shownFrame.result) ? '走者' : '打者'}{' '}
-                <strong>{shownFrame.batter}</strong> ・ 投手 {shownFrame.pitcher}
+                打者 <strong>{awaiting.batterName}</strong> ・ 投手 {awaiting.pitcherName}
               </span>
+            ) : (
+              shownFrame && (
+                <span>
+                  {isRunningPlay(shownFrame.result) ? '走者' : '打者'}{' '}
+                  <strong>{shownFrame.batter}</strong> ・ 投手 {shownFrame.pitcher}
+                </span>
+              )
             )}
           </div>
           {noHit && (
@@ -787,26 +900,30 @@ export function LiveGameViewer({
               {noHitCaption(noHit)}
             </div>
           )}
-          {shownFrame?.notes.map((note) => (
+          {(awaiting ? [] : (shownFrame?.notes ?? [])).map((note) => (
             <div key={note} className="live__note">
               {note}
             </div>
           ))}
           <div className="live__desc">
-            {!shownFrame
-              ? `${TINFO[game.awayKey].n} 対 ${TINFO[game.homeKey].n}、まもなくプレイボール`
-              : stage.resolved
-                ? shownFrame.desc
-                : isRunningPlay(shownFrame.result)
-                  ? '走った！'
-                  : `${shownFrame.batter}、打席に入る`}
+            {awaiting
+              ? `勝負所 ${momentSituation(awaiting)}。采配を選んでください`
+              : !shownFrame
+                ? `${TINFO[game.awayKey].n} 対 ${TINFO[game.homeKey].n}、まもなくプレイボール`
+                : stage.resolved
+                  ? shownFrame.desc
+                  : isRunningPlay(shownFrame.result)
+                    ? '走った！'
+                    : `${shownFrame.batter}、打席に入る`}
           </div>
           <div className="prose-live-subline">
-            {!shownFrame
-              ? `${openingIntro} ${parkFlavor}`
-              : stage.resolved
-                ? liveProse?.resolvedCall
-                : (liveProse?.ninthDrama ?? liveProse?.leadIn ?? parkFlavor)}
+            {awaiting
+              ? 'AIに任せるなら「おまかせ」。どの采配も、ここから先の展開だけが変わります。'
+              : !shownFrame
+                ? `${openingIntro} ${parkFlavor}`
+                : stage.resolved
+                  ? liveProse?.resolvedCall
+                  : (liveProse?.ninthDrama ?? liveProse?.leadIn ?? parkFlavor)}
           </div>
           {finished && (
             <div className="live__final">
@@ -824,18 +941,21 @@ export function LiveGameViewer({
               sound.unlock();
               if (finished) replay();
               else if (lineupsOpen) startFromLineups();
+              else if (awaiting) decide({ kind: 'auto' });
               else setPlaying((value) => !value);
             }}
           >
             {finished
               ? 'もう一度'
-              : lineupsOpen
-                ? stage.frame < 0
-                  ? 'プレイボール'
-                  : '試合に戻る'
-                : playing
-                  ? '一時停止'
-                  : '再生'}
+              : awaiting && !lineupsOpen
+                ? 'おまかせ'
+                : lineupsOpen
+                  ? stage.frame < 0
+                    ? 'プレイボール'
+                    : '試合に戻る'
+                  : playing
+                    ? '一時停止'
+                    : '再生'}
           </button>
           <div className="live__speed" role="group" aria-label="再生速度">
             {([1, 2, 4] as const).map((value) => (

@@ -61,6 +61,8 @@ export interface LiveFrame {
   rbi: number;
   runs: number;
   pitches: number;
+  /** 申告敬遠: no pitches to show. */
+  intentional?: true;
   outsBefore: number;
   outs: number;
   basesBefore: Bases;
@@ -347,6 +349,7 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         rbi: play.rbi,
         runs,
         pitches: play.pc ?? 0,
+        ...(play.intentional ? { intentional: true as const } : {}),
         outsBefore,
         outs: outsAfter,
         basesBefore,

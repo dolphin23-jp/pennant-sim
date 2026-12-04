@@ -1,4 +1,10 @@
-import type { AtBatResult, GameState, ManagementDecisionType, TeamKey } from './types';
+import type {
+  AtBatResult,
+  GameState,
+  ManagementDecisionType,
+  ManagerMoment,
+  TeamKey,
+} from './types';
 
 /** One play, compact enough to keep the user's recent games in the save. */
 export interface PlayLogPlay {
@@ -18,6 +24,8 @@ export interface PlayLogPlay {
   spray?: 'pull' | 'center' | 'oppo';
   basesAfter?: [boolean, boolean, boolean];
   pc?: number;
+  /** 申告敬遠: a walk without a pitch. */
+  intentional?: true;
   /** Score after the play. */
   away: number;
   home: number;
@@ -48,6 +56,8 @@ export interface GamePlayLog {
   awayKey: TeamKey;
   homeKey: TeamKey;
   halves: PlayLogHalfInning[];
+  /** A game the user managed (采配モード): its 勝負所, with what could be done and what was. */
+  managerMoments?: ManagerMoment[];
 }
 
 /**
@@ -131,6 +141,7 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
           ...(play.spray ? { spray: play.spray } : {}),
           ...(play.basesAfter ? { basesAfter: play.basesAfter } : {}),
           ...(play.pc === undefined ? {} : { pc: play.pc }),
+          ...(play.intentional ? { intentional: true as const } : {}),
           away: play.snap.away,
           home: play.snap.home,
         },
@@ -143,7 +154,14 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
     previousAway = away;
     previousHome = home;
   }
-  return { gameId, date, awayKey, homeKey, halves: ordered };
+  return {
+    gameId,
+    date,
+    awayKey,
+    homeKey,
+    halves: ordered,
+    ...(game.managerMoments?.length ? { managerMoments: game.managerMoments } : {}),
+  };
 }
 
 /**

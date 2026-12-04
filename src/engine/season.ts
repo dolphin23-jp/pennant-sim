@@ -16,6 +16,7 @@ import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
   ClubFacilitiesMap,
+  ManagerChoice,
   Player,
   ScheduleGame,
   StandingRecord,
@@ -725,6 +726,9 @@ export interface SeasonDayContext {
   midSeasonCheckpoints?: boolean;
   /** Salts the checkpoints' draws, so each save's shifts are its own. */
   worldId?: string;
+  /** 采配モード: the user's calls at the 勝負所 of the user's first game in the run (a
+   * game watched and managed is played one at a time). */
+  userGameChoices?: readonly ManagerChoice[] | null;
 }
 
 /**
@@ -834,6 +838,8 @@ export function skipGames(
     }
   };
   let previousDate: string | null = null;
+  // The user's calls apply to the first of the user's games only.
+  let managedChoices = context.userGameChoices ?? null;
   const remaining = nextSchedule.filter(
       (game) => !game.played && (game.homeKey === playerTeam || game.awayKey === playerTeam),
     ),
@@ -912,8 +918,12 @@ export function skipGames(
           // One rule for every club and every way of advancing: a catcher who has started
           // five straight sits when a healthy backup is there.
           allowCatcherRest: true,
+          ...(playerGame && managedChoices
+            ? { manager: { teamKey: playerTeam, choices: managedChoices } }
+            : {}),
         },
       );
+    if (playerGame) managedChoices = null;
     let postGameEvents = result.postGameEvents;
     if (context.clubFacilities && postGameEvents?.injuries.length) {
       const mitigated = applyMedicalInjuryMitigation(postGameEvents, teams, context.clubFacilities);

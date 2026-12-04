@@ -394,7 +394,15 @@ function GameRouter() {
                 log={liveLog}
                 ownTeam={game.playerTeam}
                 players={livePlayers}
-                onClose={() => setLiveGameId(null)}
+                managed={game.managedGameId === liveLog.gameId}
+                onDecide={(index, choice) =>
+                  game.decideManagedMoment(liveLog.gameId, index, choice)
+                }
+                onClose={() => {
+                  // The game stands as it was played once its viewer closes.
+                  if (game.managedGameId === liveLog.gameId) game.endManagedGame();
+                  setLiveGameId(null);
+                }}
               />
             )}
             {pennantClinch && (

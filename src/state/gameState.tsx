@@ -37,10 +37,14 @@ import {
   normalizeClubFacilitiesMap,
   registerExistingNames,
   upgradeClubFacility,
+  choicesWith,
+  seededRandom,
+  withRandomSource,
 } from '../engine';
 import type {
   CoachRole,
   FacilityDepartment,
+  ManagerChoice,
   Player,
   RetiredJerseyRecord,
   Team,
@@ -132,13 +136,61 @@ function syncLineupWithTeam(team: Team | undefined, lineup: Player[]): Player[] 
   return changed ? synced : lineup;
 }
 
+/** A game being managed (采配モード), from the season before it. */
+interface ManagedRun {
+  kind: 'season' | 'postseason';
+  before: RuntimeState;
+  seed: number;
+  /** The user's calls so far, by moment. */
+  choices: ManagerChoice[];
+  gameId: string;
+  /** The season with the game as played with those calls. */
+  result: RuntimeState;
+}
+
+const newManagedSeed = (): number => Math.floor(Math.random() * 4_294_967_296);
+
+/** The season after the user's next game, played from `seed` with `choices`: the same
+ * seed and calls always play the same game (and the same rest of the day). */
+function playManagedGame(
+  run: Pick<ManagedRun, 'kind' | 'before' | 'seed' | 'choices'>,
+): RuntimeState {
+  return withRandomSource(seededRandom(run.seed), () =>
+    run.kind === 'season'
+      ? applySkip(run.before, 'next', false, undefined, run.choices)
+      : applyPostseasonStep(run.before, 'nextGame', run.choices),
+  );
+}
+
+/** Whether two lists of calls play the same game: a call left to the AI is no call. */
+function sameCalls(first: readonly ManagerChoice[], second: readonly ManagerChoice[]): boolean {
+  const trimmed = (list: readonly ManagerChoice[]) => {
+    let end = list.length;
+    while (end > 0 && list[end - 1]?.kind === 'auto') end -= 1;
+    return JSON.stringify(list.slice(0, end));
+  };
+  return trimmed(first) === trimmed(second);
+}
+
 interface GameContextValue extends RuntimeState {
   recordNarrativeArticle(world: string, snapshot: ArticleSnapshot): void;
   isSeasonOver: boolean;
   debugMode: boolean;
   startNewGame(targetSlot?: SaveSlot): void;
   chooseTeam(teamKey: TeamKey): void;
-  simulateNextGame(onPlayedGameId?: (gameId: string | null) => void): void;
+  /** Play the user's next game. `managed` (采配モード): the game stops at each 勝負所 of the
+   * user's club for the user's call (decideManagedMoment) while it is watched. */
+  simulateNextGame(
+    onPlayedGameId?: (gameId: string | null) => void,
+    options?: { managed?: boolean },
+  ): void;
+  /** The game being managed, while it can still be changed; null otherwise. */
+  managedGameId: string | null;
+  /** The user's call at the `index`-th 勝負所 of the managed game: the game is played again
+   * from its seed with the call, and the season (or bracket) updated to match. */
+  decideManagedMoment(gameId: string, index: number, choice: ManagerChoice): void;
+  /** The managed game is over or its viewer closed: it can no longer be changed. */
+  endManagedGame(): void;
   /** Play the next games in bulk. A month or the rest of the season is played in parts,
    * painting between them (skipProgress), and applied once at the end. */
   skip(mode: 'next' | 'week' | 'month' | 'season'): Promise<void>;
@@ -155,7 +207,11 @@ interface GameContextValue extends RuntimeState {
   /** Go to the postseason screen; its bracket is saved from then on. */
   openPostseason(): void;
   /** Play on in the postseason (see PostseasonStep); every game is saved as it is played. */
-  playPostseason(step: PostseasonStep, onPlayedGameId?: (gameId: string | null) => void): void;
+  playPostseason(
+    step: PostseasonStep,
+    onPlayedGameId?: (gameId: string | null) => void,
+    options?: { managed?: boolean },
+  ): void;
   /** Keep the offseason's progress in the save (called after every step). */
   saveOffseasonProgress(progress: OffseasonProgress): void;
   /** Why leaving for the title could lose progress right now, or null when nothing would. */
@@ -585,13 +641,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // The next game goes through the same path as a skip: it plays whatever of the league
   // comes before the user's game, the game itself, and the rest of that day, so a single
   // game and a week always leave the league on the same day boundary.
-  const simulateNextGame = useCallback((onPlayedGameId?: (gameId: string | null) => void) => {
-    const before = latest.current;
-    const next = applySkip(before, 'next');
-    latest.current = next;
-    setState(next);
-    if (onPlayedGameId && next.playerTeam) {
+  // 采配モード: a managed game is played from a fixed seed, so it can be played again with
+  // the user's calls (each call changes only what comes after it). The season from before
+  // the game is kept to play it again from; the result stands as the season meanwhile.
+  const managedRun = useRef<ManagedRun | null>(null);
+  const [managedGameId, setManagedGameId] = useState<string | null>(null);
+
+  const simulateNextGame = useCallback(
+    (onPlayedGameId?: (gameId: string | null) => void, options?: { managed?: boolean }) => {
+      const before = latest.current;
+      managedRun.current = null;
+      setManagedGameId(null);
+      const seed = options?.managed ? newManagedSeed() : null;
+      const next =
+        seed === null
+          ? applySkip(before, 'next')
+          : playManagedGame({ kind: 'season', before, seed, choices: [] });
+      latest.current = next;
+      setState(next);
       const team = next.playerTeam;
+      if (!team) return;
       const beforePlayed = new Set(
         before.season.schedule.filter((game) => game.played).map((game) => game.id),
       );
@@ -601,8 +670,58 @@ export function GameProvider({ children }: { children: ReactNode }) {
           !beforePlayed.has(game.id) &&
           (game.homeKey === team || game.awayKey === team),
       );
-      onPlayedGameId(played && next.recentPlayLogs[played.id] ? played.id : null);
-    }
+      const playedId = played && next.recentPlayLogs[played.id] ? played.id : null;
+      if (seed !== null && playedId) {
+        managedRun.current = {
+          kind: 'season',
+          before,
+          seed,
+          choices: [],
+          gameId: playedId,
+          result: next,
+        };
+        setManagedGameId(playedId);
+      }
+      onPlayedGameId?.(playedId);
+    },
+    [],
+  );
+
+  const decideManagedMoment = useCallback(
+    (gameId: string, index: number, choice: ManagerChoice) => {
+      const run = managedRun.current;
+      const current = latest.current;
+      // Only while the season still stands where the managed game left it.
+      if (
+        !run ||
+        run.gameId !== gameId ||
+        current.season.schedule !== run.result.season.schedule ||
+        current.postseason !== run.result.postseason
+      )
+        return;
+      const choices = choicesWith(run.choices, index, choice);
+      if (sameCalls(choices, run.choices)) {
+        run.choices = choices;
+        return;
+      }
+      const played = playManagedGame({ ...run, choices });
+      // What the screens changed meanwhile (an article written, a player opened) stays.
+      const next: RuntimeState = {
+        ...played,
+        narrativeArticles: current.narrativeArticles,
+        selectedPlayer: current.selectedPlayer,
+        selectedGameId: current.selectedGameId,
+      };
+      managedRun.current = { ...run, choices, result: next };
+      latest.current = next;
+      setState(next);
+    },
+    [],
+  );
+
+  const endManagedGame = useCallback(() => {
+    managedRun.current = null;
+    setManagedGameId(null);
   }, []);
 
   const progressStore = useMemo(() => createStore<GameProgress>({ skip: null, advance: null }), []);
@@ -973,12 +1092,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const playPostseason = useCallback(
-    (step: PostseasonStep, onPlayedGameId?: (gameId: string | null) => void) => {
+    (
+      step: PostseasonStep,
+      onPlayedGameId?: (gameId: string | null) => void,
+      options?: { managed?: boolean },
+    ) => {
       const before = latest.current;
-      const next = applyPostseasonStep(before, step);
+      managedRun.current = null;
+      setManagedGameId(null);
+      // Only a single game of the user's can be managed.
+      const seed = options?.managed && step === 'nextGame' ? newManagedSeed() : null;
+      const next =
+        seed === null
+          ? applyPostseasonStep(before, step)
+          : playManagedGame({ kind: 'postseason', before, seed, choices: [] });
       latest.current = next;
       setState(next);
-      if (onPlayedGameId && next.playerTeam && next.postseason) {
+      if (next.playerTeam && next.postseason) {
         const team = next.playerTeam;
         const beforeIds = new Set(
           before.postseason ? clubPostseasonGames(before.postseason, team).map((g) => g.id) : [],
@@ -987,7 +1117,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
           (g) => !beforeIds.has(g.id),
         );
         const single = fresh.length === 1 ? fresh[0] : undefined;
-        onPlayedGameId(single && next.recentPlayLogs[single.id] ? single.id : null);
+        const playedId = single && next.recentPlayLogs[single.id] ? single.id : null;
+        if (seed !== null && playedId) {
+          managedRun.current = {
+            kind: 'postseason',
+            before,
+            seed,
+            choices: [],
+            gameId: playedId,
+            result: next,
+          };
+          setManagedGameId(playedId);
+        }
+        onPlayedGameId?.(playedId);
       }
     },
     [],
@@ -1149,6 +1291,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startNewGame,
       chooseTeam,
       simulateNextGame,
+      managedGameId,
+      decideManagedMoment,
+      endManagedGame,
       skip,
       cancelSkip,
       advanceYears,
@@ -1237,6 +1382,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startNewGame,
       chooseTeam,
       simulateNextGame,
+      managedGameId,
+      decideManagedMoment,
+      endManagedGame,
       skip,
       cancelSkip,
       advanceYears,

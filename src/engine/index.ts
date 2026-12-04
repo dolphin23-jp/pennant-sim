@@ -21,6 +21,7 @@ export * from './form';
 export * from './game';
 export * from './pennantRace';
 export * from './management';
+export * from './managerMode';
 export * from './popularity';
 export * from './temperament';
 export * from './training';
