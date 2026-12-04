@@ -128,9 +128,10 @@ export function growthParameters(player: Player): Array<keyof PlayerParams> {
  * Playing-time development bonus:
  * - Omitted `stats` (unit tests / silent pre-pro burn-in) returns 1.0 untouched.
  * - Top-team regulars earn up to +35% faster development from live NPB plate appearances / innings.
- * - With the season's farm games (`farm`, possibly with no line for this player), a farm
- *   regular earns up to FARM_BALANCE.growth.bonus more, and a player who played almost
- *   nowhere loses its idlePenalty; without them, farm / 0-game players keep 1.0x.
+ * - With the season's farm games (`farm`, possibly with no line for this player), the time out
+ *   of the 一軍 is judged by the farm workload against a typical one (FARM_BALANCE.growth):
+ *   a farm regular gains a little, a player who played nowhere loses as much; without them,
+ *   farm / 0-game players keep 1.0x.
  */
 export function playingTimeGrowthMultiplier(
   player: Player,
@@ -153,8 +154,9 @@ export function playingTimeGrowthMultiplier(
       : player.isP && line?.type === 'pit'
         ? Math.max(line.ip3 / balance.regularOuts, line.g / balance.regularGames)
         : 0;
-  const idle = firstTeamShare + farmShare < 0.05 ? balance.idlePenalty : 0;
-  return firstTeam + clamp(farmShare, 0, 1) * balance.bonus - idle;
+  // Only the part of the season spent out of the 一軍 is the farm's to judge.
+  const outOfFirstTeam = 1 - clamp(firstTeamShare, 0, 1);
+  return firstTeam + outOfFirstTeam * (clamp(farmShare, 0, 1) - balance.pivot) * balance.slope;
 }
 
 export function ceilingBreakthroughMaxAge(maturity: Maturity): number {

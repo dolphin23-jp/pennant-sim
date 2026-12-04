@@ -27,6 +27,7 @@ import {
   seededRandom,
   swapActiveRoster,
   toggleActiveRoster,
+  createBatterStats,
   type FarmBattingLine,
   type FarmLedger,
   type FarmPitchingLine,
@@ -348,8 +349,19 @@ test('the farm line: 昇格スコア for the CPU, the line on the screens, growt
   // a world without farm games as before.
   const regular = playingTimeGrowthMultiplier(batter, undefined, { line: line({ pa: 450 }) });
   const idle = playingTimeGrowthMultiplier(batter, undefined, { line: undefined });
-  assert.equal(regular, 1 + FARM_BALANCE.growth.bonus);
-  assert.equal(idle, 1 - FARM_BALANCE.growth.idlePenalty);
+  const { pivot, slope } = FARM_BALANCE.growth;
+  assert.ok(Math.abs(regular - (1 + (1 - pivot) * slope)) < 1e-9);
+  assert.ok(Math.abs(idle - (1 - pivot * slope)) < 1e-9);
+  // A typical farm workload neither gains nor loses; a 一軍 regular is judged by the 一軍.
+  const typical = playingTimeGrowthMultiplier(batter, undefined, {
+    line: line({ pa: Math.round(450 * pivot) }),
+  });
+  assert.ok(Math.abs(typical - 1) < 0.005);
+  const firstTeamRegular = { ...createBatterStats(batter.name), pa: 450 };
+  assert.equal(
+    playingTimeGrowthMultiplier(batter, firstTeamRegular, { line: undefined }),
+    playingTimeGrowthMultiplier(batter, firstTeamRegular),
+  );
   assert.equal(playingTimeGrowthMultiplier(batter, undefined), 1);
 });
 

@@ -376,11 +376,12 @@ export const FARM_BALANCE = {
    * much, once its sample is big enough (昇格スコア). */
   form: { minimumPa: 40, minimumOuts: 45, opsScale: 15, eraScale: 1.2, minimum: -3, maximum: 4 },
   /**
-   * Growth (playingTimeGrowthMultiplier): a farm regular develops a little faster than a
-   * player who sits, and one who plays nowhere a little slower, so the farm adds no talent
-   * to the league on the whole.
+   * Growth (playingTimeGrowthMultiplier): a player out of the 一軍 develops faster the more they
+   * play in the farm, by `slope` per full farm season, about a typical farm workload
+   * (`pivot`): a farm regular a little faster, one who plays nowhere a little slower, and the
+   * farm on the whole adds no talent to the league (25-season drift).
    */
-  growth: { regularPa: 450, regularOuts: 390, regularGames: 50, bonus: 0.1, idlePenalty: 0.05 },
+  growth: { regularPa: 450, regularOuts: 390, regularGames: 50, slope: 0.1, pivot: 0.55 },
 } as const;
 
 export const POSITION_CONVERSION_BALANCE = {
