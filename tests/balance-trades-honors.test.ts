@@ -9,6 +9,7 @@ import {
   assignActiveRoster,
   budgetRoom,
   canAffordSalary,
+  configureRandom,
   effectiveBudget,
   financeOf,
   generateDraftProspects,
@@ -18,6 +19,7 @@ import {
   playingTimeGrowthMultiplier,
   random,
   relativeDraftNeedScores,
+  resetRandom,
   resolveFirstRoundWave,
   seededRandom,
   simulateGame,
@@ -271,7 +273,13 @@ test('WS-C: surplus carryover reserve and merchandise revenue support powerhouse
   assert.ok(canAffordSalary(updated.hawks, Math.max(1000, budgetRoom(updated.hawks) - 1000)));
 });
 
-test('WS-D: 12-club relative draft need has zero mean across all slots and disperses R1 bids', () => {
+const WS_D_CLOCK = 1_700_000_000_000;
+
+test('WS-D: 12-club relative draft need has zero mean across all slots and disperses R1 bids', (t) => {
+  // Player ids take the clock as well as the random stream, and scouting noise is keyed on
+  // them: a fixed clock keeps the class and the bids the same from run to run.
+  configureRandom(Math.random, () => WS_D_CLOCK);
+  t.after(resetRandom);
   const teams = withRandomSource(seededRandom(707), () => initTeams());
   const slots: AnalysisSlotId[] = ['先発', 'リリーフ', 'クローザー', '捕手', '遊撃手', '中堅手'];
   for (const slot of slots) {

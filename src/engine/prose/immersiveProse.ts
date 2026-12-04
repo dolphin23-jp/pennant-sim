@@ -440,6 +440,10 @@ export function describeMarketOverview(
   kind: 'fa' | 'foreign',
   players: readonly Player[],
   year: number,
+  /** What the club can tell of each player's OVR: its scouts' estimate for a player it
+   * has not seen play in Japan (the true one by default). */
+  ovrOf: (player: Player) => number = (player) =>
+    displayOVR(player, player.isP ? undefined : player.pos),
 ): { badge: string; summary: string } {
   const key = `mkt:${kind}:${year}:${players.length}`;
   if (!players.length) {
@@ -452,11 +456,9 @@ export function describeMarketOverview(
     };
   }
 
-  const sorted = [...players].sort(
-    (a, b) => displayOVR(b, b.isP ? undefined : b.pos) - displayOVR(a, a.isP ? undefined : a.pos),
-  );
+  const sorted = [...players].sort((a, b) => ovrOf(b) - ovrOf(a));
   const top = sorted[0]!;
-  const topOvr = displayOVR(top, top.isP ? undefined : top.pos);
+  const topOvr = ovrOf(top);
   const pitCount = players.filter((p) => p.isP).length;
   const batCount = players.length - pitCount;
 
@@ -502,8 +504,8 @@ export function describeMarketOverview(
   const summary = pickTemplate(
     `${key}:for:${top.id}`,
     [
-      `国際スカウト部報告：「今季の調査リストは計{total}名（投手{pit}・野手{bat}）。筆頭評価の{topName}（OVR {topOvr}）をはじめ、長距離砲{pwCnt}名・154キロ超の剛腕{velCnt}名をリストアップしました。一軍外国人枠の空きと補強ポイントを照らし合わせて獲得へ動けます」`,
-      `海外編成メモ：「北米・中南米・アジアルートから計{total}名を厳選。最注目は{topName}（OVR {topOvr}）ですが、日本の配球への順応性やポジション重複も考慮したピンポイント補強が効果的です」`,
+      `国際スカウト部報告：「今季の調査リストは計{total}名（投手{pit}・野手{bat}）。筆頭評価の{topName}（推定OVR {topOvr}）をはじめ、長距離砲{pwCnt}名・154キロ超の剛腕{velCnt}名をリストアップしました。一軍外国人枠の空きと補強ポイントを照らし合わせて獲得へ動けます」`,
+      `海外編成メモ：「北米・中南米・アジアルートから計{total}名を厳選。最注目は{topName}（推定OVR {topOvr}）ですが、日本の配球への順応性やポジション重複も考慮したピンポイント補強が効果的です」`,
     ],
     {
       total: players.length,
@@ -522,8 +524,9 @@ export function describeMarketCandidatePitch(
   kind: 'fa' | 'foreign',
   player: Player,
   playerTeam: TeamKey,
+  /** The OVR the club can tell (its scouts' estimate for a player new to Japan). */
+  ovr: number = displayOVR(player, player.isP ? undefined : player.pos),
 ): string {
-  const ovr = displayOVR(player, player.isP ? undefined : player.pos);
   const key = `mkt-cand:${kind}:${player.id}:${playerTeam}`;
 
   if (kind === 'fa') {
@@ -546,12 +549,12 @@ export function describeMarketCandidatePitch(
   const origin = player.foreignProfile?.origin ?? '海外';
   if (player.isP) {
     const kmh = velocityToKmh(player.p.vel);
-    return `国際スカウト寸評：${origin}出身、最速${kmh}キロの球威が光る${player.role ?? '投手'}（OVR ${ovr}）。日本の低めゾーンに順応できれば大きな戦力アップが見込める。`;
+    return `国際スカウト寸評：${origin}出身、最速${kmh}キロの球威が光る${player.role ?? '投手'}（推定OVR ${ovr}）。日本の低めゾーンに順応できれば大きな戦力アップが見込める。`;
   }
   const pw = player.p.pw ?? 50;
   return pw >= 78
-    ? `国際スカウト寸評：${origin}出身のパワーヒッター（OVR ${ovr}・パワー${pw}）。ツボにハマれば本塁打量産が期待できる大砲候補だ。`
-    : `国際スカウト寸評：${origin}出身の実戦派${player.pos ?? '野手'}（OVR ${ovr}）。確実性と守備を含めた総合力で日本の野球にも馴染みやすいタイプ。`;
+    ? `国際スカウト寸評：${origin}出身のパワーヒッター（推定OVR ${ovr}・パワー${pw}）。ツボにハマれば本塁打量産が期待できる大砲候補だ。`
+    : `国際スカウト寸評：${origin}出身の実戦派${player.pos ?? '野手'}（推定OVR ${ovr}）。確実性と守備を含めた総合力で日本の野球にも馴染みやすいタイプ。`;
 }
 
 // ── #50 ドラフト会議：チーフスカウトによる今年の候補クラス全体総括 ───────────────────

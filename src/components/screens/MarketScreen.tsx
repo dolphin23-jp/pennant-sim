@@ -4,6 +4,7 @@ import { TINFO } from '../../data';
 import {
   describeMarketCandidatePitch,
   describeMarketOverview,
+  type ClubProspectScoutView,
   type Player,
   type TeamKey,
   type Teams,
@@ -36,20 +37,30 @@ const owesCompensation = (player: Player, playerTeam: TeamKey) =>
   player.faFrom !== playerTeam &&
   (player.faRank === 'A' || player.faRank === 'B');
 
+/** The scouts' estimate for a player the club has not seen play in Japan. */
+type ScoutingOf = (player: Player) => ClubProspectScoutView | null;
+
+/** 「OVR 72」, or 「推定 68〜76」 for a scouted player. */
+function overallText(player: Player, view: ClubProspectScoutView | null): string {
+  return view ? `推定 ${view.ovrRange[0]}〜${view.ovrRange[1]}` : `OVR ${uiPlayerOverall(player)}`;
+}
+
 function MarketCard({
   player,
   playerTeam,
   active,
   blocked,
+  view,
   onToggle,
 }: {
   player: Player;
   playerTeam: TeamKey;
   active: boolean;
   blocked: string | null;
+  view: ClubProspectScoutView | null;
   onToggle(): void;
 }) {
-  const overall = uiPlayerOverall(player);
+  const overall = view ? `${view.ovrRange[0]}〜${view.ovrRange[1]}` : uiPlayerOverall(player);
   const former = player.faFrom ? TINFO[player.faFrom] : null;
   const ownPlayer = player.faFrom != null && player.faFrom === playerTeam;
   const terms = askText(player);
@@ -60,12 +71,19 @@ function MarketCard({
       role="option"
       aria-selected={active}
       aria-pressed={active}
-      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、OVR ${overall}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
+      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${overallText(player, view)}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
       onClick={onToggle}
     >
       <span className="market-card__head">
         <span className="market-card__name">{player.name}</span>
-        <span className="market-card__ovr">{overall}</span>
+        <span
+          className={`market-card__ovr${view ? ' market-card__ovr--scouted' : ''}`}
+          title={
+            view ? `スカウトの推定（${view.confidenceLabel}）。日本への適応は未知数` : undefined
+          }
+        >
+          {overall}
+        </span>
       </span>
       <span className="market-card__meta">
         <span className="market-card__meta-item">{roleLabel(player)}</span>
@@ -113,10 +131,12 @@ function MarketActionBar({
   onNext,
   onDetail,
   onSign,
+  view,
 }: {
   kind: 'fa' | 'foreign';
   title: string;
   selected: Player | null;
+  view: ClubProspectScoutView | null;
   preview: SigningPreview | null;
   finances: Finances;
   blockedReason: string | null;
@@ -129,7 +149,9 @@ function MarketActionBar({
 }) {
   const resign = selected?.faFrom != null && selected.faFrom === playerTeam;
   const lost = preview?.compensation;
-  const pitch = selected ? describeMarketCandidatePitch(kind, selected, playerTeam) : null;
+  const pitch = selected
+    ? describeMarketCandidatePitch(kind, selected, playerTeam, view ? view.estimatedOvr : undefined)
+    : null;
   return (
     <div className="market-bar" role="region" aria-label={`${title}の操作`}>
       <div className="market-bar__selection" aria-live="polite">
@@ -138,7 +160,7 @@ function MarketActionBar({
             <span className="market-bar__name">
               {selected.name}
               <span className="market-bar__role">
-                （{roleLabel(selected)}・OVR {uiPlayerOverall(selected)}）
+                （{roleLabel(selected)}・{overallText(selected, view)}）
               </span>
             </span>
             <span className="market-bar__terms">{askText(selected)}</span>
@@ -146,6 +168,11 @@ function MarketActionBar({
               <span className="market-bar__after">
                 獲得後 {roomText(finances.budget - preview.payroll)}
                 {lost && `（人的補償で${lost.player.name}が移籍）`}
+              </span>
+            )}
+            {view && (
+              <span className="market-bar__scouted">
+                スカウト評価 {view.confidenceLabel}・日本への適応は来日後に分かります
               </span>
             )}
             {pitch && <p className="prose-market-pitch">{pitch}</p>}
@@ -205,6 +232,7 @@ export function MarketScreen({
   unavailableReason,
   onSelectPlayer,
   ownForeign,
+  scouting,
 }: {
   kind: 'fa' | 'foreign';
   title: string;
@@ -228,6 +256,9 @@ export function MarketScreen({
   onSelectPlayer(player: Player): void;
   /** The club's own foreign players, with 自由契約 to make room (the foreign step). */
   ownForeign?: { players: Player[]; onRelease(player: Player): void };
+  /** The scouts' estimate for each player the club can only estimate (new foreign
+   * players): shown, and sorted by, in place of the true OVR. */
+  scouting?: ScoutingOf;
 }) {
   const { skipConfirmations } = useSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -241,15 +272,28 @@ export function MarketScreen({
     [teams, playerTeam, selected],
   );
   const overview = useMemo(
-    () => describeMarketOverview(kind, players, players.length),
-    [kind, players],
+    () =>
+      describeMarketOverview(
+        kind,
+        players,
+        players.length,
+        scouting
+          ? (player) => scouting(player)?.estimatedOvr ?? uiPlayerOverall(player)
+          : undefined,
+      ),
+    [kind, players, scouting],
   );
+  const selectedView = selected ? (scouting?.(selected) ?? null) : null;
   const selectedBlocked = selected ? (unavailableReason?.(selected) ?? null) : null;
   const blockedReason = signDisabled ? (signDisabledReason ?? '獲得上限です') : selectedBlocked;
   const groups = (['all', 'pitcher', 'catcher', 'infield', 'outfield'] as const).filter(
     (id) => id === 'all' || players.some((player) => positionGroupOf(player) === id),
   );
-  const shown = sortMarket(filterByPosition(players, groups.includes(group) ? group : 'all'), sort);
+  const shown = sortMarket(
+    filterByPosition(players, groups.includes(group) ? group : 'all'),
+    sort,
+    scouting ? (player) => scouting(player)?.estimatedOvr ?? uiPlayerOverall(player) : undefined,
+  );
 
   const sign = (player: Player) => {
     onSign(player);
@@ -333,6 +377,7 @@ export function MarketScreen({
                   playerTeam={playerTeam}
                   active={player.id === selectedId}
                   blocked={unavailableReason?.(player) ?? null}
+                  view={scouting?.(player) ?? null}
                   onToggle={() => setSelectedId(player.id === selectedId ? null : player.id)}
                 />
               ))}
@@ -352,6 +397,7 @@ export function MarketScreen({
           onNext={onNext}
           onDetail={onSelectPlayer}
           onSign={requestSign}
+          view={selectedView}
         />
       </Card>
       {confirming && preview && confirming.id === selected?.id && (

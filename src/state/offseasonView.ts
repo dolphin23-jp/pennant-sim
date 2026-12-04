@@ -216,9 +216,14 @@ export const POSITION_GROUP_LABEL: Record<PositionGroup, string> = {
 };
 
 /** OVR and salary high to low, age young to old; ties keep the market's own order. */
-export function sortMarket(players: readonly Player[], sort: MarketSort): Player[] {
+export function sortMarket(
+  players: readonly Player[],
+  sort: MarketSort,
+  /** The OVR to sort by: the scouts' estimate where the club only has one. */
+  overallOf: (player: Player) => number = playerOverall,
+): Player[] {
   const key = (player: Player) =>
-    sort === 'ovr' ? -playerOverall(player) : sort === 'salary' ? -(player.ask ?? 0) : player.age;
+    sort === 'ovr' ? -overallOf(player) : sort === 'salary' ? -(player.ask ?? 0) : player.age;
   return players
     .map((player, index) => ({ player, index }))
     .sort((first, second) => key(first.player) - key(second.player) || first.index - second.index)

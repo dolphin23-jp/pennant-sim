@@ -14,6 +14,7 @@ import {
   seasonExpectation,
   simulateGame,
   strategicBestLineup,
+  bestLineup,
   type Player,
   type Teams,
 } from '../src/engine';
@@ -48,6 +49,34 @@ test('the AI buttons use the same strategy AI the CPU clubs play with', () => {
       recommendedLineup(team).map((player) => player.id),
       strategicBestLineup(team).lineup.map((player) => player.id),
     );
+  } finally {
+    resetRandom();
+  }
+});
+
+test('a position nobody on hand has played is filled out of position, not by a second DH', () => {
+  configureRandom(mulberry32(20261204), () => 1_700_000_000_000);
+  try {
+    const team = initTeams().giants;
+    // Nobody left has ever played first base.
+    const withoutFirst = {
+      ...team,
+      fielders: team.fielders
+        .filter((player) => player.pos !== '一塁手')
+        .map((player) => ({
+          ...player,
+          positions: player.positions?.filter((entry) => entry.pos !== '一塁手'),
+        })),
+    };
+    for (const lineup of [strategicBestLineup(withoutFirst).lineup, bestLineup(withoutFirst)]) {
+      assert.equal(lineup.length, 9);
+      assert.equal(lineup.filter((player) => player._isDH).length, 1, 'one DH');
+      const positions = lineup
+        .filter((player) => !player._isDH)
+        .map((player) => player._assignedPos);
+      assert.equal(new Set(positions).size, 8);
+      assert.ok(positions.includes('一塁手'));
+    }
   } finally {
     resetRandom();
   }

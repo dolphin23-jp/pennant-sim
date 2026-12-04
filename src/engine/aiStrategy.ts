@@ -851,6 +851,26 @@ export function strategicBestLineup(
     used.add(player.id);
     selected.push({ ...player, _assignedPos: position });
   }
+  // A position nobody on hand has played is still filled, by whoever can best play it out
+  // of position, before the DH: otherwise it is left empty and a second DH takes the field.
+  for (const position of positions) {
+    if (selected.some((player) => player._assignedPos === position)) continue;
+    const player = pool
+      .filter(
+        (candidate) =>
+          !used.has(candidate.id) &&
+          (!isForeignPlayer(candidate) ||
+            selected.filter(isForeignPlayer).length <
+              FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit),
+      )
+      .sort(
+        (first, second) =>
+          approximatePositionScore(second, position) - approximatePositionScore(first, position),
+      )[0];
+    if (!player) continue;
+    used.add(player.id);
+    selected.push({ ...player, _assignedPos: position });
+  }
   for (const player of [...pool].sort(
     (first, second) => designatedHitterScore(second) - designatedHitterScore(first),
   )) {

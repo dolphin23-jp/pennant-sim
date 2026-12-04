@@ -72,6 +72,12 @@
   font-weight: 900;
 }
 
+/* A scouted range (推定 68〜76) reads smaller than a known OVR. */
+.market-card__ovr--scouted {
+  font-size: var(--text-base);
+  white-space: nowrap;
+}
+
 /* Each piece keeps to one line: the line breaks between pieces, never inside one. */
 .market-card__meta {
   display: flex;
@@ -178,7 +184,8 @@
   white-space: nowrap;
 }
 
-.market-bar__after {
+.market-bar__after,
+.market-bar__scouted {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
 }

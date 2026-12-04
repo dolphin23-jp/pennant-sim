@@ -387,6 +387,7 @@ function GameRouter() {
               isOwnTeam={isPlayerTeam}
               isFavorite={Boolean(resolvedPlayer && game.favorites.includes(resolvedPlayer.id))}
               onToggleFavorite={game.toggleFavorite}
+              scouting={resolvedPlayer ? (workspace?.scoutingFor?.(resolvedPlayer) ?? null) : null}
             />
             {liveLog && (
               <LiveGameViewer

@@ -26,6 +26,7 @@ import {
   tradeRespectsForeignLimit,
   createForeignPlayerProfile,
   isForeignPlayer,
+  unadaptedPlayer,
 } from './foreign';
 import { claimForeignNameForOrigin, generateBatter, generatePitcher } from './players';
 import { bestLineup, calcOVR, effectiveOVR } from './ratings';
@@ -187,7 +188,8 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
       player.name = claimForeignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';
-      player.ask = marketPlayerCost(player, 1.25);
+      // Priced on what clubs can see: how the player takes to Japan is not known yet.
+      player.ask = marketPlayerCost(unadaptedPlayer(player), 1.25);
       player.askYears = player.foreignProfile.contractYearsRemaining;
       player.note = `${player.foreignProfile.origin}・外国人候補・${player.foreignProfile.contractYearsRemaining}年契約`;
       output.push(player);
@@ -199,17 +201,18 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
       player.name = claimForeignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';
-      player.ask = marketPlayerCost(player, 1.2);
+      player.ask = marketPlayerCost(unadaptedPlayer(player), 1.2);
       player.askYears = player.foreignProfile.contractYearsRemaining;
       player.note = `${player.foreignProfile.origin}・外国人候補・${player.foreignProfile.contractYearsRemaining}年契約`;
       output.push(player);
     }
   }
-  return output.sort(
-    (first, second) =>
-      (second.isP ? calcOVR(second) : effectiveOVR(second, second.pos)) -
-      (first.isP ? calcOVR(first) : effectiveOVR(first, first.pos)),
-  );
+  // Listed by what the scouts can see, so the order gives nothing of the adaptation away.
+  const seen = (player: Player) => {
+    const unadapted = unadaptedPlayer(player);
+    return unadapted.isP ? calcOVR(unadapted) : effectiveOVR(unadapted, unadapted.pos);
+  };
+  return output.sort((first, second) => seen(second) - seen(first));
 }
 /** Contract terms as the news reports them. */
 export function contractTerms(salary: number, years: number): string {
@@ -398,10 +401,13 @@ export function cpuAutoSignMarket(
       clubs.map((teamKey) => [teamKey, clubPlanFor(teams[teamKey], outcome)]),
     ) as Record<TeamKey, ClubPlan>,
     signedClubs = new Set<TeamKey>(),
+    // A foreign player new to Japan is judged, like the user's club judges them, on what the
+    // scouts can see: how they will adapt is no more known to a CPU club.
+    seen = (player: Player): Player => (type === 'foreign' ? unadaptedPlayer(player) : player),
     bidScore = (teamKey: TeamKey, pick: Player): number => {
       const team = nextTeams[teamKey],
         budget = financeOf(team).budget,
-        need = teamNeedsScore(team, pick) + (type === 'foreign' ? 3 : 0),
+        need = teamNeedsScore(team, seen(pick)) + (type === 'foreign' ? 3 : 0),
         affordability = clamp((budgetRoom(team) - (pick.ask || 0)) / (budget * 0.02), -5, 5),
         home = (pick.faFrom ?? pick.homeTeam) === teamKey ? balance.homeBonus : 0,
         contender = balance.contenderBonus * (winPctOf(outcome, teamKey) - 0.5);
@@ -414,11 +420,11 @@ export function cpuAutoSignMarket(
         gaussian(0, 0.9)
       );
     },
-    candidates = [...remaining].sort(
-      (first, second) =>
-        (second.isP ? calcOVR(second) : effectiveOVR(second, second.pos)) -
-        (first.isP ? calcOVR(first) : effectiveOVR(first, first.pos)),
-    );
+    visibleOvr = (player: Player): number => {
+      const visible = seen(player);
+      return visible.isP ? calcOVR(visible) : effectiveOVR(visible, visible.pos);
+    },
+    candidates = [...remaining].sort((first, second) => visibleOvr(second) - visibleOvr(first));
   for (const pick of candidates) {
     if (!remaining.some((candidate) => candidate.id === pick.id)) continue;
     const ask = pick.ask || 0;

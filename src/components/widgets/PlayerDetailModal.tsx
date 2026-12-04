@@ -58,6 +58,7 @@ import {
 import type {
   AccumulatedStats,
   AchievementEvent,
+  ClubProspectScoutView,
   FieldingContext,
   FieldPosition,
   Player,
@@ -336,6 +337,7 @@ function BasicTab({
   retiredJerseySet,
   onAssignJersey,
   onUpdatePlayer,
+  scouting,
 }: {
   player: Player;
   seasonStats?: PlayerStats;
@@ -344,8 +346,11 @@ function BasicTab({
   retiredJerseySet?: ReadonlySet<number>;
   onAssignJersey?(playerId: string, newNumber: number): void;
   onUpdatePlayer?(player: Player): void;
+  /** The club's scouting report, for a player it can only estimate: shown in place of the
+   * true abilities, OVR, ceiling and adaptation. */
+  scouting?: ClubProspectScoutView | null;
 }) {
-  const abilities: AbilityRadarItem[] = player.isP
+  const trueAbilities: AbilityRadarItem[] = player.isP
     ? [
         { label: '球速', value: player.p.vel, displayText: velocityKmhText(player.p.vel) },
         { label: '制球', value: player.p.ctrl },
@@ -363,6 +368,13 @@ function BasicTab({
         { label: '肩力', value: player.p.arm },
         { label: 'バント', value: player.p.bnt },
       ];
+  const abilities: AbilityRadarItem[] = scouting
+    ? scouting.abilityEstimates.map((item) => ({
+        label: item.label,
+        value: item.estimated,
+        displayText: item.displayText,
+      }))
+    : trueAbilities;
   const radarAbilities = player.isP
     ? abilities
     : abilities.filter((ability) => ability.label !== 'バント');
@@ -492,7 +504,11 @@ function BasicTab({
                     description="日本野球への適応度です。1.00を基準に、実際の打席・投球能力へ反映されます。毎年の経験と成績で変化します。"
                   />
                 </dt>
-                <dd>{player.foreignProfile.adaptationFactor.toFixed(2)}</dd>
+                <dd>
+                  {scouting
+                    ? '未知数（来日後に判明）'
+                    : player.foreignProfile.adaptationFactor.toFixed(2)}
+                </dd>
               </div>
             </>
           )}
@@ -501,7 +517,11 @@ function BasicTab({
               <TermTooltip term="OVR" description={OVR_DESCRIPTIONS.overall} />
             </dt>
             <dd>
-              <DisplayOVRValue player={player} position={player.isP ? undefined : player.pos} />
+              {scouting ? (
+                `推定 ${scouting.ovrRange[0]}〜${scouting.ovrRange[1]}`
+              ) : (
+                <DisplayOVRValue player={player} position={player.isP ? undefined : player.pos} />
+              )}
             </dd>
           </div>
           <div>
@@ -510,10 +530,24 @@ function BasicTab({
                 <TermTooltip term="潜在OVR" description={OVR_DESCRIPTIONS.potential} />
               </span>
             </dt>
-            <dd className={ovrKindClass('potential')}>{playerCeilingOVR(player)}</dd>
+            <dd className={ovrKindClass('potential')}>
+              {scouting
+                ? `推定 ${scouting.potRange[0]}〜${scouting.potRange[1]}`
+                : playerCeilingOVR(player)}
+            </dd>
           </div>
         </dl>
       </Card>
+      {scouting && (
+        <Card className="detail-card detail-card--wide" ariaLabel="スカウト評価">
+          <SectionTitle>スカウト評価</SectionTitle>
+          <p className="scouted-note">
+            自球団スカウト（調査力 {scouting.scoutingPower}・{scouting.confidenceLabel}
+            ）による推定です。能力値は幅で示し、真の値は入団後に分かります。
+            {player.foreignProfile && '日本の野球への適応は、来日してプレーするまで分かりません。'}
+          </p>
+        </Card>
+      )}
       <Card className="detail-card detail-card--wide detail-card--abilities" ariaLabel="能力値">
         <SectionTitle>能力</SectionTitle>
         <div className="abilities-layout">
@@ -530,8 +564,19 @@ function BasicTab({
           </div>
         </div>
       </Card>
-      {player.isP && <PitchArsenalCard player={player} />}
-      {!inMlb && (expGauge.isYouthEligible || player.age <= 27) && (
+      {player.isP &&
+        (scouting ? (
+          <Card className="detail-card detail-card--wide" ariaLabel="確認球種">
+            <SectionTitle>確認球種</SectionTitle>
+            <p className="scouted-note">
+              {(player.p.pitches ?? []).map((pitch) => pitch.type).join('・') || '—'}
+              （球種ごとの評価は入団後に分かります）
+            </p>
+          </Card>
+        ) : (
+          <PitchArsenalCard player={player} />
+        ))}
+      {!scouting && !inMlb && (expGauge.isYouthEligible || player.age <= 27) && (
         <Card className="detail-card detail-card--wide" ariaLabel="一軍実戦経験ゲージ">
           <div className="exp-gauge-card__head">
             <SectionTitle>一軍実戦経験ゲージ（来春成長＆潜在上限突破）</SectionTitle>
@@ -634,19 +679,21 @@ function BasicTab({
           {onUpdatePlayer && <ConversionControls player={player} onUpdatePlayer={onUpdatePlayer} />}
         </Card>
       )}
-      <Card className="detail-card detail-card--wide" ariaLabel="能力値推移">
-        <SectionTitle>成長の記録</SectionTitle>
-        <p className="growth-chart__caption">
-          能力OVR（基礎能力だけの値。特殊能力は含みません）の年ごとの推移です。
-        </p>
-        <GrowthChart
-          player={player}
-          overall={calcOVR(player, player.isP ? undefined : player.pos)}
-        />
-        {onUpdatePlayer && (
-          <TrainingPolicyControls player={player} onUpdatePlayer={onUpdatePlayer} />
-        )}
-      </Card>
+      {!scouting && (
+        <Card className="detail-card detail-card--wide" ariaLabel="能力値推移">
+          <SectionTitle>成長の記録</SectionTitle>
+          <p className="growth-chart__caption">
+            能力OVR（基礎能力だけの値。特殊能力は含みません）の年ごとの推移です。
+          </p>
+          <GrowthChart
+            player={player}
+            overall={calcOVR(player, player.isP ? undefined : player.pos)}
+          />
+          {onUpdatePlayer && (
+            <TrainingPolicyControls player={player} onUpdatePlayer={onUpdatePlayer} />
+          )}
+        </Card>
+      )}
       {onUpdatePlayer && (
         <ContractExtensionCard key={player.id} player={player} onUpdatePlayer={onUpdatePlayer} />
       )}
@@ -720,6 +767,7 @@ export function PlayerDetailModal({
   isOwnTeam = false,
   isFavorite = false,
   onToggleFavorite,
+  scouting = null,
 }: {
   player: Player | null;
   accumulated: AccumulatedStats;
@@ -740,6 +788,9 @@ export function PlayerDetailModal({
   /** Whether the user follows this player (推し選手). */
   isFavorite?: boolean;
   onToggleFavorite?(playerId: string): void;
+  /** The club's scouting report on a player it can only estimate (a draft prospect, a
+   * foreign player new to Japan): the detail shows it instead of the true values. */
+  scouting?: ClubProspectScoutView | null;
 }) {
   const [activeTab, setActiveTab] = useState<TabId>('basic');
   const visibleTabs = debugMode && onUpdatePlayer ? [...tabs, DEBUG_EDIT_TAB] : tabs;
@@ -940,13 +991,23 @@ export function PlayerDetailModal({
             </div>
           </div>
           <div className="player-modal__actions">
-            <LampFigure
-              label="OVR"
-              value={headline.total}
-              elite={headline.total >= 80}
-              compact
-              ariaLabel={`OVR ${headline.total}`}
-            />
+            {scouting ? (
+              <LampFigure
+                label="推定OVR"
+                value={scouting.estimatedOvr}
+                elite={false}
+                compact
+                ariaLabel={`推定OVR ${scouting.ovrRange[0]}から${scouting.ovrRange[1]}`}
+              />
+            ) : (
+              <LampFigure
+                label="OVR"
+                value={headline.total}
+                elite={headline.total >= 80}
+                compact
+                ariaLabel={`OVR ${headline.total}`}
+              />
+            )}
             {onToggleFavorite && (
               <button
                 type="button"
@@ -1011,7 +1072,8 @@ export function PlayerDetailModal({
                 canChangeJersey={canChangeJersey}
                 retiredJerseySet={retiredJerseySet}
                 onAssignJersey={game.assignJerseyNumber}
-                onUpdatePlayer={isOwnTeam ? onUpdatePlayer : undefined}
+                onUpdatePlayer={isOwnTeam && !scouting ? onUpdatePlayer : undefined}
+                scouting={scouting}
               />
             )}
             {activeTab === 'narrative' && (
@@ -1227,7 +1289,8 @@ export function PlayerDetailModal({
                     )}
                   </Card>
                 )}
-                <PeerComparisonCard player={player} onSelectPlayer={onSelect} />
+                {/* Its table lists the player's true OVR among their peers. */}
+                {!scouting && <PeerComparisonCard player={player} onSelectPlayer={onSelect} />}
                 <Card className="detail-card detail-card--wide" ariaLabel="獲得タイトル">
                   <SectionTitle>タイトル・表彰・通算勲章</SectionTitle>
                   {monthlyMvps.length > 0 && (

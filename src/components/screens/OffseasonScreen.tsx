@@ -17,6 +17,12 @@ import {
   describeSkillLabStory,
   draftOrderFromStandings,
   effectiveBudget,
+  effectiveScoutingPower,
+  isScoutedForeignPlayer,
+  normalizeClubFacilitiesMap,
+  scoutForeignPlayerForClub,
+  scoutProspectForClub,
+  type ClubProspectScoutView,
   finalizeCpuRosters,
   financeOf,
   isForeignPlayer,
@@ -249,6 +255,37 @@ function OffseasonContent({
       return { ...current, initialProspects, prospects, picks, finished };
     });
   }, []);
+  // What the club's scouts make of the players it can only estimate: new foreign players
+  // (before they play in Japan) and draft prospects not yet picked. The detail shows these
+  // estimates instead of the true abilities.
+  const scoutingPower = useMemo(
+    () =>
+      effectiveScoutingPower(
+        workTeams[playerTeam],
+        normalizeClubFacilitiesMap(game.clubFacilities, workTeams)[playerTeam],
+      ),
+    [workTeams, playerTeam, game.clubFacilities],
+  );
+  const foreignScouting = useMemo(() => {
+    const views = new Map<string, ClubProspectScoutView>();
+    for (const player of foreignMarket)
+      if (isScoutedForeignPlayer(player))
+        views.set(
+          player.id,
+          scoutForeignPlayerForClub(player, playerTeam, scoutingPower, game.season.year),
+        );
+    return (player: Player) => views.get(player.id) ?? null;
+  }, [foreignMarket, playerTeam, scoutingPower, game.season.year]);
+  const scoutingFor = useCallback(
+    (player: Player): ClubProspectScoutView | null => {
+      const foreign = foreignScouting(player);
+      if (foreign) return foreign;
+      return draft?.prospects.some((prospect) => prospect.id === player.id)
+        ? scoutProspectForClub(player, playerTeam, scoutingPower, game.season.year)
+        : null;
+    },
+    [foreignScouting, draft, playerTeam, scoutingPower, game.season.year],
+  );
   const workspace = useMemo(() => {
     const draftPicks = draft?.finished ?? draft?.picks ?? [];
     const ownDraftIds = new Set(
@@ -264,6 +301,7 @@ function OffseasonContent({
       retired: [...retired, ...released, ...opening.exits],
       overseas,
       ownDraftIds,
+      scoutingFor,
       updatePlayer: updateWorkPlayer,
     };
   }, [
@@ -276,6 +314,7 @@ function OffseasonContent({
     released,
     opening.exits,
     overseas,
+    scoutingFor,
     updateWorkPlayer,
   ]);
   usePublishOffseasonWorkspace(workspace);
@@ -608,6 +647,7 @@ function OffseasonContent({
             limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
           }}
           ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
+          scouting={foreignScouting}
           signed={signed.foreign}
           unavailableReason={unaffordable}
           onSign={signForeignPlayer}

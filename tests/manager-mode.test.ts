@@ -275,8 +275,12 @@ test('打たせる lets the batter hit, with no AI move in the way', () => {
   const { next, again } = decided(found, { kind: 'swingAway' });
   assert.equal(next.batterId, found.moment.batterId);
   assert.ok(!['SB', 'CS', 'SH'].includes(next.result));
+  // The user's own moves in that half: playIndex counts the plays of each half, so the other
+  // club's moves in the other half of the inning share it.
+  const batting = again.teams[found.moment.isBot ? 'home' : 'away'].key;
   const inHalf = (again.managementLog ?? []).filter(
     (decision) =>
+      decision.teamKey === batting &&
       decision.inning === found.moment.inning &&
       decision.playIndex === found.moment.playIndex &&
       decision.attempted &&

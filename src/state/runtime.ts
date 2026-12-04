@@ -102,6 +102,7 @@ import type {
 } from '../engine';
 import {
   createAchievementNotices,
+  createForeignDebutNotices,
   createForeignLifecycleNotices,
   createFreeAgencyNotices,
   createGameDigestNotice,
@@ -627,7 +628,17 @@ export function applySkip(
           current.playerTeam,
           noticeDate,
         ),
-        development: [...developmentNotices, ...midSeasonNotices],
+        development: [
+          ...developmentNotices,
+          ...midSeasonNotices,
+          ...createForeignDebutNotices(
+            teams[current.playerTeam],
+            current.leagueAccumulated,
+            leagueAccumulated,
+            current.season.year,
+            noticeDate,
+          ),
+        ],
         injuries: [
           ...createInjuryNotices(result.narrativeEvents, teams[current.playerTeam]),
           ...createInjuryReturnNotices(

@@ -16,6 +16,7 @@ import type {
   RaceStatus,
 } from '../engine';
 import type {
+  AccumulatedStats,
   AchievementEvent,
   GameBoxScore,
   InSeasonAwakeningEvent,
@@ -350,6 +351,77 @@ export function createForeignLifecycleNotices(
       playerId: event.playerId,
       teamKey: playerTeam,
     }));
+}
+
+/** Playing time after which a first-year foreign player's adaptation shows itself. */
+export const FOREIGN_DEBUT_PLATE_APPEARANCES = 80;
+export const FOREIGN_DEBUT_OUTS = 75;
+
+function foreignDebutVerdict(factor: number): Pick<Notice, 'title' | 'tone'> & { note: string } {
+  if (factor >= 1.04)
+    return {
+      title: '日本野球に順応',
+      tone: 'good',
+      note: 'スカウトの見立て以上に日本の野球が合っている。配球への対応も早く、本領発揮が近い。',
+    };
+  if (factor <= 0.94)
+    return {
+      title: '日本野球への対応に苦戦',
+      tone: 'warn',
+      note: '変化球攻めとストライクゾーンへの対応に苦しみ、本来の力を出し切れていない。',
+    };
+  return {
+    title: 'まずまずの適応ぶり',
+    tone: 'info',
+    note: '日本の野球にも大きな戸惑いはなく、ほぼ見立てどおりの働きを見せている。',
+  };
+}
+
+/**
+ * A first-year foreign player of the user's club, once enough of the season is in (80 plate
+ * appearances, or 25 innings): how Japan suits them, which the scouts could only guess at
+ * when they were signed, shows itself. Announced once, as the line is crossed.
+ */
+export function createForeignDebutNotices(
+  team: Team,
+  before: AccumulatedStats,
+  after: AccumulatedStats,
+  year: number,
+  date: string,
+): Notice[] {
+  const notices: Notice[] = [];
+  for (const player of [...team.fielders, ...team.pitchers]) {
+    const profile = player.foreignProfile;
+    if (!profile || profile.npbSeasons > 0) continue;
+    const was = before[player.id];
+    const now = after[player.id];
+    if (!now) continue;
+    let line: string | null = null;
+    if (now.type === 'bat') {
+      const pa = was?.type === 'bat' ? was.pa : 0;
+      if (pa >= FOREIGN_DEBUT_PLATE_APPEARANCES || now.pa < FOREIGN_DEBUT_PLATE_APPEARANCES)
+        continue;
+      const average = now.ab > 0 ? (now.h / now.ab).toFixed(3).replace(/^0/, '') : '.---';
+      line = `${now.pa}打席で打率${average}・${now.hr}本塁打`;
+    } else {
+      const outs = was?.type === 'pit' ? was.ip3 : 0;
+      if (outs >= FOREIGN_DEBUT_OUTS || now.ip3 < FOREIGN_DEBUT_OUTS) continue;
+      const era = ((now.er * 27) / now.ip3).toFixed(2);
+      line = `${Math.floor(now.ip3 / 3)}回${now.ip3 % 3 ? `${now.ip3 % 3}/3` : ''}を投げて防御率${era}`;
+    }
+    const verdict = foreignDebutVerdict(profile.adaptationFactor);
+    notices.push({
+      id: `foreignDebut:${year}:${player.id}`,
+      kind: 'system',
+      title: `来日1年目の${player.name}、${verdict.title}`,
+      body: `${profile.origin}出身。${line}。${verdict.note}（適応 ${profile.adaptationFactor.toFixed(2)}）`,
+      tone: verdict.tone,
+      date,
+      playerId: player.id,
+      teamKey: team.key,
+    });
+  }
+  return notices;
 }
 
 function freeAgencyNotice(
