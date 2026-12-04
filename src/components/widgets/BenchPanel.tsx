@@ -85,6 +85,7 @@ function PlacementChips({
 export function BenchPanel({
   players,
   accumulated,
+  restDate = null,
   armedPlayerId,
   assignments,
   onToggleArm,
@@ -93,6 +94,8 @@ export function BenchPanel({
 }: {
   players: Player[];
   accumulated: AccumulatedStats;
+  /** The next game's date, for 疲労 beside each player. */
+  restDate?: string | null;
   armedPlayerId: string | null;
   /** The current lineup, for what a placement would replace. */
   assignments: LineupAssignments;
@@ -157,7 +160,7 @@ export function BenchPanel({
                     <span className="pitcher-line__age">
                       {player.age}歳{player.hand.bat ? ` ・ ${player.hand.bat}打` : ''}
                     </span>
-                    <PlayerStatusBadges player={player} compact />
+                    <PlayerStatusBadges player={player} compact restDate={restDate} />
                   </div>
                   <div className="pitcher-line__meta">
                     {player.pos ?? '-'} ・ OVR <strong>{breakdown.total}</strong>

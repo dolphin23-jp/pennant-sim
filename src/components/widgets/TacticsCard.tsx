@@ -38,12 +38,18 @@ const TACTIC_EXPLANATION: { [K in keyof TeamTactics]: Record<TeamTactics[K], str
     saveOnly: '同点の9回以降は抑えを温存し、リードした場面に備えます。',
     tiedToo: '標準の起用です。9回以降は同点でも抑えを投入します。',
   },
+  bench: {
+    active:
+      '7回以降の接戦で、代打・代走・守備固めを早めに出します。控えの出番は増えますが、終盤にベンチが手薄になります。',
+    standard: '7回以降の接戦で、はっきり上回る控えがいれば代打・代走・守備固めを出します。',
+    none: '先発メンバーで最後まで戦います（故障などで守れない場合を除く）。',
+  },
 };
 
 type TacticsScope = 'offense' | 'pitching';
 
 const SCOPE_KEYS: Record<TacticsScope, Array<keyof TeamTactics>> = {
-  offense: ['steal', 'bunt'],
+  offense: ['steal', 'bunt', 'bench'],
   pitching: ['bullpen', 'closer'],
 };
 
@@ -53,6 +59,7 @@ const SUMMARY_LABEL: Record<keyof TeamTactics, string> = {
   bunt: 'バント',
   bullpen: '継投',
   closer: '抑え',
+  bench: '控え',
 };
 
 const SCOPE_TITLE: Record<TacticsScope, string> = {

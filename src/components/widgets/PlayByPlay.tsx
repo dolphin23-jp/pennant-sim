@@ -16,6 +16,9 @@ const DECISION_LABEL: Record<PlayLogDecision['type'], string> = {
   pitchingChange: '継投',
   bunt: 'バント',
   steal: '盗塁',
+  pinchHitter: '代打',
+  pinchRunner: '代走',
+  defensiveSub: '守備交代',
 };
 
 function Bases({ bases }: { bases?: [boolean, boolean, boolean] }) {
@@ -123,7 +126,13 @@ function HalfInning({
               <span>
                 {event.decision.type === 'pitchingChange'
                   ? `${event.decision.playerName}が登板`
-                  : `${event.decision.playerName}`}
+                  : event.decision.type === 'pinchHitter'
+                    ? `代打・${event.decision.playerName}`
+                    : event.decision.type === 'pinchRunner'
+                      ? `代走・${event.decision.playerName}`
+                      : event.decision.type === 'defensiveSub'
+                        ? `${event.decision.playerName}が守備に就く`
+                        : `${event.decision.playerName}`}
                 {event.decision.success === true && '（成功）'}
                 {event.decision.success === false && '（失敗）'}
                 <span className="pbp-decision__reason">{event.decision.reason}</span>

@@ -188,3 +188,9 @@
   font-weight: 900;
   color: var(--color-leader);
 }
+
+/* A substitute's line, under the starter in the same slot: indented like a newspaper box. */
+.game-detail .data-table tr.game-detail-table__row--sub th.game-detail-table__player {
+  padding-left: 1.4em;
+  font-weight: 400;
+}

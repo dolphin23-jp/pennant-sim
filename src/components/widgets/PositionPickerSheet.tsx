@@ -35,12 +35,15 @@ export function PositionPickerSheet({
   slot,
   players,
   assignments,
+  restDate = null,
   onSelect,
   onClose,
 }: {
   slot: LineupSlot;
   players: Player[];
   assignments: LineupAssignments;
+  /** The next game's date, for 疲労 beside each player. */
+  restDate?: string | null;
   onSelect(player: Player): void;
   onClose(): void;
 }) {
@@ -175,7 +178,7 @@ export function PositionPickerSheet({
                           : ' / ベンチ'}
                       </span>
                       <span className="position-picker__badges">
-                        <PlayerStatusBadges player={player} compact />
+                        <PlayerStatusBadges player={player} compact restDate={restDate} />
                       </span>
                     </span>
                     <span className="position-picker__metric">

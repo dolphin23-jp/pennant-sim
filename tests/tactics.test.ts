@@ -66,6 +66,7 @@ const EXTREME: TeamTactics = {
   bunt: 'often',
   bullpen: 'early',
   closer: 'saveOnly',
+  bench: 'active',
 };
 
 function player(id: string, params: Partial<Player['p']> = {}): Player {
@@ -544,17 +545,38 @@ test('CPU球団の采配は、相手の作戦方針に左右されず標準の�
       );
       const sideOf = (teamKey: TeamKey): Side =>
         game.teams.home.key === teamKey ? 'home' : 'away';
+      // The lineups as they stood at each decision: the starters, with each substitution
+      // applied when the (chronological) management log reaches it.
+      const current: Record<Side, Player[]> = {
+        home: [...(game.startingLineups?.home ?? game.lineups.home)],
+        away: [...(game.startingLineups?.away ?? game.lineups.away)],
+      };
       for (const decision of game.managementLog ?? []) {
         const user = decision.teamKey === 'tigers';
         if (!user) assert.doesNotMatch(decision.reason, /^方針：/, decision.reason);
         if (decision.reason.startsWith('方針：')) seen.tactic += 1;
         if (decision.type === 'pitchingChange') continue;
         assert.equal(holdWording.test(decision.reason), !decision.attempted, decision.reason);
+        if (decision.type !== 'bunt' && decision.type !== 'steal') {
+          const side = sideOf(decision.teamKey);
+          const substitution = (game.substitutions ?? []).find(
+            (entry) => entry.side === side && entry.inId === decision.playerId,
+          )!;
+          const incoming = game.teams[side].fielders.find(
+            (entry) => entry.id === decision.playerId,
+          )!;
+          current[side][substitution.slot] = {
+            ...incoming,
+            _assignedPos: substitution.vacated === 'DH' ? undefined : substitution.vacated,
+            _isDH: substitution.vacated === 'DH' ? true : undefined,
+          };
+          continue;
+        }
         // Recompute the decision from what the game logged: CPU clubs with their own
         // strategy and no setting, the user's club with its setting.
         const battingSide = sideOf(decision.teamKey),
           fieldingSide: Side = battingSide === 'home' ? 'away' : 'home',
-          lineup = game.lineups[battingSide],
+          lineup = current[battingSide],
           batter = lineup.find((entry) => entry.id === decision.playerId)!,
           strategy = teamStrategyFor(decision.teamKey);
         let probability: number;
@@ -572,7 +594,7 @@ test('CPU球団の采配は、相手の作戦方針に左右されず標準の�
             user ? EXTREME.bunt : 'standard',
           ).rate;
         } else {
-          const catcher = game.lineups[fieldingSide].find(
+          const catcher = current[fieldingSide].find(
             (entry) => !entry._isDH && (entry._assignedPos === '捕手' || entry.pos === '捕手'),
           );
           const play = game.atBatLog.filter(
@@ -682,7 +704,17 @@ test('作戦方針はセーブに残り、旧セーブや壊れた値は標準�
       bunt: 'rarely',
       bullpen: 'starterLong',
       closer: 'saveOnly',
+      bench: 'none',
     };
+    // A save from before 控えの起用 existed keeps its other settings and uses the bench as
+    // standard.
+    assert.deepEqual(
+      migrateSaveData({
+        ...base,
+        tactics: { steal: 'cautious', bunt: 'rarely', bullpen: 'starterLong', closer: 'saveOnly' },
+      })?.tactics,
+      { ...chosen, bench: 'standard' },
+    );
     const save = migrateSaveData({ ...base, tactics: chosen });
     assert.ok(save);
     const backend = createBackend();

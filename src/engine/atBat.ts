@@ -10,6 +10,8 @@ import {
   type FieldingSlot,
 } from './fielding';
 import { foreignPerformanceMultiplier } from './foreign';
+import { formMultiplier } from './form';
+import { fielderBattingMultiplier } from './pitcherUsage';
 import { clamp, random, randomInt } from './random';
 import { hasGold, hasSpecial, specialLevel, specialMultiplier } from './specials';
 import type {
@@ -606,7 +608,11 @@ export function simAB(
     spotlightEdge =
       spotlightMultiplier(batter, situation.highLeverage) /
       spotlightMultiplier(pitcher, situation.highLeverage),
-    batterContextMultiplier = platoonMultiplier * familiarityMultiplier * spotlightEdge;
+    // 調子 on both sides, and a position player worn down by playing every day.
+    conditionEdge =
+      (formMultiplier(batter) * fielderBattingMultiplier(batter)) / formMultiplier(pitcher),
+    batterContextMultiplier =
+      platoonMultiplier * familiarityMultiplier * spotlightEdge * conditionEdge;
   const catcherLeadMultiplier = catcherGameCalling
     ? AT_BAT_BALANCE.catcherLead.baseMultiplier +
       (catcherGameCalling / 100) * AT_BAT_BALANCE.catcherLead.ratingShare

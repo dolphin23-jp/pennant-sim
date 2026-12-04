@@ -1144,7 +1144,7 @@ function proseHashMod(key: string, mod: number): number {
   );
 }
 
-/** #6: Enriched bench-work commentary for pitching changes, steals, and bunts. */
+/** #6: Enriched bench-work commentary for pitching changes, substitutions, steals, and bunts. */
 export function describeBenchDecision(
   decision: PlayLogDecision,
   gameId: string,
@@ -1177,6 +1177,57 @@ export function describeBenchDecision(
         `【流れを切る継投】球場の空気を変えるべく{club}が投手交代を告げた。託されたのは{player}だ（{reason}）。`,
       ],
       { club, player: decision.playerName, reason: decision.reason },
+    );
+  }
+
+  // Substitutions: the play-by-play shows the reason on its own line above, so the
+  // commentary does not repeat it.
+  if (decision.type === 'pinchHitter') {
+    return pickTemplate(
+      `${key}:ph`,
+      [
+        `【{club}ベンチ動く】ここが勝負所と見て代打・{player}を告げる。`,
+        `【代打の切り札】{club}がベンチの{player}を打席へ送り込む。一振りに懸ける場面だ。`,
+        `【勝負の一手】{club}首脳陣が動いた。打席には代打の{player}。`,
+        `【ベンチの総力戦】{club}は代打攻勢。{player}がバットを手に打席へ向かう。`,
+      ],
+      { club, player: decision.playerName },
+    );
+  }
+
+  if (decision.type === 'pinchRunner') {
+    return pickTemplate(
+      `${key}:pr`,
+      [
+        `【足のスペシャリスト】{club}は代走に{player}を起用。1点をもぎ取りにいく。`,
+        `【代走策】{club}ベンチが塁上に{player}を送る。次の塁を狙う構えだ。`,
+        `【機動力で勝負】{club}が走者を交代。俊足の{player}がリードを取る。`,
+      ],
+      { club, player: decision.playerName },
+    );
+  }
+
+  if (decision.type === 'defensiveSub' && !decision.reason.startsWith('守備固め')) {
+    // A pinch hitter or runner making way in the field, not a lead being protected.
+    return pickTemplate(
+      `${key}:field`,
+      [
+        `【守備位置の整理】{club}は{player}を守備に就かせる。`,
+        `【守備交代】代打・代走で出た選手に代わり、{club}の{player}がグラウンドへ。`,
+      ],
+      { club, player: decision.playerName },
+    );
+  }
+
+  if (decision.type === 'defensiveSub') {
+    return pickTemplate(
+      `${key}:def`,
+      [
+        `【守り勝つ布陣】{club}は守備を固める。{player}が守備位置へ。`,
+        `【逃げ切り態勢】リードを守るため{club}が守備交代。{player}がグラウンドへ駆け出す。`,
+        `【鉄壁の守備へ】{club}ベンチが守りの手を打つ。{player}が守備に入る。`,
+      ],
+      { club, player: decision.playerName },
     );
   }
 

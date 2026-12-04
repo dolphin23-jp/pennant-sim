@@ -23,7 +23,8 @@ export interface PlayLogPlay {
   home: number;
 }
 
-/** A manager's move shown in its place: a pitching change, or a bunt or steal tried. */
+/** A manager's move shown in its place: a pitching change, a substitution, or a bunt or
+ * steal tried. */
 export interface PlayLogDecision {
   teamKey: TeamKey;
   type: ManagementDecisionType;
@@ -69,6 +70,10 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   const decisions = (game.managementLog ?? []).filter(
     (decision) => decision.type === 'pitchingChange' || decision.attempted,
   );
+  // Pitching changes and defensive substitutions are the fielding side's moves; the rest
+  // (bunts, steals, pinch hitters and runners) the batting side's.
+  const byFieldingSide = (decision: (typeof decisions)[number]) =>
+    decision.type === 'pitchingChange' || decision.type === 'defensiveSub';
   const plays = new Map<string, typeof game.atBatLog>();
   for (const entry of game.atBatLog) {
     const key = `${entry.inning}:${entry.isBot}`;
@@ -77,10 +82,9 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   // Every half-inning that saw a play or a decision, in game order.
   for (const entry of game.atBatLog) half(entry.inning, entry.isBot);
   for (const decision of decisions) {
-    const batting =
-      decision.type === 'pitchingChange'
-        ? decision.teamKey !== homeKey
-        : decision.teamKey === homeKey;
+    const batting = byFieldingSide(decision)
+      ? decision.teamKey !== homeKey
+      : decision.teamKey === homeKey;
     half(decision.inning, batting);
   }
   let previousAway = 0;
@@ -91,10 +95,9 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
   for (const entry of ordered) {
     const halfPlays = plays.get(`${entry.inning}:${entry.isBot}`) ?? [];
     const halfDecisions = decisions.filter((decision) => {
-      const isBot =
-        decision.type === 'pitchingChange'
-          ? decision.teamKey !== homeKey
-          : decision.teamKey === homeKey;
+      const isBot = byFieldingSide(decision)
+        ? decision.teamKey !== homeKey
+        : decision.teamKey === homeKey;
       return decision.inning === entry.inning && isBot === entry.isBot;
     });
     for (let index = 0; index <= halfPlays.length; index += 1) {

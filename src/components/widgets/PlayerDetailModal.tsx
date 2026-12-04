@@ -35,6 +35,9 @@ import {
   fieldingContextFromPlayer,
   FIRST_CAREER_MARK_LABELS,
   formatManYen,
+  FORM_LEVEL_LABEL,
+  formLevel,
+  formOf,
   SEASON_HONOR_LABEL,
   isForeignPlayer,
   playerCeilingOVR,
@@ -686,6 +689,21 @@ function SpecialTab({ player }: { player: Player }) {
   );
 }
 
+/** 調子 during the season: the level and the number behind it (-10 to +10). */
+function FormTicket({ player }: { player: Player }) {
+  const form = formOf(player);
+  const level = formLevel(form);
+  const signed = `${form > 0 ? '+' : form < 0 ? '−' : '±'}${Math.abs(form).toFixed(1)}`;
+  return (
+    <span
+      className={`player-modal__ticket player-modal__ticket--form player-modal__ticket--form-${level}`}
+      title="調子（-10〜+10）。試合ごとに、今季の自分の水準と比べた結果で上下し、休むと普通に戻っていきます"
+    >
+      調子 {FORM_LEVEL_LABEL[level]}（{signed}）
+    </span>
+  );
+}
+
 export function PlayerDetailModal({
   player,
   accumulated,
@@ -728,11 +746,15 @@ export function PlayerDetailModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const game = useGameState();
-  // 休養十分 / 疲労 only during the season, for a pitcher on a club with a game ahead (not a
+  // 休養十分 / 疲労 only during the season, for a player on a club with a game ahead (not a
   // retired or departed player).
   const clubKey = player && TEAM_KEY_SET.has(String(player.tk)) ? (player.tk as TeamKey) : null;
   const club = clubKey ? game.teams?.[clubKey] : undefined;
-  const onRoster = Boolean(player && club?.pitchers.some((pitcher) => pitcher.id === player.id));
+  const onRoster = Boolean(
+    player &&
+    club &&
+    [...club.pitchers, ...club.fielders].some((candidate) => candidate.id === player.id),
+  );
   const restDate =
     game.screen === 'season' && clubKey && onRoster
       ? nextGameDate(game.season.schedule, clubKey)
@@ -912,6 +934,7 @@ export function PlayerDetailModal({
                   {TEMPERAMENT_LABEL[temperamentOf(player)]}
                 </span>
                 <AllStarTicket playerId={player.id} />
+                {restDate && <FormTicket player={player} />}
                 <PlayerStatusBadges player={player} restDate={restDate} />
               </div>
             </div>

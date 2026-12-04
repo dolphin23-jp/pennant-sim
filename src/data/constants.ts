@@ -403,6 +403,117 @@ export const PITCHER_USAGE_BALANCE = {
 // Error rates are set so a club commits about 69 errors over a 143-game season, pitchers'
 // own misplays and catchers' throwing errors on steals included: NPB 2025 averaged 69.3
 // per club (57-78 by club).
+/**
+ * The bench in a game: pinch hitters, pinch runners and defensive replacements, for every
+ * club (the user's 控えの起用 setting picks `active` or `standard`, or keeps the starters in).
+ * Innings count from 0, as in simHalf: 6 is the seventh.
+ */
+export const SUBSTITUTION_BALANCE = {
+  pinchHitter: {
+    fromInning: 6,
+    /** The batting side's lead (negative: behind) in which the manager goes to the bench. */
+    minimumLead: -3,
+    maximumLead: 1,
+    /** How much better the pinch hitter must look than the batter due up, on the
+     * designated-hitter scale plus the platoon edge and form. A runner in scoring position
+     * lowers the bar. */
+    margin: { active: 4, standard: 7 },
+    scoringPositionRelief: 2,
+    platoonValue: 4,
+    formValue: 0.5,
+    fatiguePerPoint: 0.1,
+    maximumPerGame: { active: 4, standard: 3 },
+  },
+  pinchRunner: {
+    fromInning: 6,
+    minimumLead: -2,
+    maximumLead: 1,
+    /** A runner this slow or slower can be run for, by one at least this fast and this much
+     * faster. */
+    maximumRunnerSpeed: 52,
+    minimumSpeed: 62,
+    speedMargin: { active: 14, standard: 18 },
+    maximumPerGame: { active: 3, standard: 2 },
+  },
+  defensive: {
+    fromInning: 7,
+    minimumLead: 1,
+    maximumLead: 3,
+    /** How much better (fielding score at the position) the replacement must be. */
+    margin: { active: 7, standard: 11 },
+    /** Aptitude a replacement needs at the position. */
+    minimumAptitude: 70,
+    maximumPerGame: { active: 2, standard: 1 },
+  },
+  /** A pinch hitter or runner with this aptitude at the vacated position takes the field
+   * there; with less, a bench player who has it does. */
+  stayInFieldAptitude: 60,
+  /** Aptitude at 捕手 that lets a player go behind the plate. */
+  catcherAptitude: 50,
+} as const;
+
+/**
+ * 調子: a number from -10 to 10 on every player, moved after each game played by where it
+ * was (it drifts back toward 0), a random step, and how the game went against what the
+ * player usually does, so a hot hitter is one whose results have run ahead of the usual lately. It
+ * moves a plate appearance by `effectPerPoint` a point, the same both ways, so the league
+ * average stays where it is.
+ */
+export const FORM_BALANCE = {
+  limit: 10,
+  persistence: 0.8,
+  /** Half-width of the uniform random step (standard deviation 1.6). */
+  noise: 2.77,
+  /** Weight of the game's result against expectation, per (plate appearances / 4)^0.5. */
+  resultWeight: 1.2,
+  /** Each team game sat out, form drifts this share of the way back toward 0. */
+  restDecayPerGame: 0.03,
+  effectPerPoint: 0.004,
+  /** The value of a plate appearance's outcome (a simple linear-weights scale). A game is
+   * judged against the player's own season so far, never against the league: a great
+   * hitter is not "beating expectations" by being great, so form stays neutral to talent.
+   * Until the season has `minimumSample` plate appearances (batters faced, for a pitcher)
+   * to judge by, only the random step moves it. */
+  outcomeValue: { walk: 0.7, single: 0.9, double: 1.25, triple: 1.6, homeRun: 2, otherHit: 1 },
+  minimumSample: 60,
+  /** Labels: at or above (below, for the negatives) these. Form spreads with a standard
+   * deviation near 3.3 for everyday players (2.6 for pitchers), so about 14% of regulars
+   * read 好調 and 14% 不調, and 2 to 3% each 絶好調 / 絶不調. */
+  labels: { hot: 6.5, good: 3.5, bad: -3.5, cold: -6.5 },
+} as const;
+
+/**
+ * Fatigue of position players, 0-100: each game played adds the load of the position (a
+ * substitute half of it), and each calendar day takes off `recoveryBase` and
+ * `recoveryShare` of what is left. Playing every day, a catcher settles near 70, a
+ * shortstop near 44, a DH near 12. Above `effectFrom` it costs a little at the plate and
+ * raises the chance of getting hurt.
+ */
+export const FIELDER_FATIGUE_BALANCE = {
+  load: {
+    捕手: 9,
+    遊撃手: 6,
+    二塁手: 6,
+    中堅手: 6,
+    三塁手: 5,
+    左翼手: 4.5,
+    右翼手: 4.5,
+    一塁手: 4,
+    DH: 2.5,
+  },
+  substituteShare: 0.5,
+  recoveryBase: 1,
+  recoveryShare: 0.1,
+  effectFrom: 40,
+  /** The batting penalty at fatigue 100 (linear from `effectFrom`). */
+  maximumBattingPenalty: 0.05,
+  /** The injury chance multiplier at fatigue 100 (linear from 1 at `effectFrom`). */
+  maximumInjuryMultiplier: 2,
+  /** Shown as 疲労 from here, 疲労大 from `heavy`. */
+  tired: 45,
+  heavy: 60,
+} as const;
+
 export const FIELDING_BALANCE = {
   defaultDefenseScore: 50,
   /** Share of up-the-middle ground balls the pitcher fields himself. */
@@ -647,9 +758,14 @@ export const AT_BAT_BALANCE = {
     minAverage: 0.22,
     maxAverage: 0.36,
   },
+  // Only about 37% of plate appearances give the batter the platoon edge in a settled league
+  // (most pitchers and batters throw and bat right; pinch hitters add a little), so the two
+  // sides are set to leave the league's average where the old ±1.8% split had it at 36%
+  // (0.3725 × 1.04 + 0.6275 × 0.968 ≈ 0.36 × 1.018 + 0.64 × 0.982): wide enough for a
+  // left-handed pinch hitter or reliever to be a real choice.
   platoon: {
-    batterAdvantageMultiplier: 1.018,
-    pitcherAdvantageMultiplier: 0.982,
+    batterAdvantageMultiplier: 1.04,
+    pitcherAdvantageMultiplier: 0.968,
   },
   familiarity: {
     perPriorMatchup: 0.004,

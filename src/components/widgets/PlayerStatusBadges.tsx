@@ -1,4 +1,12 @@
-import type { PitcherAvailability, Player } from '../../engine';
+import { FIELDER_FATIGUE_BALANCE, FORM_BALANCE } from '../../data';
+import {
+  FORM_LEVEL_LABEL,
+  formLevel,
+  formOf,
+  projectedFatigue,
+  type PitcherAvailability,
+  type Player,
+} from '../../engine';
 import {
   IconBatteryFull,
   IconBatteryLow,
@@ -38,26 +46,49 @@ interface PlayerStatus {
   detail: string;
 }
 
-/** A real form (好調/不調) only, for when one exists; players carry none today. */
-const conditionStatus = (player: Player): PlayerStatus | null => {
-  const raw = player.condition ?? player.form;
-  if (typeof raw === 'string') {
-    const normalized = raw.toLowerCase();
-    if (['good', 'hot', '好調'].includes(normalized))
-      return { tone: 'good', label: '好調', detail: 'コンディション良好' };
-    if (['bad', 'cold', '不調'].includes(normalized))
-      return { tone: 'slump', label: '不調', detail: 'コンディション低下' };
-  }
-  if (typeof raw === 'number') {
-    if (raw >= 65) return { tone: 'good', label: '好調', detail: `調子 ${raw}` };
-    if (raw <= 35) return { tone: 'slump', label: '不調', detail: `調子 ${raw}` };
-  }
+/** 絶好調 / 好調 / 不調 / 絶不調 (nothing at 普通): the form the player carries into the next game. */
+const formStatus = (player: Player): PlayerStatus | null => {
+  const form = formOf(player);
+  const level = formLevel(form);
+  if (level === 'even') return null;
+  const sign = form > 0 ? '+' : '−';
+  const effect = Math.abs(form * FORM_BALANCE.effectPerPoint * 100).toFixed(1);
+  const trend = form > 0 ? '上回る' : '下回る';
+  return {
+    tone: form > 0 ? 'good' : 'slump',
+    label: FORM_LEVEL_LABEL[level],
+    detail: `調子 ${sign}${Math.abs(form).toFixed(1)}。今季の自分の水準を${trend}結果が続いています。打席の結果に${sign}${effect}%`,
+  };
+};
+
+/**
+ * 疲労 / 疲労大 for a 一軍 position player going into the next game: everyday players
+ * (catchers above all) wear down, and a day off brings them back.
+ */
+const fielderRestStatus = (
+  player: Player,
+  restDate: string | null | undefined,
+): PlayerStatus | null => {
+  if (player.isP || player.activeRoster === false || !restDate) return null;
+  const fatigue = projectedFatigue(player, restDate);
+  if (fatigue >= FIELDER_FATIGUE_BALANCE.heavy)
+    return {
+      tone: 'tired',
+      label: '疲労大',
+      detail: `次戦時点の疲労 ${fatigue}。打撃がやや落ち、故障しやすくなっています。休ませると回復します`,
+    };
+  if (fatigue >= FIELDER_FATIGUE_BALANCE.tired)
+    return {
+      tone: 'tired',
+      label: '疲労',
+      detail: `次戦時点の疲労 ${fatigue}。休ませると回復します`,
+    };
   return null;
 };
 
 /**
  * How rested a 一軍 pitcher will be for the next game (休養十分 / 疲労), from the fatigue
- * he carries into it. Only in-season screens pass the date: in the offseason, the market or
+ * carried into it. Only in-season screens pass the date: in the offseason, the market or
  * the draft, fatigue says nothing, and a 二軍 pitcher has no game to rest for.
  */
 const restStatus = (player: Player, restDate: string | null | undefined): PlayerStatus | null => {
@@ -94,8 +125,10 @@ export function getPlayerStatuses(player: Player, restDate?: string | null): Pla
       detail: `復帰まで${player.injuryDays}試合`,
     });
   } else {
-    const condition = conditionStatus(player) ?? restStatus(player, restDate);
-    if (condition) statuses.push(condition);
+    const form = formStatus(player);
+    if (form) statuses.push(form);
+    const rest = player.isP ? restStatus(player, restDate) : fielderRestStatus(player, restDate);
+    if (rest) statuses.push(rest);
   }
 
   const growthLog = player.growthLog ?? [];
@@ -129,7 +162,7 @@ export function PlayerStatusBadges({
   compact?: boolean;
   /** Icons with the label in the tooltip, for one-line rows in dense stats tables. */
   iconsOnly?: boolean;
-  /** In-season screens: the next game's date, to show 休養十分 / 疲労 for 一軍 pitchers. */
+  /** In-season screens: the next game's date, to show 休養十分 / 疲労 for 一軍 players. */
   restDate?: string | null;
 }) {
   const statuses = getPlayerStatuses(player, restDate);

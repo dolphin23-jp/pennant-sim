@@ -4,6 +4,7 @@ import type {
   AccumulatedStats,
   BatterStats,
   FieldPosition,
+  FormLevel,
   GameState,
   PitcherStats,
   Side,
@@ -15,9 +16,15 @@ export interface BatterLine {
   name: string;
   teamKey: TeamKey;
   battingOrder: number;
-  /** Where he played; 'DH' for the designated hitter. Older saves list a DH under his
-   * own position. */
+  /** Where the player played; 'DH' for the designated hitter. Older saves list a DH under
+   * the player's own position. A pinch hitter or runner replaced before taking the field
+   * has none. */
   position: FieldPosition | 'DH' | null;
+  /** How a substitute came in (代打 / 代走 / 守備): listed under the starter in that slot.
+   * Starters leave it out. */
+  substitution?: 'PH' | 'PR' | 'DEF';
+  /** The form brought into the game, when not 普通 (older box scores have none). */
+  form?: FormLevel;
   ab: number;
   r: number;
   h: number;
@@ -46,6 +53,8 @@ export interface PitcherLine {
   appearanceOrder: number;
   role: 'start' | 'relief';
   decision: 'W' | 'L' | 'S' | 'H' | null;
+  /** The form brought into the game, when not 普通 (older box scores have none). */
+  form?: FormLevel;
   ip3: number;
   pitches: number;
   battersFaced: number;
@@ -193,8 +202,35 @@ function buildBatterLines(
   seasonAfter: AccumulatedStats,
 ): BatterLine[] {
   const teamKey = gameState.teams[side].key;
-  return gameState.lineups[side]
-    .map((player, index) => {
+  // Each slot's starter, then whoever came in for that slot, in order.
+  const starters = gameState.startingLineups?.[side] ?? gameState.lineups[side];
+  const substitutions = (gameState.substitutions ?? []).filter((entry) => entry.side === side);
+  const entries = starters.flatMap((starter, index) => [
+    {
+      id: starter.id,
+      name: starter.name,
+      slot: index,
+      position: (starter._isDH
+        ? 'DH'
+        : (starter._assignedPos ?? starter.pos ?? null)) as BatterLine['position'],
+      substitution: undefined as BatterLine['substitution'],
+    },
+    ...substitutions
+      .filter((entry) => entry.slot === index)
+      .map((entry) => ({
+        id: entry.inId,
+        name: entry.inName,
+        slot: index,
+        position: entry.position,
+        substitution: (entry.kind === 'pinchHitter'
+          ? 'PH'
+          : entry.kind === 'pinchRunner'
+            ? 'PR'
+            : 'DEF') as BatterLine['substitution'],
+      })),
+  ]);
+  return entries
+    .map((player) => {
       const stats = gameStats[player.id];
       if (!stats || stats.type !== 'bat') return null;
       const batStats = stats as BatterStats;
@@ -204,8 +240,10 @@ function buildBatterLines(
         playerId: player.id,
         name: player.name,
         teamKey,
-        battingOrder: index + 1,
-        position: player._isDH ? 'DH' : (player._assignedPos ?? player.pos ?? null),
+        battingOrder: player.slot + 1,
+        position: player.position,
+        ...(player.substitution ? { substitution: player.substitution } : {}),
+        ...(gameState.formBefore?.[player.id] ? { form: gameState.formBefore[player.id] } : {}),
         ab: batStats.ab,
         r: batStats.r,
         h: batStats.h,
@@ -272,6 +310,7 @@ function buildPitcherLines(
         appearanceOrder: index + 1,
         role: playerId === starterId ? 'start' : 'relief',
         decision,
+        ...(gameState.formBefore?.[playerId] ? { form: gameState.formBefore[playerId] } : {}),
         ip3: pitStats.ip3,
         pitches: pitStats.pc,
         battersFaced: pitStats.bf,

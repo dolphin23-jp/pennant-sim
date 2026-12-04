@@ -283,9 +283,15 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         notes.push(
           decision.type === 'pitchingChange'
             ? `投手交代：${decision.playerName}`
-            : decision.type === 'bunt'
-              ? `${decision.playerName}、送りバント${decision.success === false ? '失敗' : ''}`
-              : `${decision.playerName}、盗塁を試みる`,
+            : decision.type === 'pinchHitter'
+              ? `代打：${decision.playerName}`
+              : decision.type === 'pinchRunner'
+                ? `代走：${decision.playerName}`
+                : decision.type === 'defensiveSub'
+                  ? `守備交代：${decision.playerName}`
+                  : decision.type === 'bunt'
+                    ? `${decision.playerName}、送りバント${decision.success === false ? '失敗' : ''}`
+                    : `${decision.playerName}、盗塁を試みる`,
         );
         continue;
       }

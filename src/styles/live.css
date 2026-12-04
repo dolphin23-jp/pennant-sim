@@ -1013,6 +1013,28 @@
   white-space: nowrap;
 }
 
+/* The name and the form arrow: the name gives way first. */
+.live-lineups__who {
+  display: flex;
+  gap: 3px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.live-lineups__form {
+  flex: none;
+  font-size: var(--text-xs);
+  font-weight: 900;
+}
+
+.live-lineups__form--up {
+  color: #ff8a65;
+}
+
+.live-lineups__form--down {
+  color: #7fb2ff;
+}
+
 .live-lineups__avg {
   font-family: var(--font-display);
   font-weight: 700;

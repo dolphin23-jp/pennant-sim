@@ -128,8 +128,10 @@ test('skipping a week plays the saved lineup, and the saved lineup stays playabl
       return line?.type === 'bat' ? line.pa : 0;
     };
     assert.ok(pa(bench.id) > 0, 'the chosen player batted');
-    // The benched starter stays out unless a starter in the saved order gets hurt during the
-    // week; then he is the natural one-for-one replacement, and only in those games.
+    // The benched starter stays out of the starting lineup unless a starter in the saved
+    // order gets hurt during the week; then the one benched is the natural one-for-one
+    // replacement, and only in those games. The player may still come off the bench late (a
+    // pinch hitter or runner).
     const savedIds = new Set(lineup.map((player) => player.id));
     let gamesWithBenched = 0;
     for (const log of Object.values(after.recentPlayLogs)) {
@@ -142,6 +144,16 @@ test('skipping a week plays the saved lineup, and the saved lineup stays playabl
       );
       if (!batted.has(benched.id)) continue;
       gamesWithBenched += 1;
+      const cameOffBench = log.halves.some((half) =>
+        half.events.some(
+          (event) =>
+            'decision' in event &&
+            event.decision.teamKey === 'giants' &&
+            ['pinchHitter', 'pinchRunner', 'defensiveSub'].includes(event.decision.type) &&
+            event.decision.playerName === benched.name,
+        ),
+      );
+      if (cameOffBench) continue;
       assert.ok(
         [...savedIds].some((id) => !batted.has(id)),
         'the benched starter only played in place of a missing starter',

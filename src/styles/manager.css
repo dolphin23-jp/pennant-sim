@@ -185,6 +185,19 @@
   color: var(--color-leader);
 }
 
+/* 調子 ticket, in the colors of the 好調 / 不調 status badges. */
+.player-modal__ticket--form-hot,
+.player-modal__ticket--form-good {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  color: color-mix(in srgb, var(--color-success) 80%, var(--color-text));
+}
+
+.player-modal__ticket--form-bad,
+.player-modal__ticket--form-cold {
+  border-color: color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text));
+}
+
 .favorite-toggle {
   display: inline-flex;
   align-items: center;

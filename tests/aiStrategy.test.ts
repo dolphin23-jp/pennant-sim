@@ -227,12 +227,13 @@ test('ordinary CPU games use strategic batting orders and pitcher plans', () => 
       '2026-03-28',
     );
 
+    // The nine that started; `lineups` is who finished the game.
     assert.deepEqual(
-      result.lineups.home.map((player) => player.id),
+      result.startingLineups?.home.map((player) => player.id),
       expectedHomeLineup,
     );
     assert.deepEqual(
-      result.lineups.away.map((player) => player.id),
+      result.startingLineups?.away.map((player) => player.id),
       expectedAwayLineup,
     );
     assert.equal(result.starterH.id, expectedHomeStarter);

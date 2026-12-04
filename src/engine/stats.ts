@@ -234,6 +234,12 @@ export function accumulateStatsInto(gameResult: GameState, target: AccumulatedSt
       battersSeen.add(entry.batterId);
     }
   }
+  // A pinch runner or defensive replacement who never came to the plate played the game.
+  for (const substitution of gameResult.substitutions ?? [])
+    if (!battersSeen.has(substitution.inId)) {
+      ensureBatter(substitution.inId, substitution.inName).g += 1;
+      battersSeen.add(substitution.inId);
+    }
   if (gameResult.starterH) ensurePitcher(gameResult.starterH.id, gameResult.starterH.name).gs += 1;
   if (gameResult.starterA) ensurePitcher(gameResult.starterA.id, gameResult.starterA.name).gs += 1;
   if (gameResult.winnerPitcherId) {
@@ -316,6 +322,17 @@ export function accumulateStats(
       battersSeen.add(entry.batterId);
     }
   }
+  const playerSide =
+    gameResult.teams?.home.key === playerTeam
+      ? 'home'
+      : gameResult.teams?.away.key === playerTeam
+        ? 'away'
+        : null;
+  for (const substitution of gameResult.substitutions ?? [])
+    if (substitution.side === playerSide && !battersSeen.has(substitution.inId)) {
+      ensureBatter(substitution.inId, substitution.inName).g += 1;
+      battersSeen.add(substitution.inId);
+    }
   if (gameResult.starterH?.tk === playerTeam && next[gameResult.starterH.id])
     (next[gameResult.starterH.id] as PitcherStats).gs += 1;
   if (gameResult.starterA?.tk === playerTeam && next[gameResult.starterA.id])

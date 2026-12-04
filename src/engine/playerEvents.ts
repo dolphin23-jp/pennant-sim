@@ -1,5 +1,6 @@
 import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import { applyInSeasonAwakening, growthParameters as developmentParameters } from './growth';
+import { fielderInjuryMultiplier } from './pitcherUsage';
 import { clamp, random, randomChoice, randomInt } from './random';
 import type {
   GrowthChange,
@@ -25,12 +26,12 @@ function recoverPlayer(player: Player): Player {
 /**
  * A player after the winter off: injuries heal by the winter's recovery
  * (PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames, longer than any injury), and the
- * fatigue and the run of starts behind the plate from the last games are gone. The same
+ * fatigue, the run of starts behind the plate and the form of the last games are gone. The same
  * object when there is nothing to rest.
  */
 export function restPlayerOverWinter(player: Player): Player {
   const injury = player.injuryDays ?? 0;
-  if (injury <= 0 && !player.fatigue && !player.catcherStreak) return player;
+  if (injury <= 0 && !player.fatigue && !player.catcherStreak && !player.form) return player;
   const injuryDays = Math.max(0, injury - PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames);
   return {
     ...player,
@@ -38,6 +39,7 @@ export function restPlayerOverWinter(player: Player): Player {
     injurySeverity: injuryDays > 0 ? player.injurySeverity : undefined,
     fatigue: 0,
     catcherStreak: 0,
+    form: 0,
   };
 }
 
@@ -108,7 +110,8 @@ function injuryChanceFor(player: Player, starterContext?: StarterInjuryContext):
     const fatigue = clamp((player.fatigue ?? 0) / 100, 0, 1) * balance.starterFatigueScale;
     return balance.starterGameRate + overwork + fatigue;
   }
-  return balance.participantGameRate;
+  // A position player worn down by playing every day gets hurt more often.
+  return balance.participantGameRate * fielderInjuryMultiplier(player);
 }
 
 function applyInjury(

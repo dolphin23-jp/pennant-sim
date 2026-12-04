@@ -126,6 +126,9 @@ export interface ContractExtension {
   /** The season in which it was agreed. */
   agreedYear: number;
 }
+/** 調子 in words: 絶好調 / 好調 / 普通 / 不調 / 絶不調 (engine/form.ts formLevel). */
+export type FormLevel = 'hot' | 'good' | 'even' | 'bad' | 'cold';
+
 export interface Player {
   id: string;
   name: string;
@@ -148,8 +151,12 @@ export interface Player {
   specials?: SpecialAbility[];
   specialLevels?: Record<string, number>;
   trainPolicy: TrainPolicyId;
+  /** 0-100. A pitcher's from the outings, a position player's from the games played
+   * (FIELDER_FATIGUE_BALANCE); both recover by the calendar day from fatigueUpdatedOn. */
   fatigue?: number;
   fatigueUpdatedOn?: string;
+  /** 調子, -10 (絶不調) to 10 (絶好調), moved after each game played (engine/form.ts). */
+  form?: number;
   lastPitchedOn?: string;
   consecutivePitchingGames?: number;
   injuryDays?: number;
@@ -375,7 +382,30 @@ export interface AtBatLogEntry {
   /** Batter handedness ('右' | '左' | '両') for pitcher platoon split accounting. */
   bHand?: '右' | '左' | '両';
 }
-export type ManagementDecisionType = 'bunt' | 'steal' | 'pitchingChange';
+export type ManagementDecisionType =
+  'bunt' | 'steal' | 'pitchingChange' | 'pinchHitter' | 'pinchRunner' | 'defensiveSub';
+/** How a substitute came into the game. */
+export type SubstitutionKind = 'pinchHitter' | 'pinchRunner' | 'defensive';
+/** A player sent into a game for another, who leaves it for good. */
+export interface GameSubstitution {
+  side: Side;
+  /** 1-based inning, and the half it was made in. */
+  inning: number;
+  isBot: boolean;
+  kind: SubstitutionKind;
+  /** Batting-order slot, 0-8. */
+  slot: number;
+  inId: string;
+  inName: string;
+  outId: string;
+  outName: string;
+  /** Where the substitute played in the field ('DH' for the designated hitter); null for a
+   * pinch hitter or runner replaced before taking the field. Settled when that side next
+   * takes the field. */
+  position: FieldPosition | 'DH' | null;
+  /** The position of the player replaced, which a pinch hitter or runner takes over. */
+  vacated: FieldPosition | 'DH';
+}
 /**
  * One auditable AI decision. Tactic opportunities are recorded even when the manager
  * holds, so an audit can distinguish "no suitable situations" from "never tries".
@@ -482,6 +512,12 @@ export interface GameState {
   scoringSequence?: ScoringEvent[];
   /** CPU decisions captured for season-level strategy and frequency audits. */
   managementLog?: ManagementDecision[];
+  /** The nine each side started with; `lineups` is who is in the game now. */
+  startingLineups?: Record<Side, Player[]>;
+  /** In-game substitutions, in the order they were made. */
+  substitutions?: GameSubstitution[];
+  /** The form each player who took part carried into the game, for those not 普通. */
+  formBefore?: Record<string, FormLevel>;
   postGameEvents: PostGameEvents;
 }
 export interface HalfInningResult {

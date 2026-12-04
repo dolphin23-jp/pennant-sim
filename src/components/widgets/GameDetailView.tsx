@@ -78,6 +78,27 @@ const POSITION_SHORT: Record<NonNullable<BatterLine['position']>, string> = {
 const positionTitle = (position: NonNullable<BatterLine['position']>) =>
   position === 'DH' ? '指名打者' : position;
 
+/** How a substitute came in, before the position as in a newspaper box score (打左 etc.). */
+const SUBSTITUTION_SHORT: Record<NonNullable<BatterLine['substitution']>, string> = {
+  PH: '打',
+  PR: '走',
+  DEF: '',
+};
+
+const SUBSTITUTION_NAME: Record<NonNullable<BatterLine['substitution']>, string> = {
+  PH: '代打',
+  PR: '代走',
+  DEF: '守備交代',
+};
+
+function substitutionTitle(line: BatterLine): string | undefined {
+  const position = line.position ? positionTitle(line.position) : null;
+  if (!line.substitution) return position ?? undefined;
+  return position
+    ? `${SUBSTITUTION_NAME[line.substitution]}で出場（${position}）`
+    : `${SUBSTITUTION_NAME[line.substitution]}で出場`;
+}
+
 export function BatterTable({
   title,
   lines,
@@ -114,8 +135,13 @@ export function BatterTable({
             </thead>
             <tbody>
               {lines.map((line) => (
-                <tr key={line.playerId}>
-                  <td className="game-detail-table__cell">{line.battingOrder}</td>
+                <tr
+                  key={line.playerId}
+                  className={line.substitution ? 'game-detail-table__row--sub' : undefined}
+                >
+                  <td className="game-detail-table__cell">
+                    {line.substitution ? '' : line.battingOrder}
+                  </td>
                   <th scope="row" className="game-detail-table__player">
                     {onSelectPlayer ? (
                       <button
@@ -130,11 +156,13 @@ export function BatterTable({
                       line.name
                     )}
                   </th>
-                  <td
-                    className="game-detail-table__cell"
-                    title={line.position ? positionTitle(line.position) : undefined}
-                  >
-                    {line.position ? (POSITION_SHORT[line.position] ?? line.position) : '-'}
+                  <td className="game-detail-table__cell" title={substitutionTitle(line)}>
+                    {line.substitution && SUBSTITUTION_SHORT[line.substitution]}
+                    {line.position
+                      ? (POSITION_SHORT[line.position] ?? line.position)
+                      : line.substitution
+                        ? ''
+                        : '-'}
                   </td>
                   {BATTER_COLUMNS.map((column) => (
                     <td key={column.key} className="game-detail-table__cell">

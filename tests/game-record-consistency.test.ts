@@ -435,12 +435,29 @@ test('失点は走者を出した投手に記録され、野選の打者走者�
       string,
       { pitcherId: string; error: boolean; fromEarlierPitcher?: boolean }
     >();
+    const pinchRunners = (game.substitutions ?? []).filter(
+      (substitution) => substitution.kind === 'pinchRunner',
+    );
     for (const entry of game.atBatLog) {
       const key = `${entry.inning}:${entry.isBot}`;
       if (key !== half) {
         half = key;
         runners = [null, null, null];
         responsibility = new Map();
+      }
+      // A pinch runner takes over the runner replaced, and that runner's pitcher keeps
+      // the responsibility (a runner cannot do anything else while on base, so the
+      // swap can be made at any point of the stay).
+      for (const substitution of pinchRunners) {
+        if (`${substitution.inning}:${substitution.isBot}` !== key) continue;
+        const base = runners.indexOf(substitution.outId);
+        if (base < 0) continue;
+        runners[base] = substitution.inId;
+        const carried = responsibility.get(substitution.outId);
+        if (carried) {
+          responsibility.set(substitution.inId, carried);
+          responsibility.delete(substitution.outId);
+        }
       }
       const running = RUNNING_RESULTS.has(entry.result);
       for (const run of entry.runsScored ?? []) {
@@ -577,9 +594,17 @@ test('打球はすべて種別と守備位置を持ち、失策は守備側の�
   const contactResults = new Set(['1B', '2B', '3B', 'HR', 'GO', 'FO', 'DP', 'E']);
   let contacted = 0;
   for (const game of games) {
+    // Everyone who took the field: the starters and whoever came in for them.
+    const entered = (side: 'home' | 'away') =>
+      new Set([
+        ...(game.startingLineups?.[side] ?? game.lineups[side]).map((player) => player.id),
+        ...(game.substitutions ?? [])
+          .filter((substitution) => substitution.side === side)
+          .map((substitution) => substitution.inId),
+      ]);
     const defenders: Record<string, Set<string>> = {
-      [game.teams.home.key]: new Set(game.lineups.home.map((player) => player.id)),
-      [game.teams.away.key]: new Set(game.lineups.away.map((player) => player.id)),
+      [game.teams.home.key]: entered('home'),
+      [game.teams.away.key]: entered('away'),
     };
     for (const pitcher of game.teams.home.pitchers) defenders[game.teams.home.key]!.add(pitcher.id);
     for (const pitcher of game.teams.away.pitchers) defenders[game.teams.away.key]!.add(pitcher.id);

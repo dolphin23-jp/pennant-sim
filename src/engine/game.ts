@@ -19,7 +19,9 @@ import {
 import { advBases, buildDesc, simAB } from './atBat';
 import { applyPostGamePlayerEvents } from './playerEvents';
 import { resolveClosers, resolveStarterRotation, type PitcherPlanInput } from './pitcherPlan';
+import { formLevelsOf, updateTeamForm } from './form';
 import {
+  applyFielderWorkloads,
   applyPitcherWorkloads,
   bullpenSelectionScore,
   isPitcherSelectable,
@@ -34,10 +36,18 @@ import {
 } from './scoring';
 import { specialLevel } from './specials';
 import {
+  chooseDefensiveMoves,
+  choosePinchHitter,
+  choosePinchRunner,
+  lineupPosition,
+  makeSubstitution,
+} from './substitutions';
+import {
   decidedByTactic,
   normalizeTeamTactics,
   starterTacticRules,
   TACTIC_REASON,
+  type BenchTactic,
   type CloserTactic,
   type StarterTacticRules,
   type TeamTactics,
@@ -112,6 +122,11 @@ interface HalfInningManagement {
   /** The user's 作戦方針 for whichever side is the user's club; CPU sides leave it out. */
   battingTactics?: TeamTactics | null;
   fieldingTactics?: TeamTactics | null;
+  /** How freely each side uses its bench (pinch hitters and runners for the batting side,
+   * defensive replacements for the fielding side). Left out, nobody comes off the bench:
+   * the All-Star game makes its own changes. */
+  battingBench?: BenchTactic;
+  fieldingBench?: BenchTactic;
 }
 
 function orderByPriority(
@@ -202,7 +217,36 @@ export function simHalf(
     stealTactic = management?.battingTactics?.steal ?? 'standard',
     buntTactic = management?.battingTactics?.bunt ?? 'standard',
     fieldingTactics = management?.fieldingTactics ?? null,
-    decisionStart = (gameState.managementLog ??= []).length;
+    battingBench = management?.battingBench ?? 'none',
+    fieldingBench = management?.fieldingBench ?? 'none',
+    decisionStart = (gameState.managementLog ??= []).length,
+    isBot = battingSide === 'home',
+    fieldingLeadAtStart =
+      fieldingSide === 'home'
+        ? gameState.score.home - gameState.score.away
+        : gameState.score.away - gameState.score.home;
+  // Before the first pitch: pinch hitters and runners left in the game take the field (or
+  // make way for someone who can), and a late lead may bring in a better glove.
+  for (const move of chooseDefensiveMoves(
+    gameState,
+    fieldingSide,
+    { inning, lead: fieldingLeadAtStart },
+    fieldingBench,
+  ))
+    makeSubstitution(
+      gameState,
+      fieldingSide,
+      move,
+      { inning: inning + 1, isBot },
+      {
+        inning: inning + 1,
+        playIndex: 0,
+        scoreDifference: fieldingLeadAtStart,
+        outs: 0,
+        bases: [false, false, false],
+        runsAtDecision: 0,
+      },
+    );
   const catcher = gameState.lineups[fieldingSide].find(
       (player) => !player._isDH && (player._assignedPos === '捕手' || player.pos === '捕手'),
     ),
@@ -458,9 +502,53 @@ export function simHalf(
   let outs = 0,
     bases: BaseState = [false, false, false],
     runs = 0;
+  // The batting side's lead (negative: behind), this half-inning's runs included.
+  const battingLead = (): number =>
+    (battingSide === 'home'
+      ? gameState.score.home - gameState.score.away
+      : gameState.score.away - gameState.score.home) + runs;
+  const occupied = (): [boolean, boolean, boolean] => [
+    Boolean(bases[0]),
+    Boolean(bases[1]),
+    Boolean(bases[2]),
+  ];
   while (outs < 3) {
     maybeChangePitcher();
     const pitcher = gameState.curP[fieldingSide];
+    // A pinch runner for a slow runner whose run matters, before any steal is tried.
+    const runnerMove = choosePinchRunner(
+      gameState,
+      battingSide,
+      bases,
+      { inning, lead: battingLead() },
+      battingBench,
+    );
+    if (runnerMove) {
+      const outgoing = bases[runnerMove.base] as Player;
+      const entering = makeSubstitution(
+        gameState,
+        battingSide,
+        runnerMove,
+        { inning: inning + 1, isBot },
+        {
+          inning: inning + 1,
+          playIndex: atBats.length,
+          scoreDifference: battingLead(),
+          outs,
+          bases: occupied(),
+          runsAtDecision: runs,
+        },
+      );
+      const next = [...bases] as BaseState;
+      next[runnerMove.base] = entering;
+      bases = next;
+      // The runner's run stays charged to the pitcher who let the original runner on.
+      const responsibility = runnerResponsibility.get(outgoing.id);
+      if (responsibility) {
+        runnerResponsibility.set(entering.id, responsibility);
+        runnerResponsibility.delete(outgoing.id);
+      }
+    }
     if (bases[0] && !bases[1]) {
       const runner = bases[0],
         runnerPlayer = typeof runner === 'object' ? runner : undefined;
@@ -684,7 +772,31 @@ export function simHalf(
         `Cannot simulate an at-bat: ${teamKeyForSide(gameState, battingSide)} has no eligible fielders in its lineup.`,
       );
     }
-    const batter = lineup[gameState.batIdx[battingSide] % lineup.length] as Player;
+    const slot = gameState.batIdx[battingSide] % lineup.length;
+    const hitterMove = choosePinchHitter(
+      gameState,
+      battingSide,
+      slot,
+      pitcher,
+      { inning, lead: battingLead(), bases },
+      battingBench,
+    );
+    if (hitterMove)
+      makeSubstitution(
+        gameState,
+        battingSide,
+        hitterMove,
+        { inning: inning + 1, isBot },
+        {
+          inning: inning + 1,
+          playIndex: atBats.length,
+          scoreDifference: battingLead(),
+          outs,
+          bases: occupied(),
+          runsAtDecision: runs,
+        },
+      );
+    const batter = lineup[slot] as Player;
     gameState.batIdx[battingSide] += 1;
     const staminaPercentage = clamp(
         100 -
@@ -1158,7 +1270,8 @@ function finalizeGame(
   teams: Teams,
   homeKey: TeamKey,
   awayKey: TeamKey,
-  gameDate?: string,
+  gameDate: string | undefined,
+  seasonBefore: AccumulatedStats,
 ): GameState {
   const pitchesByPitcher = new Map<string, number>();
   for (const entry of gameState.atBatLog) {
@@ -1174,8 +1287,39 @@ function finalizeGame(
         if (entry.bSide === teamKey) ids.add(entry.batterId);
         if (entry.pSide === teamKey) ids.add(entry.pitcherId);
       }
+      // Substitutes who ran or fielded without coming to the plate played too.
+      for (const substitution of gameState.substitutions ?? [])
+        if (substitution.side === side) ids.add(substitution.inId);
       return ids;
     },
+    // Who played where, for the position players' fatigue: the starters at their starting
+    // positions, substitutes (a share of the load) where they played, or as a DH when they
+    // only batted or ran.
+    fieldersPlayed = (side: Side) => {
+      const played = new Map<string, { position: FieldPosition | 'DH'; substitute: boolean }>();
+      for (const starter of gameState.startingLineups?.[side] ?? gameState.lineups[side])
+        played.set(starter.id, { position: lineupPosition(starter), substitute: false });
+      for (const substitution of gameState.substitutions ?? [])
+        if (substitution.side === side)
+          played.set(substitution.inId, {
+            position: substitution.position ?? 'DH',
+            substitute: true,
+          });
+      return played;
+    },
+    finish = (team: Team, side: Side, starterId: string): Team =>
+      updateCatcherStreaks(
+        updateTeamForm(
+          applyFielderWorkloads(
+            applyPitcherWorkloads(team, gameState.atBatLog, gameDate, starterId),
+            fieldersPlayed(side),
+            gameDate,
+          ),
+          gameState.atBatLog,
+          seasonBefore,
+        ),
+        gameState.startingLineups?.[side] ?? gameState.lineups[side],
+      ),
     homePostGame = applyPostGamePlayerEvents(gameState.teams.home, participantIds('home'), {
       starterId: gameState.starterH.id,
       pitches: pitchesByPitcher.get(gameState.starterH.id) ?? 0,
@@ -1184,14 +1328,13 @@ function finalizeGame(
       starterId: gameState.starterA.id,
       pitches: pitchesByPitcher.get(gameState.starterA.id) ?? 0,
     }),
-    homeAfterWorkload = updateCatcherStreaks(
-      applyPitcherWorkloads(homePostGame.team, gameState.atBatLog, gameDate, gameState.starterH.id),
-      gameState.lineups.home,
-    ),
-    awayAfterWorkload = updateCatcherStreaks(
-      applyPitcherWorkloads(awayPostGame.team, gameState.atBatLog, gameDate, gameState.starterA.id),
-      gameState.lineups.away,
-    );
+    homeAfterWorkload = finish(homePostGame.team, 'home', gameState.starterH.id),
+    awayAfterWorkload = finish(awayPostGame.team, 'away', gameState.starterA.id);
+  // Read before the teams below replace them: the form the players brought into the game.
+  gameState.formBefore = formLevelsOf(
+    [gameState.teams.home, gameState.teams.away],
+    new Set([...participantIds('home'), ...participantIds('away')]),
+  );
   gameState.teams = { home: homeAfterWorkload, away: awayAfterWorkload };
   gameState.postGameEvents = {
     awakenings: [...homePostGame.events.awakenings, ...awayPostGame.events.awakenings],
@@ -1276,6 +1419,8 @@ export function simulateGame(
     stage,
     teams: { home: homeTeam, away: awayTeam },
     lineups: { home: resolvedHomeLineup, away: resolvedAwayLineup },
+    startingLineups: { home: [...resolvedHomeLineup], away: [...resolvedAwayLineup] },
+    substitutions: [],
     park: homeTeam.park,
     matchupCounts: {},
     score: { home: 0, away: 0 },
@@ -1308,6 +1453,8 @@ export function simulateGame(
         bullpenPriority: resolvedHomePitcherPlan.bullpenPriority ?? [],
         battingTactics: awayTactics,
         fieldingTactics: homeTactics,
+        battingBench: awayTactics?.bench ?? 'standard',
+        fieldingBench: homeTactics?.bench ?? 'standard',
       });
     inningScore.away = awayHalf.runs;
     gameState.score.away += awayHalf.runs;
@@ -1323,6 +1470,8 @@ export function simulateGame(
       bullpenPriority: resolvedAwayPitcherPlan.bullpenPriority ?? [],
       battingTactics: homeTactics,
       fieldingTactics: awayTactics,
+      battingBench: homeTactics?.bench ?? 'standard',
+      fieldingBench: awayTactics?.bench ?? 'standard',
     });
     inningScore.home = homeHalf.runs;
     gameState.score.home += homeHalf.runs;
@@ -1341,11 +1490,11 @@ export function simulateGame(
     closeAppearance(gameState, 'home');
     closeAppearance(gameState, 'away');
     assignHoldsAndBlownSaves(gameState);
-    return finalizeGame(gameState, teams, homeKey, awayKey, gameDate);
+    return finalizeGame(gameState, teams, homeKey, awayKey, gameDate, accumulatedStats);
   }
   // Every pitcher still on the mound gets his exit score stamped.
   closeAppearance(gameState, 'home');
   closeAppearance(gameState, 'away');
   assignDecisions(gameState);
-  return finalizeGame(gameState, teams, homeKey, awayKey, gameDate);
+  return finalizeGame(gameState, teams, homeKey, awayKey, gameDate, accumulatedStats);
 }

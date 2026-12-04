@@ -399,9 +399,10 @@ test('an older game takes its later games off the totals too', () => {
       er: expected?.er ?? 0,
     });
   }
+  // The lineup card shows the starting nine; substitutes are in the box score only.
   assert.equal(
     lineupsFor(log, box, sofar).away.batters.length,
-    box.batterLines.filter((line) => line.teamKey === log.awayKey).length,
+    box.batterLines.filter((line) => line.teamKey === log.awayKey && !line.substitution).length,
   );
 });
 
@@ -411,7 +412,7 @@ test('without a box score the lineups come from the order the batters came up', 
   for (const side of ['away', 'home'] as const) {
     const team = side === 'away' ? log.awayKey : log.homeKey;
     const expected = box.batterLines
-      .filter((line) => line.teamKey === team)
+      .filter((line) => line.teamKey === team && !line.substitution)
       .sort((a, b) => a.battingOrder - b.battingOrder)
       .map((line) => line.playerId);
     assert.deepEqual(
