@@ -21,7 +21,7 @@ import {
   averageText,
   cancelPositionConversion,
   computeExperienceGauge,
-  computeFarmPlayerLine,
+  farmPlayerLine,
   deriveCareerHighSummary,
   describeExperienceGaugeAdvice,
   describeFarmPlayerAppeal,
@@ -63,6 +63,7 @@ import type {
   FieldPosition,
   Player,
   PlayerSeasonRecord,
+  FarmLine,
   PlayerStats,
   SeasonHonorRecord,
   SeasonTitleRecord,
@@ -332,6 +333,7 @@ function ConversionControls({
 function BasicTab({
   player,
   seasonStats,
+  farmLine,
   seasonYear,
   canChangeJersey,
   retiredJerseySet,
@@ -341,6 +343,8 @@ function BasicTab({
 }: {
   player: Player;
   seasonStats?: PlayerStats;
+  /** The season's farm games, when they are played (a world before them has none). */
+  farmLine?: { line: FarmLine | undefined };
   seasonYear: number;
   canChangeJersey?: boolean;
   retiredJerseySet?: ReadonlySet<number>;
@@ -386,8 +390,8 @@ function BasicTab({
       ? [{ pos: player.pos, apt: 100 }]
       : [];
   const expGauge = useMemo(
-    () => computeExperienceGauge(player, seasonStats),
-    [player, seasonStats],
+    () => computeExperienceGauge(player, seasonStats, farmLine),
+    [player, seasonStats, farmLine],
   );
   const expAdvice = useMemo(
     () => describeExperienceGaugeAdvice(player, expGauge, seasonYear),
@@ -847,14 +851,10 @@ export function PlayerDetailModal({
     .flatMap((entries) => entries as PlayerSeasonRecord[])
     .filter((rec) => rec && typeof rec === 'object' && rec.playerId === player.id);
   const careerHighSummary = deriveCareerHighSummary(playerRecords, player.isP);
-  const clubGamesPlayed = clubKey ? (game.standings[clubKey]?.g ?? 0) : 0;
   const onAnyClubRoster = Boolean(
     club && [...club.pitchers, ...club.fielders].some((candidate) => candidate.id === player.id),
   );
-  const farmLine =
-    onAnyClubRoster && clubGamesPlayed > 0
-      ? computeFarmPlayerLine(player, game.season.year, clubGamesPlayed, current)
-      : null;
+  const farmLine = onAnyClubRoster ? farmPlayerLine(player, game.farm?.stats[player.id]) : null;
   const canChangeJersey = Boolean(isOwnTeam && onAnyClubRoster && clubKey === game.playerTeam);
   const retiredJerseySet = new Set(
     game.retiredNumbers
@@ -1068,6 +1068,7 @@ export function PlayerDetailModal({
               <BasicTab
                 player={player}
                 seasonStats={current}
+                farmLine={game.farm ? { line: game.farm.stats[player.id] } : undefined}
                 seasonYear={game.season.year}
                 canChangeJersey={canChangeJersey}
                 retiredJerseySet={retiredJerseySet}

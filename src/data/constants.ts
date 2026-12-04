@@ -343,6 +343,44 @@ export const ACTIVE_ROSTER_BALANCE = {
   reviewDays: 7,
   /** This many exhausted active relievers call for a bullpen move before the next game. */
   tiredRelieversForMove: 3,
+  /** 出場選手登録の抹消: a player taken off the 一軍 can be registered again only this many
+   * days later (the day of the move counts as the first). */
+  reregistrationDays: 10,
+} as const;
+
+/** 二軍戦 (engine/farmLeague.ts). */
+export const FARM_BALANCE = {
+  /** The share of its first team's game days a farm team also plays (about 120 of 143). */
+  playShare: 0.85,
+  /** A farm team short of this many healthy players sits the day out. */
+  minimumFielders: 7,
+  minimumPitchers: 3,
+  /** Innings before a tied farm game is called. */
+  maxInnings: 10,
+  /** A farm start: up to base + stamina * perStamina pitches; a rehab start is cut short. */
+  starterPitches: { base: 55, perStamina: 0.55, maximum: 105, rehab: 45 },
+  /** Days a farm starter rests between starts, and any arm between outings for a start. */
+  starterRestDays: 6,
+  outingRestDays: 4,
+  /** A reliever's outing: about an inning. */
+  relieverPitches: 28,
+  /** The playing time goes to the young: added to the rank for a place in the farm nine. */
+  youthBonus: { age22: 8, age25: 4 },
+  /** Random spread in that rank, so the farm's bench gets its at-bats too. */
+  playingTimeSpread: 10,
+  /** Rehab games (リハビリ登板) after an injury of this severity heals in the farm. */
+  rehabGames: { light: 0, mid: 2, heavy: 4 },
+  /** Steal attempts: only from this speed up; chance and success grow with speed. */
+  steal: { minimumSpeed: 60, attemptScale: 160, baseSuccess: 0.55 },
+  /** The CPU's call-ups: a farm line moves a player's rank for a 一軍 place by at most this
+   * much, once its sample is big enough (昇格スコア). */
+  form: { minimumPa: 40, minimumOuts: 45, opsScale: 15, eraScale: 1.2, minimum: -3, maximum: 4 },
+  /**
+   * Growth (playingTimeGrowthMultiplier): a farm regular develops a little faster than a
+   * player who sits, and one who plays nowhere a little slower, so the farm adds no talent
+   * to the league on the whole.
+   */
+  growth: { regularPa: 450, regularOuts: 390, regularGames: 50, bonus: 0.1, idlePenalty: 0.05 },
 } as const;
 
 export const POSITION_CONVERSION_BALANCE = {

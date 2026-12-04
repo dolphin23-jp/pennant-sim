@@ -93,6 +93,8 @@ const rosters = (state: RuntimeState) =>
         activeRoster: player.activeRoster,
         fatigue: player.fatigue ?? 0,
         catcherStreak: player.catcherStreak ?? 0,
+        demotedOn: player.demotedOn,
+        rehabGames: player.rehabGames,
       })),
     ]),
   );
@@ -109,6 +111,9 @@ function assertSameSeason(stepwise: RuntimeState, skipped: RuntimeState, label: 
     `${label}: the saved lineup`,
   );
   assert.deepEqual(stepwise.rosterReviewDates, skipped.rosterReviewDates, `${label}: reviews`);
+  // The farm games run once a day, before the day's first game, whichever way it is reached.
+  assert.deepEqual(stepwise.farm, skipped.farm, `${label}: farm games`);
+  assert.ok(Object.keys(skipped.farm?.stats ?? {}).length > 0, `${label}: farm games played`);
   assert.deepEqual(stepwise.mvpPeriodStats, skipped.mvpPeriodStats, `${label}: MVP totals`);
 }
 

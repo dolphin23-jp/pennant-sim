@@ -178,6 +178,12 @@ export interface Player {
   rookieSeason?: boolean;
   /** 一軍登録フラグ。undefined/true = 一軍、false = 二軍。既存セーブは全員一軍扱い。 */
   activeRoster?: boolean;
+  /** The date the player was last taken off the 一軍 in season: he can be registered again
+   * ACTIVE_ROSTER_BALANCE.reregistrationDays later (see registrationOpensOn). */
+  demotedOn?: string;
+  /** リハビリ登板: farm games still to play after a long injury healed in the farm; the CPU
+   * calls the player up only once they are played. */
+  rehabGames?: number;
   foreignProfile?: ForeignPlayerProfile;
   /** 守備位置コンバート練習の対象。オフシーズンごとに当該ポジションの適性が徐々に上がる。 */
   conversionTarget?: { pos: FieldPosition; startedAge: number };

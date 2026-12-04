@@ -19,6 +19,7 @@ import {
 } from './contracts';
 import { clubPlanFor, planRetentionAdjustment, type ClubPlan } from './clubPlan';
 import type { CpuDraftOptions, DraftPick } from './draft';
+import type { FarmStats } from './farmLeague';
 import { runCpuDraft } from './draftPrePro';
 import { foreignPerformanceMultiplier, isForeignPlayer } from './foreign';
 import {
@@ -584,6 +585,8 @@ export function openOffseason(
   options: {
     year: number;
     seasonStats?: AccumulatedStats;
+    /** The season's 二軍成績: a farm regular grows a little faster (growthPhase). */
+    farmStats?: FarmStats | null;
     outcome?: SeasonOutcome;
     userTeam?: TeamKey | null;
     /** The club that never posts a player to MLB; `userTeam` unless given. The CPU-run
@@ -605,7 +608,7 @@ export function openOffseason(
     context,
   );
   const served = accrueServiceTime(foreignReview.teams, seasonStats);
-  const growth = growthPhase(served, context, seasonStats);
+  const growth = growthPhase(served, context, seasonStats, options.farmStats ?? undefined);
   const funded = updateTeamFinances(growth.teams, options.outcome);
   const mlb = resolveMlbDepartures(
     funded,
@@ -788,6 +791,7 @@ export function runFullOffseason(
   options: {
     year: number;
     seasonStats: AccumulatedStats;
+    farmStats?: FarmStats | null;
     draftOrder: TeamKey[];
     userTeam: TeamKey;
     outcome?: SeasonOutcome;
@@ -813,6 +817,7 @@ export function runFullOffseason(
     {
       year: options.year,
       seasonStats: options.seasonStats,
+      farmStats: options.farmStats,
       outcome: options.outcome,
       consentWithheldBy: options.userTeam,
       overseas: options.overseas,

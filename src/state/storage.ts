@@ -37,6 +37,9 @@ import type {
   ClubCoachingStaff,
   ClubFacilities,
   ClubFacilitiesMap,
+  FarmLedger,
+  FarmLine,
+  FarmStats,
   CoachAppointment,
   CoachRole,
   GameBoxScore,
@@ -216,6 +219,8 @@ export interface GameSaveData {
   /** When each club's 一軍 was last reviewed. Missing on older saves: every club is then
    * reviewed at its next game, as it was after any load before. */
   rosterReviewDates?: Partial<Record<TeamKey, string>>;
+  /** This season's farm games (二軍成績). */
+  farm?: FarmLedger;
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
   narrativeEvents?: NarrativeEventLedger;
@@ -1611,6 +1616,60 @@ function migratePeriodLines<T extends PeriodBatterAgg | PeriodPitcherAgg>(
   return lines;
 }
 
+const FARM_BATTING_FIELDS = [
+  'g',
+  'pa',
+  'ab',
+  'h',
+  'd',
+  't',
+  'hr',
+  'r',
+  'rbi',
+  'bb',
+  'hbp',
+  'k',
+  'sb',
+  'sf',
+] as const;
+const FARM_PITCHING_FIELDS = [
+  'g',
+  'gs',
+  'w',
+  'l',
+  'sv',
+  'ip3',
+  'bf',
+  'h',
+  'hr',
+  'bb',
+  'k',
+  'r',
+  'er',
+] as const;
+const isSaveDate = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/** The season's farm ledger; lines that do not read as one are dropped. */
+function migrateFarmLedger(value: unknown): { farm?: FarmLedger } {
+  if (!isRecord(value) || !isRecord(value.stats)) return {};
+  const stats: FarmStats = {};
+  for (const [id, raw] of Object.entries(value.stats)) {
+    if (!isRecord(raw)) continue;
+    const fields =
+      raw.type === 'bat' ? FARM_BATTING_FIELDS : raw.type === 'pit' ? FARM_PITCHING_FIELDS : null;
+    if (!fields || !fields.every((field) => Number.isFinite(raw[field]))) continue;
+    const line = Object.fromEntries([
+      ['type', raw.type],
+      ...fields.map((field) => [field, Math.max(0, Number(raw[field]))]),
+      ...(isSaveDate(raw.last) ? [['last', raw.last]] : []),
+      ...(isSaveDate(raw.lastStart) ? [['lastStart', raw.lastStart]] : []),
+    ]);
+    stats[id] = line as unknown as FarmLine;
+  }
+  return { farm: { through: isSaveDate(value.through) ? value.through : null, stats } };
+}
+
 function migrateRosterReviewDates(value: unknown): {
   rosterReviewDates?: Partial<Record<TeamKey, string>>;
 } {
@@ -1706,6 +1765,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     ),
     recentPlayLogs: migratePlayLogs(legacy.recentPlayLogs),
     ...migrateRosterReviewDates(legacy.rosterReviewDates),
+    ...migrateFarmLedger(legacy.farm),
     manager: migrateManager(legacy.manager),
     favorites: Array.isArray(legacy.favorites)
       ? legacy.favorites.filter((id): id is string => typeof id === 'string')

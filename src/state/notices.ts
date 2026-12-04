@@ -4,6 +4,7 @@ import {
   buildForeignAdaptationNote,
   describeInjuryReturnWelcome,
   displayOVR,
+  farmPlayerLine,
   featOrdinalText,
   isCombinedPerfectGame,
   magicLit,
@@ -18,6 +19,7 @@ import type {
 import type {
   AccumulatedStats,
   AchievementEvent,
+  FarmStats,
   GameBoxScore,
   InSeasonAwakeningEvent,
   Player,
@@ -134,6 +136,48 @@ export function createInSeasonDevelopmentNotices(
 
 function awakeningEntries(player: Player) {
   return (player.growthLog ?? []).filter((entry) => entry.type === 'awakening');
+}
+
+/**
+ * The user's players who finished their rehab games (リハビリ登板) in the farm during an
+ * advance: ready for the 一軍 again, with what they did there.
+ */
+export function createRehabNotices(
+  beforeTeam: Team,
+  afterTeam: Team,
+  playerTeam: TeamKey,
+  date: string,
+  farmStats: FarmStats,
+): Notice[] {
+  const inRehab = new Set(
+    [...beforeTeam.pitchers, ...beforeTeam.fielders]
+      .filter((player) => (player.rehabGames ?? 0) > 0)
+      .map((player) => player.id),
+  );
+  if (!inRehab.size) return [];
+  return [...afterTeam.pitchers, ...afterTeam.fielders]
+    .filter(
+      (player) =>
+        inRehab.has(player.id) &&
+        !player.rehabGames &&
+        player.activeRoster === false &&
+        (player.injuryDays ?? 0) <= 0,
+    )
+    .map((player) => {
+      const line = farmPlayerLine(player, farmStats[player.id]);
+      return {
+        id: noticeId(['rehab-done', date, player.id]),
+        kind: 'growth',
+        title: `${player.name} 調整完了`,
+        body: `故障明けの二軍戦での調整（リハビリ）を終え、一軍に戻れる状態です。${
+          line ? `今季の${line.compactLine}。` : ''
+        }`,
+        tone: 'info',
+        date,
+        playerId: player.id,
+        teamKey: playerTeam,
+      } satisfies Notice;
+    });
 }
 
 export function createSkippedInSeasonDevelopmentNotices(

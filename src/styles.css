@@ -1236,6 +1236,16 @@ input[type='checkbox'] {
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
 }
 
+.status-badge--rehab {
+  color: color-mix(in srgb, var(--color-danger) 65%, var(--color-text));
+  background: color-mix(in srgb, var(--color-danger) 9%, transparent);
+}
+
+.status-badge--held {
+  color: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
+}
+
 .growth-chart {
   width: 100%;
   min-height: 150px;

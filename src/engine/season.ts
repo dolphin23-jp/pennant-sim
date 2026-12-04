@@ -1,5 +1,6 @@
 import { buildPlayLog, type GamePlayLog } from './playLog';
 import { manageActiveRosters } from './activeRoster';
+import { playFarmDay, type FarmLedger } from './farmLeague';
 import { debutEvents, narrativeEventsFromPostGame } from './narrativeEvents';
 import type { NarrativeEvent } from '../narrative/types';
 import { CENTRAL, PACIFIC, TINFO } from '../data';
@@ -729,6 +730,9 @@ export interface SeasonDayContext {
   /** 采配モード: the user's calls at the 勝負所 of the user's first game in the run (a
    * game watched and managed is played one at a time). */
   userGameChoices?: readonly ManagerChoice[] | null;
+  /** The season's farm games: each day's are played before its first game, once (see
+   * playFarmDay), into this ledger, which the run writes in place. */
+  farm?: FarmLedger | null;
 }
 
 /**
@@ -864,7 +868,17 @@ export function skipGames(
     const game = nextSchedule[index] as ScheduleGame;
     if (!finishesSeason && skipped >= target && game.date !== lastDate) break;
     if (game.played) continue;
-    if (game.date !== previousDate) runCheckpoints(game.date, game.date);
+    if (game.date !== previousDate) {
+      runCheckpoints(game.date, game.date);
+      if (context.farm)
+        playFarmDay(
+          teams,
+          nextSchedule.filter((entry) => entry.date === game.date),
+          context.farm,
+          game.date,
+          context.worldId ?? '',
+        );
+    }
     previousDate = game.date;
     if (pendingBreak && game.date >= pendingBreak.date) {
       pendingBreak.run({
@@ -880,6 +894,7 @@ export function skipGames(
       game.date,
       rosterReviews,
       manageUserRoster ? null : playerTeam,
+      context.farm?.stats ?? null,
     );
     const playerGame = game.homeKey === playerTeam || game.awayKey === playerTeam;
     // The saved lineup, repaired for whoever is hurt, sent down or gone, carries from game

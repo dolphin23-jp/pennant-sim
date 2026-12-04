@@ -18,6 +18,7 @@ import {
   calcOVR,
   calcStandings,
   completePostseason,
+  copyFarmLedger,
   createPostseason,
   leagueRace,
   CLUB_PLAN_LABEL,
@@ -123,6 +124,7 @@ import type {
   Teams,
   YearlyPlayerRecords,
 } from '../engine';
+import type { FarmLedger } from '../engine';
 import {
   createAchievementNotices,
   createForeignDebutNotices,
@@ -136,6 +138,7 @@ import {
   createPopularityNotices,
   createRaceNotices,
   createOffseasonDevelopmentNotices,
+  createRehabNotices,
   createSkippedInSeasonDevelopmentNotices,
   mergeNotices,
   orderAdvanceNotices,
@@ -227,6 +230,9 @@ export interface RuntimeState {
   mvpPeriodStats?: MvpPeriodAggregate;
   /** When each club's 一軍 was last reviewed this season (see manageActiveRosters). */
   rosterReviewDates?: Partial<Record<TeamKey, string>>;
+  /** This season's farm games (二軍成績), kept until the next season opens: the winter's
+   * growth reads them. */
+  farm?: FarmLedger | null;
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
   selectedGameId: string | null;
@@ -390,6 +396,7 @@ export function applySkip(
     result: SkipResult;
     allStarRecord?: AllStarRecord | null;
     reviews?: Map<TeamKey, string>;
+    farm?: FarmLedger;
   },
   /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
   userGameChoices?: readonly ManagerChoice[] | null,
@@ -401,6 +408,7 @@ export function applySkip(
   // in parts (おまかせ) plays it inside the part that crosses the break and hands it in.
   const allStar = played ? null : allStarBreakHook(current);
   const reviews = played?.reviews ?? rosterReviewMap(current);
+  const farm = played?.farm ?? copyFarmLedger(current.farm);
   let result = played?.result;
   result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
@@ -417,7 +425,11 @@ export function applySkip(
     manageUserRoster ? null : current.tactics,
     reviews,
     allStar?.hook ?? null,
-    userGameChoices ? { ...seasonDayContext(current), userGameChoices } : seasonDayContext(current),
+    {
+      ...seasonDayContext(current),
+      farm,
+      ...(userGameChoices ? { userGameChoices } : {}),
+    },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
   // The lineup the day loop carried game to game, made playable for the next game; the
@@ -437,12 +449,21 @@ export function applySkip(
   const noticeDate =
     lastNewPlayerGameDate(current.season.schedule, result.sched, current.playerTeam) ??
     `${current.season.year}年`;
-  const developmentNotices = createSkippedInSeasonDevelopmentNotices(
-    beforeTeam,
-    teams[current.playerTeam],
-    current.playerTeam,
-    noticeDate,
-  );
+  const developmentNotices = [
+    ...createSkippedInSeasonDevelopmentNotices(
+      beforeTeam,
+      teams[current.playerTeam],
+      current.playerTeam,
+      noticeDate,
+    ),
+    ...createRehabNotices(
+      beforeTeam,
+      teams[current.playerTeam],
+      current.playerTeam,
+      noticeDate,
+      farm.stats,
+    ),
+  ];
   const gameNotices = Object.values(result.gameBoxScores)
     .map((box) => createGameResultNotice(box, current.playerTeam as TeamKey))
     .filter((notice): notice is Notice => notice !== null);
@@ -611,6 +632,7 @@ export function applySkip(
     monthlyMvpHistory,
     mvpPeriodStats: pruneFinishedMvpPeriods(mvpPeriodTotals, result.sched),
     rosterReviewDates: Object.fromEntries(reviews),
+    farm,
     achievementHistory: refreshCareerRecordValues(
       refreshSeasonRecordValues(
         recorded.history,
@@ -1150,6 +1172,7 @@ export function applyOffseasonCompletion(
     standings: calcStandings(schedule),
     accumulated: {},
     leagueAccumulated: {},
+    farm: null,
     yearlyStats: {
       ...current.yearlyStats,
       [String(completedYear)]: seasonRecords,
@@ -1364,6 +1387,8 @@ export interface SkipRun {
   target: number | null;
   teams: Teams;
   reviews: Map<TeamKey, string>;
+  /** The season's farm games, the start's plus every part's. */
+  farm: FarmLedger;
   /** The season's stats before the next part: the start plus every part played. */
   seasonSoFar: AccumulatedStats;
   result: SkipResult;
@@ -1392,6 +1417,7 @@ export function startSkipRun(
     target: mode === 'month' && left > 25 ? 25 : null,
     teams: { ...(current.teams as Teams) },
     reviews: rosterReviewMap(current),
+    farm: copyFarmLedger(current.farm),
     allStar: allStar ? { break: allStar, played: false } : null,
     seasonSoFar: current.leagueAccumulated,
     result: {
@@ -1473,7 +1499,7 @@ export function playSkipPart(run: SkipRun): SkipRun {
     manageUserRoster ? null : start.tactics,
     run.reviews,
     allStarHook,
-    seasonDayContext(start),
+    { ...seasonDayContext(start), farm: run.farm },
   );
   return {
     ...run,
@@ -1502,6 +1528,7 @@ export function finishSkipRun(run: SkipRun): RuntimeState {
     result: run.result,
     allStarRecord: run.allStar?.break.record() ?? null,
     reviews: run.reviews,
+    farm: run.farm,
   });
 }
 
@@ -1594,6 +1621,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     {
       year,
       seasonStats: state.leagueAccumulated,
+      farmStats: state.farm?.stats,
       draftOrder: draftOrderFromStandings(
         state.standings,
         calcInterleagueStandings(state.season.schedule),

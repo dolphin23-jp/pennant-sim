@@ -5,7 +5,9 @@ import process from 'node:process';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import {
   accumulateStatsAll,
+  emptyFarmLedger,
   manageActiveRosters,
+  playFarmDay,
   calcOVR,
   configureRandom,
   generateSchedule,
@@ -299,10 +301,27 @@ async function simulateSeason(seasonIndex: number, baseSeed: number) {
     >;
   let accumulatedStats: AccumulatedStats = {};
   const rosterReviews = new Map<TeamKey, string>(),
-    starters = emptyStarterTally();
+    starters = emptyStarterTally(),
+    farm = emptyFarmLedger();
   for (const game of schedule) {
+    // The day's farm games, as the game plays them before the first game of each day.
+    if (farm.through !== game.date)
+      playFarmDay(
+        teams,
+        schedule.filter((entry) => entry.date === game.date),
+        farm,
+        game.date,
+        `baseline:${seed}`,
+      );
     // The same weekly 一軍 moves the game makes for CPU clubs.
-    manageActiveRosters(teams, [game.homeKey, game.awayKey], game.date, rosterReviews);
+    manageActiveRosters(
+      teams,
+      [game.homeKey, game.awayKey],
+      game.date,
+      rosterReviews,
+      null,
+      farm.stats,
+    );
     const result = simulateGame(
       game.homeKey,
       game.awayKey,

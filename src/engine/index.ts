@@ -56,6 +56,7 @@ export * from './statsFormat';
 export * from './statsQualification';
 export * from './tactics';
 export * from './teamAnalysis';
+export * from './farmLeague';
 export * from './farmStats';
 export * from './experienceGauge';
 export * from './mentorship';

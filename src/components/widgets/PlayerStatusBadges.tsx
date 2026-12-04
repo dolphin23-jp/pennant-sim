@@ -1,9 +1,11 @@
 import { FIELDER_FATIGUE_BALANCE, FORM_BALANCE } from '../../data';
 import {
+  canRegisterOn,
   FORM_LEVEL_LABEL,
   formLevel,
   formOf,
   projectedFatigue,
+  registrationOpensOn,
   type PitcherAvailability,
   type Player,
 } from '../../engine';
@@ -21,7 +23,17 @@ import {
 import { AVAILABILITY_LABEL, availabilityDetail, availabilityFor } from './playerLines';
 
 type StatusTone =
-  'good' | 'slump' | 'rested' | 'tired' | 'injury' | 'growth' | 'convert' | 'rookie' | 'veteran';
+  | 'good'
+  | 'slump'
+  | 'rested'
+  | 'tired'
+  | 'injury'
+  | 'rehab'
+  | 'held'
+  | 'growth'
+  | 'convert'
+  | 'rookie'
+  | 'veteran';
 
 const TONE_ICONS: Record<StatusTone, typeof IconTrendUp> = {
   good: IconTrendUp,
@@ -29,11 +41,16 @@ const TONE_ICONS: Record<StatusTone, typeof IconTrendUp> = {
   rested: IconBatteryFull,
   tired: IconBatteryLow,
   injury: IconMedicalCross,
+  rehab: IconMedicalCross,
+  held: IconHourglass,
   growth: IconSparkle,
   convert: IconTarget,
   rookie: IconSeedling,
   veteran: IconHourglass,
 };
+
+/** 5/13 for 2026-05-13. */
+const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
 /** Mandatory retirement age for CPU teams (see engine/offseason.ts exitReason) — the
  * player's own team isn't forced out at this age, so this badge is the only warning. */
@@ -125,6 +142,21 @@ export function getPlayerStatuses(player: Player, restDate?: string | null): Pla
       detail: `復帰まで${player.injuryDays}試合`,
     });
   } else {
+    if (player.activeRoster === false && (player.rehabGames ?? 0) > 0)
+      statuses.push({
+        tone: 'rehab',
+        label: 'リハビリ中',
+        detail: `故障明けの調整で、二軍戦にあと${player.rehabGames}試合出場する予定です。一軍へ呼ぶこともできます`,
+      });
+    // Taken off the 一軍 less than ten days before the next game: not yet registrable.
+    if (player.activeRoster === false && restDate && !canRegisterOn(player, restDate)) {
+      const opens = registrationOpensOn(player)!;
+      statuses.push({
+        tone: 'held',
+        label: `${shortDate(opens)}から登録可`,
+        detail: `${shortDate(player.demotedOn!)}に一軍登録を抹消。10日間は再登録できません`,
+      });
+    }
     const form = formStatus(player);
     if (form) statuses.push(form);
     const rest = player.isP ? restStatus(player, restDate) : fielderRestStatus(player, restDate);

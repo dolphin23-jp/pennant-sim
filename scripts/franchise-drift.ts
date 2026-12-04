@@ -10,7 +10,9 @@ import {
   applyClubCoachingBonus,
   applyFarmFacilityOffseasonBonus,
   applyPlayingTimeBreakthroughs,
+  emptyFarmLedger,
   manageActiveRosters,
+  playFarmDay,
   calcInterleagueStandings,
   calcOVR,
   calcStandings,
@@ -827,9 +829,26 @@ async function simulateFranchise(options: FranchiseRunOptions) {
       let totalRuns = 0;
       const played: ScheduleGame[] = [];
       const rosterReviews = new Map<TeamKey, string>();
+      const farm = emptyFarmLedger();
       for (const game of schedule) {
+        // The day's farm games, played before its first game as the game plays them.
+        if (farm.through !== game.date)
+          playFarmDay(
+            teams,
+            schedule.filter((entry) => entry.date === game.date),
+            farm,
+            game.date,
+            `drift:${year}`,
+          );
         // The same weekly 一軍 moves the game makes for CPU clubs.
-        manageActiveRosters(teams, [game.homeKey, game.awayKey], game.date, rosterReviews);
+        manageActiveRosters(
+          teams,
+          [game.homeKey, game.awayKey],
+          game.date,
+          rosterReviews,
+          null,
+          farm.stats,
+        );
         const result = simulateGame(
           game.homeKey,
           game.awayKey,
@@ -868,6 +887,7 @@ async function simulateFranchise(options: FranchiseRunOptions) {
       const offseason = runFullOffseason(teams, {
         year,
         seasonStats: accumulated,
+        farmStats: farm.stats,
         draftOrder: draftOrderFromStandings(standings, calcInterleagueStandings(played)),
         userTeam: 'giants',
         outcome: {

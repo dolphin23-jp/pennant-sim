@@ -174,6 +174,7 @@ function OffseasonContent({
         teams: initialTeams,
         year: game.season.year,
         seasonStats: game.leagueAccumulated,
+        farmStats: game.farm?.stats,
         outcome,
         playerTeam,
         overseas: game.overseasPlayers,

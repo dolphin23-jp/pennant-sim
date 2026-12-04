@@ -1,5 +1,6 @@
 import { ceilingBreakthroughMaxAge, playingTimeGrowthMultiplier } from './growth';
 import { clamp } from './random';
+import type { FarmLine } from './farmLeague';
 import type { Player, PlayerStats } from './types';
 
 export interface ExperienceGaugeInfo {
@@ -35,10 +36,15 @@ function formatOutsAsIp(ip3: number): string {
  * Visualizes a player's 一軍 live-rep development gauge (#12), mirroring the exact math of
  * `playingTimeGrowthMultiplier` and `expandCeilingFromExperience` in `growth.ts`.
  */
-export function computeExperienceGauge(player: Player, stats?: PlayerStats): ExperienceGaugeInfo {
+export function computeExperienceGauge(
+  player: Player,
+  stats?: PlayerStats,
+  /** The season's farm games, when they are played: the boost counts the farm too. */
+  farm?: { line: FarmLine | undefined },
+): ExperienceGaugeInfo {
   const breakthroughMaxAge = ceilingBreakthroughMaxAge(player.mat);
   const isYouthEligible = player.age <= breakthroughMaxAge;
-  const multiplier = playingTimeGrowthMultiplier(player, stats);
+  const multiplier = playingTimeGrowthMultiplier(player, stats, farm);
   const growthBoostPct = Math.round((multiplier - 1) * 100);
   const growthProgressPct = clamp(Math.round(((multiplier - 1) / 0.35) * 100), 0, 100);
 

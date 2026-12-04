@@ -1,6 +1,7 @@
 import { ensureAllTeamsJerseyNumbers, genForeignMarket, openOffseason } from '../engine';
 import type {
   AccumulatedStats,
+  FarmStats,
   PendingCompensation,
   ClubCoachingStaff,
   ClubFacilitiesMap,
@@ -142,6 +143,8 @@ export function openOffseasonProgress(input: {
   teams: Teams;
   year: number;
   seasonStats: AccumulatedStats;
+  /** The season's 二軍成績, for growth. */
+  farmStats?: FarmStats | null;
   outcome: SeasonOutcome;
   playerTeam: TeamKey;
   overseas: Player[];
@@ -166,7 +169,7 @@ export function openOffseasonProgress(input: {
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
     teams,
-    { year, seasonStats, outcome, userTeam: playerTeam, overseas },
+    { year, seasonStats, farmStats: input.farmStats, outcome, userTeam: playerTeam, overseas },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
   const foreignMarket = genForeignMarket(year + 1);

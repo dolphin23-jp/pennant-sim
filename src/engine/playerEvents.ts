@@ -1,4 +1,5 @@
 import { FREE_AGENCY_BALANCE, PLAYER_DEVELOPMENT_BALANCE } from '../data';
+import { rehabGamesFor } from './farmLeague';
 import { applyInSeasonAwakening, growthParameters as developmentParameters } from './growth';
 import { fielderInjuryMultiplier } from './pitcherUsage';
 import { clamp, random, randomChoice, randomInt } from './random';
@@ -16,18 +17,23 @@ function recoverPlayer(player: Player): Player {
   const remaining = player.injuryDays ?? 0;
   if (remaining <= 0) return player;
   const nextDays = Math.max(0, remaining - 1);
+  // Healed in the farm after a longer injury: a few rehab games there come first.
+  const rehab =
+    nextDays === 0 && player.activeRoster === false ? rehabGamesFor(player.injurySeverity) : 0;
   return {
     ...player,
     injuryDays: nextDays,
     injurySeverity: nextDays > 0 ? player.injurySeverity : undefined,
+    ...(rehab > 0 ? { rehabGames: rehab } : {}),
   };
 }
 
 /**
  * A player after the winter off: injuries heal by the winter's recovery
  * (PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames, longer than any injury), and the
- * fatigue, the run of starts behind the plate and the form of the last games are gone. The same
- * object when there is nothing to rest.
+ * fatigue, the run of starts behind the plate and the form of the last games are gone, as are
+ * the season's registration moves and rehab (every club registers afresh for opening day).
+ * The same object when there is nothing to rest.
  */
 export function restPlayerOverWinter(player: Player): Player {
   const injury = player.injuryDays ?? 0;
@@ -36,11 +42,15 @@ export function restPlayerOverWinter(player: Player): Player {
     !player.fatigue &&
     !player.catcherStreak &&
     !player.form &&
-    !player.postingRefused
+    !player.postingRefused &&
+    !player.demotedOn &&
+    !player.rehabGames
   )
     return player;
   const injuryDays = Math.max(0, injury - PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames);
-  const { postingRefused, ...rest } = player;
+  const { postingRefused, demotedOn: _demoted, rehabGames: _rehab, ...rest } = player;
+  void _demoted;
+  void _rehab;
   return {
     ...rest,
     injuryDays,

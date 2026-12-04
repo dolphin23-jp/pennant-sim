@@ -16,7 +16,9 @@ import {
   calcStandings,
   ceilingBreakthroughMaxAge,
   computeExperienceGauge,
-  computeFarmPlayerLine,
+  emptyFarmLedger,
+  farmPlayerLine,
+  playFarmDay,
   deriveCareerHighSummary,
   describeAutoAdvanceProspectArc,
   describeCareerArcCommentary,
@@ -34,6 +36,7 @@ import {
   eligibleMentors,
   ensureAllTeamsJerseyNumbers,
   evaluateRetiredNumberEligibility,
+  assignAllActiveRosters,
   generateSchedule,
   growPlayer,
   initTeams,
@@ -157,7 +160,7 @@ function makePitStats(ip3: number, w = 8, sv = 0): PitcherStats {
   };
 }
 
-test('#1 Farm stats are deterministic, scale with playing time, and consume zero main RNG draws', () => {
+test('#1 Farm lines are read from the farm games, draw nothing, and drive the recommendations', () => {
   let draws = 0;
   const baseRng = seededRandom(12345);
   const countingRng = () => {
@@ -165,37 +168,48 @@ test('#1 Farm stats are deterministic, scale with playing time, and consume zero
     return baseRng();
   };
 
-  const batter = makeBatter({
-    p: { cf: 74, cb: 72, pw: 78, dc: 68, sp: 70, df: 62, arm: 64, stam: 65 },
-  });
-  const pitcher = makePitcher({ p: { ...makePitcher().p, vel: 153, ctrl: 72, nobi: 74 } });
+  // The farm games of a few days, each on its own stream (see tests/farm-league.test.ts).
+  const teams = withRandomSource(seededRandom(99), () => assignAllActiveRosters(initTeams()));
+  const schedule = generateSchedule(2026, { rainoutRate: 0, maxRainouts: 0 });
+  const ledger = emptyFarmLedger();
+  for (const date of [...new Set(schedule.map((game) => game.date))].slice(0, 30))
+    playFarmDay(
+      teams,
+      schedule.filter((game) => game.date === date),
+      ledger,
+      date,
+      'ux',
+    );
 
+  const farmBatter = teams.giants.fielders.find(
+    (player) => player.activeRoster === false && ledger.stats[player.id],
+  )!;
+  const farmPitcher = teams.giants.pitchers.find(
+    (player) => player.activeRoster === false && ledger.stats[player.id],
+  )!;
   const [batLine1, batLine2, pitLine] = withRandomSource(countingRng, () => [
-    computeFarmPlayerLine(batter, 2026, 80),
-    computeFarmPlayerLine(batter, 2026, 80),
-    computeFarmPlayerLine(pitcher, 2026, 80),
+    farmPlayerLine(farmBatter, ledger.stats[farmBatter.id]),
+    farmPlayerLine(farmBatter, ledger.stats[farmBatter.id]),
+    farmPlayerLine(farmPitcher, ledger.stats[farmPitcher.id]),
   ]);
 
-  assert.equal(draws, 0, 'Farm stats must never draw from main random()');
+  assert.equal(draws, 0, 'Farm lines must never draw from main random()');
   assert.ok(batLine1 && batLine1.kind === 'bat');
   assert.deepEqual(batLine1, batLine2);
   assert.ok(batLine1.g > 0 && batLine1.pa >= batLine1.g);
   assert.ok(pitLine && pitLine.kind === 'pit' && pitLine.ip3 > 0);
 
-  // Full-time first-team regular has null farm line
+  // A first-team regular with no farm games has no farm line.
   const fullTime = makeBatter({ activeRoster: true });
-  const none = computeFarmPlayerLine(fullTime, 2026, 100, makeBatStats(390));
-  assert.equal(none, null);
+  assert.equal(farmPlayerLine(fullTime, ledger.stats[fullTime.id]), null);
 
-  const teams = withRandomSource(seededRandom(99), () => initTeams());
-  const candidates = selectFarmPromotionCandidates(teams.giants, 2026, 65, {});
-  assert.ok(candidates.length <= 3);
-  if (candidates.length > 0) {
-    const report = buildFarmManagerReport(candidates, 2026, 65);
-    assert.ok(report && !report.includes('{'));
-    const appeal = describeFarmPlayerAppeal(candidates[0]!.player, candidates[0]!.line, 2026);
-    assert.ok(appeal.length > 15 && !appeal.includes('{'));
-  }
+  const candidates = selectFarmPromotionCandidates(teams.giants, ledger.stats, 3);
+  assert.ok(candidates.length > 0 && candidates.length <= 3);
+  assert.ok(candidates.every(({ player }) => player.activeRoster === false));
+  const report = buildFarmManagerReport(candidates, 2026, 30);
+  assert.ok(report && !report.includes('{'));
+  const appeal = describeFarmPlayerAppeal(candidates[0]!.player, candidates[0]!.line, 2026);
+  assert.ok(appeal.length > 15 && !appeal.includes('{'));
 });
 
 test('#2 Mentorship boosts apprentice attributes/specials and #3 Skill Lab remodels pitches/batting without touching main RNG', () => {

@@ -30,6 +30,7 @@ import {
   generateSchedule,
   assignActiveRoster,
   assignAllActiveRosters,
+  rosterMoveDate,
   assignPlayerJerseyNumber,
   buildCoachAppointment,
   COACH_ROLE_LABELS,
@@ -346,6 +347,7 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
     ...(state.monthlyMvpHistory.length ? { monthlyMvpHistory: state.monthlyMvpHistory } : {}),
     ...(state.mvpPeriodStats ? { mvpPeriodStats: state.mvpPeriodStats } : {}),
     ...(state.rosterReviewDates ? { rosterReviewDates: state.rosterReviewDates } : {}),
+    ...(state.farm ? { farm: state.farm } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
@@ -1102,8 +1104,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (traded === current.teams) return current;
       applied = true;
 
-      const nextUserTeam = assignActiveRoster(traded[current.playerTeam]);
-      const nextPartnerTeam = assignActiveRoster(traded[offer.fromTeam]);
+      // Each club re-registers as of its next game: the ten days still bind.
+      const registration = (teamKey: TeamKey) => ({
+        date: rosterMoveDate(current.season.schedule, teamKey),
+        farm: current.farm?.stats ?? null,
+      });
+      const nextUserTeam = assignActiveRoster(
+        traded[current.playerTeam],
+        registration(current.playerTeam),
+      );
+      const nextPartnerTeam = assignActiveRoster(
+        traded[offer.fromTeam],
+        registration(offer.fromTeam),
+      );
       const nextTeams: Teams = ensureAllTeamsJerseyNumbers(
         {
           ...traded,
