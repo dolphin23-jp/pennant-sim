@@ -1,7 +1,15 @@
 import { PLAYER_DEVELOPMENT_BALANCE } from '../data';
 import { applyInSeasonAwakening, growthParameters as developmentParameters } from './growth';
 import { clamp, random, randomChoice, randomInt } from './random';
-import type { GrowthChange, InjuryEvent, Player, PostGameEvents, Team, TeamKey } from './types';
+import type {
+  GrowthChange,
+  InjuryEvent,
+  Player,
+  PostGameEvents,
+  Team,
+  TeamKey,
+  Teams,
+} from './types';
 
 function recoverPlayer(player: Player): Player {
   const remaining = player.injuryDays ?? 0;
@@ -12,6 +20,45 @@ function recoverPlayer(player: Player): Player {
     injuryDays: nextDays,
     injurySeverity: nextDays > 0 ? player.injurySeverity : undefined,
   };
+}
+
+/**
+ * A player after the winter off: injuries heal by the winter's recovery
+ * (PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames, longer than any injury), and the
+ * fatigue and the run of starts behind the plate from the last games are gone. The same
+ * object when there is nothing to rest.
+ */
+export function restPlayerOverWinter(player: Player): Player {
+  const injury = player.injuryDays ?? 0;
+  if (injury <= 0 && !player.fatigue && !player.catcherStreak) return player;
+  const injuryDays = Math.max(0, injury - PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames);
+  return {
+    ...player,
+    injuryDays,
+    injurySeverity: injuryDays > 0 ? player.injurySeverity : undefined,
+    fatigue: 0,
+    catcherStreak: 0,
+  };
+}
+
+/** Every club after the winter off (restPlayerOverWinter); unchanged clubs keep their
+ * object. */
+export function restTeamsOverWinter(teams: Teams): Teams {
+  let changed = false;
+  const next = { ...teams };
+  for (const key of Object.keys(teams) as TeamKey[]) {
+    const team = teams[key];
+    const pitchers = team.pitchers.map(restPlayerOverWinter);
+    const fielders = team.fielders.map(restPlayerOverWinter);
+    if (
+      pitchers.every((player, index) => player === team.pitchers[index]) &&
+      fielders.every((player, index) => player === team.fielders[index])
+    )
+      continue;
+    changed = true;
+    next[key] = { ...team, pitchers, fielders };
+  }
+  return changed ? next : teams;
 }
 
 function chooseSeverity(): NonNullable<Player['injurySeverity']> {

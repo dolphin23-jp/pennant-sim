@@ -48,15 +48,12 @@ import {
   GRADE_LABEL,
   INITIAL_TRUST,
   allStarHonorees,
-  applyClubCoachingBonus,
-  applyFarmFacilityOffseasonBonus,
   applyFirstCareerMarksToTeams,
   applyInSeasonPopularity,
   applyOwnerBudget,
-  applyPlayingTimeBreakthroughs,
   cpuAutoUpgradeFacilities,
-  describeBreakthroughAwakeningProse,
-  describeCoachingImpactNote,
+  effectiveScoutingPower,
+  restTeamsOverWinter,
   describeMidSeasonShiftReason,
   describeMonthlyMvpBlurb,
   detectCompletedMonthlyMvps,
@@ -126,6 +123,11 @@ import {
   withAnnouncedPace,
 } from './recordNotices';
 import type { OffseasonProgress } from './offseasonProgress';
+import {
+  applyWinterDevelopment,
+  winterDevelopmentNotices,
+  type WinterDevelopment,
+} from './winterDevelopment';
 import { buildSeasonPaceWatch } from './recordPace';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { allStarBreakHook, createAllStarNotices } from './allStarSeason';
@@ -823,8 +825,11 @@ export function applyOffseasonCompletion(
 ): RuntimeState {
   // Every club, the user's included, opens the season with a fresh 一軍 registration.
   // A 練習方針 stays with the user's club; players who left it this winter train balanced.
+  // The winter heals every injury and rests everyone (openOffseason did this when the
+  // winter opened; a winter saved before that rule opens the season rested all the same).
+  const rested = restTeamsOverWinter(teams);
   const rosteredTeams = assignAllActiveRosters(
-    current.playerTeam ? withTrainingPoliciesOnlyAt(teams, current.playerTeam) : teams,
+    current.playerTeam ? withTrainingPoliciesOnlyAt(rested, current.playerTeam) : rested,
   );
   if (!current.playerTeam) return current;
   // A duplicate completion callback belongs to the already committed old year.
@@ -1193,12 +1198,33 @@ function autoPostseason(state: RuntimeState): RuntimeState {
   );
 }
 
-/** The whole offseason with the user's club managed like the others. */
+/**
+ * The whole offseason with the user's club managed like the others, run the way the
+ * offseason screen runs it: the winter's training on the opened rosters before the
+ * markets, a second, shorter CPU trade round, and a draft in which every club bids on what
+ * its own scouts see and the class meets the pro game (新人の適応) once it is in.
+ */
 function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
   const year = state.season.year;
+  const teams = state.teams as Teams;
   const events: NarrativeEvent[] = [];
+  const winter = {
+    year,
+    seasonStats: state.leagueAccumulated,
+    playerTeam,
+    coachingStaff: state.coachingStaff,
+    clubFacilities: state.clubFacilities,
+  };
+  const facilities = normalizeClubFacilitiesMap(state.clubFacilities, teams);
+  const scoutingByTeam = Object.fromEntries(
+    (Object.keys(teams) as TeamKey[]).map((key) => [
+      key,
+      effectiveScoutingPower(teams[key], facilities[key]),
+    ]),
+  ) as Partial<Record<TeamKey, number>>;
+  const developed: { value?: WinterDevelopment } = {};
   const offseason = runFullOffseason(
-    state.teams as Teams,
+    teams,
     {
       year,
       seasonStats: state.leagueAccumulated,
@@ -1209,57 +1235,38 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
       userTeam: playerTeam,
       outcome: seasonOutcome(state),
       overseas: state.overseasPlayers,
+      develop: (opened) => {
+        developed.value = applyWinterDevelopment(opened, winter);
+        return developed.value.teams;
+      },
+      lateTradeRounds: 3,
+      draft: { scoutingByTeam, year, adaptRookies: true },
     },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
-  const coached = applyClubCoachingBonus(offseason.teams[playerTeam], state.coachingStaff, year);
-  let finalTeams: Teams =
-    coached.team === offseason.teams[playerTeam]
-      ? offseason.teams
-      : { ...offseason.teams, [playerTeam]: coached.team };
-  if (state.clubFacilities && Object.keys(state.clubFacilities).length > 0) {
-    finalTeams = applyFarmFacilityOffseasonBonus(finalTeams, state.clubFacilities, year);
-  }
-  const brk = applyPlayingTimeBreakthroughs(finalTeams, state.leagueAccumulated, year);
-  finalTeams = brk.teams;
-  const breakthroughNotices: Notice[] = brk.breakthroughs
-    .filter((b) => b.teamKey === playerTeam)
-    .map((b) => ({
-      id: `breakthrough:${year}:${b.playerId}`,
-      kind: 'awakening',
-      title: `大覚醒！${b.playerName}がブレイクスルー！`,
-      body: `${b.summary} ${describeBreakthroughAwakeningProse(b)}`,
-      tone: 'good',
-      date: `${year}年オフ`,
-      playerId: b.playerId,
-      teamKey: b.teamKey,
-    }));
-  const coachingNotices: Notice[] = coached.summaries.map((s, idx) => ({
-    id: `coach-bonus:${year}:${playerTeam}:${idx}`,
-    kind: 'growth',
-    title: 'コーチ陣の冬季特別指導成果',
-    body: describeCoachingImpactNote(s, year),
-    tone: 'good',
-    date: `${year}年オフ`,
-    teamKey: playerTeam,
-  }));
+  // The development notices compare the club before and after the winter's growth and
+  // training, as the offseason screen's do.
+  const grown = applyWinterDevelopment(offseason.growth.teams, winter).teams[playerTeam];
+  const winterNotices = developed.value
+    ? winterDevelopmentNotices(developed.value, winter)
+    : { breakthroughs: [], coaching: [] };
   const developmentNotices = [
-    ...breakthroughNotices,
+    ...winterNotices.breakthroughs,
     ...createOffseasonDevelopmentNotices(
       offseason.foreignReview.teams[playerTeam],
-      offseason.growth.teams[playerTeam],
+      grown,
       offseason.growth.awakeEvents,
       playerTeam,
       year,
     ),
-    ...coachingNotices,
+    ...winterNotices.coaching,
     ...createForeignLifecycleNotices(offseason.foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
     clubPlanNotice(state.teams?.[playerTeam], seasonOutcome(state), year),
   ].filter((notice): notice is Notice => notice !== null);
   return applyOffseasonCompletion(
     state,
-    finalTeams,
+    offseason.teams,
     developmentNotices,
     events,
     offseason.exits.map((exit) => exit.player),

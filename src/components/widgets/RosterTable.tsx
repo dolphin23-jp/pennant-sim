@@ -111,7 +111,7 @@ function statusScore(player: Player, restDate: string | null): number {
 
 /** The 状態 tooltip: injury, or a pitcher's fatigue going into the next game. */
 function statusText(player: Player, restDate: string | null): string {
-  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}日`;
+  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}試合`;
   const availability = availabilityFor(player, restDate);
   return availability ? availabilityDetail(availability) : '特記事項なし';
 }

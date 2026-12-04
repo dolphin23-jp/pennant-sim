@@ -1,13 +1,4 @@
-import {
-  applyClubCoachingBonus,
-  applyFarmFacilityOffseasonBonus,
-  applyPlayingTimeBreakthroughs,
-  describeBreakthroughAwakeningProse,
-  describeCoachingImpactNote,
-  ensureAllTeamsJerseyNumbers,
-  genForeignMarket,
-  openOffseason,
-} from '../engine';
+import { ensureAllTeamsJerseyNumbers, genForeignMarket, openOffseason } from '../engine';
 import type {
   AccumulatedStats,
   ClubCoachingStaff,
@@ -28,6 +19,11 @@ import {
 } from './notices';
 import type { TradeOffer } from './offseason';
 import type { Notice } from './storage';
+import {
+  applyWinterDevelopment,
+  winterCoachingNotes,
+  winterDevelopmentNotices,
+} from './winterDevelopment';
 
 export type OffseasonPhase = 'growth' | 'retire' | 'fa' | 'foreign' | 'trade' | 'draft';
 
@@ -156,56 +152,18 @@ export function openOffseasonProgress(input: {
   const foreignMarket = genForeignMarket(year + 1);
   const { foreignReview, growth } = opened;
 
-  // Apply coaching staff winter training bonus on the user's club using isolated hash RNG (#10).
-  const coachedGrown = applyClubCoachingBonus(growth.teams[playerTeam], coachingStaff, year);
-  const coachedPrepared = applyClubCoachingBonus(opened.teams[playerTeam], coachingStaff, year);
-  const coachingNotes = coachedPrepared.summaries.map((s) => describeCoachingImpactNote(s, year));
-
-  let evolvedGrowthTeams: Teams = { ...growth.teams, [playerTeam]: coachedGrown.team };
-  let evolvedPreparedTeams: Teams = { ...opened.teams, [playerTeam]: coachedPrepared.team };
-
-  if (clubFacilities && Object.keys(clubFacilities).length > 0) {
-    evolvedGrowthTeams = applyFarmFacilityOffseasonBonus(evolvedGrowthTeams, clubFacilities, year);
-    evolvedPreparedTeams = applyFarmFacilityOffseasonBonus(
-      evolvedPreparedTeams,
-      clubFacilities,
-      year,
-    );
-  }
-
-  const brkGrowth = applyPlayingTimeBreakthroughs(evolvedGrowthTeams, seasonStats, year);
-  const brkPrepared = applyPlayingTimeBreakthroughs(evolvedPreparedTeams, seasonStats, year);
-  evolvedGrowthTeams = brkGrowth.teams;
-  evolvedPreparedTeams = brkPrepared.teams;
-
-  const coachedTeams = ensureAllTeamsJerseyNumbers(evolvedPreparedTeams, retiredNumbers ?? []);
-  const grown = evolvedGrowthTeams[playerTeam];
-
-  const coachingNotices: Notice[] = coachingNotes.map((note, idx) => ({
-    id: `coach-bonus:${year}:${playerTeam}:${idx}`,
-    kind: 'growth',
-    title: 'コーチ陣の冬季特別指導成果',
-    body: note,
-    tone: 'good',
-    date: `${year}年オフ`,
-    teamKey: playerTeam,
-  }));
-
-  const breakthroughNotices: Notice[] = brkPrepared.breakthroughs
-    .filter((b) => b.teamKey === playerTeam)
-    .map((b) => ({
-      id: `breakthrough:${year}:${b.playerId}`,
-      kind: 'awakening',
-      title: `大覚醒！${b.playerName}がブレイクスルー！`,
-      body: `${b.summary} ${describeBreakthroughAwakeningProse(b)}`,
-      tone: 'good',
-      date: `${year}年オフ`,
-      playerId: b.playerId,
-      teamKey: b.teamKey,
-    }));
+  // The winter's training, on the rosters the screens show (growth) and the ones the
+  // winter goes on with (opened); the same seeded draws on both.
+  const winter = { year, seasonStats, playerTeam, coachingStaff, clubFacilities };
+  const developedGrowth = applyWinterDevelopment(growth.teams, winter);
+  const developed = applyWinterDevelopment(opened.teams, winter);
+  const coachingNotes = winterCoachingNotes(developed, year);
+  const coachedTeams = ensureAllTeamsJerseyNumbers(developed.teams, retiredNumbers ?? []);
+  const grown = developedGrowth.teams[playerTeam];
+  const winterNotices = winterDevelopmentNotices(developed, winter);
 
   const developmentNotices = [
-    ...breakthroughNotices,
+    ...winterNotices.breakthroughs,
     ...createOffseasonDevelopmentNotices(
       foreignReview.teams[playerTeam],
       grown,
@@ -213,7 +171,7 @@ export function openOffseasonProgress(input: {
       playerTeam,
       year,
     ),
-    ...coachingNotices,
+    ...winterNotices.coaching,
     ...createForeignLifecycleNotices(foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
   ];

@@ -1419,7 +1419,7 @@ export function buildFavoritePlayerTicker(
       return {
         playerId: player.id,
         playerName: player.name,
-        text: `現在リハビリ調整中（残り約${player.injuryDays}日）。一日も早い一軍復帰が待たれる。`,
+        text: `現在リハビリ調整中（残り約${player.injuryDays}試合）。一日も早い一軍復帰が待たれる。`,
       };
     }
     if (player.activeRoster === false) {

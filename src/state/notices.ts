@@ -478,7 +478,7 @@ export function createInjuryNotices(events: readonly NarrativeEvent[], team: Tea
     id: noticeId(['injury', event.id]),
     kind: 'system',
     title: `${INJURY_LABEL[event.severity]}で離脱：${event.playerName}`,
-    body: `${monthDay(event.date)}に負傷。復帰まであと${injured.get(event.playerId)?.injuryDays ?? event.days}日の見込みです。${event.seasonLine ? `今季は${event.seasonLine}。` : ''}`,
+    body: `${monthDay(event.date)}に負傷。復帰まであと${injured.get(event.playerId)?.injuryDays ?? event.days}試合の見込みです。${event.seasonLine ? `今季は${event.seasonLine}。` : ''}`,
     tone: 'warn',
     date: event.date,
     playerId: event.playerId,

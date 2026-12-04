@@ -88,6 +88,12 @@ export const PLAYER_DEVELOPMENT_BALANCE = {
       mid: { minimum: 8, maximum: 21 },
       heavy: { minimum: 35, maximum: 70 },
     },
+    /**
+     * The winter's worth of recovery, in team games (injuryDays counts team games): from
+     * the end of the season to opening day is about four months, longer than any injury
+     * the game hands out, so every current injury heals over the winter.
+     */
+    winterRecoveryGames: 120,
     heavyPermanentLoss: {
       parameterMinimum: 1,
       parameterMaximum: 2,

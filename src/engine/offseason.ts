@@ -18,7 +18,7 @@ import {
   type SeasonOutcome,
 } from './contracts';
 import { clubPlanFor, planRetentionAdjustment, type ClubPlan } from './clubPlan';
-import type { DraftPick } from './draft';
+import type { CpuDraftOptions, DraftPick } from './draft';
 import { runCpuDraft } from './draftPrePro';
 import { foreignPerformanceMultiplier, isForeignPlayer } from './foreign';
 import {
@@ -29,6 +29,7 @@ import {
   type MlbDeparture,
 } from './freeAgency';
 import { growthPhase } from './growth';
+import { restTeamsOverWinter } from './playerEvents';
 import {
   cpuAutoSignMarketRounds,
   cpuAutoTradeBetweenTeams,
@@ -593,8 +594,10 @@ export function openOffseason(
 ) {
   const seasonStats = options.seasonStats ?? {};
   const abroad = advanceOverseasPlayers(options.overseas ?? [], options.year);
+  // The winter off comes first: the markets, the trades and the reviews below see a
+  // player who is over last season's injury and rested, as he will be by spring.
   const foreignReview = reviewForeignPlayers(
-    withTeamContractDefaults(teams),
+    withTeamContractDefaults(restTeamsOverWinter(teams)),
     seasonStats,
     options.year,
     context,
@@ -777,10 +780,23 @@ export function runFullOffseason(
     userTeam: TeamKey;
     outcome?: SeasonOutcome;
     overseas?: readonly Player[];
+    /**
+     * The winter training that follows growth (the club's coaches, the farm facility, the
+     * playing-time breakthroughs), applied where the offseason screen applies it: to the
+     * opened rosters, before the markets.
+     */
+    develop?: (teams: Teams) => Teams;
+    /** How the draft is run (each club's scouts, 新人の適応); the bare draft without. */
+    draft?: CpuDraftOptions;
+    /**
+     * CPU trades again after the user's own trade window, as the offseason screen runs a
+     * second, shorter round (3) once the user is done.
+     */
+    lateTradeRounds?: number;
   },
   context?: NarrativeEventContext,
 ): FullOffseasonResult {
-  const opened = openOffseason(
+  const opening = openOffseason(
     teams,
     {
       year: options.year,
@@ -791,6 +807,7 @@ export function runFullOffseason(
     },
     context,
   );
+  const opened = options.develop ? { ...opening, teams: options.develop(opening.teams) } : opening;
   const rosterOptions: CpuRosterOptions = {
     excludedTeam: null,
     year: options.year,
@@ -812,14 +829,29 @@ export function runFullOffseason(
     context,
     options.outcome,
   );
-  const traded = cpuAutoTradeBetweenTeams(
+  const firstTrades = cpuAutoTradeBetweenTeams(
     afterForeign.teams,
     options.userTeam,
     8,
     context,
     options.outcome,
   );
-  const draft = runCpuDraft(traded, DEFAULTS.draftRounds, context, options.draftOrder);
+  const traded = options.lateTradeRounds
+    ? cpuAutoTradeBetweenTeams(
+        firstTrades,
+        options.userTeam,
+        options.lateTradeRounds,
+        context,
+        options.outcome,
+      )
+    : firstTrades;
+  const draft = runCpuDraft(
+    traded,
+    DEFAULTS.draftRounds,
+    context,
+    options.draftOrder,
+    options.draft,
+  );
   const finalized = finalizeCpuRosters(draft.teams, rosterOptions, context);
   return {
     teams: renewContracts(finalized.teams, options.seasonStats),

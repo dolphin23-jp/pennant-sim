@@ -103,7 +103,7 @@ function SquadRow({
         </div>
         <div className="squad-row__stats">
           {injured(player)
-            ? `故障 復帰まで${player.injuryDays}日`
+            ? `故障 復帰まで${player.injuryDays}試合`
             : farmLine
               ? `${farmLine.compactLine}${(firstTeamSt?.g ?? 0) > 0 ? ` ／ 一軍 ${compactSeasonText(player, statsSource)}` : ''}`
               : compactSeasonText(player, statsSource)}

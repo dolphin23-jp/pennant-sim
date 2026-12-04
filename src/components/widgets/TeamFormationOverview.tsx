@@ -27,10 +27,10 @@ function seasonStatLine(player: Player, statsSource: AccumulatedStats): string {
   return `${stats.g}登板 ${stats.w}勝${stats.l}敗${relTag} 防${earnedRunAverage(stats)} ${inningsPitched(stats.ip3)}回 ${stats.k}奪三振`;
 }
 
-/** 「故障 復帰まで12日」, or for a pitcher whether he can go in the next game. Fielders
+/** 「故障 復帰まで12試合」, or for a pitcher whether he can go in the next game. Fielders
  * carry no fatigue, so they get nothing. */
 function workloadLabel(player: Player, restDate: string | null): string | null {
-  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}日`;
+  if ((player.injuryDays ?? 0) > 0) return `故障 復帰まで${player.injuryDays}試合`;
   const availability = availabilityFor(player, restDate);
   return availability ? availabilityDetail(availability) : null;
 }

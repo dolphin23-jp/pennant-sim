@@ -255,7 +255,7 @@ test('injury notices cover the user players still out when the advance ends', ()
     assert.equal(notices.length, 1);
     assert.equal(notices[0]!.playerId, stillOut!.id);
     assert.equal(notices[0]!.title, `故障で離脱：${stillOut!.name}`);
-    assert.match(notices[0]!.body, /^5\/3に負傷。復帰まであと9日の見込みです。$/);
+    assert.match(notices[0]!.body, /^5\/3に負傷。復帰まであと9試合の見込みです。$/);
   } finally {
     resetRandom();
   }

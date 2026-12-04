@@ -608,7 +608,9 @@ function articleFromInjury(event: InjuryNarrativeEvent): NarrativeArticle {
     teamKeys: [event.teamKey],
     playerIds: [event.playerId],
     segments: [
-      factual(`${event.playerName}は${severityLabel}で、離脱見込みは${event.days}日。`, [eventRef]),
+      factual(`${event.playerName}は${severityLabel}で、離脱見込みは${event.days}試合。`, [
+        eventRef,
+      ]),
       ...(event.seasonLine
         ? [factual(`離脱前までの今季成績は${event.seasonLine}。`, [eventRef])]
         : []),

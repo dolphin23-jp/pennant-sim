@@ -32,7 +32,8 @@ export const DEPARTMENT_SHORT_LABELS: Record<FacilityDepartment, string> = {
 export const DEPARTMENT_DESCRIPTIONS: Record<FacilityDepartment, string> = {
   scouting: 'ドラフト候補の個別能力・将来性の測定精度を高め、原石の発掘とハズレ回避を助けます。',
   farm: 'オフシーズンの若手・二軍選手の基礎能力の伸びを底上げし、潜在能力の開花を早めます。',
-  medical: '負傷発生時の離脱日数を短縮し、シーズン終盤の蓄積疲労・故障ダメージを抑えます。',
+  medical:
+    '負傷発生時の離脱期間（試合数）を短縮し、シーズン終盤の蓄積疲労・故障ダメージを抑えます。',
 };
 
 const UPGRADE_COST_BY_CURRENT_LEVEL: Record<number, number> = {
@@ -123,7 +124,7 @@ export function facilityEffectSummary(dept: FacilityDepartment, level: number): 
     return `若手・二軍の冬季成長ボーナス +${pct}%`;
   }
   const reduction = (lv - 1) * 6;
-  return `負傷離脱日数 -${reduction}%軽減`;
+  return `負傷離脱期間 -${reduction}%軽減`;
 }
 
 export function availableFacilityFunds(team: Team): number {

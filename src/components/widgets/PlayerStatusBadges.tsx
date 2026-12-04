@@ -91,7 +91,7 @@ export function getPlayerStatuses(player: Player, restDate?: string | null): Pla
     statuses.push({
       tone: 'injury',
       label: '故障',
-      detail: `復帰まで${player.injuryDays}日`,
+      detail: `復帰まで${player.injuryDays}試合`,
     });
   } else {
     const condition = conditionStatus(player) ?? restStatus(player, restDate);
