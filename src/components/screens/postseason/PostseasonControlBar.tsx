@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { TINFO } from '../../../data';
 import type { PostseasonState, SeriesGame, TeamKey } from '../../../engine';
 import { sound } from '../../../audio/sound';
-import { useGameState } from '../../../state/gameState';
+import { useAdvanceProgress, useGameState } from '../../../state/gameState';
 import {
   clubPostseasonGames,
   clubSeriesId,
@@ -105,7 +105,8 @@ export function PostseasonControlBar({
 }) {
   const game = useGameState();
   const { busy: stepping, run } = useBusyAction();
-  const busy = stepping || game.advanceProgress !== null;
+  const advanceProgress = useAdvanceProgress();
+  const busy = stepping || advanceProgress !== null;
   const { autoLiveWatch, setAutoLiveWatch } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
@@ -121,7 +122,7 @@ export function PostseasonControlBar({
     const own = clubPostseasonGames(state, team);
     const previous = seen.current;
     seen.current = new Set(own.map((entry) => entry.id));
-    if (!previous || game.advanceProgress) return;
+    if (!previous || advanceProgress) return;
     const fresh = own.filter((entry) => !previous.has(entry.id));
     if (!fresh.length) return;
     const mode = pressed.current;
@@ -135,7 +136,7 @@ export function PostseasonControlBar({
     }
     setFlash({ key: Date.now(), ...described });
     sound.play(described.tone === 'win' ? 'win' : described.tone === 'loss' ? 'lose' : 'chime');
-  }, [state, team, game.advanceProgress, openLive, playLogs, liveGameId]);
+  }, [state, team, advanceProgress, openLive, playLogs, liveGameId]);
 
   // The watched game's result lights up once its replay closes.
   useEffect(() => {
@@ -303,7 +304,7 @@ export function PostseasonControlBar({
         )}
         {busy && (
           <span className="game-bar__busy" role="status" aria-live="polite">
-            {game.advanceProgress ? 'おまかせ進行中…' : '試合中…'}
+            {advanceProgress ? 'おまかせ進行中…' : '試合中…'}
           </span>
         )}
       </nav>

@@ -11,7 +11,7 @@ import { simulateGame } from './game';
 import { applyMidSeasonDevelopment, type MidSeasonShift } from './growth';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { random, uid } from './random';
-import { accumulateStats, accumulateStatsAll, mergeStatMaps } from './stats';
+import { accumulateStats, accumulateStatsAll, createRunningSeasonStats } from './stats';
 import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
@@ -626,7 +626,7 @@ export function simCpuUntilNext(
 } {
   const nextSchedule = [...schedule],
     nextRotations = { ...rotationNumbers };
-  let leagueStats: AccumulatedStats = {};
+  const running = createRunningSeasonStats(seasonStatsSoFar);
   const gameSummaries: Record<string, GameSummary> = {};
   const gameBoxScores: Record<string, GameBoxScore> = {};
   const narrativeEvents: NarrativeEvent[] = [];
@@ -639,7 +639,7 @@ export function simCpuUntilNext(
     if (game.played) continue;
     if (nextPlayerGame && game.id === nextPlayerGame.id) break;
     manageActiveRosters(teams, [game.homeKey, game.awayKey], game.date, rosterReviews, playerTeam);
-    const seasonStatsBeforeThisGame = mergeStatMaps(seasonStatsSoFar, leagueStats);
+    const seasonStatsBeforeThisGame = running.season;
     const result = simulateGame(
       game.homeKey,
       game.awayKey,
@@ -664,7 +664,6 @@ export function simCpuUntilNext(
         teams,
       ),
     );
-    leagueStats = accumulateStatsAll(result, leagueStats);
     const box = buildGameBoxScore(
       result,
       game.id,
@@ -672,6 +671,7 @@ export function simCpuUntilNext(
       Number(game.date.slice(0, 4)),
       seasonStatsBeforeThisGame,
     );
+    running.add(result);
     gameSummaries[game.id] = toSummary(box);
     const involvesPlayer = game.homeKey === playerTeam || game.awayKey === playerTeam;
     if (involvesPlayer || isNotableGame(box)) gameBoxScores[game.id] = box;
@@ -681,7 +681,7 @@ export function simCpuUntilNext(
   return {
     sched: nextSchedule,
     rotN: nextRotations,
-    leagueDistStats: leagueStats,
+    leagueDistStats: running.run,
     gameSummaries,
     gameBoxScores,
     narrativeEvents,
@@ -806,8 +806,9 @@ export function skipGames(
 } {
   const nextSchedule = [...schedule],
     nextRotations = { ...rotationNumbers };
-  let distributedStats: AccumulatedStats = {},
-    leagueStats: AccumulatedStats = {};
+  let distributedStats: AccumulatedStats = {};
+  // The run's own totals and the season so far, kept current one game at a time.
+  const running = createRunningSeasonStats(seasonStatsSoFar);
   const gameSummaries: Record<string, GameSummary> = {};
   const gameBoxScores: Record<string, GameBoxScore> = {};
   const narrativeEvents: NarrativeEvent[] = [];
@@ -822,7 +823,7 @@ export function skipGames(
       const date = nextDate ?? fallbackDate;
       const mid = applyMidSeasonDevelopment(
         teams,
-        mergeStatMaps(seasonStatsSoFar, leagueStats),
+        running.snapshot(),
         Number(date.slice(0, 4)),
         checkpoint,
         context.worldId ?? '',
@@ -862,7 +863,7 @@ export function skipGames(
     if (pendingBreak && game.date >= pendingBreak.date) {
       pendingBreak.run({
         teams,
-        seasonStats: mergeStatMaps(seasonStatsSoFar, leagueStats),
+        seasonStats: running.snapshot(),
         schedule: nextSchedule,
       });
       pendingBreak = null;
@@ -885,8 +886,9 @@ export function skipGames(
     const homePlan = pitcherPlan && game.homeKey === playerTeam ? pitcherPlan : null,
       awayPlan = pitcherPlan && game.awayKey === playerTeam ? pitcherPlan : null,
       // The season as it stands before this game: 習熟度 and the AI's pitching plans read it,
-      // so they keep moving through a long skip as they do game by game.
-      seasonStatsBeforeThisGame = mergeStatMaps(seasonStatsSoFar, leagueStats),
+      // so they keep moving through a long skip as they do game by game. Live: it is read
+      // only until this game's box score is built, and the game is added after that.
+      seasonStatsBeforeThisGame = running.season,
       result = simulateGame(
         game.homeKey,
         game.awayKey,
@@ -922,7 +924,6 @@ export function skipGames(
     narrativeEvents.push(
       ...narrativeEventsFromPostGame(game.id, game.date, postGameEvents, seasonStatsBeforeThisGame),
     );
-    leagueStats = accumulateStatsAll(result, leagueStats);
     const box = buildGameBoxScore(
       result,
       game.id,
@@ -930,6 +931,7 @@ export function skipGames(
       Number(game.date.slice(0, 4)),
       seasonStatsBeforeThisGame,
     );
+    running.add(result);
     gameSummaries[game.id] = toSummary(box);
     allGameBoxes.push(box);
     if (playerGame || isNotableGame(box)) gameBoxScores[game.id] = box;
@@ -948,7 +950,7 @@ export function skipGames(
     sched: nextSchedule,
     rotN: nextRotations,
     distStats: distributedStats,
-    leagueDistStats: leagueStats,
+    leagueDistStats: running.run,
     gameSummaries,
     gameBoxScores,
     narrativeEvents,

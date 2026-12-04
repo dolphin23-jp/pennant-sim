@@ -89,6 +89,7 @@ import type {
   Player,
   PlayerStats,
   RetiredJerseyRecord,
+  ScheduleGame,
   SeasonHonorRecord,
   SeasonOutcome,
   SeasonTitleRecord,
@@ -1070,15 +1071,28 @@ export function advanceYearPhase(current: RuntimeState, phase: AutoAdvancePhase)
 }
 
 /**
- * The rest of a regular season handed to the CPU, played about a month at a time so the
- * app can paint between months. It draws exactly what one whole-season skip
- * (applySkip(current, 'season', true)) draws: every part plays on the same rosters with
- * the same 一軍 review dates and day context, every game sees the season as it stands
- * before it (the start plus every part played), and the results are put together and
- * applied once at the end, as one skip's would be.
+ * A skip played in parts, so the app can paint between them: the 「全試合」 and 「1か月」
+ * buttons and おまかせ進行's season. It draws exactly what the one skip it stands for
+ * (applySkip(start, mode, manageUserRoster)) draws: every part plays on the same rosters
+ * with the same 一軍 review dates, day context and carried lineup, every game sees the
+ * season as it stands before it (the start plus every part played), and the results are
+ * put together and applied once at the end, as one skip's would be.
+ *
+ * A part is a week (5 of the user's games) or, for おまかせ's season, a month (25): a skip
+ * of n of the user's games stops at the end of the day of its n-th game, so parts of 5 or 25
+ * end where the whole would pass through, and the last part, like the whole, plays out the
+ * season when it reaches the user's last game.
  */
-export interface AutoSeasonRun {
+export interface SkipRun {
   start: RuntimeState;
+  mode: 'month' | 'season';
+  /** How much one part plays: a week, or (a season only) a month. */
+  part: 'week' | 'month';
+  /** おまかせ進行: the AI manages the user's club too (lineup, staff, 一軍). */
+  manageUserRoster: boolean;
+  /** The user's games the skip plays, or null when it plays out the season (a season skip,
+   * or a month skip that reaches the user's last game, as in skipGames). */
+  target: number | null;
   teams: Teams;
   reviews: Map<TeamKey, string>;
   /** The season's stats before the next part: the start plus every part played. */
@@ -1088,10 +1102,25 @@ export interface AutoSeasonRun {
   allStar: { break: NonNullable<ReturnType<typeof allStarBreakHook>>; played: boolean } | null;
 }
 
-export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
+const userGamesLeft = (schedule: readonly ScheduleGame[], team: TeamKey): number =>
+  schedule.filter((game) => !game.played && (game.homeKey === team || game.awayKey === team))
+    .length;
+
+export function startSkipRun(
+  current: RuntimeState,
+  mode: 'month' | 'season',
+  manageUserRoster = false,
+  part: 'week' | 'month' = 'week',
+): SkipRun {
   const allStar = allStarBreakHook(current);
+  const left = userGamesLeft(current.season.schedule, current.playerTeam as TeamKey);
   return {
     start: current,
+    mode,
+    // A month is played in weeks: a month-sized part could run past its end.
+    part: mode === 'month' ? 'week' : part,
+    manageUserRoster,
+    target: mode === 'month' && left > 25 ? 25 : null,
     teams: { ...(current.teams as Teams) },
     reviews: rosterReviewMap(current),
     allStar: allStar ? { break: allStar, played: false } : null,
@@ -1107,21 +1136,47 @@ export function startAutoSeason(current: RuntimeState): AutoSeasonRun {
       narrativeEvents: [],
       playLogs: {},
       midSeasonShifts: [],
-      userLineup: null,
+      // A manual skip carries the saved lineup from part to part, as from game to game.
+      userLineup: manageUserRoster ? null : current.lineup,
       lineupSubstitutions: [],
     },
   };
 }
 
-export const autoSeasonDone = (run: AutoSeasonRun): boolean =>
-  run.result.sched.every((game) => game.played);
+export function skipRunDone(run: SkipRun): boolean {
+  const { sched } = run.result;
+  if (sched.every((game) => game.played)) return true;
+  if (run.target === null) return false;
+  const team = run.start.playerTeam as TeamKey;
+  const played = userGamesLeft(run.start.season.schedule, team) - userGamesLeft(sched, team);
+  return played >= run.target;
+}
 
 /** The date of the next game the run will play, for its progress line. */
-export const autoSeasonNextDate = (run: AutoSeasonRun): string | null =>
+export const skipRunNextDate = (run: SkipRun): string | null =>
   run.result.sched.find((game) => !game.played)?.date ?? null;
 
-export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
-  const { start, result } = run;
+/** How far a run has got: the user's games played of those it plays, and the next date. */
+export interface SkipProgress {
+  mode: 'month' | 'season';
+  played: number;
+  total: number;
+  date: string | null;
+}
+
+export function skipRunProgress(run: SkipRun): SkipProgress {
+  const team = run.start.playerTeam as TeamKey;
+  const before = userGamesLeft(run.start.season.schedule, team);
+  return {
+    mode: run.mode,
+    played: before - userGamesLeft(run.result.sched, team),
+    total: run.target ?? before,
+    date: skipRunNextDate(run),
+  };
+}
+
+export function playSkipPart(run: SkipRun): SkipRun {
+  const { start, result, manageUserRoster } = run;
   const { allStar } = run;
   // Each part starts its own skip, so the break hook is handed in only until it has run.
   const allStarHook =
@@ -1139,14 +1194,14 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
     run.teams,
     result.rotN,
     start.playerTeam as TeamKey,
-    'month',
+    run.part,
     start.leagueAccumulated,
-    createEmptyPitcherPlan(),
+    // As applySkip: おまかせ進行 hands the lineup and staff to the AI.
+    manageUserRoster ? createEmptyPitcherPlan() : start.pitcherPlan,
     run.seasonSoFar,
-    true,
-    null,
-    // おまかせ進行 manages with the standard rules, like a whole-season skip.
-    null,
+    manageUserRoster,
+    manageUserRoster ? null : result.userLineup,
+    manageUserRoster ? null : start.tactics,
     run.reviews,
     allStarHook,
     seasonDayContext(start),
@@ -1165,20 +1220,51 @@ export function playAutoSeasonMonth(run: AutoSeasonRun): AutoSeasonRun {
       narrativeEvents: [...result.narrativeEvents, ...part.narrativeEvents],
       playLogs: { ...result.playLogs, ...part.playLogs },
       midSeasonShifts: [...result.midSeasonShifts, ...part.midSeasonShifts],
-      userLineup: null,
-      lineupSubstitutions: [],
+      userLineup: manageUserRoster ? null : part.userLineup,
+      lineupSubstitutions: [...result.lineupSubstitutions, ...part.lineupSubstitutions],
     },
   };
 }
 
-export function finishAutoSeason(run: AutoSeasonRun): RuntimeState {
-  return applySkip(run.start, 'season', true, {
+/** The parts played so far, applied to `run.start` as one skip. */
+export function finishSkipRun(run: SkipRun): RuntimeState {
+  return applySkip(run.start, run.mode, run.manageUserRoster, {
     teams: run.teams,
     result: run.result,
     allStarRecord: run.allStar?.break.record() ?? null,
     reviews: run.reviews,
   });
 }
+
+/** Whether `current` still holds everything `run` was played from, so finishing the run
+ * on it gives what one skip from it would. */
+export const skipRunStillApplies = (current: RuntimeState, run: SkipRun): boolean => {
+  const { start } = run;
+  return (
+    current.season === start.season &&
+    current.teams === start.teams &&
+    current.rotN === start.rotN &&
+    current.leagueAccumulated === start.leagueAccumulated &&
+    current.playerTeam === start.playerTeam &&
+    // A manual skip plays the saved lineup, 作戦方針 and staff plan.
+    (run.manageUserRoster ||
+      (current.lineup === start.lineup &&
+        current.tactics === start.tactics &&
+        current.pitcherPlan === start.pitcherPlan))
+  );
+};
+
+/**
+ * おまかせ進行's regular season: the rest of it handed to the CPU, a month per part
+ * (applySkip(current, 'season', true) in parts; see SkipRun).
+ */
+export type AutoSeasonRun = SkipRun;
+export const startAutoSeason = (current: RuntimeState): AutoSeasonRun =>
+  startSkipRun(current, 'season', true, 'month');
+export const autoSeasonDone = skipRunDone;
+export const autoSeasonNextDate = skipRunNextDate;
+export const playAutoSeasonMonth = playSkipPart;
+export const finishAutoSeason = finishSkipRun;
 
 /** The rest of the postseason, played by the CPU from wherever it stands. */
 function autoPostseason(state: RuntimeState): RuntimeState {

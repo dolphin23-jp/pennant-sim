@@ -438,3 +438,51 @@
     transform: translateY(0);
   }
 }
+
+/* A month or the rest of the season being played (GameControlBar's SkipProgressLine). */
+.game-bar__skip-progress {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+
+/* A fixed width, so the meter and 「ここで止める」 hold still while the count moves. */
+.game-bar__skip-text {
+  display: inline-block;
+  min-width: 17em;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-bar__skip-meter {
+  display: inline-block;
+  width: 6rem;
+  height: 0.35rem;
+  border-radius: 999px;
+  background: var(--color-surface-muted, rgba(0, 0, 0, 0.1));
+  overflow: hidden;
+}
+
+.game-bar__skip-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-signature);
+  transition: width 0.2s ease-out;
+}
+
+.game-bar__skip-stop {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-bar__skip-fill {
+    transition: none;
+  }
+}

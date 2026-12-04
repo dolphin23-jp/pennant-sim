@@ -1,5 +1,5 @@
 import { detectGameFeats, gameFeatLabel, type GameFeat } from './feats';
-import { accumulateStatsAll, mergeStatMaps } from './stats';
+import { accumulateStatsAll, mergeStatLine } from './stats';
 import type {
   AccumulatedStats,
   BatterStats,
@@ -520,7 +520,10 @@ export function buildGameBoxScore(
   seasonStatsBefore: AccumulatedStats,
 ): GameBoxScore {
   const gameStats = accumulateStatsAll(gameState, {});
-  const seasonAfter = mergeStatMaps(seasonStatsBefore, gameStats);
+  // The season after this game, for the players in it (the lines below read no one else).
+  const seasonAfter: AccumulatedStats = {};
+  for (const [id, line] of Object.entries(gameStats))
+    seasonAfter[id] = mergeStatLine(seasonStatsBefore[id], line);
   const { pitchers: pitcherExtras } = tallyGameOnlyFields(gameState);
 
   const batterLines = [

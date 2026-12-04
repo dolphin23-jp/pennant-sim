@@ -57,3 +57,12 @@
 .storage-usage__fill--high {
   background: var(--color-danger);
 }
+
+/* In place of a screen while its chunk loads (App's ScreenLoading). */
+.screen-loading {
+  min-height: calc(100vh - 40px);
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted, inherit);
+  font-size: var(--text-sm, 0.9rem);
+}

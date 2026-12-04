@@ -7,11 +7,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
+
+import { createStore, useStoreSelector, type Store } from './store';
 
 import { TINFO } from '../data';
 import {
@@ -88,15 +91,22 @@ import {
   initialState,
   nextAutosaveSeq,
   playAutoSeasonMonth,
+  playSkipPart,
+  finishSkipRun,
+  skipRunDone,
+  skipRunProgress,
+  skipRunStillApplies,
   startAutoSeason,
+  startSkipRun,
   withNarrativeEvents,
   type AdvanceProgress,
   type AutoSeasonRun,
   type GameScreen,
   type RuntimeState,
+  type SkipProgress,
 } from './runtime';
 
-export type { AdvanceProgress, GameScreen } from './runtime';
+export type { AdvanceProgress, GameScreen, SkipProgress } from './runtime';
 
 let reloadDisarmed = false;
 /** Disarms the unsaved-change beforeunload prompt right before an intentional slot reload. */
@@ -129,12 +139,16 @@ interface GameContextValue extends RuntimeState {
   startNewGame(targetSlot?: SaveSlot): void;
   chooseTeam(teamKey: TeamKey): void;
   simulateNextGame(onPlayedGameId?: (gameId: string | null) => void): void;
-  skip(mode: 'next' | 'week' | 'month' | 'season'): void;
+  /** Play the next games in bulk. A month or the rest of the season is played in parts,
+   * painting between them (skipProgress), and applied once at the end. */
+  skip(mode: 'next' | 'week' | 'month' | 'season'): Promise<void>;
+  /** Stop a running month or season skip after the part in progress; what was played is
+   * applied. */
+  cancelSkip(): void;
   /** Hand whole years to the CPU (season, postseason, offseason), painting between parts. */
   advanceYears(years: number): Promise<void>;
   /** Stop a running advanceYears after the year in progress. */
   cancelAdvance(): void;
-  advanceProgress: AdvanceProgress | null;
   /** What the last おまかせ進行 did, year by year, until it is dismissed. */
   advanceReport: AutoAdvanceYear[] | null;
   dismissAdvanceReport(): void;
@@ -201,6 +215,21 @@ interface GameContextValue extends RuntimeState {
 
 const DEBUG_MODE_KEY = 'pennant-sim:debugMode';
 const GameContext = createContext<GameContextValue | null>(null);
+
+/** How far a running skip or おまかせ進行 has got. Kept out of the context: it changes every
+ * tenth of a second while one runs, and only the progress lines read it. */
+interface GameProgress {
+  skip: SkipProgress | null;
+  advance: AdvanceProgress | null;
+}
+
+/** The stores behind the selective hooks (useGameSelector, useSkipProgress, ...). */
+interface GameStores {
+  game: Store<GameContextValue | null>;
+  progress: Store<GameProgress>;
+}
+
+const GameStoresContext = createContext<GameStores | null>(null);
 function snapshotFromState(state: RuntimeState): GameSaveData | null {
   // Never persist an unfinished team-select state (`playerTeam === null`) over a save slot.
   if (!state.teams || !state.playerTeam) return null;
@@ -286,6 +315,9 @@ const nextPaint = () =>
     setTimeout(finish, 60);
   });
 
+/** How long a month or season skip plays between paints of its progress. */
+const SKIP_PAINT_INTERVAL_MS = 120;
+
 /** The rest of the regular season, a month per task, with `onMonth` told before each. */
 async function playSeasonByMonth(
   start: RuntimeState,
@@ -302,14 +334,6 @@ async function playSeasonByMonth(
   }
   return run;
 }
-
-/** Whether a state still has what a played season was simulated from. */
-const samePlayInputs = (current: RuntimeState, start: RuntimeState) =>
-  current.season === start.season &&
-  current.teams === start.teams &&
-  current.rotN === start.rotN &&
-  current.leagueAccumulated === start.leagueAccumulated &&
-  current.playerTeam === start.playerTeam;
 
 export function GameProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RuntimeState>(initialState);
@@ -577,8 +601,84 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const skip = useCallback((mode: 'next' | 'week' | 'month' | 'season') => {
-    setState((current) => applySkip(current, mode));
+  const progressStore = useMemo(() => createStore<GameProgress>({ skip: null, advance: null }), []);
+  const setSkipProgress = useCallback(
+    (skip: SkipProgress | null) => progressStore.set({ ...progressStore.get(), skip }),
+    [progressStore],
+  );
+  const setAdvanceProgress = useCallback(
+    (advance: AdvanceProgress | null) => progressStore.set({ ...progressStore.get(), advance }),
+    [progressStore],
+  );
+  // Which kind of run is going on, for progressAtRisk (changes only when one starts or ends).
+  const [running, setRunning] = useState<'skip' | 'advance' | null>(null);
+  const skipRunning = useRef(false);
+  // Set while おまかせ進行 runs (advanceYears); the two never run at once.
+  const advanceRunning = useRef(false);
+  const skipCancelled = useRef(false);
+  const skip = useCallback(
+    async (mode: 'next' | 'week' | 'month' | 'season') => {
+      if (mode === 'next' || mode === 'week') {
+        setState((current) => applySkip(current, mode));
+        return;
+      }
+      if (skipRunning.current || advanceRunning.current) return;
+      const start = latest.current;
+      if (!start.teams || !start.playerTeam) return;
+      if (start.season.schedule.every((game) => game.played)) return;
+      skipRunning.current = true;
+      skipCancelled.current = false;
+      setRunning('skip');
+      try {
+        // A week per part, with a paint whenever about a tenth of a second has gone by: the
+        // screen shows how far the skip has got (and 「ここで止める」 answers) instead of
+        // freezing until the end, without a paint after every week slowing a fast device.
+        let run = startSkipRun(start, mode);
+        let painted = -Infinity;
+        while (!skipRunDone(run) && !skipCancelled.current) {
+          if (performance.now() - painted > SKIP_PAINT_INTERVAL_MS) {
+            setSkipProgress(skipRunProgress(run));
+            await nextPaint();
+            painted = performance.now();
+            if (skipCancelled.current) break;
+          }
+          run = playSkipPart(run);
+        }
+        const played = run;
+        const stopped = !skipRunDone(played);
+        setState((current) => {
+          // The parts apply to the state they were played from. If the lineup, 作戦方針 or
+          // anything else they read changed meanwhile, the skip is played again in one go
+          // from what stands now (or, when stopped, left unplayed).
+          if (skipRunStillApplies(current, played))
+            return finishSkipRun({ ...played, start: current });
+          return stopped ? current : applySkip(current, mode);
+        });
+      } catch (error) {
+        console.error('Skip failed', error);
+        setState((current) => ({
+          ...current,
+          notices: mergeNotices(current.notices, [
+            {
+              id: `system:skip-error:${Date.now()}`,
+              kind: 'system',
+              title: '試合の進行を中断しました',
+              body: '処理中にエラーが発生したため、進める前の状態のままです。',
+              tone: 'warn',
+              date: `${current.season.year}年`,
+            },
+          ]),
+        }));
+      } finally {
+        skipRunning.current = false;
+        setSkipProgress(null);
+        setRunning(null);
+      }
+    },
+    [setSkipProgress],
+  );
+  const cancelSkip = useCallback(() => {
+    skipCancelled.current = true;
   }, []);
 
   const saveCurrent = useCallback(async () => {
@@ -916,94 +1016,97 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const [advanceProgress, setAdvanceProgress] = useState<AdvanceProgress | null>(null);
   const [advanceReport, setAdvanceReport] = useState<AutoAdvanceYear[] | null>(null);
-  const advanceRunning = useRef(false);
   const advanceCancelled = useRef(false);
-  const advanceYears = useCallback(async (years: number) => {
-    if (advanceRunning.current) return;
-    advanceRunning.current = true;
-    advanceCancelled.current = false;
-    let failed = false;
-    setAdvanceReport(null);
-    setAdvanceProgress({ done: 0, total: years });
-    const report: AutoAdvanceYear[] = [];
-    try {
-      // 「この年で止める」 lets the year in progress finish; an error stops at once.
-      for (let done = 0; done < years && !advanceCancelled.current; done += 1) {
-        const year = latest.current.season.year;
-        const beforeYearSnapshot = {
-          teams: latest.current.teams,
-          favorites: latest.current.favorites,
-        };
-        let afterPostseason: RuntimeState | null = null;
-        // A year runs in three parts (advanceOneYear's own), with a paint between them so
-        // the progress moves; the parts draw exactly what advanceOneYear would.
-        for (const phase of AUTO_ADVANCE_PHASES) {
-          if (failed) break;
-          setAdvanceProgress({ done, total: years, year, phase });
-          await nextPaint();
-          // The regular season goes a month at a time outside the state, painting the
-          // progress between months; the months together are one whole-season skip.
-          let season: AutoSeasonRun | null = null;
-          if (phase === 'season') {
-            try {
-              season = await playSeasonByMonth(latest.current, (month) =>
-                setAdvanceProgress({ done, total: years, year, phase, month }),
-              );
-            } catch (error) {
-              console.error('Automatic advance failed', error);
-              season = null;
-            }
-          }
-          await new Promise<void>((resolve) => {
-            commitWaiter.current = resolve;
-            setState((current) => {
+  const advanceYears = useCallback(
+    async (years: number) => {
+      if (advanceRunning.current || skipRunning.current) return;
+      advanceRunning.current = true;
+      advanceCancelled.current = false;
+      let failed = false;
+      setAdvanceReport(null);
+      setRunning('advance');
+      setAdvanceProgress({ done: 0, total: years });
+      const report: AutoAdvanceYear[] = [];
+      try {
+        // 「この年で止める」 lets the year in progress finish; an error stops at once.
+        for (let done = 0; done < years && !advanceCancelled.current; done += 1) {
+          const year = latest.current.season.year;
+          const beforeYearSnapshot = {
+            teams: latest.current.teams,
+            favorites: latest.current.favorites,
+          };
+          let afterPostseason: RuntimeState | null = null;
+          // A year runs in three parts (advanceOneYear's own), with a paint between them so
+          // the progress moves; the parts draw exactly what advanceOneYear would.
+          for (const phase of AUTO_ADVANCE_PHASES) {
+            if (failed) break;
+            setAdvanceProgress({ done, total: years, year, phase });
+            await nextPaint();
+            // The regular season goes a month at a time outside the state, painting the
+            // progress between months; the months together are one whole-season skip.
+            let season: AutoSeasonRun | null = null;
+            if (phase === 'season') {
               try {
-                // The months apply to the state they were played from; anything else
-                // (nothing should change meanwhile) plays the part again in one go.
-                if (season && samePlayInputs(current, season.start))
-                  return finishAutoSeason({ ...season, start: current });
-                // Always a new object, so the commit (and the waiter) happens even when a
-                // part has nothing left to do.
-                return { ...advanceYearPhase(current, phase) };
+                season = await playSeasonByMonth(latest.current, (month) =>
+                  setAdvanceProgress({ done, total: years, year, phase, month }),
+                );
               } catch (error) {
                 console.error('Automatic advance failed', error);
-                failed = true;
-                advanceCancelled.current = true;
-                return {
-                  ...current,
-                  notices: mergeNotices(current.notices, [
-                    {
-                      id: `system:advance-error:${Date.now()}`,
-                      kind: 'system',
-                      title: 'おまかせ進行を中断しました',
-                      body: '処理中にエラーが発生したため、直前の状態で停止しています。',
-                      tone: 'warn',
-                      date: `${current.season.year}年`,
-                    },
-                  ]),
-                };
+                season = null;
               }
+            }
+            await new Promise<void>((resolve) => {
+              commitWaiter.current = resolve;
+              setState((current) => {
+                try {
+                  // The months apply to the state they were played from; anything else
+                  // (nothing should change meanwhile) plays the part again in one go.
+                  if (season && skipRunStillApplies(current, season))
+                    return finishAutoSeason({ ...season, start: current });
+                  // Always a new object, so the commit (and the waiter) happens even when a
+                  // part has nothing left to do.
+                  return { ...advanceYearPhase(current, phase) };
+                } catch (error) {
+                  console.error('Automatic advance failed', error);
+                  failed = true;
+                  advanceCancelled.current = true;
+                  return {
+                    ...current,
+                    notices: mergeNotices(current.notices, [
+                      {
+                        id: `system:advance-error:${Date.now()}`,
+                        kind: 'system',
+                        title: 'おまかせ進行を中断しました',
+                        body: '処理中にエラーが発生したため、直前の状態で停止しています。',
+                        tone: 'warn',
+                        date: `${current.season.year}年`,
+                      },
+                    ]),
+                  };
+                }
+              });
             });
-          });
-          if (phase === 'postseason') afterPostseason = latest.current;
+            if (phase === 'postseason') afterPostseason = latest.current;
+          }
+          const closed = latest.current.season.year > year;
+          const summary =
+            closed && afterPostseason
+              ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
+              : null;
+          if (summary) report.push(summary);
+          if (!closed) break;
+          setAdvanceProgress({ done: done + 1, total: years });
         }
-        const closed = latest.current.season.year > year;
-        const summary =
-          closed && afterPostseason
-            ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
-            : null;
-        if (summary) report.push(summary);
-        if (!closed) break;
-        setAdvanceProgress({ done: done + 1, total: years });
+      } finally {
+        advanceRunning.current = false;
+        setAdvanceProgress(null);
+        setRunning(null);
+        setAdvanceReport(report.length ? report : null);
       }
-    } finally {
-      advanceRunning.current = false;
-      setAdvanceProgress(null);
-      setAdvanceReport(report.length ? report : null);
-    }
-  }, []);
+    },
+    [setAdvanceProgress],
+  );
   const cancelAdvance = useCallback(() => {
     advanceCancelled.current = true;
   }, []);
@@ -1021,13 +1124,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const progressAtRisk = advanceProgress
-    ? 'おまかせ進行の途中です。いま進めている年はまだ保存されていません。'
-    : unsaved && !canWrite(writeAccess)
-      ? 'このタブでの進行は保存されません（別のタブが保存を担当しています）。'
-      : unsaved
-        ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
-        : null;
+  const progressAtRisk =
+    running === 'advance'
+      ? 'おまかせ進行の途中です。いま進めている年はまだ保存されていません。'
+      : running === 'skip'
+        ? '試合を進めている途中です。この進行はまだ保存されていません。'
+        : unsaved && !canWrite(writeAccess)
+          ? 'このタブでの進行は保存されません（別のタブが保存を担当しています）。'
+          : unsaved
+            ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
+            : null;
 
   const value = useMemo<GameContextValue>(
     () => ({
@@ -1040,9 +1146,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       chooseTeam,
       simulateNextGame,
       skip,
+      cancelSkip,
       advanceYears,
       cancelAdvance,
-      advanceProgress,
       advanceReport,
       dismissAdvanceReport,
       openPostseason: openPostseasonScreen,
@@ -1128,9 +1234,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       chooseTeam,
       simulateNextGame,
       skip,
+      cancelSkip,
       advanceYears,
       cancelAdvance,
-      advanceProgress,
       advanceReport,
       dismissAdvanceReport,
       openPostseasonScreen,
@@ -1154,8 +1260,92 @@ export function GameProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
+  // The selective hooks read the same value from a store, updated once it is committed.
+  const stores = useMemo<GameStores>(
+    () => ({ game: createStore<GameContextValue | null>(null), progress: progressStore }),
+    [progressStore],
+  );
+  if (stores.game.get() === null) stores.game.set(value);
+  useLayoutEffect(() => stores.game.set(value), [stores, value]);
+
+  return (
+    <GameStoresContext.Provider value={stores}>
+      <GameContext.Provider value={value}>{children}</GameContext.Provider>
+    </GameStoresContext.Provider>
+  );
 }
+
+function useGameStores(): GameStores {
+  const stores = useContext(GameStoresContext);
+  if (!stores) throw new Error('Game hooks must be used inside GameProvider');
+  return stores;
+}
+
+/**
+ * The part of the game state `select` picks; the component re-renders only when that part
+ * changes, not on every change of the game as with useGameState. The selector should return
+ * a value from the state (or a primitive); one that builds a new object each time needs
+ * `equal`.
+ */
+export function useGameSelector<S>(
+  select: (game: GameContextValue) => S,
+  equal?: (previous: S, next: S) => boolean,
+): S {
+  const { game } = useGameStores();
+  const pick = useCallback(
+    (value: GameContextValue | null) => select(value as GameContextValue),
+    [select],
+  );
+  return useStoreSelector(game, pick, equal);
+}
+
+type GameActionKey = {
+  [K in keyof GameContextValue]-?: GameContextValue[K] extends (...args: never[]) => unknown
+    ? K
+    : never;
+}[keyof GameContextValue];
+export type GameActions = Pick<GameContextValue, GameActionKey>;
+
+/**
+ * The game's actions (skip, selectPlayer, saveCurrent, ...), the same object for the life of
+ * the game: a component that only acts never re-renders for the state. Each calls the
+ * newest version of the action.
+ */
+export function useGameActions(): GameActions {
+  const { game } = useGameStores();
+  return useMemo(() => {
+    const bound = new Map<PropertyKey, (...args: unknown[]) => unknown>();
+    return new Proxy({} as GameActions, {
+      get(_target, key) {
+        let action = bound.get(key);
+        if (!action) {
+          action = (...args: unknown[]) => {
+            const current = game.get() as unknown as Record<PropertyKey, unknown> | null;
+            const fn = current?.[key];
+            return typeof fn === 'function'
+              ? (fn as (...a: unknown[]) => unknown)(...args)
+              : undefined;
+          };
+          bound.set(key, action);
+        }
+        return action;
+      },
+    });
+  }, [game]);
+}
+
+/** How far a month or season skip has got, while one runs (else null). */
+export function useSkipProgress(): SkipProgress | null {
+  return useStoreSelector(useGameStores().progress, selectSkipProgress);
+}
+
+/** How far おまかせ進行 has got, while it runs (else null). */
+export function useAdvanceProgress(): AdvanceProgress | null {
+  return useStoreSelector(useGameStores().progress, selectAdvanceProgress);
+}
+
+const selectSkipProgress = (progress: GameProgress) => progress.skip;
+const selectAdvanceProgress = (progress: GameProgress) => progress.advance;
 
 export function useGameState(): GameContextValue {
   const value = useContext(GameContext);

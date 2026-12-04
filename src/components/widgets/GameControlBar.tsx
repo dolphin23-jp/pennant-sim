@@ -3,7 +3,12 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { TINFO } from '../../data';
 import type { ScheduleGame, TeamKey } from '../../engine';
 import { sound } from '../../audio/sound';
-import { useGameState } from '../../state/gameState';
+import {
+  useAdvanceProgress,
+  useGameState,
+  useSkipProgress,
+  type SkipProgress,
+} from '../../state/gameState';
 import { seasonEndAction } from '../../state/seasonEnd';
 import { useSettings } from '../../state/settings';
 import {
@@ -60,6 +65,39 @@ function describe(
     detail: `${played[0]!.date.slice(5).replace('-', '/')}〜${played.at(-1)!.date.slice(5).replace('-', '/')} ・ ${rankText}`,
     gameId: null,
   };
+}
+
+/** A month or the rest of the season being played: how far it has got, and a stop. */
+function SkipProgressLine({ progress, onStop }: { progress: SkipProgress; onStop(): void }) {
+  const [stopping, setStopping] = useState(false);
+  const date = progress.date
+    ? `${Number(progress.date.slice(5, 7))}月${Number(progress.date.slice(8, 10))}日`
+    : '';
+  const share = progress.total > 0 ? Math.min(1, progress.played / progress.total) : 1;
+  return (
+    <span className="game-bar__busy game-bar__skip-progress">
+      <span className="game-bar__skip-text" role="status" aria-live="polite">
+        {stopping
+          ? '区切りのよいところで止めます…'
+          : `試合中… ${progress.played}/${progress.total}試合${date ? `（${date}）` : ''}`}
+      </span>
+      <span className="game-bar__skip-meter" aria-hidden="true">
+        <span className="game-bar__skip-fill" style={{ width: `${Math.round(share * 100)}%` }} />
+      </span>
+      {progress.mode === 'season' && !stopping && (
+        <button
+          type="button"
+          className="game-bar__skip-stop"
+          onClick={() => {
+            setStopping(true);
+            onStop();
+          }}
+        >
+          ここで止める
+        </button>
+      )}
+    </span>
+  );
 }
 
 /** The bar once the user's club has played its last game: the other clubs' makeup games
@@ -129,7 +167,9 @@ function SeasonEndActions({
 export function GameControlBar() {
   const game = useGameState();
   const { busy: actionBusy, run } = useBusyAction();
-  const busy = actionBusy || game.advanceProgress !== null;
+  const advanceProgress = useAdvanceProgress();
+  const skipProgress = useSkipProgress();
+  const busy = actionBusy || advanceProgress !== null || skipProgress !== null;
   const [flash, setFlash] = useState<Flash | null>(null);
   const seen = useRef<{ year: number; ids: Set<string> } | null>(null);
   // Set when a next-game button is pressed, so only that (not a skip) can open the viewer.
@@ -154,7 +194,7 @@ export function GameControlBar() {
     const previous = seen.current;
     seen.current = { year: game.season.year, ids };
     const mode = pressedNext.current;
-    if (!previous || previous.year !== game.season.year || game.advanceProgress) return;
+    if (!previous || previous.year !== game.season.year || advanceProgress) return;
     const fresh = own
       .filter((scheduled) => !previous.ids.has(scheduled.id))
       .sort((first, second) => first.date.localeCompare(second.date));
@@ -172,7 +212,7 @@ export function GameControlBar() {
   }, [
     game.season.schedule,
     game.season.year,
-    game.advanceProgress,
+    advanceProgress,
     game.standings,
     team,
     openLive,
@@ -366,11 +406,14 @@ export function GameControlBar() {
             onFinishLeague={() => skip('season')}
           />
         )}
-        {busy && (
-          <span className="game-bar__busy" role="status" aria-live="polite">
-            {game.advanceProgress ? 'おまかせ進行中…' : '試合中…'}
-          </span>
-        )}
+        {busy &&
+          (skipProgress ? (
+            <SkipProgressLine progress={skipProgress} onStop={game.cancelSkip} />
+          ) : (
+            <span className="game-bar__busy" role="status" aria-live="polite">
+              {advanceProgress ? 'おまかせ進行中…' : '試合中…'}
+            </span>
+          ))}
       </nav>
     </div>
   );

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
-import { prepareForReload, useGameState } from '../../state/gameState';
+import { prepareForReload, useGameActions, useGameSelector } from '../../state/gameState';
+import type { SaveFailureKind } from '../../state/storage';
+import type { WriteAccess } from '../../state/tabLock';
 import { Button } from '../ui';
 
 const FAILURE_TEXT = {
@@ -12,15 +14,26 @@ const FAILURE_TEXT = {
     '保存中にエラーが起きました。「もう一度保存」を押すか、ファイルに書き出して進行を残してください。',
 } as const;
 
+// Read through selectors: the banner sits on every screen and changes only with these.
+const selectInGame = (game: { teams: unknown; playerTeam: unknown }) =>
+  Boolean(game.teams && game.playerTeam);
+const selectWriteAccess = (game: { writeAccess: WriteAccess }) => game.writeAccess;
+const selectSaveFailure = (game: {
+  saveFailure: { kind: SaveFailureKind; message: string } | null;
+}) => game.saveFailure;
+
 /**
  * Stays on screen while the game is not being saved: a save that failed (and why, and what
  * to do), or a tab that is read-only because another tab of the game writes the saves.
  */
 export function SaveStatusBanner() {
-  const game = useGameState();
+  const inGame = useGameSelector(selectInGame);
+  const writeAccess = useGameSelector(selectWriteAccess);
+  const saveFailure = useGameSelector(selectSaveFailure);
+  const game = useGameActions();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  if (!game.teams || !game.playerTeam) return null;
+  if (!inGame) return null;
 
   const run = async (action: () => Promise<boolean>, done: string, failed: string) => {
     setBusy(true);
@@ -31,16 +44,16 @@ export function SaveStatusBanner() {
     }
   };
 
-  if (game.writeAccess === 'elsewhere' || game.writeAccess === 'lost') {
+  if (writeAccess === 'elsewhere' || writeAccess === 'lost') {
     return (
       <div className="save-status-banner save-status-banner--readonly" role="alert">
         <p className="save-status-banner__text">
-          {game.writeAccess === 'elsewhere'
+          {writeAccess === 'elsewhere'
             ? 'このゲームは別のタブでも開かれています。このタブでの進行は保存されません。'
             : '別のタブがこのゲームの保存を引き継ぎました。このタブでの進行は保存されません。'}
         </p>
         <div className="save-status-banner__actions">
-          {game.writeAccess === 'elsewhere' ? (
+          {writeAccess === 'elsewhere' ? (
             <Button onClick={game.takeOverSaving} ariaLabel="このタブで保存を引き継いで続ける">
               このタブで続ける
             </Button>
@@ -60,12 +73,12 @@ export function SaveStatusBanner() {
     );
   }
 
-  if (!game.saveFailure) return null;
+  if (!saveFailure) return null;
   return (
     <div className="save-status-banner save-status-banner--failed" role="alert">
       <p className="save-status-banner__text">
         <strong>保存に失敗しました。</strong>
-        {FAILURE_TEXT[game.saveFailure.kind]}
+        {FAILURE_TEXT[saveFailure.kind]}
       </p>
       <div className="save-status-banner__actions">
         <Button

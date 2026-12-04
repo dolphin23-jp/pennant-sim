@@ -13,7 +13,7 @@ import {
   repairLineup,
 } from '../../../engine';
 import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
-import { useGameState } from '../../../state/gameState';
+import { useAdvanceProgress, useGameState, useSkipProgress } from '../../../state/gameState';
 import { useSettings } from '../../../state/settings';
 import { useConfirm } from '../../ConfirmDialog';
 import { useSpoilerFreeSeason } from '../../live/useSpoilerFreeSeason';
@@ -364,7 +364,9 @@ export function DashboardTab({
 }) {
   const game = useGameState();
   const spoilerFree = useSpoilerFreeSeason();
-  const busy = game.advanceProgress !== null;
+  const advanceProgress = useAdvanceProgress();
+  const skipProgress = useSkipProgress();
+  const busy = advanceProgress !== null || skipProgress !== null;
   const nextGame = useMemo(
     () =>
       game.season.schedule.find(
