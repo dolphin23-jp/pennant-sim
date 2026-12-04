@@ -23,6 +23,7 @@ import { GameDetailModal } from './components/widgets/GameDetailModal';
 import { MilestoneSpotlightModal } from './components/widgets/MilestoneSpotlightModal';
 import { PlayerDetailModal } from './components/widgets/PlayerDetailModal';
 import { SettingsSheet } from './components/widgets/SettingsSheet';
+import { SaveStatusBanner } from './components/widgets/SaveStatusBanner';
 import { AutoAdvanceReport } from './components/widgets/AutoAdvanceReport';
 import { CENTRAL, PACIFIC } from './data';
 import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey } from './engine';
@@ -268,6 +269,7 @@ function GameRouter() {
           )}
           <PublishOffseasonWorkspaceContext.Provider value={setOffseasonWorkspace}>
             <OffseasonWorkspaceContext.Provider value={workspace}>
+              <SaveStatusBanner />
               {/* The screens keep a watched game's result to themselves until the viewer closes. */}
               <LiveGameIdContext.Provider value={liveLog?.gameId ?? null}>
                 {screen}

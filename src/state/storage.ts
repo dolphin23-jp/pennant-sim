@@ -74,6 +74,7 @@ import {
   writeArchiveChunk,
 } from './worldArchive';
 import type { ArchiveChunkRef, WorldArchiveIndex } from './worldArchive';
+import { canCompress, gunzipText, gzipText, isGzip } from './compression';
 import { migrateClubChoices } from './clubChoicesMigration';
 import { normalizeTeamTactics, type TeamTactics } from '../engine/tactics';
 import {
@@ -361,53 +362,92 @@ function openSaveDatabase(): Promise<IDBDatabase> {
   });
 }
 
+/**
+ * One connection for the page's lifetime: opening one per read made a load of a long save
+ * (hundreds of chunks) open and close the database hundreds of times. It is dropped when
+ * the browser closes it or another page upgrades the database, and reopened on next use.
+ */
+let saveDatabase: Promise<IDBDatabase> | null = null;
+function connectSaveDatabase(): Promise<IDBDatabase> {
+  if (!saveDatabase) {
+    const opening = openSaveDatabase().then(
+      (database) => {
+        const forget = () => {
+          if (saveDatabase === opening) saveDatabase = null;
+        };
+        database.onversionchange = () => {
+          database.close();
+          forget();
+        };
+        database.onclose = forget;
+        return database;
+      },
+      (error: unknown) => {
+        saveDatabase = null;
+        throw error;
+      },
+    );
+    saveDatabase = opening;
+  }
+  return saveDatabase;
+}
+
+/** A transaction on the shared connection; a connection closed under it is reopened once. */
+async function withSaveStore<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore, transaction: IDBTransaction) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    const database = await connectSaveDatabase();
+    let transaction: IDBTransaction;
+    try {
+      transaction = database.transaction(INDEXED_DB_STORE, mode);
+    } catch (error) {
+      // InvalidStateError: the connection is closing. Open a fresh one and try again.
+      saveDatabase = null;
+      if (attempt > 0) throw error;
+      continue;
+    }
+    return run(transaction.objectStore(INDEXED_DB_STORE), transaction);
+  }
+}
+
+const settle = (transaction: IDBTransaction, action: string) =>
+  new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () =>
+      reject(transaction.error ?? new Error(`IndexedDB ${action} could not be completed`));
+    transaction.onabort = () =>
+      reject(transaction.error ?? new Error(`IndexedDB ${action} was aborted`));
+  });
+
 const indexedDbStorage: StorageBackend = {
-  async get(key) {
-    const database = await openSaveDatabase();
-    try {
-      return await new Promise<string | null>((resolve, reject) => {
-        const transaction = database.transaction(INDEXED_DB_STORE, 'readonly');
-        const request = transaction.objectStore(INDEXED_DB_STORE).get(key);
-        request.onsuccess = () =>
-          resolve(typeof request.result === 'string' ? request.result : null);
-        request.onerror = () =>
-          reject(request.error ?? new Error('IndexedDB read could not be completed'));
-      });
-    } finally {
-      database.close();
-    }
+  get(key) {
+    return withSaveStore(
+      'readonly',
+      (store) =>
+        new Promise<string | null>((resolve, reject) => {
+          const request = store.get(key);
+          request.onsuccess = () =>
+            resolve(typeof request.result === 'string' ? request.result : null);
+          request.onerror = () =>
+            reject(request.error ?? new Error('IndexedDB read could not be completed'));
+        }),
+    );
   },
-  async set(key, value) {
-    const database = await openSaveDatabase();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const transaction = database.transaction(INDEXED_DB_STORE, 'readwrite');
-        transaction.objectStore(INDEXED_DB_STORE).put(value, key);
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () =>
-          reject(transaction.error ?? new Error('IndexedDB write could not be completed'));
-        transaction.onabort = () =>
-          reject(transaction.error ?? new Error('IndexedDB write was aborted'));
-      });
-    } finally {
-      database.close();
-    }
+  set(key, value) {
+    return withSaveStore('readwrite', (store, transaction) => {
+      const done = settle(transaction, 'write');
+      store.put(value, key);
+      return done;
+    });
   },
-  async remove(key) {
-    const database = await openSaveDatabase();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const transaction = database.transaction(INDEXED_DB_STORE, 'readwrite');
-        transaction.objectStore(INDEXED_DB_STORE).delete(key);
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () =>
-          reject(transaction.error ?? new Error('IndexedDB delete could not be completed'));
-        transaction.onabort = () =>
-          reject(transaction.error ?? new Error('IndexedDB delete was aborted'));
-      });
-    } finally {
-      database.close();
-    }
+  remove(key) {
+    return withSaveStore('readwrite', (store, transaction) => {
+      const done = settle(transaction, 'delete');
+      store.delete(key);
+      return done;
+    });
   },
 };
 
@@ -430,12 +470,14 @@ export function createResilientStorageBackend(backends: StorageBackend[]): Stora
       return null;
     },
     async set(key, value) {
-      let lastError: unknown = new Error('No storage backend available');
+      // The first store's failure is the one worth reporting (a full disk, say); the later
+      // stores' are usually only "not available here".
+      let firstError: unknown = null;
       for (const [index, backend] of backends.entries()) {
         try {
           await backend.set(key, value);
         } catch (error) {
-          lastError = error;
+          firstError ??= error;
           continue;
         }
         // `get` prefers earlier stores, so an older value left there would shadow this write
@@ -444,7 +486,7 @@ export function createResilientStorageBackend(backends: StorageBackend[]): Stora
         await removeFrom(backends.slice(0, index), key);
         return;
       }
-      throw lastError;
+      throw firstError ?? new Error('No storage backend available');
     },
     async remove(key) {
       await removeFrom(backends, key);
@@ -467,10 +509,23 @@ async function removeFrom(backends: StorageBackend[], key: string): Promise<void
   }
 }
 
+/**
+ * localStorage holds about 5MB, less than a new world's first save, so it is no place to
+ * fall back to: a save that did not fit IndexedDB failed there as well, later and more
+ * confusingly. It stays readable (and clearable) for saves an older build left in it.
+ */
+const legacyLocalStorage: StorageBackend = {
+  get: localStorageBackend.get,
+  remove: localStorageBackend.remove,
+  async set() {
+    throw new Error('localStorage is read-only: saves are written to IndexedDB');
+  },
+};
+
 const browserStorage = createResilientStorageBackend([
   indexedDbStorage,
   hostStorage,
-  localStorageBackend,
+  legacyLocalStorage,
 ]);
 
 let persistenceRequestStarted = false;
@@ -1954,6 +2009,7 @@ async function writeArchiveChunks<T>(
   previous: Record<string, ArchiveChunkRef>,
   cache: Map<string, CachedChunk>,
   backend: StorageBackend,
+  options: { compress?: boolean } = {},
 ): Promise<Record<string, ArchiveChunkRef>> {
   const refs: Record<string, ArchiveChunkRef> = {};
   for (const [id, chunk] of chunks) {
@@ -1971,7 +2027,7 @@ async function writeArchiveChunks<T>(
     let ref = oldRef;
     if (oldRef?.revision !== revision) {
       ref = { key: keyFor(id, revision), revision };
-      await writeArchiveChunk(backend, ref.key, serialized);
+      await writeArchiveChunk(backend, ref.key, serialized, options);
     }
     refs[id] = ref as ArchiveChunkRef;
     if (parts) cache.set(cacheId, { parts, key: (ref as ArchiveChunkRef).key });
@@ -1984,18 +2040,55 @@ const sortedEntries = <T>(chunks: Map<string | number, T>): Array<[string, T]> =
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([id, chunk]) => [String(id), chunk]);
 
+/**
+ * The root this page last wrote to each slot, as written and as parsed. The next save
+ * reads the stored root again (another tab, an import, a clear can change it) but parses
+ * it only when it is not this one: a long save's root is millions of characters.
+ */
+const writtenRoots = new WeakMap<
+  StorageBackend,
+  Map<SaveSlot, { raw: string; root: PersistedSaveV4 }>
+>();
+
+function rememberRoot(
+  backend: StorageBackend,
+  slot: SaveSlot,
+  entry: { raw: string; root: PersistedSaveV4 } | null,
+): void {
+  let slots = writtenRoots.get(backend);
+  if (!slots) {
+    slots = new Map();
+    writtenRoots.set(backend, slots);
+  }
+  if (entry) slots.set(slot, entry);
+  else slots.delete(slot);
+}
+
+export interface PersistOptions {
+  /**
+   * The data is the game's own state (it was loaded through migrateSaveData or made by the
+   * engine), so the migration, a full copy and check of the whole world, is skipped. An
+   * import or an old save is never trusted.
+   */
+  trusted?: boolean;
+}
+
 async function persistGameV4(
   data: GameSaveData,
   slot: SaveSlot,
   backend: StorageBackend,
   timestamp = Date.now(),
+  options: PersistOptions = {},
 ): Promise<void> {
-  const migrated = migrateSaveData(data);
+  const migrated = options.trusted && data.teams ? data : migrateSaveData(data);
   if (!migrated) throw new Error('Save data could not be migrated before persistence.');
 
   let previous: PersistedSaveV4 | null = null;
   const previousRaw = await backend.get(SAVE_KEY(slot));
-  if (previousRaw) {
+  const remembered = writtenRoots.get(backend)?.get(slot);
+  if (previousRaw && remembered?.raw === previousRaw) {
+    previous = remembered.root;
+  } else if (previousRaw) {
     let parsed: unknown = null;
     try {
       parsed = parseJson(previousRaw);
@@ -2044,6 +2137,8 @@ async function persistGameV4(
     previousArchive.gameMonths ?? {},
     cache,
     backend,
+    // Box scores are most of a save; gzip shrinks them about sevenfold.
+    { compress: true },
   );
   const retiredPlayerBuckets = await writeArchiveChunks(
     'retired',
@@ -2087,7 +2182,10 @@ async function persistGameV4(
 
   // Archive chunks are written first. The small current-state envelope is the commit point.
   // If that write fails, the previous envelope still references its intact immutable chunks.
-  await backend.set(SAVE_KEY(slot), JSON.stringify(envelope));
+  const envelopeRaw = JSON.stringify(envelope);
+  rememberRoot(backend, slot, null);
+  await backend.set(SAVE_KEY(slot), envelopeRaw);
+  rememberRoot(backend, slot, { raw: envelopeRaw, root: envelope });
 
   const stale = [
     ...replacedWorldRefs,
@@ -2137,11 +2235,26 @@ async function loadPersistedSaveV4(
   const gameBoxScores: Record<string, GameBoxScore> = {};
   const rejectedEvents: unknown[] = [];
 
-  for (const [yearKey, ref] of Object.entries(persisted.archive.seasons).sort(
-    ([a], [b]) => Number(a) - Number(b),
-  )) {
+  // Every chunk is asked for at once (one connection, many requests) and used in order.
+  const readInOrder = (
+    refs: Record<string, ArchiveChunkRef>,
+    order: (a: string, b: string) => number,
+  ) => {
+    const ids = Object.keys(refs).sort(order);
+    return Promise.all(ids.map((id) => readArchiveChunk(backend, refs[id]!))).then((raws) =>
+      ids.map((id, index) => [id, raws[index]!] as const),
+    );
+  };
+  const byNumber = (a: string, b: string) => Number(a) - Number(b);
+  const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const [seasonRaws, monthRaws, retiredRaws] = await Promise.all([
+    readInOrder(persisted.archive.seasons, byNumber),
+    readInOrder(persisted.archive.gameMonths ?? {}, byText),
+    readInOrder(persisted.archive.retiredPlayerBuckets, byNumber),
+  ]);
+
+  for (const [yearKey, raw] of seasonRaws) {
     const year = Number.parseInt(yearKey, 10);
-    const raw = await readArchiveChunk(backend, ref);
     const chunk = migrateSeasonArchive(parseJson(raw), year);
     if (!chunk) throw new Error(`Season archive ${yearKey} is corrupted or incompatible.`);
     if (chunk.yearlyStats.length) yearlyStats[yearKey] = chunk.yearlyStats;
@@ -2160,21 +2273,16 @@ async function loadPersistedSaveV4(
   }
 
   // Games written after the month split; older saves carried them in the season chunks above.
-  for (const [month, ref] of Object.entries(persisted.archive.gameMonths ?? {}).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  )) {
-    const chunk = migrateGameMonthArchive(parseJson(await readArchiveChunk(backend, ref)), month);
+  for (const [month, raw] of monthRaws) {
+    const chunk = migrateGameMonthArchive(parseJson(raw), month);
     if (!chunk) throw new Error(`Game archive ${month} is corrupted or incompatible.`);
     Object.assign(gameSummaries, chunk.gameSummaries);
     Object.assign(gameBoxScores, chunk.gameBoxScores);
   }
 
   const retiredEntries: RetiredPlayerArchiveEntry[] = [];
-  for (const [bucketKey, ref] of Object.entries(persisted.archive.retiredPlayerBuckets).sort(
-    ([a], [b]) => Number(a) - Number(b),
-  )) {
+  for (const [bucketKey, raw] of retiredRaws) {
     const bucket = Number.parseInt(bucketKey, 10);
-    const raw = await readArchiveChunk(backend, ref);
     const chunk = migrateRetiredPlayerArchive(parseJson(raw), bucket);
     if (!chunk) throw new Error(`Retired-player archive bucket ${bucketKey} is corrupted.`);
     retiredEntries.push(...chunk.entries);
@@ -2211,15 +2319,40 @@ async function loadPersistedSaveV4(
   });
 }
 
+/** The whole save as one JSON document, compact (an indented export was twice the size). */
 export function exportSaveData(data: GameSaveData): string {
   const migrated = migrateSaveData(data);
   if (!migrated) throw new Error('Save data could not be exported.');
-  return `${JSON.stringify({ ...migrated, uiVersion: 2 }, null, 2)}\n`;
+  return `${JSON.stringify({ ...migrated, uiVersion: 2 })}\n`;
+}
+
+/** The export file: gzipped JSON (`.json.gz`) where the browser can compress, else JSON. */
+export async function exportSaveFile(
+  data: GameSaveData,
+  baseName: string,
+): Promise<{ blob: Blob; fileName: string }> {
+  const json = exportSaveData(data);
+  if (!canCompress())
+    return { blob: new Blob([json], { type: 'application/json' }), fileName: `${baseName}.json` };
+  return {
+    blob: new Blob([(await gzipText(json)) as BlobPart], { type: 'application/gzip' }),
+    fileName: `${baseName}.json.gz`,
+  };
 }
 
 export function importSaveData(serialized: string): GameSaveData | null {
   try {
     return migrateSaveData(parseJson(serialized));
+  } catch {
+    return null;
+  }
+}
+
+/** An export file's save, whether it is the gzipped export or plain JSON. */
+export async function importSaveBytes(bytes: Uint8Array): Promise<GameSaveData | null> {
+  try {
+    const text = isGzip(bytes) ? await gunzipText(bytes) : new TextDecoder().decode(bytes);
+    return importSaveData(text);
   } catch {
     return null;
   }
@@ -2264,19 +2397,61 @@ async function queueSlotWrite<T>(
   }
 }
 
+/** Why a save did not reach storage, in the terms the player can act on. */
+export type SaveFailureKind = 'quota' | 'unavailable' | 'other';
+
+export type SaveOutcome = { ok: true } | { ok: false; kind: SaveFailureKind; message: string };
+
+/**
+ * A storage error's kind: the disk (or the browser's share of it) is full, there is no
+ * storage to write to at all (a private window, a blocked site), or something else.
+ */
+export function classifySaveError(error: unknown): SaveFailureKind {
+  const name = error instanceof Error || error instanceof DOMException ? error.name : '';
+  const message = error instanceof Error || error instanceof DOMException ? error.message : '';
+  const code = error instanceof DOMException ? error.code : 0;
+  if (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    code === 22 ||
+    code === 1014 ||
+    /quota|disk is full|no space/i.test(message)
+  )
+    return 'quota';
+  if (name === 'SecurityError' || /unavailable|read-only|not allowed/i.test(message))
+    return 'unavailable';
+  return 'other';
+}
+
+export async function trySaveGameToSlot(
+  data: GameSaveData,
+  slot: SaveSlot,
+  backend: StorageBackend = browserStorage,
+  options: PersistOptions = {},
+): Promise<SaveOutcome> {
+  try {
+    if (backend === browserStorage) requestPersistenceOnce();
+    await queueSlotWrite(backend, slot, () =>
+      persistGameV4(data, slot, backend, Date.now(), options),
+    );
+    return { ok: true };
+  } catch (error) {
+    console.error(error);
+    return {
+      ok: false,
+      kind: classifySaveError(error),
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export async function saveGameToSlot(
   data: GameSaveData,
   slot: SaveSlot,
   backend: StorageBackend = browserStorage,
+  options: PersistOptions = {},
 ): Promise<boolean> {
-  try {
-    if (backend === browserStorage) requestPersistenceOnce();
-    await queueSlotWrite(backend, slot, () => persistGameV4(data, slot, backend));
-    return true;
-  } catch (error) {
-    console.error(error);
-    return false;
-  }
+  return (await trySaveGameToSlot(data, slot, backend, options)).ok;
 }
 
 export async function clearSaveSlot(
@@ -2302,6 +2477,7 @@ export async function clearSaveSlot(
           // Corrupted roots can still be cleared deliberately.
         }
       }
+      rememberRoot(backend, slot, null);
       await backend.set(SAVE_KEY(slot), '');
       return true;
     } catch (error) {
@@ -2330,7 +2506,11 @@ export async function loadGameFromSlot(
   }
 
   const persistedV4 = parsePersistedSaveV4(parsed);
-  if (persistedV4) return loadPersistedSaveV4(persistedV4, backend);
+  if (persistedV4) {
+    const loaded = await loadPersistedSaveV4(persistedV4, backend);
+    rememberRoot(backend, slot, { raw, root: persistedV4 });
+    return loaded;
+  }
 
   const legacy = migrateSaveData(parsed);
   if (!legacy) {
@@ -2345,8 +2525,26 @@ export async function saveGame(
   data: GameSaveData,
   backend: StorageBackend = browserStorage,
 ): Promise<boolean> {
-  const slot = await getActiveSaveSlot(backend);
-  return saveGameToSlot(data, slot, backend);
+  return (await trySaveGame(data, backend)).ok;
+}
+
+/** The active slot's save, with why it failed when it did. */
+export async function trySaveGame(
+  data: GameSaveData,
+  backend: StorageBackend = browserStorage,
+  options: PersistOptions = {},
+): Promise<SaveOutcome> {
+  let slot: SaveSlot;
+  try {
+    slot = await getActiveSaveSlot(backend);
+  } catch (error) {
+    return {
+      ok: false,
+      kind: classifySaveError(error),
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+  return trySaveGameToSlot(data, slot, backend, options);
 }
 
 export async function loadGame(
@@ -2413,11 +2611,41 @@ export async function importSaveToSlot(
 }
 
 export async function importSaveFileToSlot(
-  file: File,
+  file: Blob,
   slot: SaveSlot,
   backend: StorageBackend = browserStorage,
 ): Promise<boolean> {
-  return importSaveToSlot(await file.text(), slot, backend);
+  const data = await importSaveBytes(new Uint8Array(await file.arrayBuffer()));
+  return data ? saveGameToSlot(data, slot, backend) : false;
+}
+
+/** Hand the browser a file to download. */
+function downloadBlob(blob: Blob, fileName: string): boolean {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
+  try {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    // Some browsers start the download after the click returns.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Export a save held in memory, as when storage refuses it. */
+export async function downloadSaveData(data: GameSaveData, label: string): Promise<boolean> {
+  try {
+    const file = await exportSaveFile(data, `pennant-sim-${label}-${data.season.year}`);
+    return downloadBlob(file.blob, file.fileName);
+  } catch {
+    return false;
+  }
 }
 
 export async function downloadSaveSlot(
@@ -2427,18 +2655,16 @@ export async function downloadSaveSlot(
   if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
   const data = await loadGameFromSlot(slot, backend);
   if (!data) return false;
+  return downloadSaveData(data, `slot-${slot}`);
+}
+
+/** How much of the browser's storage this site uses, and its share; null where unknown. */
+export async function storageUsage(): Promise<{ usage: number; quota: number } | null> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null;
   try {
-    const blob = new Blob([exportSaveData(data)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `pennant-sim-slot-${slot}-${data.season.year}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-    return true;
+    const { usage, quota } = await navigator.storage.estimate();
+    return typeof usage === 'number' && typeof quota === 'number' ? { usage, quota } : null;
   } catch {
-    return false;
+    return null;
   }
 }

@@ -1,3 +1,5 @@
+import { packText, unpackText } from './compression';
+
 export const WORLD_STORAGE_VERSION = 4 as const;
 export const WORLD_ARCHIVE_SCHEMA_VERSION = 1 as const;
 
@@ -80,20 +82,32 @@ export function gameMonthArchiveKey(
   return `npb_sim_v4_slot_${slot}_world_${safeSegment(worldId)}_games_${safeSegment(month)}_${revision}`;
 }
 
+/**
+ * A chunk is written under its key; with `compress`, gzipped (packText). The revision is
+ * always the uncompressed text's, so a chunk keeps its key whether or not it is packed.
+ */
 export async function writeArchiveChunk(
   backend: ArchiveStorageBackend,
   key: string,
   serialized: string,
+  options: { compress?: boolean } = {},
 ): Promise<void> {
-  await backend.set(key, serialized);
+  await backend.set(key, options.compress ? await packText(serialized) : serialized);
 }
 
+/** A chunk's text, unpacked if it was stored compressed, checked against its revision. */
 export async function readArchiveChunk(
   backend: ArchiveStorageBackend,
   ref: ArchiveChunkRef,
 ): Promise<string> {
-  const raw = await backend.get(ref.key);
-  if (!raw) throw new Error(`Archive chunk ${ref.key} is missing or unreadable.`);
+  const stored = await backend.get(ref.key);
+  if (!stored) throw new Error(`Archive chunk ${ref.key} is missing or unreadable.`);
+  let raw: string;
+  try {
+    raw = await unpackText(stored);
+  } catch {
+    throw new Error(`Archive chunk ${ref.key} could not be decompressed.`);
+  }
   if (contentRevision(raw) !== ref.revision) {
     throw new Error(`Archive chunk ${ref.key} failed its revision check.`);
   }

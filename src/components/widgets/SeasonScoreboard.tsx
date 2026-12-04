@@ -8,6 +8,7 @@ import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
 import { HeaderMenu } from './HeaderMenu';
 import { TeamCrest } from './TeamCrest';
+import { canWrite } from '../../state/tabLock';
 
 /**
  * The season screen's header as a ballpark scoreboard: the club and season on the left,
@@ -39,6 +40,11 @@ export function SeasonScoreboard() {
       : '';
 
   const handleSave = async () => {
+    if (!canWrite(game.writeAccess)) {
+      setSaveStatus('このタブでは保存できません');
+      window.setTimeout(() => setSaveStatus(''), 2400);
+      return;
+    }
     const success = await game.saveCurrent();
     setSaveStatus(success ? '保存しました' : '保存に失敗しました');
     window.setTimeout(() => setSaveStatus(''), 1800);

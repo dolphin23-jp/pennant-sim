@@ -111,11 +111,11 @@ export function SaveSlotControls({
 
   const handleExport = async () => {
     if (beforeExport && !(await beforeExport())) {
-      setStatus('保存に失敗したため出力を中止しました');
+      setStatus('保存に失敗したため書き出しを中止しました');
       return;
     }
     const success = await downloadSaveSlot(selectedSlot);
-    setStatus(success ? `スロット${selectedSlot}を出力しました` : '出力できるセーブがありません');
+    setStatus(success ? `スロット${selectedSlot}を書き出しました` : '書き出せるセーブがありません');
     await refresh();
   };
 
@@ -133,7 +133,9 @@ export function SaveSlotControls({
     )
       return;
     const success = await importSaveFileToSlot(file, selectedSlot);
-    setStatus(success ? `スロット${selectedSlot}へ読み込みました` : 'JSONを読み込めませんでした');
+    setStatus(
+      success ? `スロット${selectedSlot}へ読み込みました` : 'セーブファイルを読み込めませんでした',
+    );
     if (success) {
       prepareForReload();
       await setActiveSaveSlot(selectedSlot);
@@ -198,16 +200,16 @@ export function SaveSlotControls({
         onClick={() => void handleExport()}
         disabled={!selectedSummary?.exists && !beforeExport}
         color="var(--color-surface-muted)"
-        ariaLabel={`スロット${selectedSlot}をJSONファイルとして出力`}
+        ariaLabel={`スロット${selectedSlot}をセーブファイル（.json.gz）として書き出す`}
       >
-        JSON出力
+        ファイルに書き出す
       </Button>
       <Button
         onClick={() => fileInput.current?.click()}
         color="var(--color-surface-muted)"
-        ariaLabel={`JSONファイルをスロット${selectedSlot}へ読み込む`}
+        ariaLabel={`セーブファイル（.json.gz または .json）をスロット${selectedSlot}へ読み込む`}
       >
-        JSON読込
+        ファイルから読み込む
       </Button>
       {allowClear && (
         <Button
@@ -222,9 +224,9 @@ export function SaveSlotControls({
       <input
         ref={fileInput}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,application/gzip,.gz"
         hidden
-        aria-label="読み込むセーブJSONファイル"
+        aria-label="読み込むセーブファイル"
         onChange={(event) => {
           void handleImport(event.target.files?.[0]);
           event.currentTarget.value = '';

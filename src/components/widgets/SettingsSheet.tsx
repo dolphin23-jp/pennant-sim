@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   NOTICE_KIND_LABEL,
@@ -8,6 +8,7 @@ import {
 } from '../../state/settings';
 import { Button, SectionTitle, SegmentedControl, Switch } from '../ui';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
+import { storageUsage } from '../../state/storage';
 import { SaveSlotControls } from './SaveSlotControls';
 import { useFocusTrap } from './useFocusTrap';
 
@@ -15,6 +16,47 @@ const THEME_OPTIONS = [
   { id: 'dark' as Theme, label: 'ダーク' },
   { id: 'light' as Theme, label: 'ライト' },
 ];
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)}GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)}MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}
+
+/** How much of the browser's storage the saves use, where the browser says. */
+function StorageUsageLine() {
+  const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void storageUsage().then((value) => {
+      if (active) setUsage(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!usage || usage.quota <= 0) return null;
+  const share = usage.usage / usage.quota;
+  return (
+    <div className="storage-usage">
+      このサイトの保存領域：{formatBytes(usage.usage)}／上限 約{formatBytes(usage.quota)}（
+      {(share * 100).toFixed(share < 0.01 ? 2 : 1)}%）
+      <div
+        className="storage-usage__bar"
+        role="meter"
+        aria-label="保存領域の使用率"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(share * 100)}
+      >
+        <div
+          className={`storage-usage__fill${share >= 0.8 ? ' storage-usage__fill--high' : ''}`}
+          style={{ width: `${Math.min(100, Math.max(1, share * 100))}%` }}
+        />
+      </div>
+    </div>
+  );
+}
 
 /** One setting: the label and its description on the left, the control on the right. */
 function SettingRow({
@@ -244,6 +286,7 @@ export function SettingsSheet({
                 allowClear
                 onActiveSlotCleared={onActiveSlotCleared}
               />
+              <StorageUsageLine />
             </section>
           )}
         </div>

@@ -46,6 +46,7 @@ import type {
 } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
+import { retainedBoxScores } from './boxScoreRetention';
 import { mergeNotices } from './notices';
 import { applyTrade, type TradeOffer } from './offseason';
 import type { OffseasonProgress } from './offseasonProgress';
@@ -57,14 +58,19 @@ import {
 } from './postseasonFlow';
 import {
   createEmptyRotations,
+  downloadSaveData,
   loadGame,
-  saveGame,
   setActiveSaveSlot,
+  trySaveGame,
   type GameSaveData,
   type Notice,
   type PitcherPlan,
+  type SaveFailureKind,
+  type SaveOutcome,
   type SaveSlot,
 } from './storage';
+import { createAutosaveQueue } from './autosaveQueue';
+import { canWrite, claimWriteAccess, type WriteAccess } from './tabLock';
 import {
   countUserTradesInYear,
   MAX_USER_TRADES_PER_YEAR,
@@ -143,6 +149,16 @@ interface GameContextValue extends RuntimeState {
   /** From the title, back to the screen it was opened from (or where a reload would resume). */
   resumeFromTitle(): void;
   saveCurrent(): Promise<boolean>;
+  /** The last save that did not reach storage, until one does. */
+  saveFailure: { kind: SaveFailureKind; message: string } | null;
+  /** Try the save again now (after freeing space, say). */
+  retrySave(): Promise<boolean>;
+  /** Download the game as it stands, saved or not. */
+  exportCurrent(): Promise<boolean>;
+  /** Whether this tab writes the saves (see tabLock). */
+  writeAccess: WriteAccess;
+  /** Take the saves over from the tab that has them, and reload the latest save here. */
+  takeOverSaving(): void;
   setScreen(screen: GameScreen): void;
   setViewTeam(teamKey: TeamKey): void;
   setLineup(lineup: Player[]): void;
@@ -236,22 +252,24 @@ function snapshotFromState(state: RuntimeState): GameSaveData | null {
   };
 }
 /**
- * Best-effort autosave: fire-and-forget, silently ignore failures. Updaters only bump
- * `autosaveSeq`; the provider's effect calls this once per committed state, so a replayed
- * updater (StrictMode) never persists twice and saves are issued in commit order. A failed
- * autosave leaves the explicit save button as the fallback; it must never surface as an
- * error to the player. Resolves whether the save reached storage.
+ * Write a committed state to the active slot (or the slot a new game was started for).
+ * Updaters only bump `autosaveSeq`; the provider's effect hands each committed state to the
+ * autosave queue, which saves the newest one at a time, so a replayed updater (StrictMode)
+ * never persists twice and saves land in commit order. The state is the game's own, so the
+ * migration a loaded or imported save goes through is skipped.
  */
-async function autosave(next: RuntimeState, pendingSlot?: SaveSlot | null): Promise<boolean> {
+async function persistState(
+  next: RuntimeState,
+  pendingSlot?: SaveSlot | null,
+): Promise<SaveOutcome> {
   const snapshot = snapshotFromState(next);
-  if (!snapshot) return true;
+  if (!snapshot) return { ok: true };
   try {
     if (pendingSlot) await setActiveSaveSlot(pendingSlot);
-    return await saveGame(snapshot);
-  } catch (error: unknown) {
+  } catch (error) {
     console.error('Autosave failed', error);
-    return false;
   }
+  return trySaveGame(snapshot, undefined, { trusted: true });
 }
 
 /** Resolves after the browser has had a chance to paint (progress text, a spinner), or
@@ -317,20 +335,63 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Target slot chosen on the title screen for a new game, activated only once a team is picked.
   const pendingSlotRef = useRef<SaveSlot | null>(null);
 
+  // Whether this tab writes the saves; a second tab opens read-only (see tabLock).
+  const [writeAccess, setWriteAccess] = useState<WriteAccess>('pending');
+  const releaseWriteAccess = useRef<() => void>(() => {});
+  useEffect(() => {
+    releaseWriteAccess.current = claimWriteAccess(setWriteAccess);
+    return () => releaseWriteAccess.current();
+  }, []);
+  const takeOverSaving = useCallback(() => {
+    releaseWriteAccess.current();
+    releaseWriteAccess.current = claimWriteAccess(
+      (access) => {
+        setWriteAccess(access);
+        // The other tab may have saved since this one loaded: start from its save.
+        if (access === 'held') {
+          prepareForReload();
+          window.location.reload();
+        }
+      },
+      { steal: true },
+    );
+  }, []);
+
   // The last sequence number known to be in storage. Until a change reaches it, leaving
   // for the title (and loading a slot there) or closing the tab could lose it.
   const lastAutosaveSeq = useRef(0);
   const [savedSeq, setSavedSeq] = useState(0);
+  const [saveFailure, setSaveFailure] = useState<{
+    kind: SaveFailureKind;
+    message: string;
+  } | null>(null);
+  const noteOutcome = useCallback((seq: number, outcome: SaveOutcome) => {
+    if (outcome.ok) {
+      setSavedSeq((current) => Math.max(current, seq));
+      setSaveFailure(null);
+    } else {
+      setSaveFailure({ kind: outcome.kind, message: outcome.message });
+    }
+  }, []);
+  const autosaves = useRef(
+    createAutosaveQueue<{ state: RuntimeState; slot: SaveSlot | null }>(
+      ({ state: next, slot }) => persistState(next, slot),
+      (seq, outcome) => noteOutcome(seq, outcome),
+      // A new game's slot is kept even when its first state is replaced by a later one.
+      (older, newer) => ({ ...newer, slot: newer.slot ?? older.slot }),
+    ),
+  );
   useEffect(() => {
-    if (state.autosaveSeq === lastAutosaveSeq.current) return;
+    if (state.autosaveSeq === lastAutosaveSeq.current || !canWrite(writeAccess)) return;
     const seq = state.autosaveSeq;
     lastAutosaveSeq.current = seq;
     const targetSlot = pendingSlotRef.current;
     if (targetSlot && state.playerTeam) pendingSlotRef.current = null;
-    void autosave(state, targetSlot && state.playerTeam ? targetSlot : null).then((saved) => {
-      if (saved) setSavedSeq((current) => Math.max(current, seq));
+    autosaves.current.request(seq, {
+      state,
+      slot: targetSlot && state.playerTeam ? targetSlot : null,
     });
-  }, [state]);
+  }, [state, writeAccess]);
   const unsaved = state.teams !== null && state.playerTeam !== null && state.autosaveSeq > savedSeq;
   useEffect(() => {
     if (!unsaved) return;
@@ -360,6 +421,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState({
           ...initialState,
           ...saved,
+          // A save from before box scores were trimmed sheds the old seasons' on its next save.
+          gameBoxScores: retainedBoxScores({
+            ...saved,
+            year: saved.season.year,
+            gameBoxScores: saved.gameBoxScores ?? {},
+          }),
           worldId: saved.worldId ?? crypto.randomUUID(),
           narrativeArticles: saved.narrativeArticles ?? {},
           narrativeEvents: saved.narrativeEvents ?? {},
@@ -515,8 +582,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const saveCurrent = useCallback(async () => {
+    if (!canWrite(writeAccess)) return false;
+    // After any autosave in flight, so the newest state is the one left in storage.
+    await autosaves.current.idle();
+    const seq = state.autosaveSeq;
+    const outcome = await persistState(state);
+    noteOutcome(seq, outcome);
+    return outcome.ok;
+  }, [state, writeAccess, noteOutcome]);
+
+  const exportCurrent = useCallback(async () => {
     const snapshot = snapshotFromState(state);
-    return snapshot ? saveGame(snapshot) : false;
+    return snapshot ? downloadSaveData(snapshot, 'current') : false;
   }, [state]);
 
   const updatePlayer = useCallback((updated: Player) => {
@@ -946,9 +1023,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const progressAtRisk = advanceProgress
     ? 'おまかせ進行の途中です。いま進めている年はまだ保存されていません。'
-    : unsaved
-      ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
-      : null;
+    : unsaved && !canWrite(writeAccess)
+      ? 'このタブでの進行は保存されません（別のタブが保存を担当しています）。'
+      : unsaved
+        ? '最新の進行がまだ保存されていません。タイトルで別のセーブを読み込むと、この進行は失われます。'
+        : null;
 
   const value = useMemo<GameContextValue>(
     () => ({
@@ -972,6 +1051,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       progressAtRisk,
       resumeFromTitle,
       saveCurrent,
+      saveFailure,
+      retrySave: saveCurrent,
+      exportCurrent,
+      writeAccess,
+      takeOverSaving,
       setScreen: (screen) => {
         if (screen === 'welcome') pendingSlotRef.current = null;
         setState((current) => {
@@ -1055,6 +1139,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       progressAtRisk,
       resumeFromTitle,
       saveCurrent,
+      saveFailure,
+      exportCurrent,
+      writeAccess,
+      takeOverSaving,
       updatePlayer,
       assignJerseyNumber,
       retireJerseyNumber,

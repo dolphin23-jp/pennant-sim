@@ -122,6 +122,7 @@ import {
   createPostseasonHonorNotices,
   withAnnouncedPace,
 } from './recordNotices';
+import { retainedBoxScores } from './boxScoreRetention';
 import type { OffseasonProgress } from './offseasonProgress';
 import {
   applyWinterDevelopment,
@@ -965,7 +966,9 @@ export function applyOffseasonCompletion(
     lastGame: null,
     autosaveSeq: nextAutosaveSeq(),
   };
-  return next;
+  // A new season: the oldest season with every box score kept moves on by one.
+  const gameBoxScores = retainedBoxScores({ ...next, year });
+  return gameBoxScores === next.gameBoxScores ? next : { ...next, gameBoxScores };
 }
 
 /** The owner's verdict on a finished season, for the season-review article. */

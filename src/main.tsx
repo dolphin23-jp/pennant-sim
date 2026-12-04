@@ -37,6 +37,7 @@ import './styles/sabermetrics-collection.css';
 import './styles/graphics-upgrade.css';
 import './styles/presentation.css';
 import './styles/pitch-arsenal.css';
+import './styles/save-status.css';
 
 const root = document.getElementById('root');
 
