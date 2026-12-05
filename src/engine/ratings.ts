@@ -10,6 +10,7 @@ import {
   PLAYER_DEVELOPMENT_BALANCE,
   SPECIAL_INDEX,
 } from '../data';
+import { arsenalProfile, pitchStuff } from './arsenal';
 import { foreignPerformanceMultiplier, isForeignPlayer } from './foreign';
 import { clamp } from './random';
 import { specialLevel } from './specials';
@@ -78,20 +79,22 @@ export const APTITUDE_RANK_THRESHOLDS = [
   { minimum: 0, rank: 'G' },
 ] as const;
 
-/** The best non-fastball pitch, as the at-bat model uses it for strikeouts. */
-/** 決め球: the breaking ball with the sharpest break (キレ), the first of equals. The one
- * the strikeout rating counts (bestBreakingBall), the card marks and the commentary names. */
+/** 決め球: the breaking ball with the most stuff (キレ and 変化量 together, pitchStuff), the
+ * first of equals. The one the pitcher throws most of his breaking balls as (arsenal.ts),
+ * the card marks and the commentary names. */
 export function outPitchOf(
   pitches: readonly PitchDefinition[] | undefined,
 ): PitchDefinition | undefined {
   let best: PitchDefinition | undefined;
   for (const pitch of pitches ?? [])
-    if (pitch.type !== '直球' && (!best || pitch.shr > best.shr)) best = pitch;
+    if (pitch.type !== '直球' && (!best || pitchStuff(pitch) > pitchStuff(best))) best = pitch;
   return best;
 }
 
+/** The breaking stuff as the at-bat model uses it for strikeouts: the whole repertoire's
+ * (arsenalProfile), on the scale of a breaking ball's キレ. */
 export function bestBreakingBall(params: Player['p']): number {
-  return outPitchOf(params.pitches)?.shr ?? 50;
+  return arsenalProfile(params).breakingStuff;
 }
 
 export function calcOVR(player: Player | undefined, position?: FieldPosition): number {
@@ -99,13 +102,15 @@ export function calcOVR(player: Player | undefined, position?: FieldPosition): n
   const adaptationFactor = foreignPerformanceMultiplier(player);
   if (player.isP) {
     const weights = OVR_W_PIT[player.role ?? 'リリーフ'],
-      params = player.p;
+      params = player.p,
+      // The repertoire as the at-bat model reads it (7a): its command and breaking stuff.
+      arsenal = arsenalProfile(params);
     return Math.round(
       ((params.vel ?? 50) * weights.vel +
-        (params.ctrl ?? 50) * weights.ctrl +
+        arsenal.command * weights.ctrl +
         (params.stam ?? 50) * weights.stam +
         (params.nobi ?? 50) * weights.nobi +
-        bestBreakingBall(params) * weights.brk +
+        arsenal.breakingStuff * weights.brk +
         (params.fld ?? 50) * weights.fld) *
         adaptationFactor,
     );

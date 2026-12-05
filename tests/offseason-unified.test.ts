@@ -101,8 +101,9 @@ test('the winter off heals any injury the game hands out and rests everyone', ()
   assert.equal(rested.fatigue, 0);
   assert.equal(rested.catcherStreak, 0);
   // An injury longer than the winter (none today) would carry the rest into spring.
-  const longer = restPlayerOverWinter({ ...hurt, injuryDays: 150 });
-  assert.equal(longer.injuryDays, 150 - PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames);
+  const winter = PLAYER_DEVELOPMENT_BALANCE.injury.winterRecoveryGames;
+  const longer = restPlayerOverWinter({ ...hurt, injuryDays: winter + 30 });
+  assert.equal(longer.injuryDays, 30);
   assert.equal(longer.injurySeverity, 'heavy');
 
   // Healthy, rested players and clubs keep their objects.

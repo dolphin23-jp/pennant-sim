@@ -5,6 +5,7 @@ export * from './activeRoster';
 export * from './aiStrategy';
 export * from './awards';
 export * from './honors';
+export * from './arsenal';
 export * from './atBat';
 export * from './boxScore';
 export * from './feats';

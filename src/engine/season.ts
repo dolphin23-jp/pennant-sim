@@ -965,8 +965,10 @@ export function skipGames(
               }
             : {}),
           // One rule for every club and every way of advancing: a catcher who has started
-          // five straight sits when a healthy backup is there.
+          // five straight sits when a healthy backup is there, and so does a tired regular
+          // (休養日) when someone can play his position.
           allowCatcherRest: true,
+          restDays: true,
           ...(playerGame && managedChoices
             ? {
                 manager: {

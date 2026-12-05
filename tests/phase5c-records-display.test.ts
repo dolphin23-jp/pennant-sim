@@ -6,6 +6,7 @@ import {
   accumulateStatsInto,
   analyzeAllClubs,
   applyFirstCareerMarksToTeams,
+  arsenalProfile,
   awardPlace,
   bestBreakingBall,
   calcStandings,
@@ -392,7 +393,7 @@ test("the club's draft estimates have no ceiling, while CPU clubs read prospects
   assert.doesNotMatch(report.projectionLine, /将来上限目安/);
 });
 
-test('the 決め球 is the sharpest breaking ball everywhere: the card, the K rating and the call', () => {
+test('the 決め球 is the breaking ball with the most stuff everywhere: the card, the K rating and the call', () => {
   const teams = seededTeams(52);
   const base = teams.giants.pitchers[0]!;
   const pitcher: Player = {
@@ -406,11 +407,19 @@ test('the 決め球 is the sharpest breaking ball everywhere: the card, the K ra
       ] as never,
     },
   };
-  assert.equal(outPitchOf(pitcher.p.pitches)?.type, 'スライダー');
-  assert.equal(bestBreakingBall(pitcher.p), 72);
+  // Since 7a the stuff is キレ and 変化量 together: the big-breaking fork beats the sharper
+  // but flatter slider.
+  assert.equal(outPitchOf(pitcher.p.pitches)?.type, 'フォーク');
+  const arsenal = arsenalProfile(pitcher.p);
+  assert.equal(bestBreakingBall(pitcher.p), arsenal.breakingStuff);
+  const thrown = arsenal.usage.filter((entry) => entry.pitch.type !== '直球');
+  assert.equal(
+    thrown.reduce((most, entry) => (entry.share > most.share ? entry : most)).pitch.type,
+    'フォーク',
+  );
   const marked = describePitchArsenal(pitcher).entries.filter((entry) => entry.isOutPitch);
   assert.deepEqual(
     marked.map((entry) => entry.type),
-    ['スライダー'],
+    ['フォーク'],
   );
 });

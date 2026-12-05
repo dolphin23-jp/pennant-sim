@@ -76,24 +76,45 @@ export const PLAYER_DEVELOPMENT_BALANCE = {
     inSeasonBaseRate: 0.0001,
     offseasonBaseRate: 0.012,
   },
+  /**
+   * The 一軍 playing-time development bonus (playingTimeGrowthMultiplier): up to `maximum`
+   * faster growth, in full from these workloads. 7a raised them from 450 PA, 390 outs (130
+   * IP) and 50 games: some 90 hitters and 65 starters a year reached the full bonus, which
+   * fed the league's rating inflation.
+   */
+  playingTimeBonus: { maximum: 0.35, fullPlateAppearances: 600, fullOuts: 520, fullGames: 60 },
+  /**
+   * Injuries in a game, per player who took part (a starting pitcher his own chance). 7a
+   * made them about three and a half times as common (some 100 a season across the league,
+   * from 28) and let the heavy ones last from 30 up to 150 team games, most near the short
+   * end (a draw squared, `heavyLengthSkew`): before it, 180 seasons saw no absence past 70
+   * games. About two in five are a few days' knock (dayToDay in activeRoster.ts) that
+   * keeps its place on the first team.
+   */
   injury: {
-    participantGameRate: 0.0011,
-    starterGameRate: 0.0024,
+    participantGameRate: 0.004,
+    /** A starting pitcher's own chance per start: higher than a fielder's per game, and
+     * more past 100 pitches and when he takes the mound tired (an overworked, tired starter
+     * about four times a fielder's). */
+    starterGameRate: 0.005,
     starterOverworkPitchThreshold: 100,
-    starterOverworkPerPitch: 0.00009,
-    starterFatigueScale: 0.0014,
-    severityWeights: { light: 0.76, mid: 0.22, heavy: 0.02 },
+    starterOverworkPerPitch: 0.00025,
+    starterFatigueScale: 0.004,
+    severityWeights: { light: 0.79, mid: 0.165, heavy: 0.045 },
     recoveryDays: {
-      light: { minimum: 2, maximum: 6 },
-      mid: { minimum: 8, maximum: 21 },
-      heavy: { minimum: 35, maximum: 70 },
+      light: { minimum: 1, maximum: 6 },
+      mid: { minimum: 8, maximum: 24 },
+      heavy: { minimum: 30, maximum: 150 },
     },
+    /** The heavy length is minimum + (maximum - minimum) x draw^skew: half reach 60
+     * games, a quarter reach 100. */
+    heavyLengthSkew: 2,
     /**
      * The winter's worth of recovery, in team games (injuryDays counts team games): from
-     * the end of the season to opening day is about four months, longer than any injury
-     * the game hands out, so every current injury heals over the winter.
+     * the end of the season to opening day is some five and a half months, more than the
+     * longest injury the game hands out, so every current injury heals over the winter.
      */
-    winterRecoveryGames: 120,
+    winterRecoveryGames: 155,
     heavyPermanentLoss: {
       parameterMinimum: 1,
       parameterMaximum: 2,
@@ -346,6 +367,9 @@ export const ACTIVE_ROSTER_BALANCE = {
   /** 出場選手登録の抹消: a player taken off the 一軍 can be registered again only this many
    * days later (the day of the move counts as the first). */
   reregistrationDays: 10,
+  /** 7a: a light injury of at most this many games keeps an active player registered
+   * (day-to-day, as clubs do with a knock); a longer one sends him down. */
+  dayToDayGames: 3,
 } as const;
 
 /** 二軍戦 (engine/farmLeague.ts). */
@@ -623,33 +647,52 @@ export const FORM_BALANCE = {
 /**
  * Fatigue of position players, 0-100: each game played adds the load of the position (a
  * substitute half of it), and each calendar day takes off `recoveryBase` and
- * `recoveryShare` of what is left. Playing every day, a catcher settles near 70, a
- * shortstop near 44, a DH near 12. Above `effectFrom` it costs a little at the plate and
- * raises the chance of getting hurt.
+ * `recoveryShare` of what is left. The load grows for a player with little スタミナ and for
+ * a veteran. Playing every game, an average fielder settles after a game near 75 as a
+ * catcher, 51 at shortstop, 33 at first base and 17 as the DH (a shortstop starts the next
+ * game near 45, past most clubs' rest point). Above `effectFrom` it costs a little at the plate
+ * and raises the chance of getting hurt; from `restFrom` the regular season gives him a day
+ * off when someone else can play his position (7a: before it, nothing but a catcher's run of
+ * starts ever sat a regular, and some 70 fielders a year played every game).
  */
 export const FIELDER_FATIGUE_BALANCE = {
   load: {
-    捕手: 9,
-    遊撃手: 6,
-    二塁手: 6,
-    中堅手: 6,
-    三塁手: 5,
-    左翼手: 4.5,
-    右翼手: 4.5,
-    一塁手: 4,
-    DH: 2.5,
+    捕手: 9.5,
+    遊撃手: 6.8,
+    二塁手: 6.8,
+    中堅手: 6.8,
+    三塁手: 6,
+    左翼手: 5.4,
+    右翼手: 5.4,
+    一塁手: 4.8,
+    DH: 3,
   },
   substituteShare: 0.5,
   recoveryBase: 1,
   recoveryShare: 0.1,
-  effectFrom: 40,
+  /** スタミナ: each point below `pivot` (about the settled league's everyday fielder) adds
+   * this share of the load, each point above takes it off, within the bounds. */
+  staminaLoad: { pivot: 60, perPoint: 0.008, minimum: 0.75, maximum: 1.3 },
+  /** Age: from `from`, each year adds this share of the load, up to `maximum`. */
+  ageLoad: { from: 31, perYear: 0.035, maximum: 0.35 },
+  effectFrom: 30,
   /** The batting penalty at fatigue 100 (linear from `effectFrom`). */
   maximumBattingPenalty: 0.05,
   /** The injury chance multiplier at fatigue 100 (linear from 1 at `effectFrom`). */
   maximumInjuryMultiplier: 2,
-  /** Shown as 疲労 from here, 疲労大 from `heavy`. */
-  tired: 45,
-  heavy: 60,
+  /** The lineup: each point above `effectFrom` takes this off a starter's score (times the
+   * club's fatigue reaction), so a tired regular gives way to a backup nearly as good. */
+  lineupPenaltyPerPoint: 0.3,
+  /** 休養日: from this fatigue a regular-season lineup sits him when someone else can play
+   * his position (a club's own order too, as the catcher's rest). Each club has its own
+   * point by its fatigue reaction (aiStrategy): the most careful rest a regular from
+   * `minimum`, the hardest-driving ride him to `maximum`. */
+  restFrom: { minimum: 38, maximum: 46 },
+  /** Times the club's fatigue reaction: a star far better than his backup plays through. */
+  restPenalty: 30,
+  /** Shown as 疲労 from here, 疲労大 (a day off likely) from `heavy`. */
+  tired: 34,
+  heavy: 42,
 } as const;
 
 export const FIELDING_BALANCE = {
@@ -674,6 +717,40 @@ export const FIELDING_BALANCE = {
 } as const;
 
 // simAB probability model. Context multipliers intentionally stay small so player ratings remain primary.
+/**
+ * A pitcher's repertoire as the at-bat model reads it (engine/arsenal.ts): every pitch's
+ * キレ, 変化量 and 制球 count, not only the best breaking ball's キレ.
+ */
+export const ARSENAL_BALANCE = {
+  /** A breaking ball's stuff is its キレ and 変化量 together. */
+  sharpnessWeight: 0.55,
+  breakWeight: 0.45,
+  /** How strongly a pitcher leans on his best breaking ball: a pitch this many points of
+   * stuff behind it is thrown e (2.7) times less often. */
+  usageSoftness: 10,
+  /** A second and third breaking ball keep the hitter guessing: rating points per pitch of
+   * effective depth past the first (counted from the usage, so a show-me pitch adds little). */
+  depthBonusPerPitch: 2.5,
+  maximumDepthBonus: 5,
+  /** How often the fastball is thrown: less with more breaking balls, more when it is the
+   * better pitch. */
+  fastballShare: {
+    base: 0.55,
+    perExtraBreakingBall: 0.04,
+    perStuffPoint: 1 / 300,
+    minimum: 0.35,
+    maximum: 0.7,
+  },
+  /** Walks: the part of the effective control that comes from each pitch's own 制球, by
+   * how often it is thrown. */
+  commandShare: 0.35,
+  /** Calibrated on settled leagues (pitch 制球 develops with 制球 since 7a): what keeps the
+   * mix's stuff and command on the scales the old best-breaking-ball キレ and the overall
+   * 制球 were on, so the league's strikeout and walk rates stay where they were. */
+  stuffOffset: 1.5,
+  commandOffset: 5.5,
+} as const;
+
 export const AT_BAT_BALANCE = {
   strikeout: {
     baseRate: 0.22,
@@ -681,6 +758,14 @@ export const AT_BAT_BALANCE = {
     movementScale: 270,
     breakingBallScale: 320,
     batterContactScale: 190,
+    /**
+     * A slugger swings to drive the ball and misses more: strikeouts per point of power
+     * above the league regulars' level (`powerSwingReference`), fewer below it. 7a: before
+     * it a slugger struck out as seldom as a singles hitter of the same contact, so the
+     * home-run leaders also led in batting average.
+     */
+    powerSwingPerPoint: 0.001,
+    powerSwingReference: 75,
     fatiguePenalty: 0.26,
     minRate: 0.07,
     maxRate: 0.34,
@@ -703,12 +788,16 @@ export const AT_BAT_BALANCE = {
   // pitcher's and batter's tendencies move them; NPB sits near 45% grounders, 20% liners,
   // 27% fly balls and 8% pop-ups.
   battedBall: {
-    shares: { ground: 0.45, line: 0.2, fly: 0.27, popup: 0.08 },
+    shares: { ground: 0.45, line: 0.191, fly: 0.27, popup: 0.08 },
     groundPerPitcherLevel: 0.035,
     flyPerPitcherMovement: 0.0016,
     groundPerBatterOppoLevel: 0.02,
     flyPerBatterPullLevel: 0.025,
     flyPerPowerPoint: 0.0022,
+    /** Line drives per point of contact above 50 (tapered at the top like the hit rate on
+     * contact). The base line share is lowered to match, so the league's mix is where it
+     * was with power behind the line drives. */
+    linePerContactPoint: 0.0011,
     minShare: 0.02,
   },
   // Stage 3 — pull / centre / opposite field.

@@ -11,6 +11,12 @@ import { bestLineup, calcOVR, effectiveOVR, hasPositionAptitude } from './rating
 import type { Player, Team, TeamKey, Teams } from './types';
 
 const healthy = (player: Player) => (player.injuryDays ?? 0) <= 0;
+/** A knock (a light injury of a few games): an active player keeps his place, day-to-day. */
+const dayToDay = (player: Player) =>
+  player.activeRoster !== false &&
+  player.injurySeverity === 'light' &&
+  (player.injuryDays ?? 0) <= ACTIVE_ROSTER_BALANCE.dayToDayGames;
+const keepsPlace = (player: Player) => healthy(player) || dayToDay(player);
 
 const daysBetween = (from: string, to: string) =>
   (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
@@ -168,7 +174,7 @@ function pickActiveRoster(
   // Rehab is played in the farm games: without them (a bare probe) nobody waits on it.
   const available = (player: Player) =>
     !excluded.has(player.id) &&
-    healthy(player) &&
+    keepsPlace(player) &&
     (player.activeRoster !== false ||
       ((!farm || (player.rehabGames ?? 0) <= 0) && canRegisterOn(player, date)));
   const pitcherRank = (player: Player) =>
@@ -291,7 +297,7 @@ export function manageActiveRosters(
       !last ||
       daysBetween(last, date) >= ACTIVE_ROSTER_BALANCE.reviewDays ||
       [...team.pitchers, ...team.fielders].some(
-        (player) => player.activeRoster !== false && !healthy(player),
+        (player) => player.activeRoster !== false && !keepsPlace(player),
       ) ||
       [...team.pitchers, ...team.fielders].every((player) => player.activeRoster === undefined) ||
       team.pitchers.filter(

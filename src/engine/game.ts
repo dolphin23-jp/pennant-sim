@@ -123,11 +123,19 @@ function normalizeDesignatedHitter(lineup: Player[]): Player[] {
   );
 }
 
-function resolveLineup(team: Team, supplied?: Player[] | null, allowCatcherRest = false): Player[] {
+function resolveLineup(
+  team: Team,
+  supplied?: Player[] | null,
+  allowCatcherRest = false,
+  restDay = false,
+): Player[] {
   if (supplied === null || supplied === undefined)
-    return normalizeDesignatedHitter(strategicBestLineup(team).lineup);
-  // The manager's order, with anyone hurt, sent down or gone replaced one for one.
-  return normalizeDesignatedHitter(repairLineup(team, supplied, { allowCatcherRest }).lineup);
+    return normalizeDesignatedHitter(strategicBestLineup(team, undefined, { restDay }).lineup);
+  // The manager's order, with anyone hurt, sent down or gone replaced one for one (and a
+  // tired regular given the day off, as the CPU does).
+  return normalizeDesignatedHitter(
+    repairLineup(team, supplied, { allowCatcherRest, restDay }).lineup,
+  );
 }
 interface HalfInningManagement {
   battingStrategy: TeamStrategy;
@@ -1621,6 +1629,10 @@ export interface SimulateGameOptions {
   awayTactics?: TeamTactics | null;
   /** When skipping multiple games (week/month/season), allow backup catchers to spell tired starters. */
   allowCatcherRest?: boolean;
+  /** 休養日 (7a): the regular season's day off for a tired regular, every club and every
+   * way of advancing (FIELDER_FATIGUE_BALANCE.restFrom). Left out, it is on for a regular-
+   * season game played on a date (fatigue is kept by the date) and off otherwise. */
+  restDays?: boolean;
   /** 采配モード: the club the user manages in this game and the calls made at its 勝負所. */
   manager?: {
     teamKey: TeamKey;
@@ -1668,8 +1680,19 @@ export function simulateGame(
       homePitcherPlan ?? strategicPitcherPlan(homeTeam, homeStrategy, accumulatedStats),
     resolvedAwayPitcherPlan =
       awayPitcherPlan ?? strategicPitcherPlan(awayTeam, awayStrategy, accumulatedStats),
-    resolvedHomeLineup = resolveLineup(homeTeam, homeLineup, Boolean(options.allowCatcherRest)),
-    resolvedAwayLineup = resolveLineup(awayTeam, awayLineup, Boolean(options.allowCatcherRest)),
+    restDays = options.restDays ?? (stage === 'regular' && Boolean(gameDate)),
+    resolvedHomeLineup = resolveLineup(
+      homeTeam,
+      homeLineup,
+      Boolean(options.allowCatcherRest),
+      restDays,
+    ),
+    resolvedAwayLineup = resolveLineup(
+      awayTeam,
+      awayLineup,
+      Boolean(options.allowCatcherRest),
+      restDays,
+    ),
     homeStarter = pickStarter(homeTeam, resolvedHomePitcherPlan.rotationOrder, homeStarterIndex),
     awayStarter = pickStarter(awayTeam, resolvedAwayPitcherPlan.rotationOrder, awayStarterIndex);
   const gameState: GameState = {

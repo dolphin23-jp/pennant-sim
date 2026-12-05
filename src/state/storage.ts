@@ -34,6 +34,7 @@ export {
   setActiveSaveSlot,
 } from './save/backends';
 export { migrateSaveData } from './save/migrate';
+export { RATINGS_REVISION } from './save/migrate/ratings';
 export { migrateTeamsSpecialSchema } from './save/migrate/club';
 export { withEstimatedRunsForGeneratedSeasons } from './save/migrate/history';
 export { migrateRandomState } from './save/migrate/season';

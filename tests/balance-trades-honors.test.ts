@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CENTRAL, PACIFIC } from '../src/data';
+import { CENTRAL, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../src/data';
 import {
   analyzeAllClubs,
   applyMidSeasonDevelopment,
@@ -202,7 +202,10 @@ test('WS-B1 & WS-B2: playing-time ceiling breakthrough and mid-season developmen
   };
 
   assert.equal(playingTimeGrowthMultiplier(sleeper), 1);
-  const fullStats = fullBatterStats(500);
+  // A full 一軍 season (600 PA since 7a) earns the full playing-time bonus.
+  const fullStats = fullBatterStats(
+    PLAYER_DEVELOPMENT_BALANCE.playingTimeBonus.fullPlateAppearances,
+  );
   assert.ok(playingTimeGrowthMultiplier(sleeper, fullStats) > 1.3);
 
   const grownWithoutStats = withRandomSource(seededRandom(777), () => growPlayer(sleeper));

@@ -538,6 +538,7 @@ const SUBSTITUTION_REASON: Record<LineupSubstitution['reason'], string> = {
   injury: '故障',
   farm: '二軍',
   departed: '退団',
+  rest: '休養',
 };
 
 /** The saved lineup had to change: who went out, why, and who took the place. */

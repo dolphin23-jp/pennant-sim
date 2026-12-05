@@ -200,6 +200,9 @@ export interface GameSaveData {
   offseason?: OffseasonProgress;
   ts?: number;
   uiVersion?: number;
+  /** Which of the ratings changes in save/migrate/ratings.ts the save already has. Missing
+   * (0) on saves from before the first. */
+  ratingsRevision?: number;
 }
 
 export interface SaveSlotSummary {

@@ -93,9 +93,44 @@ export function fielderInjuryMultiplier(player: Player): number {
 }
 
 /**
+ * How much of a position's load a player carries: more with little スタミナ, more for a
+ * veteran (7a). 1 for a 60-スタミナ player under 31.
+ */
+export function fielderLoadMultiplier(player: Pick<Player, 'age' | 'p'>): number {
+  const { staminaLoad, ageLoad } = FIELDER_FATIGUE_BALANCE;
+  const stamina = clamp(
+    1 + (staminaLoad.pivot - Number(player.p.stam ?? 50)) * staminaLoad.perPoint,
+    staminaLoad.minimum,
+    staminaLoad.maximum,
+  );
+  const age = Math.min(
+    ageLoad.maximum,
+    Math.max(0, (player.age ?? 0) - ageLoad.from + 1) * ageLoad.perYear,
+  );
+  return stamina * (1 + age);
+}
+
+/**
+ * The fatigue from which a club gives a regular a day off: its fatigue reaction (0.55 to
+ * 0.9, aiStrategy) runs it from FIELDER_FATIGUE_BALANCE.restFrom.maximum down to minimum.
+ */
+export function restDayThreshold(fatigueReaction: number): number {
+  const { minimum, maximum } = FIELDER_FATIGUE_BALANCE.restFrom;
+  return maximum - clamp((fatigueReaction - 0.55) / 0.35, 0, 1) * (maximum - minimum);
+}
+
+/** 休養日: a regular this tired sits when someone else can play his position. */
+export function needsRestDay(
+  player: Pick<Player, 'fatigue' | 'isP'>,
+  fatigueReaction: number,
+): boolean {
+  return !player.isP && (player.fatigue ?? 0) >= restDayThreshold(fatigueReaction);
+}
+
+/**
  * The club's position players after a game: each who played carries the load of the
  * position played (`positions`: 'DH' or a field position, by player id), a substitute
- * `substituteShare` of it.
+ * `substituteShare` of it, times his own multiplier (fielderLoadMultiplier).
  */
 export function applyFielderWorkloads(
   team: Team,
@@ -110,7 +145,8 @@ export function applyFielderWorkloads(
       if (!game) return fielder;
       const load =
         FIELDER_FATIGUE_BALANCE.load[game.position] *
-        (game.substitute ? FIELDER_FATIGUE_BALANCE.substituteShare : 1);
+        (game.substitute ? FIELDER_FATIGUE_BALANCE.substituteShare : 1) *
+        fielderLoadMultiplier(fielder);
       return {
         ...fielder,
         fatigue: Math.round(clamp((fielder.fatigue ?? 0) + load, 0, 100) * 10) / 10,

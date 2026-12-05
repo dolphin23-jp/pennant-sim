@@ -5,8 +5,10 @@ import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
   earnedRunAverage,
   probableStarter,
+  prepareTeamPitchersForGame,
   recommendedLineup,
   repairLineup,
+  strategicBestLineup,
 } from '../../../engine';
 import {
   buildPennantRaceNarration,
@@ -139,11 +141,17 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   // The 4番 the game will actually bat: the user's saved order, or the lineup the CPU plays.
   const cleanupHitters = useMemo(() => {
     if (!nextGame || !game.teams) return null;
-    const fourth = (teamKey: TeamKey) =>
-      (teamKey === game.playerTeam
-        ? // The game rests a catcher on his sixth straight start, every way of advancing.
-          repairLineup(game.teams![teamKey], game.lineup, { allowCatcherRest: true }).lineup
-        : recommendedLineup(game.teams![teamKey]))[3] ?? null;
+    const fourth = (teamKey: TeamKey) => {
+      // Rested up to the game's date, as the game does before it picks the lineups.
+      const team = prepareTeamPitchersForGame(game.teams![teamKey], nextGame.date);
+      return (
+        (teamKey === game.playerTeam
+          ? // The game rests a catcher on his sixth straight start, and a tired regular
+            // (休養日), every way of advancing.
+            repairLineup(team, game.lineup, { allowCatcherRest: true, restDay: true }).lineup
+          : strategicBestLineup(team, undefined, { restDay: true }).lineup)[3] ?? null
+      );
+    };
     return { home: fourth(nextGame.homeKey), away: fourth(nextGame.awayKey) };
   }, [nextGame, game.teams, game.lineup, game.playerTeam]);
 

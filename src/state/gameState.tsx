@@ -86,6 +86,7 @@ import {
   createEmptyRotations,
   downloadSaveData,
   loadGame,
+  RATINGS_REVISION,
   setActiveSaveSlot,
   trySaveGame,
   type GameSaveData,
@@ -409,6 +410,8 @@ function snapshotFromState(
     ...(state.postseason ? { postseason: state.postseason } : {}),
     ...(state.offseason ? { offseason: state.offseason } : {}),
     uiVersion: 1,
+    // The game's own players already have this build's ratings: a load never redoes them.
+    ratingsRevision: RATINGS_REVISION,
   };
 }
 /**

@@ -44,6 +44,7 @@ import { resumeSeasonScreen } from '../src/state/seasonProgress';
 import {
   loadGameFromSlot,
   migrateSaveData,
+  RATINGS_REVISION,
   saveGameToSlot,
   type GameSaveData,
   type StorageBackend,
@@ -176,7 +177,12 @@ function memoryBackend(): StorageBackend {
 }
 
 function saveOf(state: RuntimeState): GameSaveData {
-  const migrated = migrateSaveData({ ...state, postseason: state.postseason ?? undefined });
+  // As the game writes it (snapshotFromState): its players already have this build's ratings.
+  const migrated = migrateSaveData({
+    ...state,
+    postseason: state.postseason ?? undefined,
+    ratingsRevision: RATINGS_REVISION,
+  });
   assert.ok(migrated);
   return migrated;
 }

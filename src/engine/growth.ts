@@ -127,7 +127,9 @@ export function growthParameters(player: Player): Array<keyof PlayerParams> {
 /**
  * Playing-time development bonus:
  * - Omitted `stats` (unit tests / silent pre-pro burn-in) returns 1.0 untouched.
- * - Top-team regulars earn up to +35% faster development from live NPB plate appearances / innings.
+ * - Top-team regulars earn up to +35% faster development from live NPB plate appearances /
+ *   innings, in full from 600 PA, 520 outs (about 173 IP) or 60 games
+ *   (PLAYER_DEVELOPMENT_BALANCE.playingTimeBonus).
  * - With the season's farm games (`farm`, possibly with no line for this player), the time out
  *   of the 一軍 is judged by the farm workload against a typical one (FARM_BALANCE.growth):
  *   a farm regular gains a little, a player who played nowhere loses as much; without them,
@@ -138,13 +140,14 @@ export function playingTimeGrowthMultiplier(
   stats?: PlayerStats,
   farm?: { line: FarmLine | undefined },
 ): number {
+  const bonus = PLAYER_DEVELOPMENT_BALANCE.playingTimeBonus;
   const firstTeamShare =
     !player.isP && stats?.type === 'bat'
-      ? stats.pa / 450
+      ? stats.pa / bonus.fullPlateAppearances
       : player.isP && stats?.type === 'pit'
-        ? Math.max(stats.ip3 / 390, stats.g / 50)
+        ? Math.max(stats.ip3 / bonus.fullOuts, stats.g / bonus.fullGames)
         : 0;
-  const firstTeam = 1 + clamp(firstTeamShare, 0, 1) * 0.35;
+  const firstTeam = 1 + clamp(firstTeamShare, 0, 1) * bonus.maximum;
   if (!farm) return stats ? firstTeam : 1;
   const balance = FARM_BALANCE.growth;
   const line = farm.line;
@@ -336,7 +339,10 @@ export function growPlayer(
  * staying at their generation-day value. Otherwise a pitcher drafted at 18 kept a
  * teenager's breaking ball for his whole career while hitters' breaking-ball contact kept
  * growing, and league offence inflated decade by decade as generated veterans retired.
- * The fastball entry mirrors velocity. Deterministic: no random draws are added.
+ * The fastball entry mirrors velocity. Each pitch's 制球 moves with the overall 制球 (since
+ * 7a the walks read it): kept at its draft-day value, a veteran's pitches sat far below his
+ * control and the walks would have drifted as the league turned over. Deterministic: no
+ * random draws are added.
  */
 export function developPitchRepertoire(
   before: PlayerParams,
@@ -344,14 +350,17 @@ export function developPitchRepertoire(
 ): NonNullable<PlayerParams['pitches']> {
   const change = (key: 'nobi' | 'ctrl') => Number(after[key] ?? 50) - Number(before[key] ?? 50),
     stuffChange = (change('nobi') + change('ctrl')) / 2,
-    { minimumRating, maximumRating } = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation;
+    controlChange = change('ctrl'),
+    { minimumRating, maximumRating } = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation,
+    rating = (value: number) => clamp(Math.round(value), minimumRating, maximumRating);
   return (after.pitches ?? []).map((pitch) =>
     pitch.type === '直球'
-      ? { ...pitch, shr: Number(after.vel ?? pitch.shr) }
+      ? { ...pitch, shr: Number(after.vel ?? pitch.shr), ctl: rating(pitch.ctl + controlChange) }
       : {
           ...pitch,
-          shr: clamp(Math.round(pitch.shr + stuffChange), minimumRating, maximumRating),
-          brk: clamp(Math.round(pitch.brk + stuffChange), minimumRating, maximumRating),
+          shr: rating(pitch.shr + stuffChange),
+          brk: rating(pitch.brk + stuffChange),
+          ctl: rating(pitch.ctl + controlChange),
         },
   );
 }

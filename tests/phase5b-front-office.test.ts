@@ -409,17 +409,20 @@ test('a CPU club signs a player in the winter only if it has room for him after 
     const lions = withTeamContractDefaults(initTeams()).lions;
     const openingRosters = { lions: roster(lions).map((player) => player.id) };
     const base = lions.pitchers[0];
+    // Since 7a each pitch's 制球 counts toward the walks and moves with the overall 制球,
+    // so the pitches carry the pitcher's own.
+    const pitchesAt = (ctl: number) => base.p.pitches?.map((pitch) => ({ ...pitch, ctl }));
     const veteran: Player = {
       ...base,
       id: 'market-veteran',
       age: 35,
-      p: { ...base.p, vel: 120, ctrl: 20, stam: 20, nobi: 20, fld: 20 },
+      p: { ...base.p, vel: 120, ctrl: 20, stam: 20, nobi: 20, fld: 20, pitches: pitchesAt(20) },
     };
     const ace: Player = {
       ...base,
       id: 'market-ace',
       age: 28,
-      p: { ...base.p, vel: 158, ctrl: 90, stam: 90, nobi: 90, fld: 80 },
+      p: { ...base.p, vel: 158, ctrl: 90, stam: 90, nobi: 90, fld: 80, pitches: pitchesAt(90) },
     };
     // Two places left on the staff and three pitchers to draft: a signing costs a player.
     const full = winterRosterRoom({

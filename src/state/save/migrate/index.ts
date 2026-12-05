@@ -29,6 +29,7 @@ import {
   withEstimatedRunsForGeneratedSeasons,
 } from './history';
 import { currentYearProgress } from './offseason';
+import { RATINGS_REVISION, withCurrentRatings } from './ratings';
 import {
   migrateAnnouncedPace,
   migrateFarmLedger,
@@ -52,7 +53,7 @@ import {
 
 export function migrateSaveData(raw: unknown): GameSaveData | null {
   if (!raw || typeof raw !== 'object') return null;
-  const legacy = raw as Partial<GameSaveData>;
+  const legacy = withCurrentRatings(raw as Partial<GameSaveData>);
   const migratedTeams = migrateTeamsSpecialSchema(legacy.teams);
   if (!migratedTeams) return null;
   const retiredNumbers = migrateRetiredNumbers(legacy.retiredNumbers);
@@ -131,6 +132,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     ...currentYearProgress(legacy, season.year),
     ts: legacy.ts,
     uiVersion: 2,
+    ratingsRevision: RATINGS_REVISION,
   });
 }
 

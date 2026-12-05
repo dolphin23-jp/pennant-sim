@@ -1,6 +1,12 @@
-import { AT_BAT_BALANCE, FIELDING_BALANCE, FOREIGN_PLAYER_BALANCE } from '../data';
+import {
+  AT_BAT_BALANCE,
+  FIELDER_FATIGUE_BALANCE,
+  FIELDING_BALANCE,
+  FOREIGN_PLAYER_BALANCE,
+} from '../data';
 import { isForeignPlayer } from './foreign';
 import { closerRating } from './pitcherPlan';
+import { needsRestDay } from './pitcherUsage';
 import { clamp } from './random';
 import { designatedHitterScore, selectRosterPool } from './ratings';
 import { hasGold, hasSpecial, specialLevel } from './specials';
@@ -265,7 +271,7 @@ export function auditLineupCandidate(
   position: FieldPosition,
   strategy: TeamStrategy,
   basePositionScore: number,
-  options?: { allowCatcherRest?: boolean },
+  options?: { allowCatcherRest?: boolean; restDay?: boolean },
 ): CandidateAudit {
   const contact = ((player.p.cf ?? 50) + (player.p.cb ?? 50)) / 2;
   const discipline = player.p.dc ?? 50;
@@ -291,8 +297,17 @@ export function auditLineupCandidate(
   const veteran = player.age >= 32 ? ageDelta * strategy.veteranPreference * 1.25 : 0;
   const catcherRest =
     position === '捕手' && options?.allowCatcherRest && (player.catcherStreak ?? 0) >= 5 ? -22 : 0;
+  // 休養日 (7a): a regular this tired sits today when someone else can play the position.
+  const restDay =
+    options?.restDay && needsRestDay(player, strategy.fatigueReaction)
+      ? -FIELDER_FATIGUE_BALANCE.restPenalty * strategy.fatigueReaction
+      : 0;
   const fatigue =
-    -Math.max(0, Number(player.fatigue ?? 0) - 35) * strategy.fatigueReaction * 0.12 + catcherRest;
+    -Math.max(0, Number(player.fatigue ?? 0) - FIELDER_FATIGUE_BALANCE.effectFrom) *
+      strategy.fatigueReaction *
+      FIELDER_FATIGUE_BALANCE.lineupPenaltyPerPoint +
+    catcherRest +
+    restDay;
   const injury = (player.injuryDays ?? 0) > 0 ? -1000 : 0;
   const form = batterForm(player) * strategy.formReaction;
   const components = [
@@ -801,10 +816,18 @@ function strategicBattingOrder(players: Player[], strategy: TeamStrategy): Playe
   return slots.filter((player): player is Player => Boolean(player));
 }
 
+/**
+ * The lineup a club's AI plays. `restDay` (the regular season's games, 7a): a regular past
+ * FIELDER_FATIGUE_BALANCE.restFrom sits today when someone else can play his position.
+ * Without it (a saved order, the AI button, the roster review) the lineup is the club's best
+ * as it stands.
+ */
 export function strategicBestLineup(
   team: Team,
   strategy: TeamStrategy = strategyForTeam(team),
+  options: { restDay?: boolean } = {},
 ): { lineup: Player[]; audit: Record<FieldPosition, CandidateAudit[]> } {
+  const restDay = Boolean(options.restDay);
   const pool = selectRosterPool(team.fielders, 9);
   const catcherCount = pool.filter(
     (player) =>
@@ -836,7 +859,7 @@ export function strategicBestLineup(
             position,
             strategy,
             approximatePositionScore(player, position),
-            { allowCatcherRest },
+            { allowCatcherRest, restDay },
           ),
         )
         .sort((first, second) => second.score - first.score),
@@ -892,7 +915,13 @@ export function strategicBestLineup(
     selected.push({ ...player, _assignedPos: undefined, _isDH: true });
     used.add(player.id);
   }
-  const assigned = improveLineupAssignment(selected.slice(0, 9), pool, strategy, allowCatcherRest);
+  const assigned = improveLineupAssignment(
+    selected.slice(0, 9),
+    pool,
+    strategy,
+    allowCatcherRest,
+    restDay,
+  );
   return { lineup: strategicBattingOrder(assigned, strategy), audit };
 }
 
@@ -908,19 +937,28 @@ export function lineupSlotScore(
   slot: LineupSlotKey,
   strategy: TeamStrategy,
   allowCatcherRest: boolean,
+  restDay = false,
 ): number {
   if (slot !== 'DH')
     return auditLineupCandidate(player, slot, strategy, approximatePositionScore(player, slot), {
       allowCatcherRest,
+      restDay,
     }).score;
   const audit = auditLineupCandidate(
     player,
     '一塁手',
     strategy,
     approximateBattingScore(player) * 0.58,
+    { restDay },
   );
   const glove = audit.components.find((entry) => entry.id === 'defense')?.value ?? 0;
-  return audit.score - glove;
+  // At DH a tired regular gets half a day off (the field is what tires him): half the
+  // rest-day penalty.
+  const halfRest =
+    restDay && needsRestDay(player, strategy.fatigueReaction)
+      ? (FIELDER_FATIGUE_BALANCE.restPenalty * strategy.fatigueReaction) / 2
+      : 0;
+  return audit.score - glove + halfRest;
 }
 
 /**
@@ -936,6 +974,7 @@ function improveLineupAssignment(
   pool: Player[],
   strategy: TeamStrategy,
   allowCatcherRest: boolean,
+  restDay: boolean,
 ): Player[] {
   if (selected.length < 9) return selected;
   const slots = selected.map(slotKeyOf);
@@ -952,7 +991,7 @@ function improveLineupAssignment(
     const key = `${player.id}|${slot}`;
     let score = cache.get(key);
     if (score === undefined) {
-      score = lineupSlotScore(player, slot, strategy, allowCatcherRest);
+      score = lineupSlotScore(player, slot, strategy, allowCatcherRest, restDay);
       cache.set(key, score);
     }
     return score;
@@ -1017,7 +1056,8 @@ export interface LineupSubstitution {
   inId: string;
   inName: string;
   slot: string;
-  reason: 'injury' | 'farm' | 'departed';
+  /** rest: a 休養日 (7a), for this game only. */
+  reason: 'injury' | 'farm' | 'departed' | 'rest';
 }
 
 /**
@@ -1029,7 +1069,7 @@ export interface LineupSubstitution {
 export function repairLineup(
   team: Team,
   saved: readonly Player[],
-  options?: { allowCatcherRest?: boolean },
+  options?: { allowCatcherRest?: boolean; restDay?: boolean },
 ): {
   lineup: Player[];
   substitutions: LineupSubstitution[];
@@ -1046,6 +1086,22 @@ export function repairLineup(
       available(player) &&
       (player.pos === '捕手' || player.positions?.some((entry) => entry.pos === '捕手')),
   );
+  const plays = (player: Player, position: FieldPosition) =>
+    player.pos === position || Boolean(player.positions?.some((entry) => entry.pos === position));
+  const savedIds = new Set(saved.slice(0, 9).map((entry) => entry.id));
+  // 休養日 (7a): a tired starter in the field sits when someone on the bench, rested, can
+  // play his position. Only for this game: the saved order keeps him. The club's own
+  // point, as its CPU lineups use.
+  const reaction = strategyForTeam(team).fatigueReaction;
+  const tired = (player: Player) => needsRestDay(player, reaction);
+  const restsToday = (entry: Player, current: Player): boolean => {
+    if (!options?.restDay || entry._isDH || !tired(current)) return false;
+    const position = (entry._assignedPos ?? current.pos) as FieldPosition;
+    return team.fielders.some(
+      (other) =>
+        !savedIds.has(other.id) && available(other) && !tired(other) && plays(other, position),
+    );
+  };
   let foreignKept = 0;
   const kept = saved.slice(0, 9).map((entry) => {
     const current = roster.get(entry.id);
@@ -1064,12 +1120,14 @@ export function repairLineup(
       ? { entry, current: null, reason: 'departed' }
       : (current.injuryDays ?? 0) > 0
         ? { entry, current: null, reason: 'injury' }
-        : current.activeRoster === false || needsCatcherRest
+        : current.activeRoster === false
           ? { entry, current: null, reason: 'farm' }
-          : isForeignPlayer(current) &&
-              foreignKept >= FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit
-            ? { entry, current: null, reason: 'farm' }
-            : { entry, current, reason: null };
+          : needsCatcherRest || restsToday(entry, current)
+            ? { entry, current: null, reason: 'rest' }
+            : isForeignPlayer(current) &&
+                foreignKept >= FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit
+              ? { entry, current: null, reason: 'farm' }
+              : { entry, current, reason: null };
     if (slot.current && isForeignPlayer(slot.current)) foreignKept += 1;
     return slot;
   });
@@ -1088,13 +1146,19 @@ export function repairLineup(
       continue;
     }
     const position = slot.entry._isDH ? null : (slot.entry._assignedPos ?? slot.entry.pos ?? null);
-    const candidates = team.fielders.filter(
+    const open = team.fielders.filter(
       (player) =>
         available(player) &&
         !used.has(player.id) &&
         (!isForeignPlayer(player) ||
           foreignCount() < FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit),
     );
+    // A rested regular's stand-in is someone who plays the position, and not tired himself.
+    const resting =
+      slot.reason === 'rest' && position
+        ? open.filter((player) => plays(player, position) && !tired(player))
+        : [];
+    const candidates = resting.length ? resting : open;
     const score = (player: Player) =>
       position ? approximatePositionScore(player, position) : designatedHitterScore(player);
     const replacement = [...candidates].sort((a, b) => score(b) - score(a))[0];

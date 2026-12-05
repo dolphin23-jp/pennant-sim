@@ -92,7 +92,7 @@ const fielderRestStatus = (
     return {
       tone: 'tired',
       label: '疲労大',
-      detail: `次戦時点の疲労 ${fatigue}。打撃がやや落ち、故障しやすくなっています。休ませると回復します`,
+      detail: `次戦時点の疲労 ${fatigue}。打撃がやや落ち、故障しやすくなっています。公式戦では、同じ守備位置を守れる控えがいれば休養日になりやすくなります`,
     };
   if (fatigue >= FIELDER_FATIGUE_BALANCE.tired)
     return {

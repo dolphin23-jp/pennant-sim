@@ -1,5 +1,5 @@
 import { PITCH_TYPES, PLAYER_DEVELOPMENT_BALANCE } from '../data';
-import { calcOVR } from './ratings';
+import { calcOVR, outPitchOf } from './ratings';
 import { clamp, hashSeed, seededRandom } from './random';
 import type { PitchDefinition, Player, SkillLabHistoryEntry, SkillLabKind } from './types';
 
@@ -80,9 +80,9 @@ function skillLabMenu(player: Player): SkillLabOption[] {
         });
       }
     }
-    const breakingBalls = (player.p.pitches ?? []).filter((p) => p.type !== '直球');
-    if (breakingBalls.length > 0) {
-      const best = breakingBalls.slice().sort((a, b) => b.shr + b.brk - (a.shr + a.brk))[0]!;
+    // The 決め球 the pitch card shows (キレ and 変化量 together).
+    const best = outPitchOf(player.p.pitches ?? []);
+    if (best) {
       options.push({
         id: 'sharpenPitch',
         kind: 'sharpenPitch',

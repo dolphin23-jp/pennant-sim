@@ -1,7 +1,13 @@
 import { CENTRAL, PACIFIC } from '../data';
 import { selectSeasonTitles, type AwardLeague, type SeasonTitleId } from './awards';
 import type { GameBoxScore } from './boxScore';
-import { batterRunsAboveAverage, pitcherRunsAboveAverage } from './careerValue';
+import {
+  batterRunsAboveAverage,
+  pitcherRunsAboveAverage,
+  seasonEnvironment,
+  seasonRunsAboveReplacement,
+  type SeasonEnvironment,
+} from './careerValue';
 import { isForeignPlayer } from './foreign';
 import { aptitudeFor } from './ratings';
 import { fieldingGames } from './stats';
@@ -125,6 +131,35 @@ const valueOf = (candidate: Candidate) =>
   candidate.stats.type === 'bat'
     ? batterValue(candidate.player, candidate.stats)
     : pitcherValue(candidate.stats);
+
+/**
+ * How much more a pitcher's runs count toward the MVP and the 新人王 for his innings: up to
+ * `maximumLift` more, in full from `fullInnings`.
+ */
+export const MVP_INNINGS_WEIGHT = { maximumLift: 0.7, fullInnings: 180 } as const;
+
+/**
+ * The measure of the MVP and the 新人王, the honors where hitters and pitchers stand
+ * against each other (7a): runs over a replacement-level player against the league's own
+ * season (seasonRunsAboveReplacement), a pitcher's weighted up by his innings
+ * (MVP_INNINGS_WEIGHT). Against an average player alone an ace could never keep up with a
+ * slugger (358 of 360 MVPs were hitters), and over the replacement level the best pitcher
+ * is still worth about half the best hitter: the innings weight stands for what the voters
+ * see in a starter who carries a staff, so about a third of the MVPs are pitchers, as in
+ * NPB.
+ */
+export function crossValue(
+  player: Player,
+  stats: BatterStats | PitcherStats,
+  environment: Readonly<SeasonEnvironment>,
+): number {
+  if (stats.type === 'bat')
+    return seasonRunsAboveReplacement(stats, environment, player.pos as FieldPosition);
+  const innings = stats.ip3 / 3;
+  const lift =
+    MVP_INNINGS_WEIGHT.maximumLift * Math.min(1, innings / MVP_INNINGS_WEIGHT.fullInnings);
+  return seasonRunsAboveReplacement(stats, environment) * (1 + lift);
+}
 
 const lineOf = (candidate: Candidate) =>
   candidate.stats.type === 'bat' ? batterLine(candidate.stats) : pitcherLine(candidate.stats);
@@ -261,8 +296,9 @@ const best = <T>(items: T[], score: (item: T) => number): T | undefined =>
 /**
  * The season's honors for both leagues, from the finished season's statistics.
  *
- * - MVP: the most valuable regular, with a lift for the pennant winner's players.
- * - 新人王: the most valuable player eligible under NPB's rules (rookieEligible).
+ * - MVP: the most valuable regular (crossValue), with a lift for the pennant winner's players.
+ * - 新人王: the most valuable player (crossValue) eligible under NPB's rules (rookieEligible),
+ *   if he was worth more than a replacement-level player.
  * - ベストナイン: the most valuable qualified hitter at each place he played (awardPlace:
  *   three outfielders and a DH) and the most valuable pitcher.
  * - ゴールデングラブ賞: the best fielder at each position among players who played most of
@@ -316,9 +352,12 @@ function selectVotedHonors(
     const regulars = candidates.filter(
       (candidate) => qualifiedBatter(candidate, games) || qualifiedPitcher(candidate, games),
     );
+    const environment = seasonEnvironment(candidates.map((candidate) => candidate.stats));
+    const voted = (candidate: Candidate) =>
+      crossValue(candidate.player, candidate.stats, environment);
     const mvp = best(
       regulars,
-      (candidate) => valueOf(candidate) * (candidate.teamKey === pennant ? 1.15 : 1),
+      (candidate) => voted(candidate) * (candidate.teamKey === pennant ? 1.15 : 1),
     );
     if (mvp) honors.push(record(year, league, 'mvp', mvp));
 
@@ -330,9 +369,9 @@ function selectVotedHonors(
             ? candidate.stats.pa >= 150
             : candidate.stats.ip3 >= 120 || candidate.stats.g >= 30),
       ),
-      valueOf,
+      voted,
     );
-    if (rookie && valueOf(rookie) > 0) honors.push(record(year, league, 'rookieOfYear', rookie));
+    if (rookie && voted(rookie) > 0) honors.push(record(year, league, 'rookieOfYear', rookie));
 
     // Each hitter at the place he played (awardPlace), not his registered position: a
     // shortstop who also served as the DH is no outfielder.

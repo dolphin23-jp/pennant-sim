@@ -9,6 +9,7 @@ import {
   type BattedBallDirection,
   type FieldingSlot,
 } from './fielding';
+import { arsenalProfile } from './arsenal';
 import { foreignPerformanceMultiplier } from './foreign';
 import { formMultiplier } from './form';
 import { fielderBattingMultiplier } from './pitcherUsage';
@@ -150,6 +151,9 @@ export interface BattedBallShareInput {
   batterOppoLevel: number;
   batterPullLevel: number;
   adjustedPower: number;
+  /** The batter's contact against this pitcher's mix (ミート直 and ミート変 by how often
+   * the fastball comes). */
+  adjustedContact: number;
   adjustedMovement: number;
 }
 
@@ -164,9 +168,18 @@ export function battedBallShares(input: BattedBallShareInput): Record<BattedBall
   const batterAir =
     input.batterPullLevel * config.flyPerBatterPullLevel +
     (input.adjustedPower - 50) * config.flyPerPowerPoint;
+  // Line drives come from squaring the ball up, so from the batter's contact (with the same
+  // top-end taper as his hit rate on contact); power lifts the ball into the air. 7a: power
+  // used to add the line drives too, so the sluggers also led in batting average.
+  const contactLine =
+    kneeSoftRatingDelta(
+      input.adjustedContact,
+      AT_BAT_BALANCE.hitOnContact.topEndKnee,
+      AT_BAT_BALANCE.hitOnContact.topEndSoftness,
+    ) * config.linePerContactPoint;
   const shares = {
     ground: config.shares.ground + groundPush + batterGround - movementLift - batterAir * 0.6,
-    line: config.shares.line + batterAir * 0.25,
+    line: config.shares.line + contactLine,
     fly: config.shares.fly + movementLift + batterAir * 0.75 - groundPush * 0.7,
     popup: config.shares.popup + movementLift * 0.3 - groundPush * 0.3,
   };
@@ -182,6 +195,7 @@ export function resolveBattedBallType(
   batter: Player,
   adjustedPower: number,
   adjustedMovement: number,
+  adjustedContact: number,
 ): BattedBallType {
   return pickWeighted(
     battedBallShares({
@@ -192,6 +206,7 @@ export function resolveBattedBallType(
       batterOppoLevel: specialLevel(batter, 'oppo'),
       batterPullLevel: specialLevel(batter, 'pull'),
       adjustedPower,
+      adjustedContact,
       adjustedMovement,
     }),
   );
@@ -297,6 +312,8 @@ export function matchupStrikeoutRate(input: {
   /** softRatingDelta of the best breaking ball over breakingBallScale; 0 without one. */
   breakingBallContribution: number;
   adjustedContact: number;
+  /** The batter's power: a slugger swings to drive the ball and misses more. */
+  adjustedPower?: number;
   aceShield: number;
 }): number {
   const strikeoutRatingEdge =
@@ -307,10 +324,12 @@ export function matchupStrikeoutRate(input: {
       input.aceShield,
     ) -
     softRatingDelta(input.adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
+  const { powerSwingPerPoint, powerSwingReference } = AT_BAT_BALANCE.strikeout;
   return (
     AT_BAT_BALANCE.strikeout.baseRate +
     Math.tanh(strikeoutRatingEdge / PITCHER_USAGE_BALANCE.strikeoutTail.ratingEffectSoftness) *
-      PITCHER_USAGE_BALANCE.strikeoutTail.maximumRatingEffect
+      PITCHER_USAGE_BALANCE.strikeoutTail.maximumRatingEffect +
+    ((input.adjustedPower ?? powerSwingReference) - powerSwingReference) * powerSwingPerPoint
   );
 }
 
@@ -375,6 +394,7 @@ export function expectedHomeRunRatePerPlateAppearance(
       breakingBallContribution:
         softRatingDelta(pitcher.breakingBall) / AT_BAT_BALANCE.strikeout.breakingBallScale,
       adjustedContact: options.contact ?? 50,
+      adjustedPower: power,
       aceShield: 0,
     }),
     AT_BAT_BALANCE.strikeout.minRate,
@@ -396,6 +416,7 @@ export function expectedHomeRunRatePerPlateAppearance(
     batterOppoLevel: oppo,
     batterPullLevel: pull,
     adjustedPower: power,
+    adjustedContact: options.contact ?? 50,
     adjustedMovement: pitcher.movement,
   });
   const battedTotal = batted.ground + batted.line + batted.fly + batted.popup;
@@ -624,22 +645,26 @@ export function simAB(
     batterMasteryMultiplier =
       AT_BAT_BALANCE.mastery.baseMultiplier +
       (batterMastery || AT_BAT_BALANCE.mastery.defaultMastery) * AT_BAT_BALANCE.mastery.ratingShare;
-  const bestBreakingPitch = (pitcherParams.pitches ?? [])
-    .filter((pitch) => pitch.type !== '直球')
-    .sort((a, b) => b.shr - a.shr)[0];
-  const breakingBallContribution = bestBreakingPitch
-    ? softRatingDelta(bestBreakingPitch.shr) / AT_BAT_BALANCE.strikeout.breakingBallScale
-    : 0;
+  // The whole repertoire (7a): the breaking balls' キレ and 変化量 by how often each is
+  // thrown, each pitch's 制球 for the walks, and the fastball's share for which of the
+  // batter's two contact ratings is tested more.
+  const arsenal = arsenalProfile(pitcherParams);
+  const breakingBallContribution =
+    softRatingDelta(arsenal.breakingStuff) / AT_BAT_BALANCE.strikeout.breakingBallScale;
   const adjustedVelocity = (pitcherParams.vel ?? 50) * pitcherMasteryMultiplier * pitcherAdaptation,
     adjustedMovement = (pitcherParams.nobi ?? 50) * pitcherMasteryMultiplier * pitcherAdaptation,
     adjustedFastballContact = (batterParams.cf ?? 50) * batterMasteryMultiplier * batterAdaptation,
     adjustedBreakingContact = (batterParams.cb ?? 50) * batterMasteryMultiplier * batterAdaptation,
-    adjustedContact = (adjustedFastballContact + adjustedBreakingContact) / 2;
+    adjustedContact =
+      adjustedFastballContact * arsenal.fastballShare +
+      adjustedBreakingContact * (1 - arsenal.fastballShare);
+  const adjustedPower = (batterParams.pw ?? 50) * batterMasteryMultiplier * batterAdaptation;
   let strikeoutRate = matchupStrikeoutRate({
     adjustedVelocity,
     adjustedMovement,
     breakingBallContribution,
     adjustedContact,
+    adjustedPower,
     aceShield,
   });
   strikeoutRate *= catcherLeadMultiplier;
@@ -669,7 +694,7 @@ export function simAB(
     AT_BAT_BALANCE.strikeout.minRate,
     AT_BAT_BALANCE.strikeout.maxRate,
   );
-  const adjustedControl = (pitcherParams.ctrl ?? 50) * pitcherMasteryMultiplier * pitcherAdaptation,
+  const adjustedControl = arsenal.command * pitcherMasteryMultiplier * pitcherAdaptation,
     adjustedDiscipline = (batterParams.dc ?? 50) * batterMasteryMultiplier * batterAdaptation;
   let walkRate = matchupWalkRate(adjustedControl, adjustedDiscipline);
   walkRate *= 1 + (1 - staminaRatio) * AT_BAT_BALANCE.walk.fatigueBonus;
@@ -687,7 +712,6 @@ export function simAB(
     AT_BAT_BALANCE.hitByPitch.minRate,
     AT_BAT_BALANCE.hitByPitch.maxRate,
   );
-  const adjustedPower = (batterParams.pw ?? 50) * batterMasteryMultiplier * batterAdaptation;
   const adjustedSpeed = (batterParams.sp ?? 50) * batterMasteryMultiplier * batterAdaptation;
 
   // ---- Stage 1: strikeout / walk / hit-by-pitch / ball in play ----
@@ -698,7 +722,13 @@ export function simAB(
   if ((cumulativeProbability += hitByPitchRate) > disciplineRoll) return finishNonContact('HBP');
 
   // ---- Stage 2: what kind of ball was hit ----
-  const battedBall = resolveBattedBallType(pitcher, batter, adjustedPower, adjustedMovement);
+  const battedBall = resolveBattedBallType(
+    pitcher,
+    batter,
+    adjustedPower,
+    adjustedMovement,
+    adjustedContact,
+  );
 
   // ---- Stage 3: where it went ----
   const direction = resolveDirection(batter);
@@ -749,7 +779,7 @@ export function simAB(
     batterContextMultiplier,
     isPinch: situation.isPinch,
     pitcherContactEdge: shieldPitcherEdge(
-      pitcherContactEdge(adjustedVelocity, adjustedMovement, bestBreakingPitch?.shr ?? 50),
+      pitcherContactEdge(adjustedVelocity, adjustedMovement, arsenal.breakingStuff),
       aceShield,
     ),
   });
