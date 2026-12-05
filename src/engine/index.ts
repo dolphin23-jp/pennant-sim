@@ -10,6 +10,7 @@ export * from './boxScore';
 export * from './feats';
 export * from './careerLedger';
 export * from './draft';
+export * from './debugRebuild';
 export * from './draftEvaluation';
 export * from './contracts';
 export * from './contractExtension';

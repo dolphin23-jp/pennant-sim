@@ -1,18 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
+import { FIELD_POSITIONS, MATURITY_TYPES, PITCH_TYPES, SPECIAL_INDEX } from '../../data';
 import {
-  BS,
-  CATCH_SP,
-  CS2,
-  FIELD_POSITIONS,
-  MATURITY_TYPES,
-  PITCH_TYPES,
-  PS,
-  SPECIAL_INDEX,
-} from '../../data';
-import {
+  displayOVR,
   formatManYen,
-  hasPositionAptitude,
   kmhToVelocity,
   popularityOf,
   salaryOf,
@@ -22,153 +13,54 @@ import {
   temperamentOf,
   velocityToKmh,
 } from '../../engine';
-import type {
-  PitchDefinition,
-  PitcherRole,
-  Player,
-  PlayerParams,
-  SpecialAbility,
-} from '../../engine';
-import type { FieldPosition } from '../../presentation/prose';
+import type { FieldPosition, PitcherRole, Player, Teams } from '../../engine';
+import { useConfirm } from '../ConfirmDialog';
 import { Button, Card, SectionTitle } from '../ui';
+import { ChipGroup, RatingSlider, StepButton, Stepper } from './debugEdit/controls';
+import {
+  APTITUDE_STEPS,
+  aptitudeForStep,
+  aptitudeStepOf,
+  breakRatingForLevel,
+  changeLines,
+  currentToPotential,
+  describeEdits,
+  LEVEL_PRESETS,
+  levelTargets,
+  overallOf,
+  paramFieldsFor,
+  potentialToCurrent,
+  presetKindOf,
+  pushEdit,
+  redoEdit,
+  shiftAbilities,
+  shiftToward,
+  specialPoolFor,
+  startHistory,
+  undoEdit,
+  withParam,
+  withPitch,
+  withPotential,
+} from './debugEdit/editModel';
+import { RookieRebuildPanel } from './debugEdit/RookieRebuildPanel';
+import { breakLevel, BREAK_LEVEL_MAX } from './pitchArsenal';
+import { PitchArsenalCard } from './PitchArsenalCard';
 import {
   DEBUG_POTENTIAL_MAX,
   DEBUG_RATING_MAX,
   DEBUG_RATING_MIN,
-  parseBoundedInt,
   withAptitude,
   withSpecialLevel,
 } from './playerEdit';
 
 const PITCHER_ROLES: PitcherRole[] = ['先発', 'リリーフ', 'クローザー'];
-
-const BATTER_PARAM_FIELDS: Array<{ key: keyof PlayerParams; label: string }> = [
-  { key: 'cf', label: '直球対応' },
-  { key: 'cb', label: '変化対応' },
-  { key: 'pw', label: '長打力' },
-  { key: 'dc', label: '選球眼' },
-  { key: 'sp', label: '走力' },
-  { key: 'df', label: '守備力' },
-  { key: 'arm', label: '肩力' },
-  { key: 'bnt', label: 'バント' },
-  { key: 'stam', label: 'スタミナ' },
-];
-const CATCHER_FIELD: { key: keyof PlayerParams; label: string } = { key: 'ld', label: 'リード' };
-const PITCHER_PARAM_FIELDS: Array<{ key: keyof PlayerParams; label: string }> = [
-  { key: 'vel', label: '球速' },
-  { key: 'ctrl', label: '制球' },
-  { key: 'stam', label: 'スタミナ' },
-  { key: 'nobi', label: 'ノビ' },
-  { key: 'fld', label: '守備' },
-];
-
-// リード is otherwise only shown for a player's primary position - but a batter partway
-// (or fully) through catcher conversion can carry catcher aptitude without '捕手' ever
-// becoming their primary pos, and debug mode is exactly where you'd want to reach in and
-// fix/inspect that value by hand, so the gate matches hasPositionAptitude, not pos alone.
-function paramFieldsFor(player: Player): Array<{ key: keyof PlayerParams; label: string }> {
-  if (player.isP) return PITCHER_PARAM_FIELDS;
-  return hasPositionAptitude(player, '捕手')
-    ? [...BATTER_PARAM_FIELDS, CATCHER_FIELD]
-    : BATTER_PARAM_FIELDS;
-}
-
-/** Which special-ability pool applies to this player, mirroring how the engine reads them
- * (pitcher specials + 鉄人 for pitchers; batter specials + 勝負強さ/対エース○ for hitters;
- * catcher-only specials for anyone with catcher aptitude, born or converted). */
-function specialPoolFor(player: Player): SpecialAbility[] {
-  if (player.isP) return [...PS, ...CS2.filter((special) => special.id === 'iron')];
-  const pool = [...BS, ...CS2.filter((special) => special.id !== 'iron')];
-  if (hasPositionAptitude(player, '捕手')) pool.push(...CATCH_SP);
-  return pool;
-}
-
-/**
- * A number typed freely and committed on blur or Enter (Esc restores the stored value).
- * The old field clamped on every keystroke, so typing "25" into age became 15 at the "2".
- */
-function NumberField({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-  unit,
-  hint,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange(next: number): void;
-  unit?: string;
-  hint?: string;
-}) {
-  const [text, setText] = useState(String(value));
-  const [editing, setEditing] = useState(false);
-  const shown = editing ? text : String(value);
-  const commit = () => {
-    setEditing(false);
-    const parsed = parseBoundedInt(text, min, max);
-    if (parsed !== null && parsed !== value) onChange(parsed);
-  };
-  return (
-    <div className="debug-field">
-      <label>
-        {label}
-        {unit ? `（${unit}）` : ''}
-      </label>
-      <input
-        type="text"
-        inputMode="numeric"
-        value={shown}
-        aria-label={label}
-        onFocus={() => {
-          setText(String(value));
-          setEditing(true);
-        }}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur();
-          if (event.key === 'Escape') {
-            setText(String(value));
-            setEditing(false);
-            event.currentTarget.blur();
-          }
-        }}
-      />
-      <span className="debug-field__hint">{hint ?? `${min}〜${max}`}</span>
-    </div>
-  );
-}
-
-/** 球速 is edited in km/h, the unit shown everywhere else, and stored as the rating. */
-function VelocityField({
-  label,
-  rawValue,
-  rawMax,
-  onChangeRaw,
-}: {
-  label: string;
-  rawValue: number;
-  rawMax: number;
-  onChangeRaw(nextRaw: number): void;
-}) {
-  return (
-    <NumberField
-      label={label}
-      unit="km/h"
-      value={velocityToKmh(rawValue)}
-      min={100}
-      max={180}
-      hint={`100〜180km/h（能力値 ${rawValue}）`}
-      onChange={(kmh) =>
-        onChangeRaw(Math.min(rawMax, Math.max(DEBUG_RATING_MIN, kmhToVelocity(kmh))))
-      }
-    />
-  );
-}
+/** 球速's track shows 120-165km/h; ± reaches the rest. */
+const VELOCITY_TRACK = [kmhToVelocity(120), kmhToVelocity(165)] as const;
+const kmhStep = (value: number, delta: number) => kmhToVelocity(velocityToKmh(value) + delta);
+const kmhText = (value: number) => `${velocityToKmh(value)}km/h`;
+const BREAK_LEVELS = Array.from({ length: BREAK_LEVEL_MAX }, (_, index) => String(index + 1));
+/** How many changes the confirmation lists before summing up the rest. */
+const CHANGE_LIST_LIMIT = 24;
 
 function TextField({
   label,
@@ -180,75 +72,125 @@ function TextField({
   onChange(next: string): void;
 }) {
   return (
-    <div className="debug-field">
-      <label>{label}</label>
-      <input
-        type="text"
-        value={value}
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
+    <label className="debug-text">
+      <span>{label}</span>
+      <input type="text" value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
   );
 }
 
-function SelectField<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: Array<{ value: T; label: string }>;
-  onChange(next: T): void;
-}) {
+/** 総合力 as it stands now, and the rating at each position (role) the player can take. */
+function RoleRatings({ player }: { player: Player }) {
+  const entries = player.isP
+    ? PITCHER_ROLES.map((role) => ({
+        label: role === 'リリーフ' ? '中継ぎ' : role === 'クローザー' ? '抑え' : role,
+        value: displayOVR({ ...player, role }),
+        own: role === player.role,
+      }))
+    : [...(player.positions ?? [])]
+        .filter((entry) => entry.apt > 0)
+        .sort((first, second) => second.apt - first.apt)
+        .slice(0, 4)
+        .map((entry) => ({
+          label: entry.pos.replace('手', ''),
+          value: displayOVR(player, entry.pos),
+          own: entry.pos === player.pos,
+        }));
   return (
-    <div className="debug-field">
-      <label>{label}</label>
-      <select
-        value={value}
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value as T)}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
+    <span className="debug-summary__roles">
+      {entries.map((entry) => (
+        <span
+          key={entry.label}
+          className={`debug-summary__role${entry.own ? ' debug-summary__role--own' : ''}`}
+        >
+          {entry.label} {entry.value}
+        </span>
+      ))}
+    </span>
   );
 }
 
-export function PlayerEditTab({ player, onSave }: { player: Player; onSave(next: Player): void }) {
-  const [draft, setDraft] = useState<Player>(player);
+/**
+ * 編集(Debug). Every value is changed by touch: abilities on sliders with ±1/±5 that run while
+ * held, the rest on steppers and chips; nothing needs the keyboard. The edits stay a draft
+ * (with 元に戻す/やり直す) until 保存して反映, which lists them for a last look. The modal is
+ * told whenever there is an unsaved draft, so leaving the player asks first.
+ */
+export function PlayerEditTab({
+  player,
+  onSave,
+  onPendingChange,
+  busyReason = null,
+  debutYear,
+  teams,
+}: {
+  player: Player;
+  onSave(next: Player): void;
+  /** The unsaved draft, or null when there is none. */
+  onPendingChange?(pending: Player | null): void;
+  /** Why changes cannot be saved right now (a game being played or skipped), or null. */
+  busyReason?: string | null;
+  /** The season a player remade as a rookie plays first. */
+  debutYear: number;
+  teams: Teams | null;
+}) {
+  const confirm = useConfirm();
+  const [history, setHistory] = useState(() => startHistory(player));
   const [savedNotice, setSavedNotice] = useState(false);
+  const draft = history.present;
+  const changes = useMemo(() => describeEdits(player, draft), [player, draft]);
+  const dirty = changes.length > 0;
 
   useEffect(() => {
-    setDraft(player);
-    setSavedNotice(false);
-    // Reset the draft whenever a different player is opened, not on every prop refresh of
-    // the same player (a save round-trips through the parent and would otherwise stomp
-    // in-progress edits).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player.id]);
+    onPendingChange?.(dirty ? draft : null);
+  }, [dirty, draft, onPendingChange]);
+  useEffect(() => () => onPendingChange?.(null), [onPendingChange]);
 
-  const update = (patch: Partial<Player>) => setDraft((current) => ({ ...current, ...patch }));
-  const setParam = (key: keyof PlayerParams, value: number) =>
-    setDraft((current) => ({ ...current, p: { ...current.p, [key]: value } }));
-  const setPotential = (key: keyof PlayerParams, value: number) =>
-    setDraft((current) => ({ ...current, pot: { ...current.pot, [key]: value } }));
-  const setPitch = (index: number, patch: Partial<PitchDefinition>) =>
-    setDraft((current) => ({
-      ...current,
-      p: {
-        ...current.p,
-        pitches: (current.p.pitches ?? []).map((pitch, at) =>
-          at === index ? { ...pitch, ...patch } : pitch,
-        ),
-      },
-    }));
+  const presetKind = presetKindOf(draft);
+  const targets = useMemo(() => levelTargets(teams, presetKind), [teams, presetKind]);
+
+  const edit = (key: string | undefined, change: (current: Player) => Player) => {
+    setSavedNotice(false);
+    setHistory((current) => pushEdit(current, change(current.present), key));
+  };
+
+  const save = async () => {
+    if (!dirty || busyReason) return;
+    const lines = changeLines(changes);
+    const ok = await confirm({
+      title: 'この内容で反映しますか？',
+      message: `${draft.name}の変更${changes.length}件をゲームに反映し、自動保存します。`,
+      details:
+        lines.length > CHANGE_LIST_LIMIT
+          ? [...lines.slice(0, CHANGE_LIST_LIMIT), `ほか${lines.length - CHANGE_LIST_LIMIT}件`]
+          : lines,
+      confirmLabel: '反映する',
+    });
+    if (!ok) return;
+    const saved = syncSpecialsFromLevels(draft);
+    onSave(saved);
+    setHistory(startHistory(saved));
+    setSavedNotice(true);
+  };
+
+  const discard = async () => {
+    if (!dirty) return;
+    const ok = await confirm({
+      title: '変更を破棄しますか？',
+      message: `保存していない変更${changes.length}件を取り消し、保存されている内容に戻します。`,
+      confirmLabel: '破棄する',
+      danger: true,
+    });
+    if (!ok) return;
+    setHistory(startHistory(player));
+    setSavedNotice(false);
+  };
+
+  const applyRebuild = (next: Player) => {
+    onSave(next);
+    setHistory(startHistory(next));
+    setSavedNotice(false);
+  };
 
   const paramFields = paramFieldsFor(draft);
   const specialPool = specialPoolFor(draft);
@@ -256,196 +198,326 @@ export function PlayerEditTab({ player, onSave }: { player: Player; onSave(next:
   const unusedPitchTypes = PITCH_TYPES.filter(
     (type) => !pitches.some((pitch) => pitch.type === type),
   );
-
-  const handleSave = () => {
-    onSave(syncSpecialsFromLevels(draft));
-    setSavedNotice(true);
-  };
+  const originalOverall = overallOf(player);
+  const overall = overallOf(draft);
 
   return (
-    <div className="detail-grid">
-      <div className="debug-banner detail-card--wide">
-        デバッグ専用の編集画面です。数値は入力欄を離れるかEnterで確定し（Escで元に戻す）、「保存して反映」でゲームに反映・自動保存されます。通常の育成・成績システムを経由しません。
+    <div className="detail-grid debug-editor">
+      <div className="debug-summary detail-card--wide" aria-label="編集中の総合力と保存">
+        <div className="debug-summary__ovr">
+          <span>総合力</span>
+          <strong>{overall}</strong>
+          {overall !== originalOverall && <span className="debug-was">元 {originalOverall}</span>}
+          <RoleRatings player={draft} />
+        </div>
+        <div className="debug-summary__actions">
+          <button
+            type="button"
+            className="debug-summary__history"
+            onClick={() => setHistory(undoEdit)}
+            disabled={!history.past.length}
+            aria-label="直前の変更を元に戻す"
+            title="元に戻す"
+          >
+            ↶
+          </button>
+          <button
+            type="button"
+            className="debug-summary__history"
+            onClick={() => setHistory(redoEdit)}
+            disabled={!history.future.length}
+            aria-label="元に戻した変更をやり直す"
+            title="やり直す"
+          >
+            ↷
+          </button>
+          <span className="debug-summary__count" aria-live="polite">
+            {dirty
+              ? `未保存の変更 ${changes.length}件`
+              : savedNotice
+                ? '✓ 反映しました'
+                : '変更なし'}
+          </span>
+          <Button onClick={() => void save()} disabled={!dirty || busyReason != null}>
+            保存して反映
+          </Button>
+        </div>
+        {busyReason && <p className="debug-summary__busy">{busyReason}</p>}
       </div>
+
+      <div className="debug-banner detail-card--wide">
+        デバッグ専用の編集画面です。変更は「保存して反映」を押すまで下書きのままで、押すと変更点を確認してからゲームに反映・自動保存します。通常の育成・成績システムは経由しません。
+      </div>
+
+      <RookieRebuildPanel
+        player={player}
+        debutYear={debutYear}
+        busyReason={busyReason}
+        hasUnsavedEdits={dirty}
+        onApply={applyRebuild}
+      />
 
       <Card className="detail-card detail-card--wide" ariaLabel="基本情報の編集">
         <SectionTitle>プロフィール</SectionTitle>
-        <div className="debug-field-grid">
-          <TextField label="名前" value={draft.name} onChange={(name) => update({ name })} />
-          <NumberField
+        <div className="debug-stack">
+          <TextField
+            label="名前"
+            value={draft.name}
+            onChange={(name) => edit('name', (current) => ({ ...current, name }))}
+          />
+          <Stepper
             label="年齢"
             value={draft.age}
+            original={player.age}
             min={15}
             max={50}
-            onChange={(age) => update({ age })}
+            format={(age) => `${age}歳`}
+            onChange={(age) => edit('age', (current) => ({ ...current, age }))}
           />
           {draft.isP ? (
-            <SelectField
+            <ChipGroup
               label="役割"
               value={draft.role ?? '先発'}
+              original={player.role ?? '先発'}
               options={PITCHER_ROLES.map((role) => ({ value: role, label: role }))}
-              onChange={(role) => update({ role })}
+              onChange={(role) => edit(undefined, (current) => ({ ...current, role }))}
             />
           ) : (
-            <SelectField
+            <ChipGroup
               label="本職の守備位置"
               value={draft.pos as FieldPosition}
+              original={player.pos as FieldPosition}
               options={FIELD_POSITIONS.map((pos) => ({ value: pos, label: pos }))}
-              onChange={(pos) => setDraft((current) => withAptitude({ ...current, pos }, pos, 100))}
+              onChange={(pos) =>
+                edit(undefined, (current) => withAptitude({ ...current, pos }, pos, 100))
+              }
             />
           )}
-          <SelectField
+          <ChipGroup
             label="投"
             value={draft.hand?.th ?? '右'}
+            original={player.hand?.th ?? '右'}
             options={[
-              { value: '右', label: '右' },
-              { value: '左', label: '左' },
+              { value: '右', label: '右投' },
+              { value: '左', label: '左投' },
             ]}
-            onChange={(th) => update({ hand: { ...draft.hand, th } })}
+            onChange={(th) =>
+              edit(undefined, (current) => ({ ...current, hand: { ...current.hand, th } }))
+            }
           />
-          <SelectField
+          <ChipGroup
             label="打"
             value={draft.hand?.bat ?? '右'}
+            original={player.hand?.bat ?? '右'}
             options={[
-              { value: '右', label: '右' },
-              { value: '左', label: '左' },
-              { value: '両', label: '両' },
+              { value: '右', label: '右打' },
+              { value: '左', label: '左打' },
+              { value: '両', label: '両打' },
             ]}
-            onChange={(bat) => update({ hand: { ...draft.hand, bat } })}
+            onChange={(bat) =>
+              edit(undefined, (current) => ({ ...current, hand: { ...current.hand, bat } }))
+            }
           />
-          <SelectField
+          <ChipGroup
             label="成長タイプ"
             value={draft.mat}
+            original={player.mat}
             options={MATURITY_TYPES.map((type) => ({ value: type, label: type }))}
-            onChange={(mat) => update({ mat })}
+            onChange={(mat) => edit(undefined, (current) => ({ ...current, mat }))}
           />
-          <SelectField
+          <ChipGroup
             label="潜在クラス"
             value={draft.potentialClass ?? 'standard'}
+            original={player.potentialClass ?? 'standard'}
             options={[
               { value: 'standard', label: 'standard' },
               { value: 'elite', label: 'elite' },
             ]}
-            onChange={(potentialClass) => update({ potentialClass })}
+            onChange={(potentialClass) =>
+              edit(undefined, (current) => ({ ...current, potentialClass }))
+            }
           />
-          <SelectField
+          <ChipGroup
             label="規格外素材"
-            value={draft.generationalTalent ? '1' : '0'}
+            value={draft.generationalTalent ? 'yes' : 'no'}
+            original={player.generationalTalent ? 'yes' : 'no'}
             options={[
-              { value: '0', label: 'なし' },
-              { value: '1', label: 'あり' },
+              { value: 'no', label: 'なし' },
+              { value: 'yes', label: 'あり' },
             ]}
-            onChange={(value) => update({ generationalTalent: value === '1' })}
+            onChange={(value) =>
+              edit(undefined, (current) => ({ ...current, generationalTalent: value === 'yes' }))
+            }
           />
         </div>
       </Card>
 
       <Card className="detail-card detail-card--wide" ariaLabel="人気・契約・状態の編集">
         <SectionTitle>人気・契約・状態</SectionTitle>
-        <div className="debug-field-grid">
-          <NumberField
+        <div className="debug-stack">
+          <RatingSlider
+            id="popularity"
             label="人気"
             value={popularityOf(draft)}
+            original={draft.popularity !== player.popularity ? popularityOf(player) : undefined}
             min={0}
             max={100}
-            onChange={(popularity) => update({ popularity })}
+            trackMin={0}
+            trackMax={100}
+            grade={null}
+            onChange={(popularity, key) => edit(key, (current) => ({ ...current, popularity }))}
           />
-          <NumberField
+          <Stepper
             label="年俸"
-            unit="万円"
             value={Math.round(salaryOf(draft))}
+            original={draft.salary !== player.salary ? Math.round(salaryOf(player)) : undefined}
             min={0}
             max={1_000_000}
-            hint={formatManYen(salaryOf(draft))}
-            onChange={(salary) => update({ salary })}
+            step={100}
+            bigStep={1000}
+            format={formatManYen}
+            hint="−／＋で100万円、−−／＋＋で1,000万円"
+            onChange={(salary) => edit('salary', (current) => ({ ...current, salary }))}
           />
-          <NumberField
+          <Stepper
             label="契約年数"
             value={draft.contractYears ?? 0}
+            original={player.contractYears ?? 0}
             min={0}
             max={10}
-            onChange={(contractYears) => update({ contractYears })}
+            format={(years) => `${years}年`}
+            onChange={(contractYears) =>
+              edit('contractYears', (current) => ({ ...current, contractYears }))
+            }
           />
-          <NumberField
+          <Stepper
             label="FA年数（在籍）"
             value={draft.serviceYears ?? 0}
+            original={player.serviceYears ?? 0}
             min={0}
             max={30}
-            onChange={(serviceYears) => update({ serviceYears })}
+            format={(years) => `${years}年`}
+            onChange={(serviceYears) =>
+              edit('serviceYears', (current) => ({ ...current, serviceYears }))
+            }
           />
-          <NumberField
+          <Stepper
             label="故障日数"
             value={draft.injuryDays ?? 0}
+            original={player.injuryDays ?? 0}
             min={0}
             max={365}
-            onChange={(injuryDays) => update({ injuryDays })}
+            bigStep={10}
+            format={(days) => (days > 0 ? `${days}日` : 'なし')}
+            onChange={(injuryDays) => edit('injuryDays', (current) => ({ ...current, injuryDays }))}
           />
-          <NumberField
+          <RatingSlider
+            id="fatigue"
             label="疲労"
             value={Math.round(draft.fatigue ?? 0)}
+            original={Math.round(player.fatigue ?? 0)}
             min={0}
             max={100}
-            onChange={(fatigue) => update({ fatigue })}
+            trackMin={0}
+            trackMax={100}
+            grade={null}
+            onChange={(fatigue, key) => edit(key, (current) => ({ ...current, fatigue }))}
           />
-          <SelectField
+          <ChipGroup
             label="気質"
             value={temperamentOf(draft)}
+            original={temperamentOf(player)}
             options={(['bigStage', 'steady', 'pressure'] as const).map((value) => ({
               value,
               label: TEMPERAMENT_LABEL[value],
             }))}
-            onChange={(temperament) => update({ temperament })}
+            onChange={(temperament) => edit(undefined, (current) => ({ ...current, temperament }))}
           />
-          <SelectField
+          <ChipGroup
             label="登録"
             value={draft.activeRoster === false ? 'farm' : 'active'}
+            original={player.activeRoster === false ? 'farm' : 'active'}
             options={[
               { value: 'active', label: '一軍' },
               { value: 'farm', label: '二軍' },
             ]}
-            onChange={(value) => update({ activeRoster: value === 'active' })}
+            onChange={(value) =>
+              edit(undefined, (current) => ({ ...current, activeRoster: value === 'active' }))
+            }
           />
         </div>
       </Card>
 
       <Card className="detail-card detail-card--wide" ariaLabel="能力値と潜在能力の編集">
-        <SectionTitle>能力値（現在値 / 潜在上限）</SectionTitle>
-        <div className="debug-field-grid">
+        <SectionTitle>能力値（バー：現在値／目印：潜在の上限）</SectionTitle>
+        <div className="debug-bulk" role="group" aria-label="まとめて調整">
+          <Button
+            onClick={() => edit(undefined, (current) => shiftAbilities(current, -5))}
+            color="var(--color-surface-muted)"
+          >
+            全能力 −5
+          </Button>
+          <Button
+            onClick={() => edit(undefined, (current) => shiftAbilities(current, 5))}
+            color="var(--color-surface-muted)"
+          >
+            全能力 ＋5
+          </Button>
+          <Button
+            onClick={() => edit(undefined, potentialToCurrent)}
+            color="var(--color-surface-muted)"
+          >
+            潜在を現在値に合わせる
+          </Button>
+          <Button
+            onClick={() => edit(undefined, currentToPotential)}
+            color="var(--color-surface-muted)"
+          >
+            現在値を潜在まで上げる
+          </Button>
+        </div>
+        <div className="debug-bulk" role="group" aria-label="目安に寄せる">
+          <span className="debug-bulk__label">目安に寄せる（このリーグの総合力）</span>
+          {LEVEL_PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              onClick={() => edit(undefined, (current) => shiftToward(current, targets[preset.id]))}
+              color="var(--color-surface-muted)"
+              ariaLabel={`${preset.label}の目安（総合力${targets[preset.id]}）に寄せる`}
+            >
+              {preset.label}（{targets[preset.id]}）
+            </Button>
+          ))}
+        </div>
+        <div className="debug-stack">
           {paramFields.map(({ key, label }) => {
-            if (key === 'vel')
-              return (
-                <div key={key} className="debug-field-pair">
-                  <VelocityField
-                    label={label}
-                    rawValue={Number(draft.p.vel ?? 50)}
-                    rawMax={DEBUG_RATING_MAX}
-                    onChangeRaw={(value) => setParam('vel', value)}
-                  />
-                  <VelocityField
-                    label={`${label}（潜在）`}
-                    rawValue={Number(draft.pot.vel ?? draft.p.vel ?? 50)}
-                    rawMax={DEBUG_POTENTIAL_MAX}
-                    onChangeRaw={(value) => setPotential('vel', value)}
-                  />
-                </div>
-              );
+            const velocity = key === 'vel';
+            const value = Number(draft.p[key] ?? 50);
+            const potential = Number(draft.pot[key] ?? value);
+            const originalValue = Number(player.p[key] ?? 50);
             return (
-              <div key={key} className="debug-field-pair">
-                <NumberField
-                  label={label}
-                  value={Number(draft.p[key] ?? 50)}
-                  min={DEBUG_RATING_MIN}
-                  max={DEBUG_RATING_MAX}
-                  onChange={(value) => setParam(key, value)}
-                />
-                <NumberField
-                  label={`${label}（潜在）`}
-                  value={Number(draft.pot[key] ?? draft.p[key] ?? 50)}
-                  min={DEBUG_RATING_MIN}
-                  max={DEBUG_POTENTIAL_MAX}
-                  onChange={(value) => setPotential(key, value)}
-                />
-              </div>
+              <RatingSlider
+                key={key}
+                id={`p:${key}`}
+                label={label}
+                value={value}
+                potential={potential}
+                original={originalValue}
+                originalPotential={Number(player.pot[key] ?? originalValue)}
+                min={DEBUG_RATING_MIN}
+                max={DEBUG_RATING_MAX}
+                potentialMax={DEBUG_POTENTIAL_MAX}
+                trackMin={velocity ? VELOCITY_TRACK[0] : 0}
+                trackMax={velocity ? VELOCITY_TRACK[1] : DEBUG_POTENTIAL_MAX}
+                step={velocity ? kmhStep : undefined}
+                format={velocity ? kmhText : undefined}
+                onChange={(next, editKey) =>
+                  edit(editKey, (current) => withParam(current, key, next))
+                }
+                onPotentialChange={(next, editKey) =>
+                  edit(editKey, (current) => withPotential(current, key, next))
+                }
+              />
             );
           })}
         </div>
@@ -454,95 +526,132 @@ export function PlayerEditTab({ player, onSave }: { player: Player; onSave(next:
       {draft.isP && (
         <Card className="detail-card detail-card--wide" ariaLabel="球種の編集">
           <SectionTitle>球種</SectionTitle>
-          <div className="debug-pitch-list">
-            {pitches.map((pitch, index) => (
-              <div className="debug-pitch-row" key={`${pitch.type}:${index}`}>
-                <SelectField
-                  label="球種"
-                  value={pitch.type as (typeof PITCH_TYPES)[number]}
-                  options={[pitch.type, ...unusedPitchTypes].map((type) => ({
-                    value: type as (typeof PITCH_TYPES)[number],
-                    label: type,
-                  }))}
-                  onChange={(type) => setPitch(index, { type })}
-                />
-                <NumberField
-                  label="球威"
-                  value={pitch.shr}
-                  min={0}
-                  max={DEBUG_POTENTIAL_MAX}
-                  onChange={(shr) => setPitch(index, { shr })}
-                />
-                <NumberField
-                  label="変化量"
-                  value={pitch.brk}
-                  min={0}
-                  max={DEBUG_POTENTIAL_MAX}
-                  onChange={(brk) => setPitch(index, { brk })}
-                />
-                <NumberField
-                  label="制球"
-                  value={pitch.ctl}
-                  min={0}
-                  max={DEBUG_POTENTIAL_MAX}
-                  onChange={(ctl) => setPitch(index, { ctl })}
-                />
-                <Button
+          <div className="debug-stack">
+            {pitches.map((pitch, index) => {
+              const original = (player.p.pitches ?? []).find((entry) => entry.type === pitch.type);
+              return (
+                <div className="debug-pitch" key={`${pitch.type}:${index}`}>
+                  <div className="debug-pitch__head">
+                    <strong>{pitch.type}</strong>
+                    {!original && <span className="debug-pitch__new">追加</span>}
+                    <button
+                      type="button"
+                      className="debug-pitch__remove"
+                      onClick={() =>
+                        edit(undefined, (current) => ({
+                          ...current,
+                          p: {
+                            ...current.p,
+                            pitches: (current.p.pitches ?? []).filter((_, at) => at !== index),
+                          },
+                        }))
+                      }
+                      disabled={pitches.length <= 1}
+                      aria-label={`${pitch.type}を削除`}
+                    >
+                      削除
+                    </button>
+                  </div>
+                  {pitch.type !== '直球' && (
+                    <ChipGroup
+                      label="変化量"
+                      value={String(breakLevel(pitch.brk))}
+                      original={original ? String(breakLevel(original.brk)) : undefined}
+                      options={BREAK_LEVELS.map((level) => ({ value: level, label: level }))}
+                      onChange={(level) =>
+                        edit(undefined, (current) =>
+                          withPitch(current, index, {
+                            brk: breakRatingForLevel(Number(level), pitch.brk),
+                          }),
+                        )
+                      }
+                    />
+                  )}
+                  <RatingSlider
+                    id={`pitch:${pitch.type}:shr`}
+                    label="キレ"
+                    value={pitch.shr}
+                    original={original?.shr}
+                    min={0}
+                    max={DEBUG_POTENTIAL_MAX}
+                    trackMin={0}
+                    trackMax={DEBUG_POTENTIAL_MAX}
+                    onChange={(shr, key) =>
+                      edit(key, (current) => withPitch(current, index, { shr }))
+                    }
+                  />
+                  <RatingSlider
+                    id={`pitch:${pitch.type}:ctl`}
+                    label="制球"
+                    value={pitch.ctl}
+                    original={original?.ctl}
+                    min={0}
+                    max={DEBUG_POTENTIAL_MAX}
+                    trackMin={0}
+                    trackMax={DEBUG_POTENTIAL_MAX}
+                    onChange={(ctl, key) =>
+                      edit(key, (current) => withPitch(current, index, { ctl }))
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+          {unusedPitchTypes.length > 0 && (
+            <div className="debug-bulk" role="group" aria-label="球種を追加">
+              <span className="debug-bulk__label">球種を追加</span>
+              {unusedPitchTypes.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  className="debug-chip"
                   onClick={() =>
-                    setDraft((current) => ({
+                    edit(undefined, (current) => ({
                       ...current,
                       p: {
                         ...current.p,
-                        pitches: (current.p.pitches ?? []).filter((_, at) => at !== index),
+                        pitches: [
+                          ...(current.p.pitches ?? []),
+                          { type, shr: 50, brk: breakRatingForLevel(4, 0), ctl: 50 },
+                        ],
                       },
                     }))
                   }
-                  color="var(--color-surface-muted)"
-                  ariaLabel={`${pitch.type}を削除`}
-                  disabled={pitches.length <= 1}
+                  aria-label={`${type}を追加`}
                 >
-                  削除
-                </Button>
-              </div>
-            ))}
-          </div>
-          {unusedPitchTypes.length > 0 && (
-            <Button
-              onClick={() =>
-                setDraft((current) => ({
-                  ...current,
-                  p: {
-                    ...current.p,
-                    pitches: [
-                      ...(current.p.pitches ?? []),
-                      { type: unusedPitchTypes[0]!, shr: 50, brk: 50, ctl: 50 },
-                    ],
-                  },
-                }))
-              }
-              color="var(--color-surface-muted)"
-              ariaLabel="球種を追加"
-            >
-              球種を追加
-            </Button>
+                  ＋{type}
+                </button>
+              ))}
+            </div>
           )}
         </Card>
       )}
+      {draft.isP && <PitchArsenalCard player={draft} />}
 
       {!draft.isP && (
         <Card className="detail-card detail-card--wide" ariaLabel="守備適性の編集">
-          <SectionTitle>守備適性（0で外す）</SectionTitle>
-          <div className="debug-field-grid">
+          <SectionTitle>守備適性（◎は本職）</SectionTitle>
+          <div className="debug-stack">
             {FIELD_POSITIONS.map((pos) => {
-              const current = draft.positions?.find((entry) => entry.pos === pos)?.apt ?? 0;
+              const value = draft.positions?.find((entry) => entry.pos === pos)?.apt ?? 0;
+              const original = player.positions?.find((entry) => entry.pos === pos)?.apt ?? 0;
+              const primary = pos === draft.pos;
               return (
-                <NumberField
+                <ChipGroup
                   key={pos}
-                  label={pos === draft.pos ? `${pos}（本職）` : pos}
-                  value={current}
-                  min={pos === draft.pos ? 1 : 0}
-                  max={100}
-                  onChange={(value) => setDraft((player) => withAptitude(player, pos, value))}
+                  label={`${primary ? '◎' : ''}${pos}${value > 0 ? `（${value}）` : ''}`}
+                  value={aptitudeStepOf(value)}
+                  original={aptitudeStepOf(original)}
+                  options={APTITUDE_STEPS.map((step) => ({
+                    value: step,
+                    label: step,
+                    disabled: step === 'なし' && primary,
+                  }))}
+                  onChange={(step) =>
+                    edit(undefined, (current) =>
+                      withAptitude(current, pos, aptitudeForStep(step, value)),
+                    )
+                  }
                 />
               );
             })}
@@ -552,12 +661,16 @@ export function PlayerEditTab({ player, onSave }: { player: Player; onSave(next:
 
       <Card className="detail-card detail-card--wide" ariaLabel="特殊能力の編集">
         <SectionTitle>特殊能力</SectionTitle>
-        <div className="debug-field-grid debug-special-grid">
+        <div className="debug-special-grid">
           {specialPool.map((special) => {
             const level = specialLevel(draft, special.id);
+            const before = specialLevel(player, special.id);
             const maxLevel = SPECIAL_INDEX[special.id]?.tierMax ?? special.tierMax;
             return (
-              <div className="debug-special-row" key={special.id}>
+              <div
+                className={`debug-special-row${level !== before ? ' debug-special-row--changed' : ''}`}
+                key={special.id}
+              >
                 <span>
                   {special.n}
                   {special.rarity === 'gold' && (
@@ -567,31 +680,35 @@ export function PlayerEditTab({ player, onSave }: { player: Player; onSave(next:
                   )}
                 </span>
                 <span className="debug-special-row__level">
-                  <button
-                    type="button"
-                    aria-label={`${special.n}のレベルを下げる`}
-                    onClick={() =>
-                      setDraft((player) =>
-                        withSpecialLevel(player, special.id, Math.max(0, level - 1)),
+                  <StepButton
+                    label="−"
+                    ariaLabel={`${special.n}のレベルを下げる`}
+                    onStep={() =>
+                      edit(`special:${special.id}`, (current) =>
+                        withSpecialLevel(
+                          current,
+                          special.id,
+                          Math.max(0, specialLevel(current, special.id) - 1),
+                        ),
                       )
                     }
                     disabled={level <= 0}
-                  >
-                    −
-                  </button>
+                  />
                   <strong className="debug-special-row__value">{level}</strong>
-                  <button
-                    type="button"
-                    aria-label={`${special.n}のレベルを上げる`}
-                    onClick={() =>
-                      setDraft((player) =>
-                        withSpecialLevel(player, special.id, Math.min(maxLevel, level + 1)),
+                  <StepButton
+                    label="＋"
+                    ariaLabel={`${special.n}のレベルを上げる`}
+                    onStep={() =>
+                      edit(`special:${special.id}`, (current) =>
+                        withSpecialLevel(
+                          current,
+                          special.id,
+                          Math.min(maxLevel, specialLevel(current, special.id) + 1),
+                        ),
                       )
                     }
                     disabled={level >= maxLevel}
-                  >
-                    ＋
-                  </button>
+                  />
                 </span>
               </div>
             );
@@ -600,20 +717,22 @@ export function PlayerEditTab({ player, onSave }: { player: Player; onSave(next:
       </Card>
 
       <div className="detail-card--wide debug-actions">
-        <Button onClick={handleSave} ariaLabel="編集内容を保存して反映">
+        <Button
+          onClick={() => void save()}
+          disabled={!dirty || busyReason != null}
+          ariaLabel="編集内容を保存して反映"
+        >
           保存して反映
         </Button>
         <Button
-          onClick={() => {
-            setDraft(player);
-            setSavedNotice(false);
-          }}
+          onClick={() => void discard()}
+          disabled={!dirty}
           color="var(--color-surface-muted)"
           ariaLabel="編集内容を破棄"
         >
           変更を破棄
         </Button>
-        {savedNotice && (
+        {savedNotice && !dirty && (
           <span role="status" className="debug-actions__saved">
             ✓ 反映しました（自動保存されます）。
           </span>

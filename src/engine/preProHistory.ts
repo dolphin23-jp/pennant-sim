@@ -49,6 +49,9 @@ export interface PreProHistoryOptions {
   entryAge?: number;
   /** Entry-time ability proxy. Existing fictional history supplies the first archived OVR. */
   prospectQuality?: number;
+  /** Draws a different amateur career for the same player (each debug 引き直し); left out,
+   * a player's career is the same every time it is made. */
+  variant?: number;
 }
 
 function hashString(value: string): number {
@@ -227,7 +230,11 @@ export function createPreProHistory(player: Player, options: PreProHistoryOption
   const tier = profileTier(score);
   // entryYear is intentionally excluded: an unsigned prospect and the same player after
   // signing must retain exactly the same amateur achievements.
-  const random = mulberry32(hashString(`${player.id}|${origin}|pre-pro-v1`));
+  const random = mulberry32(
+    hashString(
+      `${player.id}|${origin}|pre-pro-v1${options.variant != null ? `|${options.variant}` : ''}`,
+    ),
+  );
   const highlights =
     origin === '高卒'
       ? highSchoolHighlights(player, tier, random)

@@ -258,13 +258,27 @@ export function pickSpecialAbilities(
   }
   return levels;
 }
+/**
+ * What a caller can fix instead of leaving it to the draw (the debug 新人として作り直す).
+ * Anything left out is drawn exactly as before, in the same order, so the draft and the CPU
+ * clubs make the same players they always did. `identity` keeps an existing player's id and
+ * name: no id is handed out and no name is drawn or claimed, so the main stream's id count
+ * and the name pool stay where they were.
+ */
+export interface PlayerGenerationOptions {
+  maturity?: Maturity;
+  potentialClass?: PotentialClass;
+  identity?: { id: string; name: string };
+}
+
 export function generatePitcher(
   teamKey: PlayerTeamKey,
   age: number,
   quality: number,
   roleHint?: PitcherRole,
+  options: PlayerGenerationOptions = {},
 ): Player {
-  const maturity = weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
+  const maturity = options.maturity ?? weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
     effectiveQuality = quality * maturityModifier(age, maturity),
     role = roleHint ?? (random() < 0.5 ? '先発' : random() < 0.45 ? 'リリーフ' : 'クローザー');
   const latentQuality =
@@ -307,7 +321,8 @@ export function generatePitcher(
     pitches,
   };
   const specialLevels = pickSpecialAbilities([...PS, ...CS2], quality, params),
-    potentialClass: PotentialClass = random() < 0.025 ? 'elite' : 'standard';
+    potentialClass: PotentialClass =
+      options.potentialClass ?? (random() < 0.025 ? 'elite' : 'standard');
   const potential = {
     vel: generatePotential(velocity, undefined, potentialClass, latentQuality * 0.93),
     ctrl: generatePotential(control, 18, potentialClass, latentQuality * 0.91),
@@ -321,8 +336,10 @@ export function generatePitcher(
     fld: generatePotential(fielding, 15, potentialClass, latentQuality * 0.75),
   };
   return syncSpecialsFromLevels({
-    id: uid(),
-    name: generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
+    id: options.identity?.id ?? uid(),
+    name:
+      options.identity?.name ??
+      generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
     age,
     tk: teamKey,
     isP: true,
@@ -344,8 +361,9 @@ export function generateBatter(
   age: number,
   position: FieldPosition,
   quality: number,
+  options: PlayerGenerationOptions = {},
 ): Player {
-  const maturity = weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
+  const maturity = options.maturity ?? weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
     effectiveQuality = quality * maturityModifier(age, maturity);
   const positionAdjustment: Record<FieldPosition, number> = {
     捕手: 0.83,
@@ -414,7 +432,8 @@ export function generateBatter(
       quality,
       params,
     ),
-    potentialClass: PotentialClass = random() < 0.025 ? 'elite' : 'standard';
+    potentialClass: PotentialClass =
+      options.potentialClass ?? (random() < 0.025 ? 'elite' : 'standard');
   const potential = {
     cf: generatePotential(
       contactFastball,
@@ -444,8 +463,10 @@ export function generateBatter(
       : {}),
   };
   return syncSpecialsFromLevels({
-    id: uid(),
-    name: generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
+    id: options.identity?.id ?? uid(),
+    name:
+      options.identity?.name ??
+      generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
     age,
     tk: teamKey,
     pos: position,

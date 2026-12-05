@@ -185,15 +185,19 @@ export function registeredYearOf(player: Player, year: number): number {
 }
 
 /** Each player's 一軍 plate appearances and innings (in thirds) before `year`, over every
- * season kept, the fictional history's included. */
+ * season kept, the fictional history's included. `registeredSince` gives a player's
+ * registration year where it is known: seasons before it belong to someone else (a player remade as a
+ * rookie in debug mode keeps the old records under the same id). */
 export function priorTopTeamPlay(
   history: YearlyPlayerRecords | undefined,
   year: number,
+  registeredSince?: ReadonlyMap<string, number>,
 ): Map<string, { pa: number; ip3: number }> {
   const totals = new Map<string, { pa: number; ip3: number }>();
   for (const [season, records] of Object.entries(history ?? {})) {
     if (Number(season) >= year) continue;
     for (const record of records) {
+      if (Number(season) < (registeredSince?.get(record.playerId) ?? -Infinity)) continue;
       const total = totals.get(record.playerId) ?? { pa: 0, ip3: 0 };
       if (record.stats.type === 'bat') total.pa += record.stats.pa;
       else total.ip3 += record.stats.ip3;
@@ -294,7 +298,14 @@ function selectVotedHonors(
   history: YearlyPlayerRecords | undefined,
 ): SeasonHonorRecord[] {
   const honors: SeasonHonorRecord[] = [];
-  const prior = priorTopTeamPlay(history, year);
+  const registeredSince = new Map(
+    Object.values(teams).flatMap((team) =>
+      [...team.pitchers, ...team.fielders].flatMap((player) =>
+        player.registeredYear != null ? [[player.id, player.registeredYear] as const] : [],
+      ),
+    ),
+  );
+  const prior = priorTopTeamPlay(history, year, registeredSince);
   for (const league of ['central', 'pacific'] as const) {
     const candidates = leagueCandidates(teams, league, accumulated);
     const games = Math.max(1, ...LEAGUES[league].map((teamKey) => standings[teamKey]?.g ?? 0));

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.css';
 import './styles/confirm-dialog.css';
+import './styles/debug-edit.css';
 import './styles/dashboard.css';
 import './styles/draft.css';
 import './styles/game-detail.css';

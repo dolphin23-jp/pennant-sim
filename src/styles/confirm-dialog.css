@@ -37,3 +37,14 @@
     padding: var(--space-4);
   }
 }
+
+/* What a change will do, one item per line (the debug editor's list of edits). */
+.confirm-dialog__details {
+  max-height: 40vh;
+  margin: -6px 0 16px;
+  padding-left: 1.2em;
+  overflow-y: auto;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}

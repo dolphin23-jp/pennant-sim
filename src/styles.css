@@ -1022,33 +1022,6 @@ input[type='checkbox'] {
   gap: 8px;
 }
 
-.debug-field-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
-.debug-field {
-  display: grid;
-  gap: 4px;
-}
-
-.debug-field label {
-  color: var(--color-text-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.debug-field input,
-.debug-field select {
-  padding: 7px 9px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: var(--color-surface-raised);
-  width: 100%;
-}
-
 .debug-special-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1064,16 +1037,6 @@ input[type='checkbox'] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.debug-special-row__level button {
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: var(--color-surface-muted);
-  cursor: pointer;
 }
 
 .debug-banner {
@@ -1635,20 +1598,6 @@ input[type='checkbox'] {
   gap: 10px;
 }
 
-.debug-field__hint {
-  color: var(--color-text-faint);
-  font-size: var(--text-2xs);
-}
-
-.debug-field-pair {
-  display: grid;
-  gap: 6px;
-}
-
-.debug-special-grid {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-
 .debug-special-row__gold {
   margin-left: 6px;
 }
@@ -1656,25 +1605,6 @@ input[type='checkbox'] {
 .debug-special-row__value {
   min-width: 14px;
   text-align: center;
-}
-
-.debug-pitch-list {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.debug-pitch-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 1.4fr) repeat(3, minmax(80px, 1fr)) auto;
-  gap: 8px;
-  align-items: start;
-}
-
-@media (max-width: 640px) {
-  .debug-pitch-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .debug-actions {

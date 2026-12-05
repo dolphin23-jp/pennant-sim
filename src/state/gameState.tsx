@@ -956,19 +956,40 @@ export function GameProvider({ children }: { children: ReactNode }) {
         found = true;
         return updated;
       };
+      // A player remade on the other side (debug 新人として作り直す) moves to the staff or the
+      // position players: rosters, lineups and the pitching plan read the player from there.
+      const regroup = (team: Team): Team => {
+        const pitchers = team.pitchers.map(replace);
+        const fielders = team.fielders.map(replace);
+        return {
+          ...team,
+          pitchers: [
+            ...pitchers.filter((player) => player.isP),
+            ...fielders.filter((player) => player.isP),
+          ],
+          fielders: [
+            ...fielders.filter((player) => !player.isP),
+            ...pitchers.filter((player) => !player.isP),
+          ],
+        };
+      };
       const teams = Object.fromEntries(
-        Object.entries(current.teams).map(([teamKey, team]) => [
-          teamKey,
-          { ...team, fielders: team.fielders.map(replace), pitchers: team.pitchers.map(replace) },
-        ]),
+        Object.entries(current.teams).map(([teamKey, team]) => [teamKey, regroup(team)]),
       ) as Teams;
       // Retired and overseas players can be edited too (their records stay in the save).
       const retiredPlayers = current.retiredPlayers.map(replace);
       const overseasPlayers = current.overseasPlayers.map(replace);
       if (!found) return current;
+      const pitcherPlan: PitcherPlan = updated.isP
+        ? current.pitcherPlan
+        : {
+            rotationOrder: current.pitcherPlan.rotationOrder.filter((id) => id !== updated.id),
+            closerPriority: current.pitcherPlan.closerPriority.filter((id) => id !== updated.id),
+          };
       return {
         ...current,
         teams,
+        pitcherPlan,
         lineup: current.playerTeam
           ? syncLineupWithTeam(teams[current.playerTeam], current.lineup)
           : current.lineup,

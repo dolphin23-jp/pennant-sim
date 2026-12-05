@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type TouchEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type TouchEvent,
+} from 'react';
 
 import { TINFO } from '../../../data';
-import { farmPlayerLine } from '../../../engine';
+import { farmPlayerLine, syncSpecialsFromLevels } from '../../../engine';
 import type { AccumulatedStats, ClubProspectScoutView, Player, TeamKey } from '../../../engine';
-import { useGameState } from '../../../state/gameState';
+import { useAdvanceProgress, useGameState, useSkipProgress } from '../../../state/gameState';
+import { useChoice, useConfirm } from '../../ConfirmDialog';
+import { useLiveGameId } from '../../live/liveViewerContext';
 import { Button } from '../../ui';
 import { CareerRetrospective } from '../CareerRetrospective';
 import { ModalShell } from '../ModalShell';
@@ -15,6 +24,7 @@ import { CareerTab } from './CareerTab';
 import { PlayerDetailHeader } from './PlayerDetailHeader';
 import { SeasonTab } from './SeasonTab';
 import { SpecialTab } from './SpecialTab';
+import { isCloseSwipe, swipeStart, type SwipeStart } from './swipe';
 
 type TabId = 'basic' | 'narrative' | 'season' | 'career' | 'special' | 'edit';
 
@@ -75,17 +85,95 @@ export function PlayerDetailModal({
 }) {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? 'basic');
   const game = useGameState();
-  const visibleTabs = game.debugMode && onUpdatePlayer ? [...tabs, DEBUG_EDIT_TAB] : tabs;
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const choose = useChoice();
+  const confirm = useConfirm();
+  const skipProgress = useSkipProgress();
+  const advanceProgress = useAdvanceProgress();
+  const liveGameId = useLiveGameId();
+  const editable = game.debugMode && Boolean(onUpdatePlayer);
+  const visibleTabs = editable ? [...tabs, DEBUG_EDIT_TAB] : tabs;
+  const touchStart = useRef<SwipeStart | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // The editor stays mounted (hidden) once opened, so a draft outlives a look at another tab.
+  const [editorOpened, setEditorOpened] = useState(false);
+  // The editor's unsaved draft: leaving the player asks first while there is one.
+  const [pendingEdit, setPendingEdit] = useState<Player | null>(null);
+  const pendingRef = useRef<Player | null>(null);
+  pendingRef.current = pendingEdit;
 
   useEffect(() => {
     if (!player) return;
     setActiveTab(initialTab ?? 'basic');
+    setEditorOpened(false);
     // Re-run only when navigating to a different player (by id), not when the same
     // player's object is replaced in place - e.g. after a debug edit saves, which would
     // otherwise reset the active tab and steal focus away from the editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player?.id]);
+  useEffect(() => {
+    if (activeTab === 'edit') setEditorOpened(true);
+  }, [activeTab]);
+
+  // A change cannot be applied while games are being played: a skip or おまかせ進行 replays
+  // from what it started with, and a watched or managed game is already decided.
+  const busyReason =
+    skipProgress || advanceProgress
+      ? '試合を進めているあいだは反映できません。進行が終わってから反映してください。'
+      : game.managedGameId || liveGameId
+        ? '観戦中・采配中の試合があるあいだは反映できません。観戦を終えてから反映してください。'
+        : null;
+  // A player remade as a rookie plays first this season, or the next once it is over.
+  const debutYear =
+    game.screen === 'season' && !game.isSeasonOver ? game.season.year : game.season.year + 1;
+
+  /**
+   * Leaves the player (closing, or paging to another one): straight away without a draft,
+   * otherwise after asking whether to save it, drop it or keep editing. False when the user
+   * keeps editing (the back button then restores its history entry).
+   */
+  const leave = useCallback(
+    async (go: () => void, closing: boolean): Promise<boolean> => {
+      const pending = pendingRef.current;
+      if (!pending) {
+        go();
+        return true;
+      }
+      const verb = closing ? '閉じる' : '移動';
+      const message = `${pending.name}の編集中の変更を保存していません。`;
+      if (busyReason || !onUpdatePlayer) {
+        const discard = await confirm({
+          title: '保存していない変更があります',
+          message: `${message}いまは反映できないため、${verb === '閉じる' ? '閉じる' : '移動する'}と変更は破棄されます。`,
+          confirmLabel: `破棄して${verb}`,
+          cancelLabel: '編集を続ける',
+          danger: true,
+        });
+        if (!discard) return false;
+      } else {
+        const choice = await choose({
+          title: '保存していない変更があります',
+          message: `${message}どうしますか？`,
+          confirmLabel: `保存して${verb}`,
+          alternativeLabel: `破棄して${verb}`,
+          cancelLabel: '編集を続ける',
+        });
+        if (choice === 'cancel') return false;
+        if (choice === 'confirm') onUpdatePlayer(syncSpecialsFromLevels(pending));
+      }
+      pendingRef.current = null;
+      setPendingEdit(null);
+      go();
+      return true;
+    },
+    [busyReason, choose, confirm, onUpdatePlayer],
+  );
+  const guardedClose = useCallback(() => leave(onClose, true), [leave, onClose]);
+  const guardedSelect = useCallback(
+    (target: Player) => {
+      void leave(() => onSelect(target), false);
+    },
+    [leave, onSelect],
+  );
 
   if (!player) return null;
   const clubKey = clubKeyOf(player);
@@ -114,7 +202,7 @@ export function PlayerDetailModal({
     if (!canNavigate) return;
     const index = (currentIndex + offset + roster.length) % roster.length;
     const target = roster[index];
-    if (target) onSelect(target);
+    if (target) guardedSelect(target);
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -130,26 +218,30 @@ export function PlayerDetailModal({
     );
   };
 
+  // A downward swipe closes the detail only from the header or with the content at the top,
+  // never on the edit tab or from a slider (see swipe.ts).
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     const touch = event.changedTouches[0];
-    if (touch) touchStart.current = { x: touch.clientX, y: touch.clientY };
+    if (!touch) return;
+    const target = event.target instanceof Element ? event.target : null;
+    touchStart.current = swipeStart(touch.clientX, touch.clientY, {
+      onEditTab: activeTab === 'edit',
+      fromHeader: Boolean(target?.closest('.player-modal__header, .player-modal__tabs')),
+      atTop: (bodyRef.current?.scrollTop ?? 0) <= 0,
+      onControl: Boolean(target?.closest('[data-swipe-ignore]')),
+    });
   };
 
   const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
     const start = touchStart.current;
     const touch = event.changedTouches[0];
     touchStart.current = null;
-    if (!start || !touch) return;
-    const deltaX = touch.clientX - start.x;
-    const deltaY = touch.clientY - start.y;
-    if (deltaY > 90 && Math.abs(deltaY) > Math.abs(deltaX)) {
-      onClose();
-    }
+    if (touch && isCloseSwipe(start, touch.clientX, touch.clientY)) void guardedClose();
   };
 
   return (
     <ModalShell
-      onClose={onClose}
+      onClose={guardedClose}
       backdropClassName="player-modal-backdrop player-modal-backdrop--top"
       className="player-modal player-modal--player"
       labelledBy="player-modal-title"
@@ -164,7 +256,7 @@ export function PlayerDetailModal({
         scouting={scouting}
         isFavorite={game.favorites.includes(player.id)}
         onToggleFavorite={onToggleFavorite}
-        onClose={onClose}
+        onClose={() => void guardedClose()}
       />
 
       <div className="player-modal__tabs" role="tablist" aria-label="選手詳細の表示項目">
@@ -187,60 +279,80 @@ export function PlayerDetailModal({
         ))}
       </div>
 
-      <div className="player-modal__body">
-        <div
-          id={`player-panel-${activeTab}`}
-          role="tabpanel"
-          aria-labelledby={`player-tab-${activeTab}`}
-        >
-          {activeTab === 'basic' && (
-            <BasicTab
+      <div className="player-modal__body" ref={bodyRef}>
+        {activeTab !== 'edit' && (
+          <div
+            id={`player-panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`player-tab-${activeTab}`}
+          >
+            {activeTab === 'basic' && (
+              <BasicTab
+                player={player}
+                seasonStats={current}
+                farmLine={game.farm ? { line: game.farm.stats[player.id] } : undefined}
+                seasonYear={game.season.year}
+                canChangeJersey={canChangeJersey}
+                retiredJerseySet={retiredJerseySet}
+                onAssignJersey={game.assignJerseyNumber}
+                onUpdatePlayer={isOwnTeam && !scouting ? onUpdatePlayer : undefined}
+                scouting={scouting}
+              />
+            )}
+            {activeTab === 'narrative' && (
+              <div className="detail-grid">
+                <PlayerNarrativeProfile player={player} />
+                <CareerRetrospective player={player} />
+              </div>
+            )}
+            {activeTab === 'season' && (
+              <SeasonTab
+                player={player}
+                current={current}
+                farmLine={farmLine}
+                seasonYear={game.season.year}
+              />
+            )}
+            {activeTab === 'career' && (
+              <CareerTab
+                player={player}
+                career={careerAccumulated[player.id]}
+                yearlyStats={game.yearlyStats}
+                awardHistory={game.awardHistory}
+                honorHistory={game.honorHistory}
+                achievementHistory={game.achievementHistory}
+                monthlyMvpHistory={game.monthlyMvpHistory}
+                scouting={scouting}
+                onSelectPlayer={guardedSelect}
+              />
+            )}
+            {activeTab === 'special' && <SpecialTab player={player} />}
+          </div>
+        )}
+        {editable && editorOpened && onUpdatePlayer && (
+          <div
+            id="player-panel-edit"
+            role="tabpanel"
+            aria-labelledby="player-tab-edit"
+            hidden={activeTab !== 'edit'}
+          >
+            <PlayerEditTab
+              key={player.id}
               player={player}
-              seasonStats={current}
-              farmLine={game.farm ? { line: game.farm.stats[player.id] } : undefined}
-              seasonYear={game.season.year}
-              canChangeJersey={canChangeJersey}
-              retiredJerseySet={retiredJerseySet}
-              onAssignJersey={game.assignJerseyNumber}
-              onUpdatePlayer={isOwnTeam && !scouting ? onUpdatePlayer : undefined}
-              scouting={scouting}
+              onSave={onUpdatePlayer}
+              onPendingChange={setPendingEdit}
+              busyReason={busyReason}
+              debutYear={debutYear}
+              teams={game.teams}
             />
-          )}
-          {activeTab === 'narrative' && (
-            <div className="detail-grid">
-              <PlayerNarrativeProfile player={player} />
-              <CareerRetrospective player={player} />
-            </div>
-          )}
-          {activeTab === 'season' && (
-            <SeasonTab
-              player={player}
-              current={current}
-              farmLine={farmLine}
-              seasonYear={game.season.year}
-            />
-          )}
-          {activeTab === 'career' && (
-            <CareerTab
-              player={player}
-              career={careerAccumulated[player.id]}
-              yearlyStats={game.yearlyStats}
-              awardHistory={game.awardHistory}
-              honorHistory={game.honorHistory}
-              achievementHistory={game.achievementHistory}
-              monthlyMvpHistory={game.monthlyMvpHistory}
-              scouting={scouting}
-              onSelectPlayer={onSelect}
-            />
-          )}
-          {activeTab === 'special' && <SpecialTab player={player} />}
-          {activeTab === 'edit' && game.debugMode && onUpdatePlayer && (
-            <PlayerEditTab player={player} onSave={onUpdatePlayer} />
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      <footer className="player-modal__footer" aria-label="同一ロスター内の選手移動">
+      <footer
+        className={`player-modal__footer${activeTab === 'edit' ? ' player-modal__footer--compact' : ''}`}
+        aria-label="同一ロスター内の選手移動"
+      >
         <Button
           onClick={() => navigate(-1)}
           disabled={!canNavigate}
