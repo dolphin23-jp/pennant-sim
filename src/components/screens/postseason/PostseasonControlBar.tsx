@@ -107,7 +107,7 @@ export function PostseasonControlBar({
   const { busy: stepping, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
   const busy = stepping || advanceProgress !== null;
-  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
+  const { autoLiveWatch, setAutoLiveWatch, managerMode, managerFrequency } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -164,7 +164,7 @@ export function PostseasonControlBar({
               if (playedId) openLive(playedId);
             }
           : undefined,
-        { managed: press === 'watch' && managerMode },
+        { managed: press === 'watch' && managerMode, frequency: managerFrequency },
       ),
     );
   };

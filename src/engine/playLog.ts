@@ -26,6 +26,9 @@ export interface PlayLogPlay {
   pc?: number;
   /** 申告敬遠: a walk without a pitch. */
   intentional?: true;
+  /** The pitcher charged with each run that scored on the play (a runner left on base is
+   * the earlier pitcher's). Missing when none scored, and on logs from before it was kept. */
+  charged?: string[];
   /** Score after the play. */
   away: number;
   home: number;
@@ -142,6 +145,9 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
           ...(play.basesAfter ? { basesAfter: play.basesAfter } : {}),
           ...(play.pc === undefined ? {} : { pc: play.pc }),
           ...(play.intentional ? { intentional: true as const } : {}),
+          ...(play.runsScored?.length
+            ? { charged: play.runsScored.map((run) => run.chargedPitcherId) }
+            : {}),
           away: play.snap.away,
           home: play.snap.home,
         },

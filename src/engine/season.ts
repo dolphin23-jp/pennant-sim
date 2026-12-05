@@ -18,6 +18,7 @@ import { applyMidSeasonDevelopment, type MidSeasonShift } from './growth';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { random, uid } from './random';
 import { accumulateStats, accumulateStatsAll, createRunningSeasonStats } from './stats';
+import type { ManagerFrequency } from './managerMode';
 import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
@@ -735,6 +736,8 @@ export interface SeasonDayContext {
   /** 采配モード: the user's calls at the 勝負所 of the user's first game in the run (a
    * game watched and managed is played one at a time). */
   userGameChoices?: readonly ManagerChoice[] | null;
+  /** 采配モード: how often that game stops (the user's setting). */
+  managerFrequency?: ManagerFrequency;
   /** The season's farm games: each day's are played before its first game, once (see
    * playFarmDay), into this ledger, which the run writes in place. */
   farm?: FarmLedger | null;
@@ -965,7 +968,13 @@ export function skipGames(
           // five straight sits when a healthy backup is there.
           allowCatcherRest: true,
           ...(playerGame && managedChoices
-            ? { manager: { teamKey: playerTeam, choices: managedChoices } }
+            ? {
+                manager: {
+                  teamKey: playerTeam,
+                  choices: managedChoices,
+                  ...(context.managerFrequency ? { frequency: context.managerFrequency } : {}),
+                },
+              }
             : {}),
         },
       );

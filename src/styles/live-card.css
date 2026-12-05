@@ -1,0 +1,389 @@
+/* 打席カード (components/live/LiveAtBatCard.tsx): the batter and the pitcher of the at-bat in
+   view, under the field. The live viewer stays dark in both themes, so the card defines its
+   own colours for the S-G grades (the scoreboard's lamps) rather than the theme's. */
+.live-card {
+  --color-grade-s: #ffd166;
+  --color-grade-a: #ff6b76;
+  --color-grade-b: #ffa733;
+  --color-grade-c: #f2d64b;
+  --color-grade-d: #6ad98a;
+  --color-grade-e: #4fc3b8;
+  --color-grade-f: #4fb0ff;
+  --color-grade-g: #8ca692;
+  --color-card-ink: #0b0f0a;
+
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--lamp-text);
+}
+
+.live-card__body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.live-card__body[hidden] {
+  display: none;
+}
+
+.live-card__side {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--lamp-border);
+  border-radius: var(--radius-sm);
+  background: var(--lamp-bg-soft);
+}
+
+.live-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  font-size: var(--text-sm);
+}
+
+.live-card__role {
+  color: var(--color-signature);
+  font-weight: 900;
+}
+
+.live-card__slot,
+.live-card__hand,
+.live-card__pitches {
+  color: var(--lamp-text-muted);
+}
+
+.live-card__pitches {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-card__name {
+  font-size: var(--text-base);
+}
+
+.live-card__lines {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.live-card__lines > div {
+  display: grid;
+  grid-template-columns: 3.4em minmax(0, 1fr);
+  gap: 6px;
+}
+
+.live-card__lines dt {
+  color: var(--lamp-text-muted);
+  font-weight: 700;
+}
+
+.live-card__lines dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-card__marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.live-card__mark {
+  min-width: 1.4em;
+  padding: 0 3px;
+  border: 1px solid var(--lamp-border);
+  border-radius: 3px;
+  font-size: var(--text-2xs);
+  text-align: center;
+}
+
+.live-card__splits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.live-card__split--now {
+  color: var(--color-signature);
+  font-weight: 800;
+}
+
+.live-card__versus {
+  color: var(--lamp-text);
+}
+
+.live-card__ratings {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-card__rating,
+.live-card__stamina {
+  display: grid;
+  grid-template-columns: 4.6em 1.6em 4.4em minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: var(--text-xs);
+}
+
+.live-card__stamina {
+  grid-template-columns: 6.6em minmax(0, 1fr) 3em;
+}
+
+.live-card__rating-label {
+  color: var(--lamp-text-muted);
+}
+
+.live-card__rating-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.live-card__grade {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 3px;
+  color: var(--color-card-ink);
+  background: var(--grade);
+  font-weight: 900;
+}
+
+.live-card__bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--lamp-bg);
+}
+
+.live-card__bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--grade, var(--color-signature));
+}
+
+.live-card__bar-fill--stamina {
+  --grade: var(--color-grade-d);
+}
+
+.live-card__bar-fill--low {
+  --grade: var(--color-grade-a);
+}
+
+.live-card__grade--S {
+  --grade: var(--color-grade-s);
+}
+
+.live-card__grade--A {
+  --grade: var(--color-grade-a);
+}
+
+.live-card__grade--B {
+  --grade: var(--color-grade-b);
+}
+
+.live-card__grade--C {
+  --grade: var(--color-grade-c);
+}
+
+.live-card__grade--D {
+  --grade: var(--color-grade-d);
+}
+
+.live-card__grade--E {
+  --grade: var(--color-grade-e);
+}
+
+.live-card__grade--F {
+  --grade: var(--color-grade-f);
+}
+
+.live-card__grade--G {
+  --grade: var(--color-grade-g);
+}
+
+.live-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-card__chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  padding: 1px 6px;
+  border: 1px solid var(--lamp-border);
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+}
+
+.live-card__chip small {
+  color: var(--lamp-text-muted);
+  font-size: inherit;
+}
+
+.live-card__chip--gold {
+  border-color: var(--color-grade-s);
+  color: var(--color-grade-s);
+}
+
+.live-card__chip--silver {
+  border-color: var(--lamp-text-muted);
+}
+
+.live-card__chip--out {
+  border-color: var(--color-signature);
+}
+
+.live-card__out {
+  color: var(--color-signature);
+  font-weight: 800;
+}
+
+/* Folded to one line on a phone. */
+.live-card__toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--lamp-border);
+  border-radius: var(--radius-sm);
+  background: var(--lamp-bg-soft);
+  color: var(--lamp-text);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+button.live-card__toggle {
+  cursor: pointer;
+}
+
+button.live-card__toggle:focus-visible {
+  outline: 2px solid var(--color-signature);
+  outline-offset: 2px;
+}
+
+.live-card__summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-card__toggle-label {
+  flex: none;
+  color: var(--color-signature);
+  font-weight: 800;
+}
+
+/* Held sideways the field has little height: the line is text, not a button, and thin. */
+.live-card--sideways .live-card__toggle {
+  min-height: 0;
+  padding: 2px 10px;
+}
+
+.live-card--compact .live-card__body {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+
+.live--ended .live-card {
+  display: none;
+}
+
+/* 勝負所 panel (components/live/LiveDecisionPanel.tsx): the additions of 6b. The panel takes
+   the focus when the game stops for a call; it shows no ring for that (the title says where
+   the reader is), only when reached from the keyboard. */
+.live-decision {
+  --color-decision-warn: #ffb74d;
+}
+
+.live-decision:focus {
+  outline: none;
+}
+
+.live-decision:focus-visible {
+  outline: 2px solid var(--color-signature);
+  outline-offset: -2px;
+}
+
+.live-decision__versus {
+  color: var(--lamp-text);
+}
+
+.live-decision__recent {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lamp-text) 8%, transparent);
+  color: var(--lamp-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.live-decision__recent--busy {
+  color: var(--color-decision-warn);
+}
+
+/* A short screen (a phone held sideways) leaves the field a strip, too short for the 勝負所
+   panel's choices. While it is up, the scoreboard and the telop step aside (the panel's
+   header says the inning, the runners, the outs and the score), and the panel keeps its
+   own layout: the choices scroll between the matchup and おまかせ. */
+@media (max-height: 500px) {
+  .live--awaiting .live__board,
+  .live--awaiting .live__telop {
+    display: none;
+  }
+
+  .live-decision {
+    gap: 4px;
+    padding: 8px 12px;
+  }
+}
+
+/* 采配モード's first time: when the game will stop for a call. */
+.live__guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-signature) 55%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-signature) 12%, transparent);
+  color: var(--lamp-text);
+  font-size: var(--text-xs);
+}
+
+.live__guide strong {
+  color: var(--color-signature);
+}
+
+.live__guide button {
+  min-height: 32px;
+}

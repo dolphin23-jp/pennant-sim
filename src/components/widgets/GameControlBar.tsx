@@ -187,7 +187,7 @@ export function GameControlBar({
   const pendingFlash = useRef<{ gameId: string } | null>(null);
   const team = game.playerTeam;
   // The last choice between 観戦する and 結果だけ, remembered as the settings' live watch.
-  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
+  const { autoLiveWatch, setAutoLiveWatch, managerMode, managerFrequency } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const playLogs = game.recentPlayLogs;
@@ -254,7 +254,7 @@ export function GameControlBar({
               if (playedId) openLive(playedId);
             }
           : undefined,
-        { managed: mode === 'watch' && managerMode },
+        { managed: mode === 'watch' && managerMode, frequency: managerFrequency },
       ),
     );
   };

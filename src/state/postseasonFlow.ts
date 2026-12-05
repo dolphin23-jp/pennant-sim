@@ -14,6 +14,7 @@ import {
   type GameBoxScore,
   type GamePlayLog,
   type ManagerChoice,
+  type ManagerFrequency,
   type PlayedPostseasonGame,
   type PostseasonSeries,
   type PostseasonSeriesId,
@@ -129,6 +130,8 @@ export function applyPostseasonStep(
   step: PostseasonStep,
   /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
   userGameChoices?: readonly ManagerChoice[] | null,
+  /** 采配モード: how often that game stops. */
+  managerFrequency?: ManagerFrequency,
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const team = current.playerTeam;
@@ -148,6 +151,7 @@ export function applyPostseasonStep(
       pitcherPlan: plan.rotationOrder.length || plan.closerPriority.length ? plan : null,
       tactics: current.tactics,
       choices: userGameChoices ?? null,
+      ...(managerFrequency ? { frequency: managerFrequency } : {}),
     },
   };
   const played: PlayedPostseasonGame[] = [];

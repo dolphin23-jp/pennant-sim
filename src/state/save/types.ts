@@ -35,6 +35,7 @@ import type {
 import type { TeamTactics } from '../../engine/tactics';
 import type { ArticleArchive } from '../../narrative/protocol';
 import type { NarrativeEventLedger } from '../../narrative/types';
+import type { MatchupLedger } from '../matchups';
 import type { OffseasonProgress } from '../offseasonProgress';
 import type { TradeInquiryLog } from '../tradeProposal';
 import { WORLD_STORAGE_VERSION } from '../worldArchive';
@@ -186,6 +187,9 @@ export interface GameSaveData {
   rng?: RandomState;
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
+  /** This season's batter-by-pitcher plate appearances in the user's games. Missing on saves
+   * before it: the at-bat card then counts from the next game on. */
+  matchups?: MatchupLedger;
   narrativeEvents?: NarrativeEventLedger;
   /** Narrative events that failed validation, kept verbatim instead of blocking the save. */
   narrativeQuarantine?: unknown[];

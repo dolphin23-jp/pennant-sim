@@ -578,6 +578,25 @@ export const MANAGER_MODE_BALANCE = {
   perHalfInning: 2,
 } as const;
 
+/** How often 采配モード stops a game, as the user sets it: ふつう is the rule above; 多め
+ * starts from the 5th and takes wider margins; 少なめ keeps to the 8th on and the closest
+ * games, once a half. */
+export const MANAGER_MODE_FREQUENCY = {
+  many: {
+    fromInning: 5,
+    batting: { minimumLead: -3, maximumLead: 1 },
+    fielding: { minimumLead: -1, maximumLead: 4 },
+    perHalfInning: 2,
+  },
+  normal: MANAGER_MODE_BALANCE,
+  few: {
+    fromInning: 8,
+    batting: { minimumLead: -1, maximumLead: 0 },
+    fielding: { minimumLead: 0, maximumLead: 2 },
+    perHalfInning: 1,
+  },
+} as const;
+
 export const FORM_BALANCE = {
   limit: 10,
   persistence: 0.8,

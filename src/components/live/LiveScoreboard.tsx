@@ -123,10 +123,12 @@ export function LiveScoreboard({
       </table>
       <div className="live__situation">
         <BaseDiamond bases={board.bases} />
-        <div
-          className="live__bso"
-          aria-label={`${count.balls}ボール${count.strikes}ストライク${board.outs}アウト`}
-        >
+        {/* A label on a plain div is not read: the count is said in words instead (not live,
+            so it is not read out at every pitch; the viewer's status line says the plays). */}
+        <div className="live__bso">
+          <span className="visually-hidden">
+            {`カウント ${count.balls}ボール${count.strikes}ストライク、${board.outs}アウト`}
+          </span>
           {(
             [
               ['B', count.balls, 3, 'ball'],
@@ -134,7 +136,7 @@ export function LiveScoreboard({
               ['O', board.outs, 2, 'out'],
             ] as const
           ).map(([label, value, lamps, tone]) => (
-            <div key={label} className="live__bso-row">
+            <div key={label} className="live__bso-row" aria-hidden="true">
               <span>{label}</span>
               {Array.from({ length: lamps }, (_, index) => (
                 <i

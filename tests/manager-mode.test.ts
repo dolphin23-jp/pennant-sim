@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MANAGER_MODE_BALANCE, PITCHER_USAGE_BALANCE } from '../src/data';
+import { MANAGER_MODE_BALANCE, MANAGER_MODE_FREQUENCY, PITCHER_USAGE_BALANCE } from '../src/data';
 import {
   AUTO_CHOICE,
   MANAGER_REASON,
@@ -16,6 +16,7 @@ import {
   recommendedLineup,
   choicesWith,
   configureRandom,
+  describeManagerFrequency,
   generateSchedule,
   initSettledTeams,
   isBattingMoment,
@@ -28,6 +29,7 @@ import {
   type AccumulatedStats,
   type GameState,
   type ManagerChoice,
+  type ManagerFrequency,
   type ManagerMoment,
   type ScheduleGame,
   type TeamKey,
@@ -94,8 +96,14 @@ const setting: Setting = (() => {
   }
 })();
 
-/** One game from `seed`, with the home club managed with `choices` (or not managed). */
-function play(game: ScheduleGame, seed: number, choices: ManagerChoice[] | null): GameState {
+/** One game from `seed`, with the home club managed with `choices` (or not managed), at
+ * `frequency` (ふつう when left out). */
+function play(
+  game: ScheduleGame,
+  seed: number,
+  choices: ManagerChoice[] | null,
+  frequency?: ManagerFrequency,
+): GameState {
   return withRandomSource(seededRandom(seed), () =>
     simulateGame(
       game.homeKey,
@@ -110,7 +118,9 @@ function play(game: ScheduleGame, seed: number, choices: ManagerChoice[] | null)
       null,
       game.date,
       'regular',
-      choices ? { manager: { teamKey: game.homeKey, choices } } : {},
+      choices
+        ? { manager: { teamKey: game.homeKey, choices, ...(frequency ? { frequency } : {}) } }
+        : {},
     ),
   );
 }
@@ -218,6 +228,72 @@ test('the moment rules', () => {
   assert.equal(
     isFieldingMoment({ ...late, lead: -1, bases: [false, true, false], aiChange: true }),
     false,
+  );
+});
+
+test('the frequency: 多め stops more often and 少なめ less, each by its own rule, in the same game', () => {
+  const counts: Partial<Record<ManagerFrequency, number>> = {};
+  for (const frequency of ['many', 'normal', 'few'] as const) {
+    const rule = MANAGER_MODE_FREQUENCY[frequency];
+    let total = 0;
+    for (const { game, seed, played } of managedGames.slice(0, 60)) {
+      const managed = play(game, seed, [], frequency);
+      // Left to the AI, a game is the same game whatever the frequency.
+      sameEntries(managed.atBatLog, played.atBatLog);
+      sameEntries(managed.score, played.score);
+      const perHalf = new Map<string, number>();
+      for (const moment of managed.managerMoments ?? []) {
+        assert.ok(moment.inning >= rule.fromInning, `${frequency}: inning ${moment.inning}`);
+        const range = rule[moment.side];
+        assert.ok(moment.lead >= range.minimumLead && moment.lead <= range.maximumLead);
+        const key = `${moment.inning}:${moment.isBot}`;
+        perHalf.set(key, (perHalf.get(key) ?? 0) + 1);
+      }
+      for (const count of perHalf.values()) assert.ok(count <= rule.perHalfInning);
+      total += managed.managerMoments?.length ?? 0;
+    }
+    counts[frequency] = total;
+  }
+  // ふつう is the rule the game always had.
+  assert.equal(MANAGER_MODE_FREQUENCY.normal, MANAGER_MODE_BALANCE);
+  const normal = managedGames
+    .slice(0, 60)
+    .reduce((sum, { played }) => sum + (played.managerMoments?.length ?? 0), 0);
+  assert.equal(counts.normal, normal);
+  assert.ok(counts.many! > counts.normal!, `多め ${counts.many} > ふつう ${counts.normal}`);
+  assert.ok(counts.few! < counts.normal!, `少なめ ${counts.few} < ふつう ${counts.normal}`);
+});
+
+test('the frequency rules and their description', () => {
+  const late = { outs: 1, bases: [false, true, false] as [boolean, boolean, boolean] };
+  // The 5th inning (0-based 4), a run behind: only 多め stops.
+  assert.equal(isBattingMoment({ ...late, inning: 4, lead: -1 }, 'many'), true);
+  assert.equal(isBattingMoment({ ...late, inning: 4, lead: -1 }, 'normal'), false);
+  // The 7th, two behind: ふつう stops, 少なめ (8th on, a run at most) does not.
+  assert.equal(isBattingMoment({ ...late, inning: 6, lead: -2 }, 'normal'), true);
+  assert.equal(isBattingMoment({ ...late, inning: 6, lead: -2 }, 'few'), false);
+  assert.equal(isBattingMoment({ ...late, inning: 7, lead: -1 }, 'few'), true);
+  // In the field, four ahead in the 8th: only 多め.
+  const field = { ...late, inning: 7, lead: 4, aiChange: true };
+  assert.equal(isFieldingMoment(field, 'many'), true);
+  assert.equal(isFieldingMoment(field, 'normal'), false);
+  assert.equal(isFieldingMoment(field, 'few'), false);
+  // Left out, the frequency is ふつう.
+  assert.equal(
+    isBattingMoment({ ...late, inning: 6, lead: -2 }),
+    isBattingMoment({ ...late, inning: 6, lead: -2 }, 'normal'),
+  );
+  assert.equal(
+    describeManagerFrequency('normal'),
+    '7回以降、同点〜2点ビハインドの攻撃と同点〜3点リードの守備（各回2度まで）',
+  );
+  assert.equal(
+    describeManagerFrequency('many'),
+    '5回以降、1点リード〜3点ビハインドの攻撃と1点ビハインド〜4点リードの守備（各回2度まで）',
+  );
+  assert.equal(
+    describeManagerFrequency('few'),
+    '8回以降、同点〜1点ビハインドの攻撃と同点〜2点リードの守備（各回1度まで）',
   );
 });
 

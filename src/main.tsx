@@ -15,6 +15,7 @@ import './styles/offseason.css';
 import './styles/market.css';
 import './styles/history.css';
 import './styles/live.css';
+import './styles/live-card.css';
 import './styles/play-by-play.css';
 import './styles/player-development.css';
 import './styles/player-tables.css';

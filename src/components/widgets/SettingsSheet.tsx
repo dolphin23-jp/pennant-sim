@@ -13,11 +13,18 @@ import {
   type Difficulty,
 } from '../../engine/difficulty';
 import { Button, SectionTitle, SegmentedControl, Switch } from '../ui';
+import {
+  MANAGER_FREQUENCY_LABEL,
+  describeManagerFrequency,
+  type ManagerFrequency,
+} from '../../engine/managerMode';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { storageUsage } from '../../state/storage';
 import { SaveSlotControls } from './SaveSlotControls';
 import { useOpenGlossary } from '../glossaryContext';
 import { ModalShell } from './ModalShell';
+
+const MANAGER_FREQUENCIES: readonly ManagerFrequency[] = ['many', 'normal', 'few'];
 
 const THEME_OPTIONS = [
   { id: 'dark' as Theme, label: 'ダーク' },
@@ -127,6 +134,8 @@ export function SettingsSheet({
     setAutoLiveWatch,
     managerMode,
     setManagerMode,
+    managerFrequency,
+    setManagerFrequency,
   } = useSettings();
 
   return (
@@ -271,7 +280,7 @@ export function SettingsSheet({
           </SettingRow>
           <SettingRow
             label="勝負所で采配する"
-            description="観戦中、7回以降の競った場面（得点圏や継投の判断どころ）で試合が止まり、代打・盗塁・バント・継投・申告敬遠を自分で指示できます。指示しなければ従来どおりAIの采配で進みます。"
+            description="観戦中、終盤の競った場面（得点圏や継投の判断どころ）で試合が止まり、代打・盗塁・バント・継投・申告敬遠を自分で指示できます。指示しなければ従来どおりAIの采配で進みます。"
           >
             <Switch
               checked={managerMode}
@@ -279,6 +288,22 @@ export function SettingsSheet({
               ariaLabel="観戦中の勝負所で采配する"
             />
           </SettingRow>
+          {managerMode && (
+            <SettingRow
+              label="采配の頻度"
+              description={`${describeManagerFrequency(managerFrequency)}で止まります。次に観戦する試合から反映されます。`}
+            >
+              <SegmentedControl
+                options={MANAGER_FREQUENCIES.map((id) => ({
+                  id,
+                  label: MANAGER_FREQUENCY_LABEL[id],
+                }))}
+                value={managerFrequency}
+                onChange={setManagerFrequency}
+                ariaLabel="采配の頻度"
+              />
+            </SettingRow>
+          )}
         </section>
 
         <section className="settings-sheet__section">

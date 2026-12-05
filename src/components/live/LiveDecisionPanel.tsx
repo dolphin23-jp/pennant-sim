@@ -1,21 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { TIRED_FATIGUE, type ManagerChoice, type ManagerMoment, type Player } from '../../engine';
 import { averageText } from '../../engine/statsFormat';
+import {
+  batterEdge,
+  batterSplitText,
+  battingSide,
+  edgeText,
+  pitcherSplitText,
+  recentOutingsText,
+  type Bats,
+  type RecentOuting,
+  type Throws,
+} from './decisionLines';
 import { FormMark } from './LiveLineupCard';
 import { momentSituation } from './managerMoment';
 import type { SeasonBefore } from './liveLineups';
 
-type Hand = '右' | '左' | '両';
-
-const batsOf = (player: Player | undefined): Hand | null => player?.hand?.bat ?? null;
-const throwsOf = (player: Player | undefined): '右' | '左' | null => player?.hand?.th ?? null;
-
-/** Whether the batter has the platoon edge on the pitcher (a switch hitter always does). */
-function batterEdge(bats: Hand | null, throws: '右' | '左' | null): boolean | null {
-  if (!bats || !throws) return null;
-  return bats === '両' || bats !== throws;
-}
+const batsOf = (player: Player | undefined): Bats | null => player?.hand?.bat ?? null;
+const throwsOf = (player: Player | undefined): Throws | null => player?.hand?.th ?? null;
 
 function battingLine(season: SeasonBefore | null, id: string): string {
   const sofar = season?.batting(id);
@@ -32,14 +35,34 @@ function pitchingLine(season: SeasonBefore | null, id: string): string {
 
 function EdgeTag({ edge, side }: { edge: boolean | null; side: 'batter' | 'pitcher' }) {
   if (edge === null) return null;
-  // `edge` is the batter's: the pitcher has it the other way round.
-  const good = side === 'batter' ? edge : !edge;
+  const { good, text } = edgeText(edge, side);
+  return (
+    <span className={`live-decision__edge live-decision__edge--${good ? 'good' : 'bad'}`}>
+      {text}
+    </span>
+  );
+}
+
+/** A line beside a name that may be missing (no season line, no hand). */
+function Line({
+  text,
+  className = 'live-decision__line',
+}: {
+  text: string | null;
+  className?: string;
+}) {
+  return text ? <span className={className}>{text}</span> : null;
+}
+
+function RecentTag({ outings }: { outings: readonly RecentOuting[] }) {
+  const { text, busy } = recentOutingsText(outings);
   return (
     <span
-      className={`live-decision__edge live-decision__edge--${good ? 'good' : 'bad'}`}
-      title={good ? '左右の相性で有利' : '左右の相性で不利'}
+      className={
+        busy ? 'live-decision__recent live-decision__recent--busy' : 'live-decision__recent'
+      }
     >
-      {good ? '相性◎' : '相性△'}
+      {text}
     </span>
   );
 }
@@ -69,18 +92,31 @@ export function LiveDecisionPanel({
   moment,
   players,
   season,
+  versus = null,
+  recentOutings,
   onDecide,
 }: {
   moment: ManagerMoment;
   players?: ReadonlyMap<string, Player>;
   season: SeasonBefore | null;
+  /** This season's meetings of the batter and the pitcher (「今季 5打数2安打」), if known. */
+  versus?: string | null;
+  /** A reliever's outings in the days before the game. */
+  recentOutings?(pitcherId: string): readonly RecentOuting[];
   onDecide(choice: ManagerChoice): void;
 }) {
   const [walk, setWalk] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // The replay has stopped for a call: the keyboard and the screen reader go to the panel
+  // (the play button they were on waits until the call is made).
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, [moment]);
   const batter = players?.get(moment.batterId);
   const pitcher = players?.get(moment.pitcherId);
   const bats = batsOf(batter);
   const throws = throwsOf(pitcher);
+  const side = battingSide(bats, throws);
   const forms = moment.forms ?? {};
   const batting = moment.side === 'batting';
   const aiPlan = batting
@@ -92,12 +128,21 @@ export function LiveDecisionPanel({
       : '続投';
 
   return (
-    <div className="live-decision" role="dialog" aria-labelledby="live-decision-title">
+    <div
+      ref={panelRef}
+      className="live-decision"
+      role="dialog"
+      aria-labelledby="live-decision-title"
+      aria-describedby="live-decision-situation"
+      tabIndex={-1}
+    >
       <div className="live-decision__header">
         <h2 id="live-decision-title" className="live-decision__title">
           {batting ? '勝負所・攻撃' : '勝負所・守備'}
         </h2>
-        <span className="live-decision__situation">{momentSituation(moment)}</span>
+        <span id="live-decision-situation" className="live-decision__situation">
+          {momentSituation(moment)}
+        </span>
       </div>
 
       <div className="live-decision__matchup">
@@ -107,6 +152,8 @@ export function LiveDecisionPanel({
           <FormMark form={forms[moment.batterId]} />
           {bats && <span className="live-decision__hand">{bats}打</span>}
           <span className="live-decision__line">{battingLine(season, moment.batterId)}</span>
+          <Line text={batterSplitText(season?.batterLine(moment.batterId) ?? null, throws)} />
+          <Line text={versus} className="live-decision__line live-decision__versus" />
         </span>
         <span className="live-decision__who">
           <span className="live-decision__role">投手</span>
@@ -114,6 +161,7 @@ export function LiveDecisionPanel({
           <FormMark form={forms[moment.pitcherId]} />
           {throws && <span className="live-decision__hand">{throws}投</span>}
           <span className="live-decision__line">この試合{moment.pitcherPitches}球</span>
+          <Line text={pitcherSplitText(season?.pitcherLine(moment.pitcherId) ?? null, side)} />
           <EdgeTag edge={batterEdge(bats, throws)} side={batting ? 'batter' : 'pitcher'} />
         </span>
       </div>
@@ -167,6 +215,7 @@ export function LiveDecisionPanel({
                           <span className="live-decision__hand">{candidateBats}打</span>
                         )}
                         <span className="live-decision__line">{battingLine(season, id)}</span>
+                        <Line text={batterSplitText(season?.batterLine(id) ?? null, throws)} />
                         <EdgeTag edge={batterEdge(candidateBats, throws)} side="batter" />
                         {moment.aiPinchHitterId === id && <AiTag />}
                       </button>
@@ -207,6 +256,8 @@ export function LiveDecisionPanel({
                 {moment.relieverIds.map((id) => {
                   const reliever = players?.get(id);
                   const relieverThrows = throwsOf(reliever);
+                  // The batter's side against this reliever (a switch hitter turns round).
+                  const facing = battingSide(bats, relieverThrows);
                   return (
                     <li key={id}>
                       <button
@@ -221,6 +272,8 @@ export function LiveDecisionPanel({
                         )}
                         <span className="live-decision__line">{pitchingLine(season, id)}</span>
                         <FatigueTag fatigue={moment.fatigue?.[id]} />
+                        {recentOutings && <RecentTag outings={recentOutings(id)} />}
+                        <Line text={pitcherSplitText(season?.pitcherLine(id) ?? null, facing)} />
                         <EdgeTag edge={batterEdge(bats, relieverThrows)} side="pitcher" />
                         {moment.aiPitcherId === id && <AiTag />}
                       </button>

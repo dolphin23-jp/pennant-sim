@@ -1,4 +1,4 @@
-import { AT_BAT_BALANCE, MANAGER_MODE_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
+import { AT_BAT_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
 import {
   lineupHitterValue,
   sacrificeBuntDecision,
@@ -40,8 +40,10 @@ import {
   choiceFor,
   isBattingMoment,
   isFieldingMoment,
+  managerRule,
   MANAGER_REASON,
   type GameManager,
+  type ManagerFrequency,
 } from './managerMode';
 import {
   chooseDefensiveMoves,
@@ -163,6 +165,27 @@ function orderByPriority(
 }
 
 /** Start a new outing record for a pitcher taking the mound. */
+/**
+ * How much of the pitcher's stamina is left after `pitches` in this game, 20-100 (%): what
+ * the at-bat model reads, and the live viewer's at-bat card shows.
+ */
+export function staminaLeft(pitcher: Player, pitches: number): number {
+  return clamp(
+    100 -
+      (pitches /
+        Math.max(
+          1,
+          // 疲れにくい stretches how many pitches a given stamina rating is worth.
+          pitcher.p.stam *
+            1.5 *
+            (1 + specialLevel(pitcher, 'tough') * AT_BAT_BALANCE.specials.toughPerLevel),
+        )) *
+        100,
+    20,
+    100,
+  );
+}
+
 export function openAppearance(
   gameState: GameState,
   side: Side,
@@ -637,14 +660,17 @@ export function simHalf(
     let intentionalWalk = false;
     if (
       manager?.side === fieldingSide &&
-      momentsThisHalf() < MANAGER_MODE_BALANCE.perHalfInning &&
-      isFieldingMoment({
-        inning,
-        lead: -battingLead(),
-        outs,
-        bases,
-        aiChange: Boolean(pitchingPlan),
-      })
+      momentsThisHalf() < managerRule(manager.frequency).perHalfInning &&
+      isFieldingMoment(
+        {
+          inning,
+          lead: -battingLead(),
+          outs,
+          bases,
+          aiChange: Boolean(pitchingPlan),
+        },
+        manager.frequency,
+      )
     ) {
       const relievers = relieverChoices();
       const choice = recordMoment('fielding', {
@@ -667,8 +693,8 @@ export function simHalf(
     let battingChoice: ManagerChoice = AUTO_CHOICE;
     if (
       manager?.side === battingSide &&
-      momentsThisHalf() < MANAGER_MODE_BALANCE.perHalfInning &&
-      isBattingMoment({ inning, lead: battingLead(), outs, bases })
+      momentsThisHalf() < managerRule(manager.frequency).perHalfInning &&
+      isBattingMoment({ inning, lead: battingLead(), outs, bases }, manager.frequency)
     ) {
       const lineupNow = gameState.lineups[battingSide];
       const slotNow = gameState.batIdx[battingSide] % lineupNow.length;
@@ -1006,20 +1032,7 @@ export function simHalf(
       );
     const batter = lineup[slot] as Player;
     gameState.batIdx[battingSide] += 1;
-    const staminaPercentage = clamp(
-        100 -
-          (gameState.pc[fieldingSide] /
-            Math.max(
-              1,
-              // 疲れにくい stretches how many pitches a given stamina rating is worth.
-              pitcher.p.stam *
-                1.5 *
-                (1 + specialLevel(pitcher, 'tough') * AT_BAT_BALANCE.specials.toughPerLevel),
-            )) *
-            100,
-        20,
-        100,
-      ),
+    const staminaPercentage = staminaLeft(pitcher, gameState.pc[fieldingSide]),
       // A pinch is a runner in scoring position — second or third — regardless of outs.
       isPinch = Boolean(bases[1] || bases[2]),
       isLead = outs === 0 && !bases[0] && !bases[1] && !bases[2],
@@ -1609,7 +1622,11 @@ export interface SimulateGameOptions {
   /** When skipping multiple games (week/month/season), allow backup catchers to spell tired starters. */
   allowCatcherRest?: boolean;
   /** 采配モード: the club the user manages in this game and the calls made at its 勝負所. */
-  manager?: { teamKey: TeamKey; choices: readonly ManagerChoice[] } | null;
+  manager?: {
+    teamKey: TeamKey;
+    choices: readonly ManagerChoice[];
+    frequency?: ManagerFrequency;
+  } | null;
 }
 
 export function simulateGame(
@@ -1636,7 +1653,13 @@ export function simulateGame(
         ? 'away'
         : null;
   const manager: GameManager | null =
-    managedSide && options.manager ? { side: managedSide, choices: options.manager.choices } : null;
+    managedSide && options.manager
+      ? {
+          side: managedSide,
+          choices: options.manager.choices,
+          ...(options.manager.frequency ? { frequency: options.manager.frequency } : {}),
+        }
+      : null;
   const homeTeam = prepareTeamPitchersForGame(teams[homeKey], gameDate),
     awayTeam = prepareTeamPitchersForGame(teams[awayKey], gameDate),
     homeStrategy = strategyForTeam(homeTeam),

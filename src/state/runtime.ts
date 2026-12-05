@@ -94,6 +94,7 @@ import {
   trustLabel,
   updateSeasonPopularity,
   type ManagerChoice,
+  type ManagerFrequency,
   type ManagerRecord,
   type MidSeasonShift,
   type SeasonDayContext,
@@ -165,6 +166,7 @@ import {
   type WinterDevelopment,
 } from './winterDevelopment';
 import { buildSeasonPaceWatch } from './recordPace';
+import { withMatchups, type MatchupLedger } from './matchups';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { allStarBreakHook, createAllStarNotices } from './allStarSeason';
 import {
@@ -257,6 +259,8 @@ export interface RuntimeState {
   streaks?: StreakLedger | null;
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
+  /** This season's batter-by-pitcher plate appearances in the user's games (matchups.ts). */
+  matchups?: MatchupLedger | null;
   selectedGameId: string | null;
   /** This October's postseason as far as it has been played (null before it opens and
    * once the next season starts). Saved, so a reload never replays a game. */
@@ -439,6 +443,8 @@ export function applySkip(
   },
   /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
   userGameChoices?: readonly ManagerChoice[] | null,
+  /** 采配モード: how often that game stops. */
+  managerFrequency?: ManagerFrequency,
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
@@ -472,6 +478,7 @@ export function applySkip(
       userLineupHolds: startPlan.holds,
       restoreInjured,
       ...(userGameChoices ? { userGameChoices } : {}),
+      ...(userGameChoices && managerFrequency ? { managerFrequency } : {}),
     },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
@@ -710,6 +717,7 @@ export function applySkip(
       ? [...(current.allStarHistory ?? []), allStarRecord]
       : current.allStarHistory,
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
+    matchups: withMatchups(current.matchups, current.season.year, Object.values(result.playLogs)),
     lastGame: null,
     lineup: finalRepaired.lineup,
     lineupPlan: finalRepaired.plan,
@@ -1251,6 +1259,7 @@ export function applyOffseasonCompletion(
     leagueAccumulated: {},
     farm: null,
     streaks: null,
+    matchups: null,
     yearlyStats: {
       ...current.yearlyStats,
       [String(completedYear)]: seasonRecords,

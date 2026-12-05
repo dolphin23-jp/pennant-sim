@@ -40,6 +40,7 @@ import {
   migrateSchedule,
   migrateStandings,
   migrateStreakLedger,
+  migrateMatchupLedger,
 } from './season';
 import {
   isValidTeamKey,
@@ -113,6 +114,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     ...migrateRosterReviewDates(legacy.rosterReviewDates),
     ...migrateFarmLedger(legacy.farm),
     ...migrateStreakLedger(legacy.streaks),
+    ...migrateMatchupLedger(legacy.matchups),
     ...migrateRandomState(legacy.rng),
     manager: migrateManager(legacy.manager),
     favorites: Array.isArray(legacy.favorites)

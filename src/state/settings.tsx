@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { sound } from '../audio/sound';
+import type { ManagerFrequency } from '../engine/managerMode';
 import type { Notice } from './storage';
 
 export type Theme = 'dark' | 'light';
@@ -14,6 +15,8 @@ const VOLUME_KEY = 'pennant-sim:volume';
 const REDUCE_EFFECTS_KEY = 'pennant-sim:reduceEffects';
 const AUTO_LIVE_WATCH_KEY = 'pennant-sim:autoLiveWatch';
 const MANAGER_MODE_KEY = 'pennant-sim:managerMode';
+const MANAGER_FREQUENCY_KEY = 'pennant-sim:managerFrequency';
+const MANAGER_FREQUENCIES: readonly ManagerFrequency[] = ['many', 'normal', 'few'];
 
 export const NOTICE_KIND_ORDER: NoticeKind[] = [
   'race',
@@ -48,6 +51,12 @@ function initialFlag(key: string, fallback = false): boolean {
   if (typeof window === 'undefined') return fallback;
   const saved = window.localStorage.getItem(key);
   return saved === null ? fallback : saved === '1';
+}
+
+function initialManagerFrequency(): ManagerFrequency {
+  if (typeof window === 'undefined') return 'normal';
+  const saved = window.localStorage.getItem(MANAGER_FREQUENCY_KEY);
+  return MANAGER_FREQUENCIES.find((frequency) => frequency === saved) ?? 'normal';
 }
 
 function initialVolume(): number {
@@ -105,6 +114,9 @@ interface SettingsContextValue {
   /** 采配モード: a watched game of the user's stops at its 勝負所 for the user's call. */
   managerMode: boolean;
   setManagerMode(value: boolean): void;
+  /** How often a managed game stops for a call: 多め／ふつう／少なめ. */
+  managerFrequency: ManagerFrequency;
+  setManagerFrequency(value: ManagerFrequency): void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -151,6 +163,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem(MANAGER_MODE_KEY, managerMode ? '1' : '0');
   }, [managerMode]);
 
+  const [managerFrequency, setManagerFrequency] =
+    useState<ManagerFrequency>(initialManagerFrequency);
+
+  useEffect(() => {
+    window.localStorage.setItem(MANAGER_FREQUENCY_KEY, managerFrequency);
+  }, [managerFrequency]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem(THEME_KEY, theme);
@@ -192,6 +211,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setAutoLiveWatch,
         managerMode,
         setManagerMode,
+        managerFrequency,
+        setManagerFrequency,
       }}
     >
       {children}

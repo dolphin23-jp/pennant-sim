@@ -6,7 +6,8 @@ import type { FieldPosition, Player, Team, AtBatLogEntry } from './types';
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
-function calendarDaysBetween(first: string, second: string): number {
+/** Whole calendar days from `first` to `second` (0 when `second` is not later). */
+export function calendarDaysBetween(first: string, second: string): number {
   const firstTime = Date.parse(`${first}T00:00:00Z`);
   const secondTime = Date.parse(`${second}T00:00:00Z`);
   if (!Number.isFinite(firstTime) || !Number.isFinite(secondTime)) return 0;

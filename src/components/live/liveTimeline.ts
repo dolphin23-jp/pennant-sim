@@ -78,6 +78,8 @@ export interface LiveFrame {
   reached: TeamTally;
   /** Pitches the pitcher had thrown before this play, or null when the log lacks them. */
   pitcherPitchesBefore: number | null;
+  /** The pitcher charged with each run that scored on the play, when the log kept it. */
+  charged?: string[];
   ball: LiveBall | null;
   /** Pulled, up the middle or the other way, when the log kept it. */
   spray?: 'pull' | 'center' | 'oppo';
@@ -361,6 +363,7 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         errors: { ...errors },
         reached: { ...reached },
         pitcherPitchesBefore,
+        ...(play.charged ? { charged: [...play.charged] } : {}),
         ball: ballFor(play),
         ...(play.spray ? { spray: play.spray } : {}),
         cue: cueFor(play.result),

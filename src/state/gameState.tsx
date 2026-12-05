@@ -57,6 +57,7 @@ import type {
   CoachRole,
   FacilityDepartment,
   ManagerChoice,
+  ManagerFrequency,
   Player,
   RetiredJerseyRecord,
   Team,
@@ -160,6 +161,8 @@ interface ManagedRun {
   seed: number;
   /** The user's calls so far, by moment. */
   choices: ManagerChoice[];
+  /** How often the game stops for a call (settings), kept so every replay stops alike. */
+  frequency: ManagerFrequency;
   gameId: string;
   /** The season with the game as played with those calls. */
   result: RuntimeState;
@@ -171,12 +174,12 @@ const newManagedSeed = (): number => Math.floor(random() * 4_294_967_296);
 /** The season after the user's next game, played from `seed` with `choices`: the same
  * seed and calls always play the same game (and the same rest of the day). */
 function playManagedGame(
-  run: Pick<ManagedRun, 'kind' | 'before' | 'seed' | 'choices'>,
+  run: Pick<ManagedRun, 'kind' | 'before' | 'seed' | 'choices' | 'frequency'>,
 ): RuntimeState {
   return withRandomSource(seededRandom(run.seed), () =>
     run.kind === 'season'
-      ? applySkip(run.before, 'next', false, undefined, run.choices)
-      : applyPostseasonStep(run.before, 'nextGame', run.choices),
+      ? applySkip(run.before, 'next', false, undefined, run.choices, run.frequency)
+      : applyPostseasonStep(run.before, 'nextGame', run.choices, run.frequency),
   );
 }
 
@@ -188,6 +191,12 @@ function sameCalls(first: readonly ManagerChoice[], second: readonly ManagerChoi
     return JSON.stringify(list.slice(0, end));
   };
   return trimmed(first) === trimmed(second);
+}
+
+/** How the user's next game is played: managed (采配モード) and how often it stops. */
+interface ManagedOptions {
+  managed?: boolean;
+  frequency?: ManagerFrequency;
 }
 
 interface GameContextValue extends RuntimeState {
@@ -206,10 +215,11 @@ interface GameContextValue extends RuntimeState {
   /** A dismissed manager takes the job at one of the clubs that offered it. */
   takeNewJob(teamKey: TeamKey): void;
   /** Play the user's next game. `managed` (采配モード): the game stops at each 勝負所 of the
-   * user's club for the user's call (decideManagedMoment) while it is watched. */
+   * user's club for the user's call (decideManagedMoment) while it is watched; `frequency`
+   * says how often (多め／ふつう／少なめ, ふつう by default). */
   simulateNextGame(
     onPlayedGameId?: (gameId: string | null) => void,
-    options?: { managed?: boolean },
+    options?: ManagedOptions,
   ): void;
   /** The game being managed, while it can still be changed; null otherwise. */
   managedGameId: string | null;
@@ -237,7 +247,7 @@ interface GameContextValue extends RuntimeState {
   playPostseason(
     step: PostseasonStep,
     onPlayedGameId?: (gameId: string | null) => void,
-    options?: { managed?: boolean },
+    options?: ManagedOptions,
   ): void;
   /** Keep the offseason's progress in the save (called after every step). */
   saveOffseasonProgress(progress: OffseasonProgress): void;
@@ -382,6 +392,7 @@ function snapshotFromState(
     ...(state.streaks ? { streaks: state.streaks } : {}),
     ...(rng ? { rng } : {}),
     ...(state.announcedPace ? { announcedPace: state.announcedPace } : {}),
+    ...(state.matchups ? { matchups: state.matchups } : {}),
     // October and the winter in progress, so a reload resumes them instead of replaying.
     ...(state.postseason ? { postseason: state.postseason } : {}),
     ...(state.offseason ? { offseason: state.offseason } : {}),
@@ -774,15 +785,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [managedGameId, setManagedGameId] = useState<string | null>(null);
 
   const simulateNextGame = useCallback(
-    (onPlayedGameId?: (gameId: string | null) => void, options?: { managed?: boolean }) => {
+    (onPlayedGameId?: (gameId: string | null) => void, options?: ManagedOptions) => {
       const before = latest.current;
       managedRun.current = null;
       setManagedGameId(null);
       const seed = options?.managed ? newManagedSeed() : null;
+      const frequency = options?.frequency ?? 'normal';
       const next =
         seed === null
           ? applySkip(before, 'next')
-          : playManagedGame({ kind: 'season', before, seed, choices: [] });
+          : playManagedGame({ kind: 'season', before, seed, choices: [], frequency });
       latest.current = next;
       setState(next);
       const team = next.playerTeam;
@@ -803,6 +815,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           before,
           seed,
           choices: [],
+          frequency,
           gameId: playedId,
           result: next,
         };
@@ -1306,17 +1319,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (
       step: PostseasonStep,
       onPlayedGameId?: (gameId: string | null) => void,
-      options?: { managed?: boolean },
+      options?: ManagedOptions,
     ) => {
       const before = latest.current;
       managedRun.current = null;
       setManagedGameId(null);
       // Only a single game of the user's can be managed.
       const seed = options?.managed && step === 'nextGame' ? newManagedSeed() : null;
+      const frequency = options?.frequency ?? 'normal';
       const next =
         seed === null
           ? applyPostseasonStep(before, step)
-          : playManagedGame({ kind: 'postseason', before, seed, choices: [] });
+          : playManagedGame({ kind: 'postseason', before, seed, choices: [], frequency });
       latest.current = next;
       setState(next);
       if (next.playerTeam && next.postseason) {
@@ -1335,6 +1349,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             before,
             seed,
             choices: [],
+            frequency,
             gameId: playedId,
             result: next,
           };

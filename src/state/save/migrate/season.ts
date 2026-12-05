@@ -21,6 +21,7 @@ import type {
   StreakLedger,
   TeamKey,
 } from '../../../engine';
+import type { MatchupLedger, MatchupTally } from '../../matchups';
 import { teamKeys, type AnnouncedPace, type Notice } from '../types';
 import { isRecord, isValidTeamKey } from './shapes';
 
@@ -285,6 +286,20 @@ export function migrateStreakLedger(value: unknown): { streaks?: StreakLedger } 
       scoreless: book(value.scoreless),
     },
   };
+}
+
+/** The season's batter-by-pitcher ledger: pairs that are not six counts are dropped. */
+export function migrateMatchupLedger(value: unknown): { matchups?: MatchupLedger } {
+  if (!isRecord(value) || typeof value.year !== 'number' || !isRecord(value.pairs)) return {};
+  const pairs: Record<string, MatchupTally> = {};
+  for (const [key, tally] of Object.entries(value.pairs))
+    if (
+      Array.isArray(tally) &&
+      tally.length === 6 &&
+      tally.every((count) => typeof count === 'number' && Number.isFinite(count) && count >= 0)
+    )
+      pairs[key] = tally as MatchupTally;
+  return { matchups: { year: value.year, pairs } };
 }
 
 export function migrateRosterReviewDates(value: unknown): {
