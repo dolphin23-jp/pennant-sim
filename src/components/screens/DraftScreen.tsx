@@ -31,7 +31,7 @@ import {
   type FirstRoundBid,
   type LotteryOutcome,
 } from '../../state/draftBoard';
-import type { DraftProgressSnapshot } from '../../state/offseasonProgress';
+import type { DraftCeremonySnapshot, DraftProgressSnapshot } from '../../state/offseasonProgress';
 import { useSettings } from '../../state/settings';
 import { Button, EmptyState, SectionTitle } from '../ui';
 import { DraftBoard } from './draft/DraftBoard';
@@ -151,6 +151,34 @@ function DraftSidePanel({
   );
 }
 
+/** A lottery the user is drawing: the board shows the draft as it stood before it. */
+interface DraftCeremony {
+  outcome: LotteryOutcome;
+  prospect: Player | null;
+  beforePicks: DraftPick[];
+  beforeBids: FirstRoundBid[];
+  beforeProspects: Player[];
+  beforeRound: number;
+}
+
+/** The lottery a saved draft was waiting on, rebuilt from the class and the picks. */
+function ceremonyFromSnapshot(
+  saved: DraftCeremonySnapshot,
+  draft: DraftProgressSnapshot,
+): DraftCeremony {
+  const byId = new Map(draft.initialProspects.map((player) => [player.id, player]));
+  return {
+    outcome: saved.outcome,
+    prospect: saved.prospectId ? (byId.get(saved.prospectId) ?? null) : null,
+    beforePicks: draft.picks.slice(0, saved.pickCount),
+    beforeBids: draft.bids.slice(0, saved.bidCount),
+    beforeProspects: saved.prospectIds
+      .map((id) => byId.get(id))
+      .filter((player): player is Player => Boolean(player)),
+    beforeRound: saved.round,
+  };
+}
+
 export function DraftScreen({
   teams,
   playerTeam,
@@ -211,14 +239,10 @@ export function DraftScreen({
   const [bids, setBids] = useState<FirstRoundBid[]>(resume?.bids ?? []);
   const [waves, setWaves] = useState(resume?.waves ?? 0);
   const [lottery, setLottery] = useState<LotteryOutcome | null>(resume?.lottery ?? null);
-  const [ceremony, setCeremony] = useState<{
-    outcome: LotteryOutcome;
-    prospect: Player | null;
-    beforePicks: DraftPick[];
-    beforeBids: FirstRoundBid[];
-    beforeProspects: Player[];
-    beforeRound: number;
-  } | null>(null);
+  // A lottery still to be drawn when the draft was saved is drawn again on resume.
+  const [ceremony, setCeremony] = useState<DraftCeremony | null>(() =>
+    resume?.ceremony ? ceremonyFromSnapshot(resume.ceremony, resume) : null,
+  );
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
   // Every pick made: shown as the class summary until the user moves on to the season.
   const [finished, setFinished] = useState<DraftPick[] | null>(resume?.finished ?? null);
@@ -234,8 +258,19 @@ export function DraftScreen({
       waves,
       lottery,
       finished,
+      ceremony: ceremony
+        ? {
+            outcome: ceremony.outcome,
+            prospectId: ceremony.prospect?.id ?? null,
+            pickCount: ceremony.beforePicks.length,
+            bidCount: ceremony.beforeBids.length,
+            prospectIds: ceremony.beforeProspects.map((player) => player.id),
+            round: ceremony.beforeRound,
+          }
+        : null,
     });
   }, [
+    ceremony,
     onProgress,
     round,
     order,

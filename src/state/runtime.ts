@@ -58,6 +58,8 @@ import {
   applyOwnerBudget,
   cpuAutoUpgradeFacilities,
   DEPARTMENT_SHORT_LABELS,
+  FACILITY_DEPARTMENTS,
+  standardCoachingStaff,
   difficultyRules,
   effectiveScoutingPower,
   userScoutingPower,
@@ -105,6 +107,7 @@ import type {
   AchievementEvent,
   AllStarRecord,
   ClubCoachingStaff,
+  ClubFacilities,
   ClubFacilitiesMap,
   FacilityUpkeepRecord,
   GameBoxScore,
@@ -197,6 +200,9 @@ export interface RuntimeState {
   lineupPlan: Player[];
   /** Whether a starter back from injury takes their slot back by themselves. */
   lineupAutoRestore: boolean;
+  /** おまかせ進行 hands the club's facilities and coaching staff to the front office too:
+   * it invests in facilities and fills empty coaching posts as the CPU clubs do. */
+  autoFrontOffice: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's games; おまかせ進行 plays the standard rules instead. */
   tactics: TeamTactics;
@@ -278,6 +284,7 @@ export const initialState: RuntimeState = {
   lineup: [],
   lineupPlan: [],
   lineupAutoRestore: true,
+  autoFrontOffice: true,
   pitcherPlan: createEmptyPitcherPlan(),
   tactics: { ...DEFAULT_TEAM_TACTICS },
   standings: calcStandings([]),
@@ -1100,6 +1107,9 @@ export function applyOffseasonCompletion(
   events: NarrativeEvent[] = [],
   retired: Player[] = [],
   overseas: Player[] = current.overseasPlayers,
+  /** おまかせ with the front office in charge: the user's club invests in its facilities
+   * as the CPU clubs do. */
+  frontOffice = false,
 ): RuntimeState {
   // Every club, the user's included, opens the season with a fresh 一軍 registration.
   // A 練習方針 stays with the user's club; players who left it this winter train balanced.
@@ -1170,10 +1180,18 @@ export function applyOffseasonCompletion(
   const cpuFacResult = cpuAutoUpgradeFacilities(
     upkeep.teams,
     upkeep.facilitiesMap,
-    current.playerTeam,
+    frontOffice ? null : current.playerTeam,
     completedYear,
     current.worldId,
   );
+  const frontOfficeNotice = frontOffice
+    ? facilityInvestmentNotice(
+        upkeep.facilitiesMap[current.playerTeam],
+        cpuFacResult.facilitiesMap[current.playerTeam],
+        current.playerTeam,
+        completedYear,
+      )
+    : null;
   const nextTeams = cpuFacResult.teams;
   const nextFacilities = cpuFacResult.facilitiesMap;
   const year = completedYear + 1;
@@ -1257,6 +1275,7 @@ export function applyOffseasonCompletion(
       ...createPopularityNotices(popularity.changes, current.playerTeam, completedYear),
       ...developmentNotices,
       ...(upkeepNotice ? [upkeepNotice] : []),
+      ...(frontOfficeNotice ? [frontOfficeNotice] : []),
       {
         id: `active-roster:${year}:${current.playerTeam}`,
         kind: 'system',
@@ -1276,6 +1295,29 @@ export function applyOffseasonCompletion(
 }
 
 /** What the user's club paid to keep its facilities running, and what it let slip. */
+/** The front office's facility investment for the user's club under おまかせ. */
+export function facilityInvestmentNotice(
+  before: ClubFacilities | undefined,
+  after: ClubFacilities | undefined,
+  teamKey: TeamKey,
+  year: number,
+): Notice | null {
+  if (!before || !after) return null;
+  const raised = FACILITY_DEPARTMENTS.filter((dept) => after[dept] > before[dept]);
+  if (!raised.length) return null;
+  return {
+    id: `facility-front-office:${year}:${teamKey}`,
+    kind: 'system',
+    title: 'フロントが球団施設を強化',
+    body: `${raised
+      .map((dept) => `${DEPARTMENT_SHORT_LABELS[dept]} Lv${before[dept]}→Lv${after[dept]}`)
+      .join('、')}に強化しました（費用は内部留保から）。`,
+    tone: 'good',
+    date: `${year}年オフ`,
+    teamKey,
+  };
+}
+
 export function facilityUpkeepNotice(
   record: FacilityUpkeepRecord | undefined,
   year: number,
@@ -1517,6 +1559,8 @@ export interface SkipProgress {
   played: number;
   total: number;
   date: string | null;
+  /** The games are played; the autosave is being written before the screen is free. */
+  saving?: boolean;
 }
 
 export function skipRunProgress(run: SkipRun): SkipProgress {
@@ -1662,11 +1706,16 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
   const year = state.season.year;
   const teams = state.teams as Teams;
   const events: NarrativeEvent[] = [];
+  const frontOffice = state.autoFrontOffice !== false;
   const winter = {
     year,
     seasonStats: state.leagueAccumulated,
     playerTeam,
-    coachingStaff: state.coachingStaff,
+    // With the front office in charge, an empty coaching post is filled by the club's own
+    // staff coach for the winter, as at every CPU club; appointed coaches stay.
+    coachingStaff: frontOffice
+      ? { ...standardCoachingStaff(teams[playerTeam], year), ...state.coachingStaff }
+      : state.coachingStaff,
     clubFacilities: state.clubFacilities,
     // おまかせ runs the user's 師弟自主トレ and skill lab as a CPU club runs its own.
     autoCamps: true,
@@ -1726,6 +1775,18 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     ...winterNotices.camps,
     ...createForeignLifecycleNotices(offseason.foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
+    ...offseason.postingRefusals
+      .filter((request) => request.teamKey === playerTeam)
+      .map((request): Notice => ({
+        id: `posting-refused:${year}:${request.player.id}`,
+        kind: 'system',
+        title: `${request.player.name}のポスティング申請を認めませんでした`,
+        body: 'おまかせ進行中のため、球団は移籍を認めず残留させました。本人は不満を抱えたまま、来季を調子が上がらない状態で迎えます。',
+        tone: 'warn',
+        date: `${year}年オフ`,
+        playerId: request.player.id,
+        teamKey: playerTeam,
+      })),
     clubPlanNotice(state.teams?.[playerTeam], seasonOutcome(state), year),
   ].filter((notice): notice is Notice => notice !== null);
   return applyOffseasonCompletion(
@@ -1735,6 +1796,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     events,
     offseason.exits.map((exit) => exit.player),
     offseason.overseas,
+    frontOffice,
   );
 }
 
@@ -1747,4 +1809,6 @@ export interface AdvanceProgress {
   phase?: AutoAdvancePhase;
   /** The month the regular season has reached. */
   month?: number;
+  /** The years are played; the autosave is being written before the screen is free. */
+  saving?: boolean;
 }

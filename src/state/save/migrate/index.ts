@@ -84,6 +84,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     lineup: migratePlayerArray(legacy.lineup),
     lineupPlan: migratePlayerArray(legacy.lineupPlan),
     lineupAutoRestore: legacy.lineupAutoRestore !== false,
+    autoFrontOffice: legacy.autoFrontOffice !== false,
     pitcherPlan: migratePitcherPlan(legacy.pitcherPlan ?? createEmptyPitcherPlan()),
     tactics: normalizeTeamTactics(legacy.tactics),
     standings: migrateStandings(legacy.standings, () => calcStandings(season.schedule)),

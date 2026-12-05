@@ -131,6 +131,8 @@ export interface GameSaveData {
   lineupPlan?: Player[];
   /** Whether a starter back from injury takes their slot back. Missing: yes. */
   lineupAutoRestore?: boolean;
+  /** おまかせ進行 runs the club's facilities and coaching staff too. Missing: yes. */
+  autoFrontOffice?: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's club. Missing on saves before it: the standard setting. */
   tactics?: TeamTactics;

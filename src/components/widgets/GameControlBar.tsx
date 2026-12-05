@@ -77,14 +77,16 @@ function SkipProgressLine({ progress, onStop }: { progress: SkipProgress; onStop
   return (
     <span className="game-bar__busy game-bar__skip-progress">
       <span className="game-bar__skip-text" role="status" aria-live="polite">
-        {stopping
-          ? '区切りのよいところで止めます…'
-          : `試合中… ${progress.played}/${progress.total}試合${date ? `（${date}）` : ''}`}
+        {progress.saving
+          ? `${progress.played}試合を終えました。保存しています…`
+          : stopping
+            ? '区切りのよいところで止めます…'
+            : `試合中… ${progress.played}/${progress.total}試合${date ? `（${date}）` : ''}`}
       </span>
       <span className="game-bar__skip-meter" aria-hidden="true">
         <span className="game-bar__skip-fill" style={{ width: `${Math.round(share * 100)}%` }} />
       </span>
-      {progress.mode === 'season' && !stopping && (
+      {progress.mode === 'season' && !stopping && !progress.saving && (
         <button
           type="button"
           className="game-bar__skip-stop"
@@ -424,7 +426,11 @@ export function GameControlBar({
             <SkipProgressLine progress={skipProgress} onStop={game.cancelSkip} />
           ) : (
             <span className="game-bar__busy" role="status" aria-live="polite">
-              {advanceProgress ? 'おまかせ進行中…' : '試合中…'}
+              {advanceProgress?.saving
+                ? '保存しています…'
+                : advanceProgress
+                  ? 'おまかせ進行中…'
+                  : '試合中…'}
             </span>
           ))}
       </nav>

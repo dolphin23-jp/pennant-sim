@@ -5,6 +5,21 @@ export interface Finances {
   payroll: number;
   budget: number;
   reserve?: number;
+  /** 金銭補償 received this winter (part of the reserve). */
+  compensation?: number;
+}
+
+/** What the reserve in the budget is made of: last season's carryover and this winter's
+ * 補償金. */
+function reserveNote({ reserve = 0, compensation = 0 }: Finances): string {
+  if (reserve <= 0) return '';
+  const received = Math.min(reserve, Math.max(0, compensation));
+  const carried = reserve - received;
+  const parts = [
+    ...(carried > 0 ? [`繰越留保 ${formatManYen(carried)}`] : []),
+    ...(received > 0 ? [`補償金 ${formatManYen(received)}`] : []),
+  ];
+  return parts.length ? `（うち${parts.join('・')}）` : '';
 }
 
 /**
@@ -27,9 +42,11 @@ export function BudgetSummary({
     <div aria-label="球団予算" className="market-budget">
       <span>
         実質予算 {formatManYen(finances.budget)}
-        {(finances.reserve ?? 0) > 0 ? `（うち繰越留保 ${formatManYen(finances.reserve!)}）` : ''}
+        {reserveNote(finances)}
       </span>
-      <span>年俸総額 {formatManYen(finances.payroll)}</span>
+      <span title="契約が切れた選手は、契約更改で見込まれる年俸で数えています">
+        来季の年俸総額 {formatManYen(finances.payroll)}（更改見込みを含む）
+      </span>
       <strong className={room >= 0 ? 'market-budget__room' : 'market-budget__room--over'}>
         {roomText(room)}
       </strong>

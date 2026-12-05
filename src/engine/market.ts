@@ -350,6 +350,12 @@ export const owesCompensation = (player: Player, signingTeam: TeamKey): boolean 
   player.faFrom !== signingTeam &&
   (player.faRank === 'A' || player.faRank === 'B');
 
+/** The one-off cost on top of the salary a club weighs before signing a free agent: the
+ * 金銭補償 his former club may ask for (a dear veteran of the A rank costs most of his
+ * old salary again, as in NPB, which is why few clubs sign one). */
+export const compensationCost = (player: Player, signingTeam: TeamKey): number =>
+  owesCompensation(player, signingTeam) ? monetaryCompensation(player) : 0;
+
 /**
  * 人的補償: the former club of an A/B-rank free agent takes an unprotected player from the
  * signing club: the one that fits it best, or `pickId` when the former club's choice is
@@ -408,8 +414,9 @@ export function takeCompensation(
   return next;
 }
 
-/** 金銭補償: the signing club pays the former club in cash (from its reserve, as far as
- * the reserve goes); the former club banks it. */
+/** 金銭補償: the signing club pays the former club in cash, from its reserve and, past what
+ * the reserve holds, from next season's budget; the former club banks it, as 補償金. Money
+ * only moves: the league holds as much as before. */
 export function payMonetaryCompensation(
   teams: Teams,
   formerTeam: TeamKey,
@@ -420,15 +427,26 @@ export function payMonetaryCompensation(
   if (amount <= 0) return teams;
   const payer = financeOf(teams[signingTeam]);
   const payee = financeOf(teams[formerTeam]);
+  const fromReserve = Math.min(Math.max(0, payer.reserve ?? 0), amount);
+  const fromBudget = amount - fromReserve;
   return {
     ...teams,
     [signingTeam]: {
       ...teams[signingTeam],
-      finance: { ...payer, reserve: Math.max(0, (payer.reserve ?? 0) - amount) },
+      finance: {
+        ...payer,
+        reserve: (payer.reserve ?? 0) - fromReserve,
+        budget: payer.budget - fromBudget,
+        spentFromBudget: (payer.spentFromBudget ?? 0) + fromBudget,
+      },
     },
     [formerTeam]: {
       ...teams[formerTeam],
-      finance: { ...payee, reserve: (payee.reserve ?? 0) + amount },
+      finance: {
+        ...payee,
+        reserve: (payee.reserve ?? 0) + amount,
+        compensation: (payee.compensation ?? 0) + amount,
+      },
     },
   };
 }
@@ -491,10 +509,25 @@ export function marketBidScore(
   const balance = FREE_AGENCY_BALANCE,
     budget = financeOf(team).budget,
     need = teamNeedsScore(team, marketView(pick, type)) + (type === 'foreign' ? 3 : 0),
-    affordability = clamp((budgetRoom(team) - (pick.ask || 0)) / (budget * 0.02), -5, 5),
+    affordability = clamp(
+      (budgetRoom(team) - (pick.ask || 0) - compensationCost(pick, team.key)) / (budget * 0.02),
+      -5,
+      5,
+    ),
     home = (pick.faFrom ?? pick.homeTeam) === team.key ? balance.homeBonus : 0,
     contender = balance.contenderBonus * (winPctOf(outcome, team.key) - 0.5);
   return need + affordability + home + contender + planBidAdjustment(plan, pick) + noise;
+}
+
+/** Whether a club has room for a player at the end of the winter (offseason.ts
+ * winterRosterRoom): a club does not sign a player it would only release again. */
+export type MarketRoomCheck = (team: Team, pick: Player) => boolean;
+
+export interface MarketSigningOptions {
+  /** The club (the user's) that chooses its own 人的補償 or 金銭補償 afterwards. */
+  deferCompensationFor?: TeamKey | null;
+  /** A club bids only where this allows; without it, wherever it can pay. */
+  hasRoom?: MarketRoomCheck;
 }
 
 /**
@@ -511,7 +544,7 @@ export function cpuAutoSignMarket(
   excludedTeam: TeamKey | null = null,
   context?: NarrativeEventContext,
   outcome?: SeasonOutcome,
-  options: { deferCompensationFor?: TeamKey | null } = {},
+  options: MarketSigningOptions = {},
 ): { teams: Teams; remaining: Player[]; pendingCompensations: PendingCompensation[] } {
   let nextTeams = { ...teams },
     remaining = [...market];
@@ -538,7 +571,8 @@ export function cpuAutoSignMarket(
             !signedClubs.has(teamKey) &&
             (type !== 'foreign' ||
               countForeignPlayers(nextTeams[teamKey]) < FOREIGN_PLAYER_BALANCE.registeredLimit) &&
-            canAffordSalary(nextTeams[teamKey], ask),
+            canAffordSalary(nextTeams[teamKey], ask + compensationCost(pick, teamKey)) &&
+            (!options.hasRoom || options.hasRoom(nextTeams[teamKey], marketView(pick, type))),
         )
         .map((teamKey) => ({ teamKey, score: bidScore(teamKey, pick) }))
         .filter((bid) => bid.score >= balance.minimumBidScore)
@@ -577,7 +611,7 @@ export function cpuAutoSignMarketRounds(
   excludedTeam: TeamKey | null = null,
   context?: NarrativeEventContext,
   outcome?: SeasonOutcome,
-  options: { deferCompensationFor?: TeamKey | null } = {},
+  options: MarketSigningOptions = {},
 ): { teams: Teams; remaining: Player[]; pendingCompensations: PendingCompensation[] } {
   let nextTeams = { ...teams },
     remaining = [...market];

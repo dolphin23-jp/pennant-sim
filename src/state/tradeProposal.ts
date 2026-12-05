@@ -5,6 +5,7 @@ import {
   formatManYen,
   relativeDraftNeedScores,
   tradeRespectsForeignLimit,
+  type AccumulatedStats,
   type AnalysisSlotId,
   type Player,
   type ScheduleGame,
@@ -17,6 +18,7 @@ import type { NarrativeEventLedger } from '../narrative/types';
 import type { TradeOffer } from './offseason';
 import { playerOverall } from './offseasonView';
 import {
+  clubCoreIds,
   judgeTrade,
   TRADE_BALANCE,
   tradeClubView,
@@ -152,12 +154,16 @@ export function countUserTradesInYear(
  * Returns IDs of players on `partnerTeam` who are untouchable (franchise core, young rebuild
  * pillars, or heavily injured) and cannot be requested in user-initiated trade proposals.
  */
-export function protectedPartnerPlayerIds(partnerTeam: Team, outcome?: SeasonOutcome): Set<string> {
+export function protectedPartnerPlayerIds(
+  partnerTeam: Team,
+  outcome?: SeasonOutcome,
+  stats?: AccumulatedStats,
+): Set<string> {
   const view = tradeClubView(partnerTeam, outcome);
   const roster = [...partnerTeam.pitchers, ...partnerTeam.fielders];
-  const byValue = [...roster].sort(
-    (a, b) => tradeValue(b) - tradeValue(a) || a.id.localeCompare(b.id),
-  );
+  const values = new Map(roster.map((player) => [player.id, tradeValue(player, stats)]));
+  const value = (player: Player) => values.get(player.id) ?? 0;
+  const byValue = [...roster].sort((a, b) => value(b) - value(a) || a.id.localeCompare(b.id));
   const ids = new Set<string>();
 
   if (view.plan.mode === 'rebuild') {
@@ -169,6 +175,9 @@ export function protectedPartnerPlayerIds(partnerTeam: Team, outcome?: SeasonOut
     // Contending / balanced clubs protect their top 5 core pillars
     for (const p of byValue.slice(0, 5)) ids.add(p.id);
   }
+  // And whatever the club keeps out of the offers it makes: a contender's best hitters and
+  // pitchers, last season's standouts.
+  for (const id of clubCoreIds(partnerTeam, view.plan.mode, value, stats)) ids.add(id);
 
   for (const p of roster) {
     if ((p.injuryDays ?? 0) >= 35) ids.add(p.id);
@@ -176,8 +185,8 @@ export function protectedPartnerPlayerIds(partnerTeam: Team, outcome?: SeasonOut
   return ids;
 }
 
-function discountedPackageValue(players: readonly Player[]): number {
-  const sorted = [...players].map((p) => tradeValue(p)).sort((a, b) => b - a);
+function discountedPackageValue(players: readonly Player[], stats?: AccumulatedStats): number {
+  const sorted = [...players].map((p) => tradeValue(p, stats)).sort((a, b) => b - a);
   return sorted.reduce(
     (sum, val, idx) => sum + val * (idx === 0 ? 1 : SECOND_PLAYER_PACKAGE_DISCOUNT),
     0,
@@ -214,6 +223,8 @@ export function evaluateUserTradeProposal(input: {
   tradesUsedThisYear?: number;
   /** Cash the user's club adds (万円, from its reserve). */
   cash?: number;
+  /** The season's numbers (the one just played in the winter): they move trade values. */
+  seasonStats?: AccumulatedStats;
 }): UserTradeEvaluation | null {
   const {
     teams,
@@ -224,6 +235,7 @@ export function evaluateUserTradeProposal(input: {
     outcome,
     tradesUsedThisYear = 0,
     cash = 0,
+    seasonStats,
   } = input;
 
   if (!userGive.length || !partnerGive.length) return null;
@@ -237,7 +249,7 @@ export function evaluateUserTradeProposal(input: {
   const partnerJudge = judgeTrade(partnerView, partnerGive, userGive);
   const userJudge = judgeTrade(userView, userGive, partnerGive);
 
-  const protectedIds = protectedPartnerPlayerIds(partnerClub, outcome);
+  const protectedIds = protectedPartnerPlayerIds(partnerClub, outcome, seasonStats);
   const reasons: string[] = [];
   let hardBlocked = false;
 
@@ -317,13 +329,13 @@ export function evaluateUserTradeProposal(input: {
     if (slotNeed > 3) needBonus -= clamp(slotNeed * 0.04, 0, 0.35);
   }
 
-  const toUserVal = discountedPackageValue(partnerGive);
+  const toUserVal = discountedPackageValue(partnerGive, seasonStats);
   // Cash, valued by the partner's plan, sweetens the package up to a share of what is asked.
   const cashValue = Math.min(
     (cash / TRADE_CASH.perValueUnit) * TRADE_CASH.planFactor[partnerView.plan.mode],
     TRADE_CASH.maximumShare * toUserVal,
   );
-  const toPartnerVal = discountedPackageValue(userGive) + cashValue;
+  const toPartnerVal = discountedPackageValue(userGive, seasonStats) + cashValue;
   const valueRatio = toUserVal > 0 ? toPartnerVal / toUserVal : 0;
 
   // Cash eases the partner's payroll the way a lighter contract would.

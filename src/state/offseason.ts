@@ -11,6 +11,7 @@ import {
   tradeRespectsForeignLimit,
 } from '../engine';
 import type {
+  AccumulatedStats,
   ClubPlanMode,
   Player,
   RosterExit,
@@ -22,6 +23,7 @@ import type {
 import type { NarrativeEventContext } from '../narrative/types';
 import { playerOverall, roleLabel } from './offseasonView';
 import {
+  clubCoreIds,
   judgeTrade,
   outlookChange,
   swapPlayers,
@@ -54,6 +56,8 @@ export interface TradeOffer {
 export interface TradeOfferOptions {
   /** The season just played: it sets each club's plan for the winter. */
   outcome?: SeasonOutcome;
+  /** That season's numbers: a player's season moves his trade value. */
+  seasonStats?: AccumulatedStats;
 }
 
 interface Deal {
@@ -83,16 +87,16 @@ function hasReasonForUser(view: TradeClubView, user: ClubTradeJudgement): boolea
 }
 
 /** The players a club would move: everyone but its core and fringe, by trade value. */
-function playersToOffer(view: TradeClubView, value: (player: Player) => number): Player[] {
+function playersToOffer(
+  view: TradeClubView,
+  value: (player: Player) => number,
+  stats: AccumulatedStats | undefined,
+): Player[] {
   const balance = TRADE_BALANCE;
   const byValue = [...rosterOf(view.team)].sort(
     (first, second) => value(second) - value(first) || first.id.localeCompare(second.id),
   );
-  const coreCandidates =
-    view.plan.mode === 'rebuild'
-      ? byValue.filter((player) => player.age <= balance.rebuildCoreMaximumAge)
-      : byValue;
-  const core = new Set(coreCandidates.slice(0, balance.coreSize).map((player) => player.id));
+  const core = clubCoreIds(view.team, view.plan.mode, value, stats);
   return byValue
     .filter((player) => !core.has(player.id) && tradeable(player))
     .slice(0, balance.giveCandidates);
@@ -134,20 +138,24 @@ const enoughPlayers = (team: Team) =>
  * within the foreign-player limit, and giving the user a reason to say yes. Tries one for
  * one first, then evens out a lopsided pair with a second player from the lighter side.
  */
-function bestDealFor(view: TradeClubView, user: TradeClubView): Deal | null {
+function bestDealFor(
+  view: TradeClubView,
+  user: TradeClubView,
+  stats: AccumulatedStats | undefined,
+): Deal | null {
   const balance = TRADE_BALANCE;
   const values = new Map<string, number>();
   const value = (player: Player) => {
     let cached = values.get(player.id);
     if (cached == null) {
-      cached = tradeValue(player);
+      cached = tradeValue(player, stats);
       values.set(player.id, cached);
     }
     return cached;
   };
   const sum = (players: readonly Player[]) =>
     players.reduce((total, player) => total + value(player), 0);
-  const gives = playersToOffer(view, value);
+  const gives = playersToOffer(view, value, stats);
   const asks = playersToAskFor(view, rosterOf(user.team));
   if (!gives.length || !asks.length) return null;
 
@@ -264,7 +272,7 @@ export function generateTradeOffers(
     .filter((teamKey) => teamKey !== playerTeam)
     .map((teamKey) => {
       const view = tradeClubView(teams[teamKey], options.outcome);
-      const deal = bestDealFor(view, user);
+      const deal = bestDealFor(view, user, options.seasonStats);
       return deal ? { teamKey, view, deal } : null;
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null)

@@ -304,6 +304,74 @@ test('a save keeps the posting answers, the protected list and the compensations
   }
 });
 
+test('a save keeps the retirement choices and a draft lottery still to be drawn', () => {
+  seeded(20261215);
+  try {
+    const teams = initTeams();
+    const save = crownedSave(teams);
+    const progress = winterInProgress(teams);
+    const veteran = progress.teams.tigers.fielders[0]!;
+    const prospects = progress.faMarket.slice(0, 3);
+    const withChoices: OffseasonProgress = {
+      ...progress,
+      phase: 'draft',
+      retirement: {
+        retireIds: [veteran.id],
+        releaseIds: [],
+        coachOffers: [{ role: 'batting', playerId: veteran.id }],
+        jerseys: [],
+      },
+      draft: {
+        round: 1,
+        initialProspects: prospects,
+        prospects: prospects.slice(1),
+        picks: [{ ...prospects[0]!, teamKey: 'hawks', round: 1 }],
+        pendingFirstRoundTeams: ['tigers'],
+        bids: [
+          {
+            wave: 1,
+            prospectId: prospects[0]!.id,
+            prospectName: prospects[0]!.name,
+            bidders: ['tigers', 'hawks'],
+            winner: 'hawks',
+          },
+        ],
+        waves: 1,
+        lottery: null,
+        finished: null,
+        // The user's lot is still to be drawn: the board stands as it was before the wave.
+        ceremony: {
+          outcome: {
+            won: false,
+            contested: true,
+            wave: 1,
+            headline: '抽選',
+            detail: '',
+            others: [],
+            prospectId: prospects[0]!.id,
+          },
+          prospectId: prospects[0]!.id,
+          pickCount: 0,
+          bidCount: 0,
+          prospectIds: prospects.map((player) => player.id),
+          round: 1,
+        },
+      },
+    };
+    const loaded = migrateSaveData({ ...save, offseason: withChoices })?.offseason;
+    assert.deepEqual(loaded?.retirement?.retireIds, [veteran.id]);
+    assert.deepEqual(loaded?.retirement?.coachOffers, [{ role: 'batting', playerId: veteran.id }]);
+    assert.equal(loaded?.draft?.ceremony?.prospectId, prospects[0]!.id);
+    assert.equal(loaded?.draft?.ceremony?.pickCount, 0);
+    assert.deepEqual(
+      loaded?.draft?.ceremony?.prospectIds,
+      prospects.map((player) => player.id),
+    );
+  } finally {
+    resetRandom();
+  }
+});
+
 test('a save keeps the day’s trade inquiries and drops unreadable counts', () => {
   seeded(20261214);
   try {

@@ -97,11 +97,11 @@ function departForMlb(
 
 /**
  * The league's stars leaving for MLB: with overseas FA rights once their contract is up,
- * or earlier through the posting system with their club's consent. `consentWithheldBy` is
- * the club whose consent is the user's to give: its players who want to be posted are
- * returned as `postingRequests` for the user to answer (a winter the CPU runs leaves them
- * at home). Every candidate's move is drawn all the same, so the draws never depend on
- * that club.
+ * or earlier through the posting system with their club's consent, the club taking the
+ * transfer fee into its reserve. `consentWithheldBy` is the club whose consent is the
+ * user's to give: its players who want to be posted are returned as `postingRequests` for
+ * the user to answer (a winter the CPU runs turns them down, as an unanswered request is).
+ * Every candidate's move is drawn all the same, so the draws never depend on that club.
  */
 export function resolveMlbDepartures(
   teams: Teams,
@@ -122,6 +122,7 @@ export function resolveMlbDepartures(
   for (const teamKey of teamKeys()) {
     const team = next[teamKey];
     const leaving = new Set<string>();
+    let fees = 0;
     for (const player of [...team.pitchers, ...team.fielders]) {
       if (isForeignPlayer(player) || player.mlbSeasons != null) continue;
       const route: MlbDeparture['route'] | null =
@@ -141,8 +142,17 @@ export function resolveMlbDepartures(
       const departed = departForMlb(teamKey, player, route, options.year, context);
       abroad.push(departed.abroad);
       exits.push(departed.exit);
+      // A posted player's MLB club pays his old club the transfer fee (譲渡金), into its
+      // reserve, as when the user consents (postPlayerToMlb).
+      if (route === 'posting') fees += postingFee(player);
     }
-    if (leaving.size) next[teamKey] = withoutPlayers(team, leaving);
+    if (leaving.size) {
+      const finance = financeOf(team);
+      next[teamKey] = {
+        ...withoutPlayers(team, leaving),
+        ...(fees > 0 ? { finance: { ...finance, reserve: (finance.reserve ?? 0) + fees } } : {}),
+      };
+    }
   }
   return { teams: next, exits, departures, abroad, postingRequests };
 }
@@ -295,7 +305,12 @@ function onMarket(player: Player, teamKey: TeamKey, rank: FreeAgentRank): Player
  */
 export function declareFreeAgents(
   teams: Teams,
-  options: { outcome?: SeasonOutcome } = {},
+  options: {
+    outcome?: SeasonOutcome;
+    /** The club the user runs this winter: its players who stay are not extended behind the
+     * user's back (the user offers extensions on the contract screen). */
+    userTeam?: TeamKey | null;
+  } = {},
 ): { teams: Teams; declared: Player[] } {
   const next = { ...teams };
   const declared: Player[] = [];
@@ -309,7 +324,11 @@ export function declareFreeAgents(
       if (random() < declareChance(team, player, winPct)) {
         leaving.add(player.id);
         declared.push(onMarket(player, teamKey, freeAgentRank(team, player)));
-      } else if (playerOvr(player) >= FREE_AGENCY_BALANCE.minimumDeclareOvr + 5 && random() < 0.5) {
+      } else if (
+        playerOvr(player) >= FREE_AGENCY_BALANCE.minimumDeclareOvr + 5 &&
+        random() < 0.5 &&
+        teamKey !== options.userTeam
+      ) {
         const years = Math.max(2, Math.min(4, freeAgentContractYears(player)));
         extended.set(player.id, {
           ...player,

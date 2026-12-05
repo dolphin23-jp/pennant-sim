@@ -144,8 +144,52 @@ export function estimatedSalary(player: Player): number {
 
 export const salaryOf = (player: Player): number => player.salary ?? estimatedSalary(player);
 
+/** His salary for the coming season as his club plans on it: his contract's, or over the
+ * winter, once it has run out, what his 契約更改 is expected to bring (renewalEstimate). */
+export const committedSalary = (player: Player): number =>
+  (player.contractYears ?? 1) <= 0 && player.renewalEstimate != null
+    ? player.renewalEstimate
+    : salaryOf(player);
+
+/** The coming season's payroll, the raises the winter's 契約更改 will bring included. */
 export function teamPayroll(team: Team): number {
+  return rosterOf(team).reduce((total, player) => total + committedSalary(player), 0);
+}
+
+/** The payroll on the contracts as they stand, without the 契約更改 still to come. */
+function contractPayroll(team: Team): number {
   return rosterOf(team).reduce((total, player) => total + salaryOf(player), 0);
+}
+
+function withoutRenewalEstimate(player: Player): Player {
+  const copy = { ...player };
+  delete copy.renewalEstimate;
+  return copy;
+}
+
+/**
+ * When the winter opens: what each player whose contract has run out is expected to sign
+ * for at the 契約更改 (by his value, service time and season), so every step of the
+ * winter, the user's budget line and the CPU clubs' bids, plans on next season's payroll
+ * with the raises in it rather than last season's.
+ */
+export function projectRenewals(teams: Teams, seasonStats: AccumulatedStats = {}): Teams {
+  const next = { ...teams };
+  for (const teamKey of teamKeys()) {
+    const team = next[teamKey];
+    const project = (raw: Player): Player => {
+      const player = withContractDefaults(raw);
+      if ((player.contractYears ?? 0) > 0)
+        return player.renewalEstimate == null ? player : withoutRenewalEstimate(player);
+      return { ...player, renewalEstimate: renewalSalary(player, seasonStats[player.id]) };
+    };
+    next[teamKey] = {
+      ...team,
+      pitchers: team.pitchers.map(project),
+      fielders: team.fielders.map(project),
+    };
+  }
+  return next;
 }
 
 /** NPB's 減額制限: the most of a salary a renewal may take away (40% above 1億, 25% below). */
@@ -344,12 +388,14 @@ export function renewContracts(teams: Teams, seasonStats: AccumulatedStats = {})
     const team = next[teamKey];
     // A club over budget negotiates harder; one with room (including reserve) pays the going rate.
     const clubFactor = clamp(
-      effectiveBudget(team) / Math.max(1, teamPayroll(team)),
+      effectiveBudget(team) / Math.max(1, contractPayroll(team)),
       FINANCE_BALANCE.minimumRenewalFactor,
       1,
     );
     const renew = (raw: Player): Player => {
-      const player = withContractDefaults(raw);
+      const defaulted = withContractDefaults(raw);
+      const player =
+        defaulted.renewalEstimate == null ? defaulted : withoutRenewalEstimate(defaulted);
       if ((player.contractYears ?? 0) > 0) return player;
       return {
         ...player,
@@ -416,9 +462,12 @@ export function updateTeamFinances(teams: Teams, outcome?: SeasonOutcome): Teams
       seasonRevenue(teamKey, outcome) * popularityRevenueFactor(team, teams) + merchandiseRevenue,
     );
     const base = baseBudget(teamKey);
+    // The budget moves from where it stood before this year's one-off costs (facility
+    // upkeep, 金銭補償): those were paid once, and do not lower every budget after.
+    const budgetBefore = current.budget + Math.max(0, current.spentFromBudget ?? 0);
     const budget = roundBudget(
       clamp(
-        current.budget + (revenue - current.budget) * FINANCE_BALANCE.budgetAdjustment,
+        budgetBefore + (revenue - budgetBefore) * FINANCE_BALANCE.budgetAdjustment,
         base * FINANCE_BALANCE.minimumBudgetShare,
         base * FINANCE_BALANCE.maximumBudgetShare,
       ),

@@ -263,6 +263,8 @@ interface GameContextValue extends RuntimeState {
   setLineup(lineup: Player[]): void;
   /** Whether a starter back from injury takes their slot back by themselves. */
   setLineupAutoRestore(enabled: boolean): void;
+  /** おまかせ進行 runs the club's facilities and coaching staff as well. */
+  setAutoFrontOffice(enabled: boolean): void;
   /** Gives a hurt starter's slot to the stand-in for good. */
   releaseLineupHold(playerId: string): void;
   setPitcherPlan(plan: PitcherPlan): void;
@@ -343,6 +345,7 @@ function snapshotFromState(
     lineup: state.lineup,
     lineupPlan: state.lineupPlan,
     lineupAutoRestore: state.lineupAutoRestore,
+    autoFrontOffice: state.autoFrontOffice,
     pitcherPlan: state.pitcherPlan,
     tactics: state.tactics,
     standings: state.standings,
@@ -409,6 +412,9 @@ async function persistState(
 
 /** Resolves after the browser has had a chance to paint (progress text, a spinner), or
  * shortly anyway in a hidden tab, where animation frames stop. */
+/** The longest a long run waits for its autosave before freeing the screen. */
+const AUTOSAVE_WAIT_MS = 8000;
+
 const nextPaint = () =>
   new Promise<void>((resolve) => {
     let resolved = false;
@@ -540,6 +546,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
       (older, newer) => ({ ...newer, slot: newer.slot ?? older.slot }),
     ),
   );
+  /** After a long run: once its last state is committed, wait for the autosave to write it
+   * (at most AUTOSAVE_WAIT_MS), so closing the tab right after keeps what was played. */
+  const awaitAutosave = useCallback(async () => {
+    await nextPaint();
+    await Promise.race([
+      autosaves.current.idle(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, AUTOSAVE_WAIT_MS)),
+    ]);
+  }, []);
   useEffect(() => {
     if (state.autosaveSeq === lastAutosaveSeq.current || !canWrite(writeAccess)) return;
     const seq = state.autosaveSeq;
@@ -888,6 +903,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             return finishSkipRun({ ...played, start: current });
           return stopped ? current : applySkip(current, mode);
         });
+        setSkipProgress({ ...skipRunProgress(played), saving: true });
+        await awaitAutosave();
       } catch (error) {
         console.error('Skip failed', error);
         setState((current) => ({
@@ -909,7 +926,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setRunning(null);
       }
     },
-    [setSkipProgress],
+    [setSkipProgress, awaitAutosave],
   );
   const cancelSkip = useCallback(() => {
     skipCancelled.current = true;
@@ -1420,6 +1437,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
           if (!closed) break;
           setAdvanceProgress({ done: done + 1, total: years });
         }
+        setAdvanceProgress({ done: report.length, total: years, saving: true });
+        await awaitAutosave();
       } finally {
         advanceRunning.current = false;
         setAdvanceProgress(null);
@@ -1427,7 +1446,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setAdvanceReport(report.length ? report : null);
       }
     },
-    [setAdvanceProgress],
+    [setAdvanceProgress, awaitAutosave],
   );
   const cancelAdvance = useCallback(() => {
     advanceCancelled.current = true;
@@ -1522,6 +1541,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
           lineupAutoRestore: enabled,
           // Turned off, the stand-ins keep the slots: the lineup is the plan.
           lineupPlan: enabled ? current.lineupPlan : [],
+          autosaveSeq: nextAutosaveSeq(),
+        })),
+      setAutoFrontOffice: (enabled) =>
+        setState((current) => ({
+          ...current,
+          autoFrontOffice: enabled,
           autosaveSeq: nextAutosaveSeq(),
         })),
       releaseLineupHold: (playerId) =>

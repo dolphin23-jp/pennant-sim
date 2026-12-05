@@ -3,9 +3,12 @@ import {
   clubPlanFor,
   effectiveBudget,
   marketSalary,
+  performanceSignal,
   salaryOf,
   teamPayroll,
   teamStrengthRaw,
+  yearsUntilFreeAgency,
+  type AccumulatedStats,
   type ClubPlan,
   type ClubPlanMode,
   type Player,
@@ -18,7 +21,8 @@ import { nextSeasonRoster, playerOverall } from './offseasonView';
 /**
  * How clubs value a trade with the user's club. Every club prices players the same way
  * (tradeValue: OVR with the age curve and young players' room to grow, convex so one star
- * outweighs several role players, and moved by his pay against what the market pays him),
+ * outweighs several role players, and moved by the season's numbers, by his pay against what
+ * the market pays him, and by whether he can leave as a free agent after one more season),
  * and judges a deal by its own needs and direction: what it does to next season's
  * strength, the outlook of the players who move, and the payroll.
  */
@@ -52,6 +56,12 @@ export const TRADE_BALANCE = {
   contractShare: 0.25,
   contractFloor: 0.8,
   contractCeiling: 1.15,
+  /** The season's numbers (engine performanceSignal, -1..1, weighted by playing time) move
+   * his value by up to this share either way: an MVP season is worth more than his OVR. */
+  performanceShare: 0.3,
+  /** A player who can leave as a free agent after the coming season (his contract runs out
+   * and he holds, or is about to hold, FA rights) is worth this share: one season, maybe. */
+  rentalFactor: 0.85,
   /** A player out injured is worth less: the share of a season he will miss, at most this. */
   injuryMaximumDiscount: 0.6,
   seasonDays: 180,
@@ -68,9 +78,16 @@ export const TRADE_BALANCE = {
    * players it wants most. */
   giveCandidates: 12,
   askCandidates: 12,
-  /** A club keeps its best players by trade value out of any deal; a rebuilding club only
-   * its young ones (this age and under), since moving veterans is the point. */
-  coreSize: 3,
+  /** A club keeps its best players by trade value out of any deal, a contending club the
+   * most; a rebuilding club only its young ones (this age and under), since moving veterans
+   * is the point. A contending club also keeps its best fielders and pitchers apart
+   * (coreBySide of each), so a strong staff cannot push its best hitter out of the core. */
+  coreSize: { contend: 6, balanced: 4, rebuild: 3 } satisfies Record<ClubPlanMode, number>,
+  coreBySide: 2,
+  /** A player who stood out last season (performanceSignal at least this, about an OPS of
+   * .875 or an ERA near 2.30 over a full season) is core too, unless the club rebuilds and
+   * he is past rebuildCoreMaximumAge. */
+  coreStandoutSignal: 0.5,
   rebuildCoreMaximumAge: 28,
   /** Nobody builds an offer around a player below this OVR. */
   minimumOverall: 45,
@@ -110,10 +127,20 @@ export function tradeOutlook(player: Player): number {
 export const outlookChange = (player: Player): number =>
   tradeOutlook(player) - playerOverall(player);
 
-/** A player's trade value, the same for every club. */
-export function tradeValue(player: Player): number {
+/** Whether a player can walk as a free agent after the coming season: his contract runs
+ * out then, and he holds FA rights or gains them with that season's service. */
+export function tradeRental(player: Player): boolean {
+  const untilRights = yearsUntilFreeAgency(player);
+  return untilRights != null && untilRights <= 1 && (player.contractYears ?? 0) <= 1;
+}
+
+/** A player's trade value, the same for every club. `stats` are the season's numbers (the
+ * one just played in the winter, the one under way in season). */
+export function tradeValue(player: Player, stats?: AccumulatedStats): number {
   const balance = TRADE_BALANCE;
   const worth = Math.exp((tradeOutlook(player) - balance.valuePivot) / balance.valueScale);
+  const performance = 1 + balance.performanceShare * performanceSignal(player, stats?.[player.id]);
+  const control = tradeRental(player) ? balance.rentalFactor : 1;
   const fair = marketSalary(player);
   const salary = salaryOf(player);
   const contract = Math.min(
@@ -129,11 +156,44 @@ export function tradeValue(player: Player): number {
       balance.injuryMaximumDiscount,
       Math.max(0, player.injuryDays ?? 0) / balance.seasonDays,
     );
-  return worth * contract * injury;
+  return worth * performance * control * contract * injury;
 }
 
-export const tradeValueOf = (players: readonly Player[]): number =>
-  players.reduce((total, player) => total + tradeValue(player), 0);
+export const tradeValueOf = (players: readonly Player[], stats?: AccumulatedStats): number =>
+  players.reduce((total, player) => total + tradeValue(player, stats), 0);
+
+/**
+ * The players a club keeps out of any deal it offers: its best by trade value (more for a
+ * contending club), for a contending club its best fielders and pitchers as well, and
+ * whoever stood out last season. A rebuilding club keeps only its young core.
+ */
+export function clubCoreIds(
+  team: Team,
+  mode: ClubPlanMode,
+  value: (player: Player) => number,
+  stats?: AccumulatedStats,
+): Set<string> {
+  const balance = TRADE_BALANCE;
+  const byValue = [...team.pitchers, ...team.fielders].sort(
+    (first, second) => value(second) - value(first) || first.id.localeCompare(second.id),
+  );
+  const candidates =
+    mode === 'rebuild'
+      ? byValue.filter((player) => player.age <= balance.rebuildCoreMaximumAge)
+      : byValue;
+  const core = new Set(candidates.slice(0, balance.coreSize[mode]).map((player) => player.id));
+  if (mode === 'contend') {
+    for (const player of byValue.filter((entry) => entry.isP).slice(0, balance.coreBySide))
+      core.add(player.id);
+    for (const player of byValue.filter((entry) => !entry.isP).slice(0, balance.coreBySide))
+      core.add(player.id);
+  }
+  if (stats)
+    for (const player of candidates)
+      if (performanceSignal(player, stats[player.id]) >= balance.coreStandoutSignal)
+        core.add(player.id);
+  return core;
+}
 
 /** A club as it weighs a deal: its plan and weights, and its strength, payroll and budget
  * before the deal. */
