@@ -11,6 +11,7 @@ import {
 import { buildForeignAdaptationNote, describeInjuryReturnWelcome } from '../presentation/prose';
 import type {
   ForeignLifecycleEvent,
+  LineupRestoration,
   LineupSubstitution,
   NotableEventType,
   PopularityChange,
@@ -562,6 +563,29 @@ export function createLineupRepairNotice(
   };
 }
 
+/** Starters back from injury who took their own slot back from the stand-in. */
+export function createLineupRestoreNotice(
+  restorations: readonly LineupRestoration[],
+  playerTeam: TeamKey,
+  date: string,
+): Notice | null {
+  if (!restorations.length) return null;
+  return {
+    id: `lineup-restore:${date}:${restorations.map((entry) => entry.playerId).join('-')}`,
+    kind: 'system',
+    title: '故障から復帰した選手をオーダーに戻しました',
+    body: restorations
+      .map(
+        (entry) =>
+          `${entry.name}が${entry.order}番・${entry.slot === 'DH' ? '指名打者' : entry.slot}に復帰（${entry.standInName}は控えへ）`,
+      )
+      .join('、'),
+    tone: 'good',
+    date,
+    teamKey: playerTeam,
+  };
+}
+
 /** '2026-05-07' as 5/7. */
 const monthDay = (date: string): string =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
@@ -761,6 +785,8 @@ export function orderAdvanceNotices(parts: {
   favorites: readonly string[];
   race: readonly Notice[];
   lineupRepair: Notice | null;
+  /** Starters back from injury put back in their slots. */
+  lineupRestore?: Notice | null;
   development: readonly Notice[];
   injuries: readonly Notice[];
   achievements: readonly Notice[];
@@ -782,6 +808,7 @@ export function orderAdvanceNotices(parts: {
   return [
     ...parts.race,
     ...(parts.lineupRepair ? [parts.lineupRepair] : []),
+    ...(parts.lineupRestore ? [parts.lineupRestore] : []),
     ...newestFirst(parts.development),
     ...newestFirst(parts.injuries),
     ...newestFirst(parts.achievements.filter(followed)),

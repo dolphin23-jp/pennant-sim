@@ -395,6 +395,10 @@ export const POSITION_CONVERSION_BALANCE = {
 export const FOREIGN_PLAYER_BALANCE = {
   registeredLimit: 5,
   simultaneousHitterLimit: 3,
+  // NPB's 一軍 registration: at most four foreign players, and not four pitchers or four
+  // fielders (three of one side at most).
+  activeLimit: 4,
+  activeSideLimit: 3,
   marketPlayers: 20,
   marketPitchers: 8,
   originWeights: {
@@ -477,6 +481,11 @@ export const PITCHER_USAGE_BALANCE = {
     /** Extra pitches the current pitcher throws when no rested reliever is left. */
     exhaustedBullpenStretch: 30,
     exhaustedBullpenReliefStretch: 18,
+    /** A game this many runs apart either way is lopsided: a reliever works
+     * `blowoutReliefStretch` more pitches (a long man's few innings), so the bullpen is not
+     * emptied one inning at a time. */
+    blowoutMargin: 5,
+    blowoutReliefStretch: 22,
     /** From `fromInning` on, a starter who has not allowed a hit works `extraPitches` past
      * his usual limit: a no-hitter is decided on the field, and he leaves only when he is
      * clearly spent. */
@@ -817,6 +826,9 @@ export const AT_BAT_BALANCE = {
     powerVetoScale: 20,
     trailingFactor: 0.4,
     leadingFactor: 0.55,
+    // Five runs or more apart either way, a sacrifice gives away an out for nothing.
+    blowoutMargin: 5,
+    blowoutFactor: 0.08,
     lateCloseFactor: 1.3,
     /** Soft ceiling on the situational rate (rate / (1 + rate / saturation)). */
     saturation: 1.2,

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { FOREIGN_PLAYER_BALANCE } from '../../../data';
-import { calcOVR, effectiveOVR, isForeignPlayer, recommendedLineup } from '../../../engine';
+import {
+  calcOVR,
+  effectiveOVR,
+  isForeignPlayer,
+  recommendedLineup,
+  resolveLineupPlan,
+} from '../../../engine';
 import { describeLineupIdentity } from '../../../presentation/prose';
 import type { AccumulatedStats, Player, Team } from '../../../engine';
 import type { FieldPosition } from '../../../presentation/prose';
@@ -490,6 +496,60 @@ function LineupEditor({
   );
 }
 
+/**
+ * The starters kept while hurt: a stand-in has the slot until they are fit, then they take it
+ * back by themselves (or, with the switch off, the stand-in keeps it).
+ */
+function LineupHoldsCard({ team }: { team: Team }) {
+  const game = useGameState();
+  const { holds } = resolveLineupPlan(team, game.lineupPlan, game.lineup);
+  const roster = new Map(team.fielders.map((player) => [player.id, player]));
+  return (
+    <Card ariaLabel="故障者の復帰">
+      <SectionTitle>故障者の復帰</SectionTitle>
+      <label className="lineup-holds__switch">
+        <input
+          type="checkbox"
+          checked={game.lineupAutoRestore}
+          onChange={(event) => game.setLineupAutoRestore(event.target.checked)}
+        />
+        故障で外れた選手が治ったら、元の打順と守備位置に自動で戻す
+      </label>
+      {holds.length > 0 ? (
+        <ul className="lineup-holds__list">
+          {holds.map((hold) => {
+            const days = roster.get(hold.playerId)?.injuryDays ?? 0;
+            return (
+              <li className="lineup-holds__item" key={hold.playerId}>
+                <span>
+                  <strong>{hold.name}</strong>
+                  {`（故障${days > 0 ? `・あと${days}試合` : ''}）の${hold.order}番・`}
+                  {hold.slot === 'DH'
+                    ? `指名打者を、復帰まで${hold.standInName}が務めます。`
+                    : `${hold.slot}を、復帰まで${hold.standInName}が守ります。`}
+                </span>
+                <Button
+                  onClick={() => game.releaseLineupHold(hold.playerId)}
+                  color="var(--color-surface-muted)"
+                  ariaLabel={`${hold.name}が復帰しても、${hold.standInName}をこの枠のままにする`}
+                >
+                  戻さない
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="lineup-holds__empty">
+          {game.lineupAutoRestore
+            ? '今、故障で外れているレギュラーはいません。'
+            : '自動で戻さない設定です。復帰した選手は、オーダー編集で戻してください。'}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 export function LineupTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): void }) {
   const game = useGameState();
   if (!game.teams || !game.playerTeam) return null;
@@ -505,6 +565,7 @@ export function LineupTab({ onDirtyChange }: { onDirtyChange(dirty: boolean): vo
         onSelectPlayer={game.selectPlayer}
         onDirtyChange={onDirtyChange}
       />
+      <LineupHoldsCard team={game.teams[game.playerTeam]} />
       <TacticsCard scope="offense" />
     </div>
   );

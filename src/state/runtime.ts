@@ -41,8 +41,9 @@ import {
   postseasonOutcomes,
   postseasonResults,
   postseasonRunnerUp,
+  advanceLineupPlan,
   recommendedLineup,
-  repairLineup,
+  resolveLineupPlan,
   runFullOffseason,
   selectSeasonHonors,
   toSummary,
@@ -136,6 +137,7 @@ import {
   createInjuryNotices,
   createInjuryReturnNotices,
   createLineupRepairNotice,
+  createLineupRestoreNotice,
   createPopularityNotices,
   createRaceNotices,
   createOffseasonDevelopmentNotices,
@@ -188,7 +190,13 @@ export interface RuntimeState {
   viewTeam: TeamKey | null;
   season: SeasonState;
   rotN: Record<TeamKey, number>;
+  /** The next game's lineup: the plan with anyone unavailable replaced. */
   lineup: Player[];
+  /** The lineup the user chose (the plan): it differs from `lineup` only where a starter
+   * who is hurt is kept to return (see lineupFromPlan). Empty: the lineup is the plan. */
+  lineupPlan: Player[];
+  /** Whether a starter back from injury takes their slot back by themselves. */
+  lineupAutoRestore: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's games; おまかせ進行 plays the standard rules instead. */
   tactics: TeamTactics;
@@ -268,6 +276,8 @@ export const initialState: RuntimeState = {
   season: { year: 2026, schedule: [] },
   rotN: createEmptyRotations(),
   lineup: [],
+  lineupPlan: [],
+  lineupAutoRestore: true,
   pitcherPlan: createEmptyPitcherPlan(),
   tactics: { ...DEFAULT_TEAM_TACTICS },
   standings: calcStandings([]),
@@ -394,6 +404,19 @@ function seasonDayContext(current: RuntimeState): SeasonDayContext {
 const rosterReviewMap = (current: RuntimeState): Map<TeamKey, string> =>
   new Map(Object.entries(current.rosterReviewDates ?? {}) as Array<[TeamKey, string]>);
 
+/** The user's lineup plan and the starters it keeps while hurt (see lineupFromPlan). */
+export function userLineupPlan(current: RuntimeState): {
+  plan: Player[];
+  holds: ReturnType<typeof resolveLineupPlan>['holds'];
+} {
+  if (!current.teams || !current.playerTeam) return { plan: current.lineup, holds: [] };
+  return resolveLineupPlan(
+    current.teams[current.playerTeam],
+    current.lineupPlan ?? [],
+    current.lineup,
+  );
+}
+
 /** Play out the schedule in bulk (the "skip" buttons). `played` hands in games already
  * simulated from `current` (おまかせ進行's month-by-month season, see AutoSeasonRun). */
 export function applySkip(
@@ -418,6 +441,8 @@ export function applySkip(
   const allStar = played ? null : allStarBreakHook(current);
   const reviews = played?.reviews ?? rosterReviewMap(current);
   const farm = played?.farm ?? copyFarmLedger(current.farm);
+  const startPlan = userLineupPlan(current);
+  const restoreInjured = current.lineupAutoRestore !== false;
   let result = played?.result;
   result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
@@ -430,23 +455,33 @@ export function applySkip(
     manageUserRoster ? createEmptyPitcherPlan() : current.pitcherPlan,
     current.leagueAccumulated,
     manageUserRoster,
-    manageUserRoster ? null : current.lineup,
+    manageUserRoster ? null : startPlan.plan,
     manageUserRoster ? null : current.tactics,
     reviews,
     allStar?.hook ?? null,
     {
       ...seasonDayContext(current),
       farm,
+      userLineupHolds: startPlan.holds,
+      restoreInjured,
       ...(userGameChoices ? { userGameChoices } : {}),
     },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
-  // The lineup the day loop carried game to game, made playable for the next game; the
-  // notice lists every change the run made to it.
-  const carried = repairLineup(teams[current.playerTeam], result.userLineup ?? current.lineup);
+  // The plan the day loop carried game to game, made playable for the next game; the
+  // notices list every change the run made to it.
+  const carried = advanceLineupPlan(
+    teams[current.playerTeam],
+    result.userLineup ?? startPlan.plan,
+    result.userLineup ? result.lineupHolds : startPlan.holds,
+    { restoreInjured },
+  );
   const repaired = {
     lineup: carried.lineup,
+    plan: carried.plan,
+    holds: carried.holds,
     substitutions: [...result.lineupSubstitutions, ...carried.substitutions],
+    restorations: [...result.lineupRestorations, ...carried.restorations],
   };
   const accumulated = mergeStats(current.accumulated, result.distStats);
   const leagueAccumulated = mergeStats(current.leagueAccumulated, result.leagueDistStats);
@@ -621,9 +656,12 @@ export function applySkip(
       teamKey: m.teamKey,
     }));
 
+  // The lineup's players as they now stand, after the midseason shifts and career marks.
   const finalRepaired =
     result.midSeasonShifts.length > 0 || firstMarkResult.newMarks.length > 0
-      ? repairLineup(evolvedTeams[current.playerTeam], repaired.lineup)
+      ? advanceLineupPlan(evolvedTeams[current.playerTeam], repaired.plan, repaired.holds, {
+          restoreInjured,
+        })
       : repaired;
 
   // The season ends on the season screen (its final standings card); the postseason opens
@@ -666,6 +704,7 @@ export function applySkip(
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
     lineup: finalRepaired.lineup,
+    lineupPlan: finalRepaired.plan,
     announcedPace: withAnnouncedPace(current.announcedPace, current.season.year, paceNotices),
     // Race milestones lead; a skip's game results fold into one digest at the end.
     notices: mergeNotices(
@@ -682,6 +721,11 @@ export function applySkip(
         ),
         lineupRepair: createLineupRepairNotice(
           repaired.substitutions,
+          current.playerTeam,
+          noticeDate,
+        ),
+        lineupRestore: createLineupRestoreNotice(
+          repaired.restorations,
           current.playerTeam,
           noticeDate,
         ),
@@ -910,6 +954,7 @@ export function takeNewJob(current: RuntimeState, teamKey: TeamKey): RuntimeStat
     playerTeam: teamKey,
     viewTeam: teamKey,
     lineup: recommendedLineup(club),
+    lineupPlan: [],
     pitcherPlan: createEmptyPitcherPlan(),
     tactics: { ...DEFAULT_TEAM_TACTICS },
     coachingStaff: {},
@@ -1178,6 +1223,7 @@ export function applyOffseasonCompletion(
     season: { year, schedule },
     rotN: createEmptyRotations(),
     lineup: recommendedLineup(nextTeams[current.playerTeam]),
+    lineupPlan: [],
     // A new season starts from the AI's staff; last year's plan names departed pitchers.
     pitcherPlan: createEmptyPitcherPlan(),
     standings: calcStandings(schedule),
@@ -1443,9 +1489,11 @@ export function startSkipRun(
       narrativeEvents: [],
       playLogs: {},
       midSeasonShifts: [],
-      // A manual skip carries the saved lineup from part to part, as from game to game.
-      userLineup: manageUserRoster ? null : current.lineup,
+      // A manual skip carries the user's plan from part to part, as from game to game.
+      userLineup: manageUserRoster ? null : userLineupPlan(current).plan,
+      lineupHolds: userLineupPlan(current).holds,
       lineupSubstitutions: [],
+      lineupRestorations: [],
     },
   };
 }
@@ -1511,7 +1559,12 @@ export function playSkipPart(run: SkipRun): SkipRun {
     manageUserRoster ? null : start.tactics,
     run.reviews,
     allStarHook,
-    { ...seasonDayContext(start), farm: run.farm },
+    {
+      ...seasonDayContext(start),
+      farm: run.farm,
+      userLineupHolds: result.lineupHolds,
+      restoreInjured: start.lineupAutoRestore !== false,
+    },
   );
   return {
     ...run,
@@ -1528,7 +1581,9 @@ export function playSkipPart(run: SkipRun): SkipRun {
       playLogs: { ...result.playLogs, ...part.playLogs },
       midSeasonShifts: [...result.midSeasonShifts, ...part.midSeasonShifts],
       userLineup: manageUserRoster ? null : part.userLineup,
+      lineupHolds: part.lineupHolds,
       lineupSubstitutions: [...result.lineupSubstitutions, ...part.lineupSubstitutions],
+      lineupRestorations: [...result.lineupRestorations, ...part.lineupRestorations],
     },
   };
 }
@@ -1557,6 +1612,8 @@ export const skipRunStillApplies = (current: RuntimeState, run: SkipRun): boolea
     // A manual skip plays the saved lineup, 作戦方針 and staff plan.
     (run.manageUserRoster ||
       (current.lineup === start.lineup &&
+        current.lineupPlan === start.lineupPlan &&
+        current.lineupAutoRestore === start.lineupAutoRestore &&
         current.tactics === start.tactics &&
         current.pitcherPlan === start.pitcherPlan))
   );

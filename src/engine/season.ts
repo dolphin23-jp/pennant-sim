@@ -6,7 +6,12 @@ import type { NarrativeEvent } from '../narrative/types';
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import { buildGameBoxScore, isNotableGame, toSummary } from './boxScore';
 import type { GameBoxScore, GameSummary } from './boxScore';
-import { repairLineup, type LineupSubstitution } from './aiStrategy';
+import {
+  advanceLineupPlan,
+  type LineupHold,
+  type LineupRestoration,
+  type LineupSubstitution,
+} from './aiStrategy';
 import { applyMedicalInjuryMitigation } from './clubFacilities';
 import { simulateGame } from './game';
 import { applyMidSeasonDevelopment, type MidSeasonShift } from './growth';
@@ -733,6 +738,11 @@ export interface SeasonDayContext {
   /** The season's farm games: each day's are played before its first game, once (see
    * playFarmDay), into this ledger, which the run writes in place. */
   farm?: FarmLedger | null;
+  /** The starters the user's lineup kept while hurt when the run starts (see
+   * lineupFromPlan), so a replacement announced before is not announced again. */
+  userLineupHolds?: readonly LineupHold[];
+  /** Whether a starter back from injury takes their slot back (default true). */
+  restoreInjured?: boolean;
 }
 
 /**
@@ -779,8 +789,8 @@ export function skipGames(
   pitcherPlan: PitcherPlanInput | null = null,
   /** Manage the user's club's 一軍 registration too (おまかせ進行). */
   manageUserRoster = false,
-  /** The user's saved lineup, played (and repaired) in the user's games; null lets the
-   * AI pick the lineup, as おまかせ進行 does. */
+  /** The user's lineup (the plan), played in the user's games with anyone unavailable
+   * replaced (see lineupFromPlan); null lets the AI pick the lineup, as おまかせ進行 does. */
   userLineup: Player[] | null = null,
   /** The user's 作戦方針, used in the user's games only; null plays the standard rules. */
   userTactics: TeamTactics | null = null,
@@ -806,11 +816,15 @@ export function skipGames(
   allGameBoxes: GameBoxScore[];
   /** The midseason checkpoints this run crossed, with every club's shifts. */
   midSeasonShifts: MidSeasonCheckpointRun[];
-  /** The user's lineup as it stands after the run: each game plays the one before it,
-   * repaired for anyone hurt, sent down or gone (null when the AI picks the lineup). */
+  /** The user's lineup (the plan) as it stands after the run: a starter who left for good
+   * is replaced in it, one who is hurt is kept to return (null when the AI picks the lineup). */
   userLineup: Player[] | null;
-  /** Every change the repairs made over the run, in order. */
+  /** The starters the plan keeps while hurt, as of the run's last game. */
+  lineupHolds: LineupHold[];
+  /** Every replacement the run made, in order, each announced once. */
   lineupSubstitutions: LineupSubstitution[];
+  /** Every starter the run put back in their slot after an injury, in order. */
+  lineupRestorations: LineupRestoration[];
 } {
   const nextSchedule = [...schedule],
     nextRotations = { ...rotationNumbers };
@@ -824,7 +838,10 @@ export function skipGames(
   const allGameBoxes: GameBoxScore[] = [];
   const midSeasonShifts: MidSeasonCheckpointRun[] = [];
   const lineupSubstitutions: LineupSubstitution[] = [];
-  let lineup = userLineup;
+  const lineupRestorations: LineupRestoration[] = [];
+  let plan = userLineup;
+  let lineup: Player[] | null = null;
+  let holds: LineupHold[] = [...(context.userLineupHolds ?? [])];
   const runCheckpoints = (nextDate: string | null, fallbackDate: string) => {
     if (!context.midSeasonCheckpoints) return;
     for (const checkpoint of dueMidSeasonCheckpoints(nextSchedule, nextDate)) {
@@ -868,6 +885,14 @@ export function skipGames(
     const game = nextSchedule[index] as ScheduleGame;
     if (!finishesSeason && skipped >= target && game.date !== lastDate) break;
     if (game.played) continue;
+    // The rest of the last day is the other clubs' games only: the user's second game of a
+    // doubleheader is the user's next game, to watch or manage like any other.
+    if (
+      !finishesSeason &&
+      skipped >= target &&
+      (game.homeKey === playerTeam || game.awayKey === playerTeam)
+    )
+      continue;
     if (game.date !== previousDate) {
       runCheckpoints(game.date, game.date);
       if (context.farm)
@@ -897,12 +922,18 @@ export function skipGames(
       context.farm?.stats ?? null,
     );
     const playerGame = game.homeKey === playerTeam || game.awayKey === playerTeam;
-    // The saved lineup, repaired for whoever is hurt, sent down or gone, carries from game
-    // to game: a week played at once fields exactly the lineups five single games would.
-    if (playerGame && lineup) {
-      const repaired = repairLineup(teams[playerTeam], lineup);
-      lineup = repaired.lineup;
-      lineupSubstitutions.push(...repaired.substitutions);
+    // Each game plays the plan with whoever is hurt, sent down or gone replaced, and the plan
+    // carries from game to game: a week played at once fields exactly the lineups five
+    // single games would.
+    if (playerGame && plan) {
+      const step = advanceLineupPlan(teams[playerTeam], plan, holds, {
+        restoreInjured: context.restoreInjured,
+      });
+      plan = step.plan;
+      lineup = step.lineup;
+      holds = step.holds;
+      lineupSubstitutions.push(...step.substitutions);
+      lineupRestorations.push(...step.restorations);
     }
     const homePlan = pitcherPlan && game.homeKey === playerTeam ? pitcherPlan : null,
       awayPlan = pitcherPlan && game.awayKey === playerTeam ? pitcherPlan : null,
@@ -982,7 +1013,9 @@ export function skipGames(
     playLogs,
     allGameBoxes,
     midSeasonShifts,
-    userLineup: lineup,
+    userLineup: plan,
+    lineupHolds: holds,
     lineupSubstitutions,
+    lineupRestorations,
   };
 }

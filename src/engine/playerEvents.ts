@@ -90,7 +90,7 @@ function chooseSeverity(): NonNullable<Player['injurySeverity']> {
   return 'heavy';
 }
 
-function applyHeavyPermanentLoss(player: Player): {
+export function applyHeavyPermanentLoss(player: Player): {
   player: Player;
   changes: GrowthChange[];
 } {
@@ -107,7 +107,12 @@ function applyHeavyPermanentLoss(player: Player): {
     candidates.splice(selectedIndex, 1);
     const before = Number(params[selected] ?? 50),
       loss = randomInt(balance.amountMinimum, balance.amountMaximum),
-      after = clamp(before - loss, 1, 99);
+      // A loss takes the rating down from where it is: a 115 loses a point or two, not
+      // everything above 99.
+      after = Math.max(
+        PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.minimumRating,
+        before - loss,
+      );
     (params as unknown as Record<string, unknown>)[selected] = after;
     changes.push({ param: selected, before, after, diff: after - before });
   }

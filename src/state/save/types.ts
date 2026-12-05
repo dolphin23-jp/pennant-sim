@@ -126,6 +126,11 @@ export interface GameSaveData {
   season: SeasonState;
   rotN: Record<TeamKey, number>;
   lineup: Player[];
+  /** The lineup the user chose, when a starter who is hurt is kept to return (see
+   * lineupFromPlan). Missing on saves before it: the lineup is the plan. */
+  lineupPlan?: Player[];
+  /** Whether a starter back from injury takes their slot back. Missing: yes. */
+  lineupAutoRestore?: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's club. Missing on saves before it: the standard setting. */
   tactics?: TeamTactics;

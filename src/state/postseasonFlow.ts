@@ -9,7 +9,7 @@ import {
   postseasonNarrativeEvents,
   postseasonResults,
   postseasonRunnerUp,
-  repairLineup,
+  advanceLineupPlan,
   settleSeries,
   type GameBoxScore,
   type GamePlayLog,
@@ -21,7 +21,13 @@ import {
   type SeriesGame,
   type TeamKey,
 } from '../engine';
-import { applyChampionship, nextAutosaveSeq, withPlayLogs, type RuntimeState } from './runtime';
+import {
+  applyChampionship,
+  nextAutosaveSeq,
+  userLineupPlan,
+  withPlayLogs,
+  type RuntimeState,
+} from './runtime';
 
 /**
  * 'nextGame' plays up to and including the user's next game, 'series' until the user's
@@ -132,11 +138,13 @@ export function applyPostseasonStep(
   const mode = target ? step : step === 'all' ? 'all' : 'day';
   const teams = { ...current.teams };
   const plan = current.pitcherPlan;
+  // Each game repairs the plan for itself, so a starter fit again plays the day they are.
+  const lineupPlan = userLineupPlan(current);
   const options = {
     accumulated: current.leagueAccumulated,
     manager: {
       team,
-      lineup: current.lineup.length ? current.lineup : null,
+      lineup: lineupPlan.plan.length ? lineupPlan.plan : null,
       pitcherPlan: plan.rotationOrder.length || plan.closerPriority.length ? plan : null,
       tactics: current.tactics,
       choices: userGameChoices ?? null,
@@ -156,14 +164,17 @@ export function applyPostseasonStep(
   const ownLogs: Record<string, GamePlayLog> = Object.fromEntries(
     played.filter((game) => involves(game, team)).map((game) => [game.game.id, game.playLog]),
   );
+  // The next game's lineup loses anyone hurt in October, as after a regular-season day.
+  const nextLineup = lineupPlan.plan.length
+    ? advanceLineupPlan(teams[team], lineupPlan.plan, lineupPlan.holds, {
+        restoreInjured: current.lineupAutoRestore !== false,
+      })
+    : null;
   return withChampionship({
     ...current,
     teams,
     postseason: state,
-    // The saved lineup loses anyone hurt in October, as it does after a regular-season day.
-    lineup: current.lineup.length
-      ? repairLineup(teams[team], current.lineup).lineup
-      : current.lineup,
+    ...(nextLineup ? { lineup: nextLineup.lineup, lineupPlan: nextLineup.plan } : {}),
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, ownLogs),
     autosaveSeq: nextAutosaveSeq(),
   });

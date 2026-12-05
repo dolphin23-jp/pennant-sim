@@ -164,7 +164,13 @@ function SeasonEndActions({
  * says how it went, the way a scoreboard lights up after the last out, and stays until the
  * next advance. 観戦する opens the replay first and lights the flash when it closes.
  */
-export function GameControlBar() {
+export function GameControlBar({
+  beforeAdvance,
+}: {
+  /** Asked before any game is played (an editor with unsaved changes asks the user); false
+   * stops the advance. */
+  beforeAdvance?: () => Promise<boolean>;
+} = {}) {
   const game = useGameState();
   const { busy: actionBusy, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
@@ -232,8 +238,9 @@ export function GameControlBar() {
   }, [liveGameId, game.season.schedule, game.standings, team]);
 
   /** Plays the next game; `mode` is remembered for the next time. */
-  const playNext = (mode: 'watch' | 'result') => {
+  const playNext = async (mode: 'watch' | 'result') => {
     sound.unlock();
+    if (beforeAdvance && !(await beforeAdvance())) return;
     setFlash(null);
     pendingFlash.current = null;
     pressedNext.current = mode;
@@ -251,7 +258,8 @@ export function GameControlBar() {
   };
   // The live viewer's end panel (次の試合へ) plays the next game through this same flow.
   useProvideLiveNextGame(playNext);
-  const skip = (mode: 'week' | 'month' | 'season') => {
+  const skip = async (mode: 'week' | 'month' | 'season') => {
+    if (beforeAdvance && !(await beforeAdvance())) return;
     setFlash(null);
     pendingFlash.current = null;
     run(() => game.skip(mode));
@@ -344,6 +352,7 @@ export function GameControlBar() {
               <span className="game-bar__label">次の試合</span>
               <span className="game-bar__matchup">
                 {nextGame.date.slice(5).replace('-', '/')} {matchup}
+                {nextGame.doubleHeaderGame ? ` 第${nextGame.doubleHeaderGame}試合` : ''}
               </span>
             </div>
             <div className="game-bar__actions">
