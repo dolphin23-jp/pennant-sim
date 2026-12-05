@@ -120,7 +120,7 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
             <Button
               key={years}
               onClick={() => void start(years)}
-              disabled={skipProgress !== null}
+              disabled={skipProgress !== null || game.readOnly}
               color="var(--color-surface-muted)"
               ariaLabel={`${years}年分をおまかせで進める`}
             >

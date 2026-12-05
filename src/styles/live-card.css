@@ -353,12 +353,8 @@ button.live-card__toggle:focus-visible {
    panel's choices. While it is up, the scoreboard and the telop step aside (the panel's
    header says the inning, the runners, the outs and the score), and the panel keeps its
    own layout: the choices scroll between the matchup and おまかせ. */
+/* A sideways phone: the panel has the field's column at the full height (short-screen.css). */
 @media (max-height: 500px) {
-  .live--awaiting .live__board,
-  .live--awaiting .live__telop {
-    display: none;
-  }
-
   .live-decision {
     gap: 4px;
     padding: 8px 12px;

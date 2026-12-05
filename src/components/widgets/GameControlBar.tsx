@@ -177,7 +177,8 @@ export function GameControlBar({
   const { busy: actionBusy, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
   const skipProgress = useSkipProgress();
-  const busy = actionBusy || advanceProgress !== null || skipProgress !== null;
+  // A tab that does not hold the saves plays nothing (the banner above says why).
+  const busy = actionBusy || advanceProgress !== null || skipProgress !== null || game.readOnly;
   const [flash, setFlash] = useState<Flash | null>(null);
   const seen = useRef<{ year: number; ids: Set<string> } | null>(null);
   // Set when a next-game button is pressed, so only that (not a skip) can open the viewer.

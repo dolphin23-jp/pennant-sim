@@ -103,6 +103,7 @@ import {
 } from '../../state/tradeProposal';
 import { useSettings } from '../../state/settings';
 import { PageShell } from '../ui';
+import { ReadOnlyFence } from '../widgets/ReadOnlyFence';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
 import { TradeScreen } from './TradeScreen';
@@ -853,287 +854,291 @@ function OffseasonContent({
         atRisk={game.progressAtRisk}
       />
 
-      {phase === 'growth' && (
-        <GrowthStep
-          growth={growthSummary}
-          awakenings={awakeningSummary}
-          players={ownPlayers}
-          previous={beforeWinter}
-          year={year}
-          team={workTeams[playerTeam]}
-          retiredNumbers={game.retiredNumbers}
-          mentorshipLogs={mentorshipLogs}
-          skillLabLogs={skillLabLogs}
-          coachingNotes={coachingNotes}
-          onApplyMentorship={handleApplyMentorship}
-          onApplySkillLab={handleApplySkillLab}
-          onAcceptJerseyInheritance={handleAcceptJerseyInheritance}
-          onSelectPlayer={game.selectPlayer}
-          onNext={() => setPhase('retire')}
-          accent={teamInfo.c}
-        />
-      )}
+      <ReadOnlyFence readOnly={game.readOnly} what="オフシーズンの手続き">
+        {phase === 'growth' && (
+          <GrowthStep
+            growth={growthSummary}
+            awakenings={awakeningSummary}
+            players={ownPlayers}
+            previous={beforeWinter}
+            year={year}
+            team={workTeams[playerTeam]}
+            retiredNumbers={game.retiredNumbers}
+            mentorshipLogs={mentorshipLogs}
+            skillLabLogs={skillLabLogs}
+            coachingNotes={coachingNotes}
+            onApplyMentorship={handleApplyMentorship}
+            onApplySkillLab={handleApplySkillLab}
+            onAcceptJerseyInheritance={handleAcceptJerseyInheritance}
+            onSelectPlayer={game.selectPlayer}
+            onNext={() => setPhase('retire')}
+            accent={teamInfo.c}
+          />
+        )}
 
-      {phase === 'retire' && (
-        <PostingRequestsPanel
-          requests={postingRequests}
-          team={workTeams[playerTeam]}
-          onPost={postPlayer}
-          onRefuse={refusePlayerPosting}
-          onSelectPlayer={game.selectPlayer}
-        />
-      )}
-      {phase === 'retire' && (
-        <RetirementStep
-          candidates={candidates}
-          previous={beforeWinter}
-          accumulated={game.leagueAccumulated}
-          careerAccumulated={game.leagueCareerAccumulated}
-          awardHistory={game.awardHistory}
-          year={year}
-          playerTeam={playerTeam}
-          coachingStaff={game.coachingStaff}
-          coachOffers={retirement.coachOffers}
-          retiredNumbers={[...game.retiredNumbers, ...retirement.jerseys]}
-          onAppointCoach={(role, player) =>
-            setRetirement((current) => ({
-              ...current,
-              // One offer per post, and one post per player.
-              coachOffers: [
-                ...current.coachOffers.filter(
-                  (offer) => offer.role !== role && offer.playerId !== player.id,
-                ),
-                { role, playerId: player.id },
-              ],
-            }))
-          }
-          onRetireJersey={(record) =>
-            setRetirement((current) => ({
-              ...current,
-              jerseys: [
-                ...current.jerseys.filter(
-                  (entry) => !(entry.teamKey === record.teamKey && entry.number === record.number),
-                ),
-                record,
-              ],
-            }))
-          }
-          selectedIds={retireIds}
-          onToggle={(playerId) =>
-            setRetireIds((current) =>
-              current.includes(playerId)
-                ? current.filter((id) => id !== playerId)
-                : [...current, playerId],
-            )
-          }
-          releasePool={releasePool}
-          releaseIds={releaseIds}
-          onToggleRelease={(playerId) =>
-            setReleaseIds((current) =>
-              current.includes(playerId)
-                ? current.filter((id) => id !== playerId)
-                : [...current, playerId],
-            )
-          }
-          rosterCounts={{
-            pitchers: workTeams[playerTeam].pitchers.length,
-            fielders: workTeams[playerTeam].fielders.length,
-            minPitchers: MINIMUM_DOMESTIC_PITCHERS,
-            minFielders: MINIMUM_DOMESTIC_FIELDERS,
-          }}
-          onSelectPlayer={game.selectPlayer}
-          onBack={() => setPhase('growth')}
-          onConfirm={completeRetirements}
-          accent={teamInfo.c}
-        />
-      )}
+        {phase === 'retire' && (
+          <PostingRequestsPanel
+            requests={postingRequests}
+            team={workTeams[playerTeam]}
+            onPost={postPlayer}
+            onRefuse={refusePlayerPosting}
+            onSelectPlayer={game.selectPlayer}
+          />
+        )}
+        {phase === 'retire' && (
+          <RetirementStep
+            candidates={candidates}
+            previous={beforeWinter}
+            accumulated={game.leagueAccumulated}
+            careerAccumulated={game.leagueCareerAccumulated}
+            awardHistory={game.awardHistory}
+            year={year}
+            playerTeam={playerTeam}
+            coachingStaff={game.coachingStaff}
+            coachOffers={retirement.coachOffers}
+            retiredNumbers={[...game.retiredNumbers, ...retirement.jerseys]}
+            onAppointCoach={(role, player) =>
+              setRetirement((current) => ({
+                ...current,
+                // One offer per post, and one post per player.
+                coachOffers: [
+                  ...current.coachOffers.filter(
+                    (offer) => offer.role !== role && offer.playerId !== player.id,
+                  ),
+                  { role, playerId: player.id },
+                ],
+              }))
+            }
+            onRetireJersey={(record) =>
+              setRetirement((current) => ({
+                ...current,
+                jerseys: [
+                  ...current.jerseys.filter(
+                    (entry) =>
+                      !(entry.teamKey === record.teamKey && entry.number === record.number),
+                  ),
+                  record,
+                ],
+              }))
+            }
+            selectedIds={retireIds}
+            onToggle={(playerId) =>
+              setRetireIds((current) =>
+                current.includes(playerId)
+                  ? current.filter((id) => id !== playerId)
+                  : [...current, playerId],
+              )
+            }
+            releasePool={releasePool}
+            releaseIds={releaseIds}
+            onToggleRelease={(playerId) =>
+              setReleaseIds((current) =>
+                current.includes(playerId)
+                  ? current.filter((id) => id !== playerId)
+                  : [...current, playerId],
+              )
+            }
+            rosterCounts={{
+              pitchers: workTeams[playerTeam].pitchers.length,
+              fielders: workTeams[playerTeam].fielders.length,
+              minPitchers: MINIMUM_DOMESTIC_PITCHERS,
+              minFielders: MINIMUM_DOMESTIC_FIELDERS,
+            }}
+            onSelectPlayer={game.selectPlayer}
+            onBack={() => setPhase('growth')}
+            onConfirm={completeRetirements}
+            accent={teamInfo.c}
+          />
+        )}
 
-      {phase === 'fa' && (
-        <MarketScreen
-          kind="fa"
-          title="FA市場"
-          subtitle="FA宣言した選手と自由契約の選手です。年俸と年数を提示して交渉します。獲得を狙う他球団があれば、選手は条件・球団の勢い・出場機会などを比べて選び、断られた選手とは今オフ再交渉できません。自球団から宣言した選手は、ここで再契約しなければ他球団と交渉し、移籍すれば補償（選手か金銭）を選べます。Aランク・Bランクの選手を他球団から獲得すると、プロテクト外から1人が人的補償で移籍します（対象がいなければ金銭補償）。"
-          players={faMarket}
-          teams={workTeams}
-          accent={teamInfo.c}
-          playerTeam={playerTeam}
-          finances={finances}
-          signed={signed.fa}
-          unavailableReason={unaffordable}
-          onSign={signMarketFreeAgent}
-          negotiate={outlookFa}
-          protectedIds={protectedIds}
-          panel={
-            compensationAtStake ? (
-              <ProtectionListPanel
-                team={workTeams[playerTeam]}
-                protectedIds={shownProtection}
-                custom={protectedIds != null}
-                onToggle={toggleProtection}
-                onReset={() => setProtectedIds(undefined)}
-                onSelectPlayer={game.selectPlayer}
-              />
-            ) : null
-          }
-          onSelectPlayer={game.selectPlayer}
-          nextLabel={signed.fa.length ? '次へ（外国人補強）' : 'スキップして次へ'}
-          onNext={() => {
-            const result = capture((context) =>
-              settleFreeAgency(
-                workTeams,
-                faMarket,
-                {
-                  excludedTeam: playerTeam,
+        {phase === 'fa' && (
+          <MarketScreen
+            kind="fa"
+            title="FA市場"
+            subtitle="FA宣言した選手と自由契約の選手です。年俸と年数を提示して交渉します。獲得を狙う他球団があれば、選手は条件・球団の勢い・出場機会などを比べて選び、断られた選手とは今オフ再交渉できません。自球団から宣言した選手は、ここで再契約しなければ他球団と交渉し、移籍すれば補償（選手か金銭）を選べます。Aランク・Bランクの選手を他球団から獲得すると、プロテクト外から1人が人的補償で移籍します（対象がいなければ金銭補償）。"
+            players={faMarket}
+            teams={workTeams}
+            accent={teamInfo.c}
+            playerTeam={playerTeam}
+            finances={finances}
+            signed={signed.fa}
+            unavailableReason={unaffordable}
+            onSign={signMarketFreeAgent}
+            negotiate={outlookFa}
+            protectedIds={protectedIds}
+            panel={
+              compensationAtStake ? (
+                <ProtectionListPanel
+                  team={workTeams[playerTeam]}
+                  protectedIds={shownProtection}
+                  custom={protectedIds != null}
+                  onToggle={toggleProtection}
+                  onReset={() => setProtectedIds(undefined)}
+                  onSelectPlayer={game.selectPlayer}
+                />
+              ) : null
+            }
+            onSelectPlayer={game.selectPlayer}
+            nextLabel={signed.fa.length ? '次へ（外国人補強）' : 'スキップして次へ'}
+            onNext={() => {
+              const result = capture((context) =>
+                settleFreeAgency(
+                  workTeams,
+                  faMarket,
+                  {
+                    excludedTeam: playerTeam,
+                    outcome,
+                    deferCompensationFor: playerTeam,
+                    hasRoom: winterRosterRoom({ outcome, openingRosters: opening.rosters }),
+                  },
+                  context,
+                ),
+              );
+              setWorkTeams(result.teams);
+              setFaMarket(result.remaining);
+              setOverseas((current) => [...current, ...result.unsignedReturnees]);
+              setPendingCompensations((current) => [...current, ...result.pendingCompensations]);
+              setToast(null);
+              setPhase('foreign');
+            }}
+          />
+        )}
+
+        {phase === 'foreign' && (
+          <MarketScreen
+            kind="foreign"
+            title="外国人補強"
+            subtitle="外国人候補です。長打力や救援の即戦力が多い市場です。"
+            players={foreignMarket}
+            teams={workTeams}
+            accent={teamInfo.c}
+            playerTeam={playerTeam}
+            finances={finances}
+            foreignRoster={{
+              count: countForeignPlayers(workTeams[playerTeam]),
+              limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
+            }}
+            ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
+            scouting={foreignScouting}
+            signed={signed.foreign}
+            unavailableReason={unaffordable}
+            onSign={signForeignPlayer}
+            negotiate={outlookForeign}
+            onSelectPlayer={game.selectPlayer}
+            signDisabled={foreignFull}
+            signDisabledReason={`外国人登録枠（${FOREIGN_PLAYER_BALANCE.registeredLimit}人）が満員です`}
+            nextLabel={signed.foreign.length ? '次へ（トレード）' : 'スキップして次へ'}
+            onNext={() => {
+              const result = capture((context) =>
+                cpuAutoSignMarketRounds(
+                  workTeams,
+                  foreignMarket,
+                  'foreign',
+                  4,
+                  playerTeam,
+                  context,
                   outcome,
-                  deferCompensationFor: playerTeam,
-                  hasRoom: winterRosterRoom({ outcome, openingRosters: opening.rosters }),
+                  { hasRoom: winterRosterRoom({ outcome, openingRosters: opening.rosters }) },
+                ),
+              );
+              const traded = capture(
+                (context) =>
+                  cpuAutoTradeBetweenTeams(result.teams, playerTeam, 8, context, outcome),
+                'before-user-trades',
+              );
+              setWorkTeams(traded);
+              setForeignMarket(result.remaining);
+              setTrades({
+                open: generateTradeOffers(traded, playerTeam, {
+                  outcome,
+                  seasonStats: game.leagueAccumulated,
+                }),
+                accepted: [],
+                withdrawn: [],
+              });
+              setToast(null);
+              setPhase('trade');
+            }}
+          />
+        )}
+
+        {phase === 'trade' && (
+          <TradeScreen
+            offers={trades.open}
+            accepted={trades.accepted}
+            withdrawn={trades.withdrawn}
+            team={workTeams[playerTeam]}
+            teams={workTeams}
+            outcome={outcome}
+            seasonStats={game.leagueAccumulated}
+            tradesUsedThisYear={tradesUsedThisYear}
+            playerTeam={playerTeam}
+            finances={finances}
+            inquiry={{
+              day: winterInquiryDay(year),
+              limit: TRADE_INQUIRY_LIMIT.winter,
+              log: game.tradeInquiries,
+              onInquire: (partner, offerId) =>
+                game.recordTradeInquiry(partner, winterInquiryDay(year), offerId),
+            }}
+            onSelectPlayer={game.selectPlayer}
+            onAccept={acceptTrade}
+            onSkip={() => {
+              setWorkTeams(
+                capture(
+                  (context) => cpuAutoTradeBetweenTeams(workTeams, playerTeam, 3, context, outcome),
+                  'after-user-trades',
+                ),
+              );
+              setPhase('draft');
+            }}
+          />
+        )}
+
+        {phase === 'draft' && (
+          <DraftScreen
+            teams={workTeams}
+            playerTeam={playerTeam}
+            order={draftOrder}
+            narrativeYear={game.season.year}
+            clubFacilities={game.clubFacilities}
+            difficulty={difficulty}
+            onSelectPlayer={game.selectPlayer}
+            resume={draft}
+            onProgress={setDraft}
+            onComplete={(draftedTeams, _picks, draftEvents) => {
+              const events = [...pendingEvents, ...draftEvents];
+              const finalized = finalizeCpuRosters(
+                draftedTeams,
+                { excludedTeam: playerTeam, outcome, openingRosters: opening.rosters },
+                {
+                  year: game.season.year,
+                  date: `${game.season.year}年オフ`,
+                  emit: (e) => events.push(e),
                 },
-                context,
-              ),
-            );
-            setWorkTeams(result.teams);
-            setFaMarket(result.remaining);
-            setOverseas((current) => [...current, ...result.unsignedReturnees]);
-            setPendingCompensations((current) => [...current, ...result.pendingCompensations]);
-            setToast(null);
-            setPhase('foreign');
-          }}
-        />
-      )}
-
-      {phase === 'foreign' && (
-        <MarketScreen
-          kind="foreign"
-          title="外国人補強"
-          subtitle="外国人候補です。長打力や救援の即戦力が多い市場です。"
-          players={foreignMarket}
-          teams={workTeams}
-          accent={teamInfo.c}
-          playerTeam={playerTeam}
-          finances={finances}
-          foreignRoster={{
-            count: countForeignPlayers(workTeams[playerTeam]),
-            limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
-          }}
-          ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
-          scouting={foreignScouting}
-          signed={signed.foreign}
-          unavailableReason={unaffordable}
-          onSign={signForeignPlayer}
-          negotiate={outlookForeign}
-          onSelectPlayer={game.selectPlayer}
-          signDisabled={foreignFull}
-          signDisabledReason={`外国人登録枠（${FOREIGN_PLAYER_BALANCE.registeredLimit}人）が満員です`}
-          nextLabel={signed.foreign.length ? '次へ（トレード）' : 'スキップして次へ'}
-          onNext={() => {
-            const result = capture((context) =>
-              cpuAutoSignMarketRounds(
-                workTeams,
-                foreignMarket,
-                'foreign',
-                4,
-                playerTeam,
-                context,
-                outcome,
-                { hasRoom: winterRosterRoom({ outcome, openingRosters: opening.rosters }) },
-              ),
-            );
-            const traded = capture(
-              (context) => cpuAutoTradeBetweenTeams(result.teams, playerTeam, 8, context, outcome),
-              'before-user-trades',
-            );
-            setWorkTeams(traded);
-            setForeignMarket(result.remaining);
-            setTrades({
-              open: generateTradeOffers(traded, playerTeam, {
-                outcome,
-                seasonStats: game.leagueAccumulated,
-              }),
-              accepted: [],
-              withdrawn: [],
-            });
-            setToast(null);
-            setPhase('trade');
-          }}
-        />
-      )}
-
-      {phase === 'trade' && (
-        <TradeScreen
-          offers={trades.open}
-          accepted={trades.accepted}
-          withdrawn={trades.withdrawn}
-          team={workTeams[playerTeam]}
-          teams={workTeams}
-          outcome={outcome}
-          seasonStats={game.leagueAccumulated}
-          tradesUsedThisYear={tradesUsedThisYear}
-          playerTeam={playerTeam}
-          finances={finances}
-          inquiry={{
-            day: winterInquiryDay(year),
-            limit: TRADE_INQUIRY_LIMIT.winter,
-            log: game.tradeInquiries,
-            onInquire: (partner, offerId) =>
-              game.recordTradeInquiry(partner, winterInquiryDay(year), offerId),
-          }}
-          onSelectPlayer={game.selectPlayer}
-          onAccept={acceptTrade}
-          onSkip={() => {
-            setWorkTeams(
-              capture(
-                (context) => cpuAutoTradeBetweenTeams(workTeams, playerTeam, 3, context, outcome),
-                'after-user-trades',
-              ),
-            );
-            setPhase('draft');
-          }}
-        />
-      )}
-
-      {phase === 'draft' && (
-        <DraftScreen
-          teams={workTeams}
-          playerTeam={playerTeam}
-          order={draftOrder}
-          narrativeYear={game.season.year}
-          clubFacilities={game.clubFacilities}
-          difficulty={difficulty}
-          onSelectPlayer={game.selectPlayer}
-          resume={draft}
-          onProgress={setDraft}
-          onComplete={(draftedTeams, _picks, draftEvents) => {
-            const events = [...pendingEvents, ...draftEvents];
-            const finalized = finalizeCpuRosters(
-              draftedTeams,
-              { excludedTeam: playerTeam, outcome, openingRosters: opening.rosters },
-              {
-                year: game.season.year,
-                date: `${game.season.year}年オフ`,
-                emit: (e) => events.push(e),
-              },
-            );
-            // Everyone who left a roster this winter keeps a place in the record books.
-            const departed = [...opening.exits, ...finalized.exits.map((exit) => exit.player)];
-            const offseasonNotices = [
-              ...developmentNotices,
-              // The opening's own FA facts were announced with the development notices.
-              ...createFreeAgencyNotices(
-                events.slice(opening.eventCount),
-                playerTeam,
-                game.season.year,
-              ),
-            ];
-            game.completeOffseason(
-              renewContracts(finalized.teams, game.leagueAccumulated),
-              offseasonNotices,
-              events,
-              [...retired, ...released, ...departed],
-              overseas,
-            );
-          }}
-        />
-      )}
+              );
+              // Everyone who left a roster this winter keeps a place in the record books.
+              const departed = [...opening.exits, ...finalized.exits.map((exit) => exit.player)];
+              const offseasonNotices = [
+                ...developmentNotices,
+                // The opening's own FA facts were announced with the development notices.
+                ...createFreeAgencyNotices(
+                  events.slice(opening.eventCount),
+                  playerTeam,
+                  game.season.year,
+                ),
+              ];
+              game.completeOffseason(
+                renewContracts(finalized.teams, game.leagueAccumulated),
+                offseasonNotices,
+                events,
+                [...retired, ...released, ...departed],
+                overseas,
+              );
+            }}
+          />
+        )}
+      </ReadOnlyFence>
       {pressConf && (
         <PressConferenceModal
           key={pressConf.player.id}

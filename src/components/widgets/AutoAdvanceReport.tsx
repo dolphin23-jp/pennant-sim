@@ -196,13 +196,15 @@ export function AutoAdvanceReport({
           {TINFO[first.team].n}
         </p>
       </header>
-      {eraChronicle && (
-        <section className="prose-era-chronicle" aria-label="球団年代記総括">
-          <strong>{eraChronicle.title}</strong>
-          <p>{eraChronicle.body}</p>
-        </section>
-      )}
+      {/* The chronicle scrolls with the years: as a row of its own it took the dialog's
+          stretchy row and was squeezed to nothing by a long run of years. */}
       <div className="auto-report__body">
+        {eraChronicle && (
+          <section className="prose-era-chronicle" aria-label="球団年代記総括">
+            <strong>{eraChronicle.title}</strong>
+            <p>{eraChronicle.body}</p>
+          </section>
+        )}
         {years.map((year) => (
           <YearRow
             key={year.year}

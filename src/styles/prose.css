@@ -681,7 +681,7 @@
 }
 
 .prose-era-chronicle {
-  margin: 0 0 12px;
+  margin: 0;
   padding: 10px 14px;
   border-radius: var(--radius-md);
   background: var(--color-surface-muted);

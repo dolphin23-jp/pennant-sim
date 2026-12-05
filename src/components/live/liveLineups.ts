@@ -8,6 +8,7 @@ import type {
   TeamKey,
 } from '../../engine';
 import { averageText } from '../../engine/statsFormat';
+import { readPreference, writePreference } from '../../state/preferenceStore';
 
 /**
  * The starting lineups for the live viewer's pre-game card: both batting orders and the
@@ -395,24 +396,12 @@ export function lineupsFor(
 }
 
 const SKIP_LINEUPS_KEY = 'pennant-sim:liveSkipLineups';
-// Where the choice lives when storage is unavailable (private windows): this session only.
-let sessionSkipLineups = false;
 
 /** Whether the viewer goes straight to the first pitch, skipping the lineups card. */
 export function readSkipLineups(): boolean {
-  try {
-    const stored = window.localStorage.getItem(SKIP_LINEUPS_KEY);
-    return stored === null ? sessionSkipLineups : stored === '1';
-  } catch {
-    return sessionSkipLineups;
-  }
+  return readPreference(SKIP_LINEUPS_KEY) === '1';
 }
 
 export function storeSkipLineups(skip: boolean): void {
-  sessionSkipLineups = skip;
-  try {
-    window.localStorage.setItem(SKIP_LINEUPS_KEY, skip ? '1' : '0');
-  } catch {
-    // Kept for this session only (see above).
-  }
+  writePreference(SKIP_LINEUPS_KEY, skip ? '1' : '0');
 }

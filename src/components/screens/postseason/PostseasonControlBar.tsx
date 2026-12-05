@@ -106,7 +106,8 @@ export function PostseasonControlBar({
   const game = useGameState();
   const { busy: stepping, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
-  const busy = stepping || advanceProgress !== null;
+  // A tab that does not hold the saves plays nothing (the banner above says why).
+  const busy = stepping || advanceProgress !== null || game.readOnly;
   const { autoLiveWatch, setAutoLiveWatch, managerMode, managerFrequency } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();

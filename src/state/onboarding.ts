@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { readJsonPreference, writePreference } from './preferenceStore';
+
 // はじめてのガイド: which of its steps the user has taken, and whether they closed it. Kept in
 // this browser (not in a save): it is about the player, not the club.
 
@@ -16,21 +18,14 @@ const KEY = 'pennant-sim:guide:v1';
 const EMPTY: GuideState = { dismissed: false, done: [] };
 
 function read(): GuideState {
-  if (typeof window === 'undefined') return EMPTY;
-  try {
-    const raw = JSON.parse(
-      window.localStorage.getItem(KEY) ?? 'null',
-    ) as Partial<GuideState> | null;
-    if (!raw || typeof raw !== 'object') return EMPTY;
-    return {
-      dismissed: raw.dismissed === true,
-      done: Array.isArray(raw.done)
-        ? raw.done.filter((step): step is GuideStep => GUIDE_STEPS.includes(step as GuideStep))
-        : [],
-    };
-  } catch {
-    return EMPTY;
-  }
+  const raw = readJsonPreference(KEY) as Partial<GuideState> | null;
+  if (!raw || typeof raw !== 'object') return EMPTY;
+  return {
+    dismissed: raw.dismissed === true,
+    done: Array.isArray(raw.done)
+      ? raw.done.filter((step): step is GuideStep => GUIDE_STEPS.includes(step as GuideStep))
+      : [],
+  };
 }
 
 let current: GuideState = read();
@@ -38,11 +33,8 @@ const listeners = new Set<() => void>();
 
 function write(next: GuideState) {
   current = next;
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // A full or blocked storage only forgets the guide's progress.
-  }
+  // A full or blocked storage only forgets the guide's progress (see preferenceStore).
+  writePreference(KEY, JSON.stringify(next));
   for (const listener of listeners) listener();
 }
 

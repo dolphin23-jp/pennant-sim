@@ -3,27 +3,20 @@ import { useMemo, useState } from 'react';
 import { buildNarrativeFeed } from '../../narrative/generate';
 import type { NarrativeArticleKind } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
+import { readJsonPreference, writePreference } from '../../state/preferenceStore';
 import { useOpenNewspaper } from './newspaperContext';
 
 const SEEN_KEY = 'pennant-sim:seenExtras';
 
 function readSeen(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(SEEN_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : []);
-  } catch {
-    return new Set();
-  }
+  const parsed = readJsonPreference(SEEN_KEY);
+  return new Set(Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : []);
 }
 
 function markSeen(seen: Set<string>, id: string): Set<string> {
   const next = new Set(seen).add(id);
-  try {
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify([...next].slice(-60)));
-  } catch {
-    // Storage can be unavailable (private windows); the banner then shows again next load.
-  }
+  // Where the browser keeps nothing, the banner shows again on the next visit.
+  writePreference(SEEN_KEY, JSON.stringify([...next].slice(-60)));
   return next;
 }
 

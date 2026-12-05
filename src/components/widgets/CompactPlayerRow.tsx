@@ -4,8 +4,8 @@ import { GoldStar } from '../ui';
 import { PHONE_PAGE_SIZE } from './useMediaQuery';
 
 /**
- * A player in two lines for phone lists: name, gold star and who he is (club, place, age)
- * with the key figure at the right, then his main numbers and status icons. Everything
+ * A player in two lines for phone lists: name, gold star and who the player is (club, place,
+ * age) with the key figure at the right, then the main numbers and status icons. Everything
  * else is one tap away in the player detail.
  */
 export function CompactPlayerRow({

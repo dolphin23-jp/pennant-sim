@@ -301,3 +301,49 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
+
+/* While the new world is made (WorldProgress): the page keeps drawing meanwhile. */
+.team-select__world {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-left: 4px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.team-select__world p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.team-select__world-detail {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.team-select__world--failed {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-left-color: var(--color-danger);
+}
+
+.team-select__world-spinner {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border: 3px solid var(--color-border-strong);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: team-select-spin 0.9s linear infinite;
+}
+
+@keyframes team-select-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

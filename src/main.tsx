@@ -49,6 +49,8 @@ import './styles/presentation.css';
 import './styles/pitch-arsenal.css';
 import './styles/save-status.css';
 import './styles/help.css';
+// Last: the rules for screens with little height override the layouts above.
+import './styles/short-screen.css';
 
 const root = document.getElementById('root');
 

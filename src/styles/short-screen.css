@@ -1,0 +1,166 @@
+/* Screens with little height: a phone held sideways (844×390) or a small laptop window.
+   Nothing had a rule for them, so the dialogs left their body about 75px between a tall
+   header and footer, and the live viewer cut its field and the lineups to a strip. */
+@media (max-height: 500px) {
+  /* Dialogs (player, game, compare, settings, pickers): the whole height, and a compact
+     header, tab strip and footer, so most of it is the body. */
+  .player-modal-backdrop {
+    align-items: center;
+    padding: 6px;
+  }
+
+  .player-modal {
+    max-height: calc(100dvh - 12px);
+    border-radius: var(--radius-md);
+  }
+
+  .player-modal--player {
+    height: calc(100dvh - 12px);
+  }
+
+  .player-modal__header {
+    gap: 8px;
+    padding: 8px 14px;
+  }
+
+  .player-modal__title {
+    font-size: 1.25rem;
+  }
+
+  .player-modal__meta {
+    gap: 4px 6px;
+    margin-top: 2px;
+  }
+
+  .player-modal__identity {
+    gap: 10px;
+  }
+
+  .player-modal__portrait {
+    width: 40px;
+    height: 46px;
+  }
+
+  .player-modal__silhouette {
+    display: none;
+  }
+
+  .player-modal__tabs {
+    padding: 2px 14px 0;
+  }
+
+  .player-modal__tab {
+    padding: 6px 12px;
+  }
+
+  .player-modal__body {
+    padding: 10px 14px;
+  }
+
+  .player-modal__footer {
+    padding: 6px 14px;
+  }
+
+  /* The live viewer side by side: the field (and the lineups and 勝負所 panels laid over
+     it) on the left at the full height, the scoreboard, commentary and controls on the
+     right. One column left the field a strip under the scoreboard. */
+  .live-backdrop {
+    padding: 6px;
+  }
+
+  .live {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'stage board'
+      'stage tension'
+      'stage card'
+      'stage telop'
+      'stage controls';
+    gap: 6px 10px;
+    width: min(100%, 980px);
+    height: calc(100dvh - 12px);
+    max-height: none;
+    padding: 8px;
+  }
+
+  .live > .live__board {
+    grid-area: board;
+  }
+
+  .live > .live__tension {
+    grid-area: tension;
+  }
+
+  .live > .live-card {
+    grid-area: card;
+  }
+
+  .live > .live__telop {
+    grid-area: telop;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .live > .live__controls {
+    grid-area: controls;
+  }
+
+  .live > .live__stage {
+    grid-area: stage;
+  }
+
+  /* The field fits the column's height: the dialog's, less its padding and border. */
+  .live__field {
+    max-height: calc(100dvh - 32px);
+  }
+
+  /* The end of the game: one column again, the result card under the final line score
+     (the field, commentary and controls are hidden, live.css). */
+  .live.live--ended {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'board'
+      'tension'
+      'card'
+      'end';
+  }
+
+  .live > .live-end {
+    grid-area: end;
+    min-height: 0;
+  }
+
+  .live__button {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  /* The lineups in half the width: as on a phone held upright, the average stays and the
+     home runs go, so the names have room. */
+  .live-lineups {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .live-lineups__teams {
+    gap: 6px;
+  }
+
+  .live-lineups__team {
+    padding: 4px 4px 6px;
+  }
+
+  .live-lineups__batter {
+    grid-template-columns: 0.9em 1.1em minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: 1px 3px;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .live-lineups__hr {
+    display: none;
+  }
+}

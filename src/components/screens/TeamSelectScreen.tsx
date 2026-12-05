@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
 import { BALLPARKS, CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
@@ -17,7 +17,8 @@ import {
   type TeamKey,
   type Teams,
 } from '../../engine';
-import { useGameState } from '../../state/gameState';
+import { useGameState, type WorldBuildStatus } from '../../state/gameState';
+import type { WorldBuildStage } from '../../state/openingWorld';
 import { roomText } from '../../state/offseasonView';
 import {
   BackToTitleButton,
@@ -275,6 +276,7 @@ function LeagueChoices({
               <ClubFacts teamKey={teamKey} teams={world} difficulty={difficulty} />
               <Button
                 onClick={() => chooseTeam(teamKey, difficulty)}
+                disabled={!world}
                 color={team.c}
                 ariaLabel={`${team.n}で新規ゲームを開始（難易度 ${DIFFICULTY_RULES[difficulty].label}）`}
               >
@@ -288,21 +290,48 @@ function LeagueChoices({
   );
 }
 
+const WORLD_STAGES: Record<WorldBuildStage, { step: number; text: string }> = {
+  settling: { step: 1, text: '12球団の選手をそろえています' },
+  history: { step: 2, text: '過去20年の歴史を作っています' },
+};
+
+/** While the world is being made (in a worker: the page keeps drawing), or if it failed. */
+function WorldProgress({ status, onRetry }: { status: WorldBuildStatus; onRetry(): void }) {
+  if (status.kind === 'failed')
+    return (
+      <div className="team-select__world team-select__world--failed" role="alert">
+        <p>
+          世界を作れませんでした。もう一度お試しください。
+          <span className="team-select__world-detail">（{status.message}）</span>
+        </p>
+        <Button onClick={onRetry}>もう一度作る</Button>
+      </div>
+    );
+  const { step, text } = WORLD_STAGES[status.stage];
+  return (
+    <div className="team-select__world" role="status">
+      <span className="team-select__world-spinner" aria-hidden="true" />
+      <p>
+        <strong>
+          新しい世界を作っています（{step}/2）：{text}
+        </strong>
+        <span className="team-select__world-detail">
+          数秒かかります。できあがると、各球団の戦力と今季の見込みが表示され、球団を選べるようになります。
+        </span>
+      </p>
+    </div>
+  );
+}
+
 export function TeamSelectScreen() {
   const game = useGameState();
   const [difficulty, setDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
-  const [built, setBuilt] = useState<{ seed: number | null; teams: Teams } | null>(null);
-  const { prepareOpeningWorld, worldSeed } = game;
-  // Built after the screen has painted (it takes a moment): the cards fill in when it is,
-  // and again for a world made from another seed.
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setBuilt({ seed: worldSeed, teams: prepareOpeningWorld().openingTeams }),
-      50,
-    );
-    return () => window.clearTimeout(timer);
-  }, [prepareOpeningWorld, worldSeed]);
-  const world = built && built.seed === worldSeed ? built.teams : null;
+  const { prepareOpeningWorld, worldSeed, worldBuild, teams } = game;
+  // The opening rosters, once the world (made in a worker) has arrived.
+  const world = useMemo(
+    () => (!worldBuild && teams ? prepareOpeningWorld().openingTeams : null),
+    [prepareOpeningWorld, worldBuild, teams],
+  );
   return (
     <PageShell ariaLabel="球団選択画面">
       <header className="team-select__header">
@@ -317,6 +346,12 @@ export function TeamSelectScreen() {
       </header>
       <DifficultyPicker value={difficulty} onChange={setDifficulty} />
       <SeedSettings seed={worldSeed} onReseed={game.reseedNewGame} />
+      {worldBuild && (
+        <WorldProgress
+          status={worldBuild}
+          onRetry={() => game.reseedNewGame(worldSeed ?? Math.floor(Math.random() * 4294967296))}
+        />
+      )}
       <LeagueChoices title="セ・リーグ" teams={CENTRAL} difficulty={difficulty} world={world} />
       <LeagueChoices title="パ・リーグ" teams={PACIFIC} difficulty={difficulty} world={world} />
     </PageShell>

@@ -1,6 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { useSettings } from '../state/settings';
+import { bubbleShift } from './bubbleShift';
 import { useConfirm } from './ConfirmDialog';
 
 function relativeLuminance(hex: string): number {
@@ -290,10 +291,28 @@ export function LampFigure({
 }
 
 export function TermTooltip({ term, description }: { term: string; description: string }) {
+  const bubble = useRef<HTMLSpanElement>(null);
+  const [shift, setShift] = useState(0);
+  // Measured as it opens (it is laid out while hidden): a term near the edge of a phone's
+  // screen slides its bubble back in instead of cutting it off.
+  const place = () => {
+    const element = bubble.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const centred = { left: rect.left - shift, right: rect.right - shift };
+    setShift(bubbleShift(centred, document.documentElement.clientWidth));
+  };
   return (
-    <span className="term-tooltip" tabIndex={0} aria-label={`${term}: ${description}`}>
+    <span
+      className="term-tooltip"
+      tabIndex={0}
+      aria-label={`${term}: ${description}`}
+      onPointerEnter={place}
+      onFocus={place}
+      style={{ '--term-shift': `${shift}px` } as CSSProperties}
+    >
       <span className="term-tooltip__term">{term}</span>
-      <span className="term-tooltip__bubble" role="tooltip">
+      <span ref={bubble} className="term-tooltip__bubble" role="tooltip">
         {description}
       </span>
     </span>

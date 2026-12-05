@@ -464,8 +464,11 @@ input:focus-visible,
   font-size: 1.15rem;
 }
 
+/* In the page's top-right corner, where the headers below leave it room: it scrolls away
+   with the page rather than sitting over whatever passes under it (a fixed button covered
+   the draft's filters and the postseason's and winter's panels). */
 .settings-button {
-  position: fixed;
+  position: absolute;
   top: 12px;
   right: 12px;
   z-index: 90;
@@ -482,7 +485,7 @@ input:focus-visible,
   cursor: pointer;
 }
 
-/* Outside the season screen the settings button is fixed over the top-right corner.
+/* Outside the season screen the settings button sits in the page's top-right corner.
    Headers that start there leave room for it: --settings-fab-reserve is the width the
    button covers past a header's right edge (0 once the centered page leaves a margin). */
 :root {
@@ -716,7 +719,7 @@ input[type='checkbox'] {
   left: 50%;
   z-index: 150;
   width: max-content;
-  max-width: 260px;
+  max-width: min(260px, calc(100vw - 16px));
   padding: 8px 10px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
@@ -728,7 +731,8 @@ input[type='checkbox'] {
   line-height: 1.5;
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, 4px);
+  /* --term-shift slides it back inside the screen (TermTooltip measures it as it opens). */
+  transform: translate(calc(-50% + var(--term-shift, 0px)), 4px);
   transition:
     opacity 120ms ease,
     transform 120ms ease;
@@ -738,7 +742,7 @@ input[type='checkbox'] {
 .term-tooltip:focus .term-tooltip__bubble,
 .term-tooltip:focus-within .term-tooltip__bubble {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translate(calc(-50% + var(--term-shift, 0px)), 0);
 }
 
 .player-modal-backdrop {

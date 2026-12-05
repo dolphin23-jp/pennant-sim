@@ -27,10 +27,8 @@ import {
   INITIAL_TRUST,
   midTermGoalFor,
   seasonExpectation,
-  createFictionalLeagueHistory,
   generateSchedule,
   assignActiveRoster,
-  assignAllActiveRosters,
   rosterMoveDate,
   assignPlayerJerseyNumber,
   buildCoachAppointment,
@@ -39,7 +37,6 @@ import {
   ensureAllTeamsJerseyNumbers,
   formatManYen,
   initAllClubFacilities,
-  initSettledWorld,
   normalizeClubFacilitiesMap,
   registerExistingNames,
   upgradeClubFacility,
@@ -69,6 +66,14 @@ import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
 import { retainedBoxScores } from './boxScoreRetention';
 import { mergeNotices } from './notices';
+import { readPreference, writePreference } from './preferenceStore';
+import {
+  adoptBuiltWorld,
+  buildOpeningWorld,
+  type OpeningWorld,
+  type WorldBuildStage,
+} from './openingWorld';
+import { buildWorld, type WorldBuild } from './worldBuilder';
 import { applyTrade, type TradeOffer } from './offseason';
 import type { OffseasonProgress } from './offseasonProgress';
 import {
@@ -91,7 +96,7 @@ import {
   type SaveSlot,
 } from './storage';
 import { createAutosaveQueue } from './autosaveQueue';
-import { canWrite, claimWriteAccess, type WriteAccess } from './tabLock';
+import { canWrite, claimWriteAccess, isReadOnly, type WriteAccess } from './tabLock';
 import {
   countUserTradesInYear,
   MAX_USER_TRADES_PER_YEAR,
@@ -199,6 +204,9 @@ interface ManagedOptions {
   frequency?: ManagerFrequency;
 }
 
+export type WorldBuildStatus =
+  { kind: 'building'; stage: WorldBuildStage } | { kind: 'failed'; message: string };
+
 interface GameContextValue extends RuntimeState {
   recordNarrativeArticle(world: string, snapshot: ArticleSnapshot): void;
   isSeasonOver: boolean;
@@ -206,9 +214,11 @@ interface GameContextValue extends RuntimeState {
   startNewGame(targetSlot?: SaveSlot): void;
   /** On the team select screen: make the new game's world again from `seed`. */
   reseedNewGame(seed: number): void;
-  /** The world a new game will open on (built on first call, then kept until a club is
-   * chosen), for the team select screen's cards. */
+  /** The world a new game will open on (kept until a club is chosen), for the team select
+   * screen's cards. Only once `worldBuild` is null: until then it is still being made. */
   prepareOpeningWorld(): OpeningWorld;
+  /** A new game's world while it is being made (in a worker), or why it could not be. */
+  worldBuild: WorldBuildStatus | null;
   chooseTeam(teamKey: TeamKey, difficulty?: Difficulty): void;
   /** The game's difficulty from the next decision on (the season's goal stays as set). */
   setDifficulty(difficulty: Difficulty): void;
@@ -264,6 +274,8 @@ interface GameContextValue extends RuntimeState {
   exportCurrent(): Promise<boolean>;
   /** Whether this tab writes the saves (see tabLock). */
   writeAccess: WriteAccess;
+  /** Another tab writes the saves: games and the year do not go ahead in this one. */
+  readOnly: boolean;
   /** Take the saves over from the tab that has them, and reload the latest save here. */
   takeOverSaving(): void;
   setScreen(screen: GameScreen): void;
@@ -458,41 +470,12 @@ async function playSeasonByMonth(
   return run;
 }
 
-/** What a new game opens on, the same whichever club is chosen: the settled league, its
- * fictional twenty-year history and the opening rosters. */
-export interface OpeningWorld {
-  world: { teams: Teams; overseas: Player[] };
-  history: ReturnType<typeof createFictionalLeagueHistory>;
-  openingTeams: Teams;
-}
-
-function buildOpeningWorld(current: Pick<RuntimeState, 'teams' | 'overseasPlayers'>): OpeningWorld {
-  const world = current.teams
-    ? { teams: current.teams, overseas: current.overseasPlayers }
-    : initSettledWorld();
-  // A fixed literal seed here would give every new game the same 20-year fictional
-  // history (same legends, same past champions); it comes from the game's own stream, so
-  // each world seed has its own history and the same seed makes the same one again.
-  const history = createFictionalLeagueHistory(world.teams, {
-    endYear: 2025,
-    seasons: 20,
-    seed: Math.floor(random() * 2 ** 31),
-    legendsPerTeam: 2,
-  });
-  registerExistingNames(history.teams);
-  const openingTeams = ensureAllTeamsJerseyNumbers(assignAllActiveRosters(history.teams), []);
-  return { world, history, openingTeams };
-}
-
 export function GameProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RuntimeState>(initialState);
-  const [debugMode, setDebugMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem(DEBUG_MODE_KEY) === '1';
-  });
+  const [debugMode, setDebugMode] = useState<boolean>(() => readPreference(DEBUG_MODE_KEY) === '1');
 
   useEffect(() => {
-    window.localStorage.setItem(DEBUG_MODE_KEY, debugMode ? '1' : '0');
+    writePreference(DEBUG_MODE_KEY, debugMode ? '1' : '0');
   }, [debugMode]);
 
   // Resolved once React has committed a state update, so advanceYears renders between
@@ -518,6 +501,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     releaseWriteAccess.current = claimWriteAccess(setWriteAccess);
     return () => releaseWriteAccess.current();
   }, []);
+  const readOnly = isReadOnly(writeAccess);
+  // For the actions (made once): whether this tab may play on.
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const takeOverSaving = useCallback(() => {
     releaseWriteAccess.current();
     releaseWriteAccess.current = claimWriteAccess(
@@ -672,26 +659,68 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  /** A new world from `seed`: the world, its twenty years of history and the game that
-   * follows all come from it, so the same seed makes the same league. */
+  // A new world is made in a worker (worldBuilder.ts): the team select screen opens at once
+  // and shows how far it has got, instead of the page freezing for seconds (8 on a slow
+  // phone) before it appears. The same seed makes the same world wherever it is made.
+  const worldBuildRun = useRef<WorldBuild | null>(null);
+  const [worldBuild, setWorldBuild] = useState<WorldBuildStatus | null>(null);
+  const cancelWorldBuild = useCallback(() => {
+    worldBuildRun.current?.cancel();
+    worldBuildRun.current = null;
+    setWorldBuild(null);
+  }, []);
+  useEffect(() => () => worldBuildRun.current?.cancel(), []);
+
+  /** Starts a new game's world from `seed`: everything about the league and the history that
+   * follows comes from it, so the same seed makes the same league. */
   const newWorld = useCallback((seed: number) => {
     openingWorld.current = null;
-    seedMainRandom(seed);
-    // Rosters after twenty silent offseasons, so the first decades play at the same talent
-    // level as the rest of the world's history (see initSettledTeams).
-    const world = initSettledWorld();
+    worldBuildRun.current?.cancel();
+    const worldSeed = seed >>> 0;
+    const worldId = crypto.randomUUID();
     setState((current) => ({
       ...initialState,
-      worldId: crypto.randomUUID(),
-      worldSeed: seed >>> 0,
+      worldId,
+      worldSeed,
       loading: false,
       screen: 'teamSelect',
-      teams: ensureAllTeamsJerseyNumbers(world.teams, []),
-      overseasPlayers: world.overseas,
       // Keep the current sequence until a team is actually chosen, so backing out to the
       // title screen never writes a half-initialized save.
       autosaveSeq: current.autosaveSeq,
     }));
+    setWorldBuild({ kind: 'building', stage: 'settling' });
+    const run = buildWorld(worldSeed, (stage) => {
+      if (worldBuildRun.current === run) setWorldBuild({ kind: 'building', stage });
+    });
+    worldBuildRun.current = run;
+    run.promise.then(
+      (built) => {
+        if (worldBuildRun.current !== run) return;
+        worldBuildRun.current = null;
+        const current = latest.current;
+        // Only for the new game it was made for: not after a save was loaded meanwhile.
+        if (current.worldId !== worldId || current.screen !== 'teamSelect' || current.playerTeam) {
+          setWorldBuild(null);
+          return;
+        }
+        adoptBuiltWorld(built);
+        openingWorld.current = built.opening;
+        setState((now) =>
+          now.worldId === worldId
+            ? { ...now, teams: built.teams, overseasPlayers: built.overseas }
+            : now,
+        );
+        setWorldBuild(null);
+      },
+      (error: unknown) => {
+        if (worldBuildRun.current !== run) return;
+        worldBuildRun.current = null;
+        setWorldBuild({
+          kind: 'failed',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      },
+    );
   }, []);
 
   const startNewGame = useCallback(
@@ -786,6 +815,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const simulateNextGame = useCallback(
     (onPlayedGameId?: (gameId: string | null) => void, options?: ManagedOptions) => {
+      if (readOnlyRef.current) {
+        onPlayedGameId?.(null);
+        return;
+      }
       const before = latest.current;
       managedRun.current = null;
       setManagedGameId(null);
@@ -880,6 +913,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const skipCancelled = useRef(false);
   const skip = useCallback(
     async (mode: 'next' | 'week' | 'month' | 'season') => {
+      if (readOnlyRef.current) return;
       if (mode === 'next' || mode === 'week') {
         setState((current) => applySkip(current, mode));
         return;
@@ -1304,6 +1338,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       retired: Player[] = [],
       overseas?: Player[],
     ) => {
+      if (readOnlyRef.current) return;
       setState((current) =>
         applyOffseasonCompletion(current, teams, developmentNotices, events, retired, overseas),
       );
@@ -1321,6 +1356,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       onPlayedGameId?: (gameId: string | null) => void,
       options?: ManagedOptions,
     ) => {
+      if (readOnlyRef.current) {
+        onPlayedGameId?.(null);
+        return;
+      }
       const before = latest.current;
       managedRun.current = null;
       setManagedGameId(null);
@@ -1392,7 +1431,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const advanceCancelled = useRef(false);
   const advanceYears = useCallback(
     async (years: number) => {
-      if (advanceRunning.current || skipRunning.current) return;
+      if (readOnlyRef.current || advanceRunning.current || skipRunning.current) return;
       advanceRunning.current = true;
       advanceCancelled.current = false;
       let failed = false;
@@ -1522,6 +1561,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startNewGame,
       reseedNewGame,
       prepareOpeningWorld,
+      worldBuild,
       chooseTeam,
       setDifficulty,
       takeNewJob,
@@ -1545,9 +1585,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
       retrySave: saveCurrent,
       exportCurrent,
       writeAccess,
+      readOnly,
       takeOverSaving,
       setScreen: (screen) => {
         if (screen === 'welcome') pendingSlotRef.current = null;
+        // Leaving the team select screen drops a world still being made for it.
+        if (screen !== 'teamSelect') cancelWorldBuild();
         setState((current) => {
           if (
             screen === 'welcome' &&
@@ -1656,6 +1699,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startNewGame,
       reseedNewGame,
       prepareOpeningWorld,
+      worldBuild,
       chooseTeam,
       setDifficulty,
       takeNewJob,
@@ -1678,6 +1722,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       saveFailure,
       exportCurrent,
       writeAccess,
+      readOnly,
       takeOverSaving,
       updatePlayer,
       assignJerseyNumber,
@@ -1688,6 +1733,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       executeInSeasonTrade,
       recordTradeInquiry,
       completeOffseason,
+      cancelWorldBuild,
     ],
   );
 
