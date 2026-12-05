@@ -12,6 +12,7 @@ import {
   midTermGoalFor,
   seasonExpectation,
   teamPayroll,
+  teamStrength,
   type Difficulty,
   type TeamKey,
   type Teams,
@@ -29,39 +30,39 @@ import {
 } from '../ui';
 import { TeamCrest } from '../widgets/TeamCrest';
 
-const STRENGTH_MIN = 55;
-const STRENGTH_MAX = 85;
+/** The meter's ends, in teamStrength points (the average OVR of the lineup and staff):
+ * the clubs of a generated world fall within about 62-77. */
+const STRENGTH_MIN = 58;
+const STRENGTH_MAX = 80;
 
-/** Where the club starts among all twelve, as a line a manager would say at the first
- * press conference. */
-function outlook(teamKey: TeamKey): { label: string; tone: string } {
-  const ranked = (Object.keys(TINFO) as TeamKey[]).sort(
-    (first, second) => TINFO[second].bd - TINFO[first].bd,
-  );
-  const place = ranked.indexOf(teamKey);
-  if (place < 2) return { label: '優勝候補', tone: 'favorite' };
-  if (place < 6) return { label: 'Aクラス争い', tone: 'contender' };
-  if (place < 10) return { label: '上位進出を狙う', tone: 'middle' };
+/** Where the club starts, as a line a manager would say at the first press conference:
+ * its strength's place in its league, the same place the owner's goal is set from
+ * (seasonExpectation), so the badge and the goal never disagree. */
+function outlook(strengthRank: number): { label: string; tone: string } {
+  if (strengthRank <= 1) return { label: '優勝候補', tone: 'favorite' };
+  if (strengthRank <= 3) return { label: 'Aクラス争い', tone: 'contender' };
+  if (strengthRank <= 5) return { label: '上位進出を狙う', tone: 'middle' };
   return { label: '下剋上に挑む', tone: 'underdog' };
 }
 
-function StrengthMeter({ value }: { value: number }) {
-  const percentage = Math.min(
-    100,
-    Math.max(0, ((value - STRENGTH_MIN) / (STRENGTH_MAX - STRENGTH_MIN)) * 100),
-  );
+/** The club's strength in the world the game opens on (null while it is being built). */
+function StrengthMeter({ value }: { value: number | null }) {
+  const percentage =
+    value == null
+      ? 0
+      : Math.min(100, Math.max(0, ((value - STRENGTH_MIN) / (STRENGTH_MAX - STRENGTH_MIN)) * 100));
   return (
     <div className="team-choice__strength">
       <div className="team-choice__strength-row">
-        <span>初期地力</span>
-        <strong>{value}</strong>
+        <span>開幕時の戦力</span>
+        <strong>{value ?? '―'}</strong>
       </div>
       <div
         role="meter"
-        aria-label={`初期地力 ${value}`}
+        aria-label={value == null ? '開幕時の戦力（準備中）' : `開幕時の戦力 ${value}`}
         aria-valuemin={STRENGTH_MIN}
         aria-valuemax={STRENGTH_MAX}
-        aria-valuenow={value}
+        aria-valuenow={value ?? STRENGTH_MIN}
         className="team-choice__meter"
       >
         <div className="team-choice__meter-fill" style={{ width: `${percentage}%` }} />
@@ -247,7 +248,8 @@ function LeagueChoices({
       <div className="team-select__grid">
         {teams.map((teamKey) => {
           const team = TINFO[teamKey];
-          const prospect = outlook(teamKey);
+          const rank = world ? seasonExpectation(world, teamKey, 2026).strengthRank : null;
+          const prospect = rank == null ? null : outlook(rank);
           return (
             <section
               key={teamKey}
@@ -263,11 +265,13 @@ function LeagueChoices({
                   </div>
                   <div className="team-choice__name">{team.n}</div>
                 </div>
-                <span className={`team-choice__outlook team-choice__outlook--${prospect.tone}`}>
-                  {prospect.label}
-                </span>
+                {prospect && (
+                  <span className={`team-choice__outlook team-choice__outlook--${prospect.tone}`}>
+                    {prospect.label}
+                  </span>
+                )}
               </div>
-              <StrengthMeter value={team.bd} />
+              <StrengthMeter value={world ? teamStrength(world[teamKey]) : null} />
               <ClubFacts teamKey={teamKey} teams={world} difficulty={difficulty} />
               <Button
                 onClick={() => chooseTeam(teamKey, difficulty)}

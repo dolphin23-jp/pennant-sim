@@ -1,6 +1,13 @@
 import { TINFO } from '../data';
 import { draftRoundOrder } from '../engine';
-import type { DraftOrigin, DraftPick, FirstRoundWaveResult, Player, TeamKey } from '../engine';
+import type {
+  ClubProspectScoutView,
+  DraftOrigin,
+  DraftPick,
+  FirstRoundWaveResult,
+  Player,
+  TeamKey,
+} from '../engine';
 import { playerOverall, positionGroupOf, type PositionGroup } from './offseasonView';
 
 // ---------------------------------------------------------------------------------------
@@ -9,7 +16,17 @@ import { playerOverall, positionGroupOf, type PositionGroup } from './offseasonV
 export type ProspectSort = 'overall' | 'potential' | 'age';
 export type OriginFilter = 'all' | DraftOrigin;
 
-/** OVR with every ability at its potential ceiling: how good he could become. */
+/** The club's read of a prospect's 潜在 as every draft screen shows it: the estimate when
+ * the band is narrow, else the band. */
+export function scoutedPotentialText(
+  view: Pick<ClubProspectScoutView, 'estimatedPotOvr' | 'potRange'>,
+): string {
+  const [lo, hi] = view.potRange;
+  return hi - lo <= 2 ? `${view.estimatedPotOvr}` : `${lo}〜${hi}`;
+}
+
+/** OVR with every ability at its potential ceiling, on the trade and auto-draft valuation's
+ * scale (playerOverall). Screens show displayPotentialOVR instead. */
 export function potentialOverall(player: Player): number {
   const ceiling: Player['p'] = { ...player.p };
   const ratings = ceiling as unknown as Record<string, unknown>;

@@ -7,7 +7,7 @@ import {
   computeExperienceGauge,
   formatManYen,
   isForeignPlayer,
-  playerCeilingOVR,
+  displayPotentialOVR,
   velocityKmhText,
   yearsUntilFreeAgency,
 } from '../../../engine';
@@ -17,6 +17,7 @@ import {
   describeMentorshipStory,
   describeSkillLabStory,
 } from '../../../presentation/prose';
+import { scoutedPotentialText } from '../../../state/draftBoard';
 import { Card, EmptyState, SectionTitle, TermTooltip } from '../../ui';
 import { OVR_DESCRIPTIONS, ovrKindClass } from '../../ovrLabels';
 import { AbilityRadarChart, type AbilityRadarItem } from '../AbilityRadarChart';
@@ -274,8 +275,8 @@ export function BasicTab({
             </dt>
             <dd className={ovrKindClass('potential')}>
               {scouting
-                ? `推定 ${scouting.potRange[0]}〜${scouting.potRange[1]}`
-                : playerCeilingOVR(player)}
+                ? `推定 ${scoutedPotentialText(scouting)}`
+                : (displayPotentialOVR(player) ?? '―（成長期を過ぎています）')}
             </dd>
           </div>
         </dl>

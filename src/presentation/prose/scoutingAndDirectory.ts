@@ -15,6 +15,7 @@ import {
   woba,
   wrcPlus,
 } from '../../engine/sabermetrics';
+import type { ClubProspectScoutView } from '../../engine/draftScouting';
 import { playerCeilingOVR, prospectTalentTier } from '../../engine/teamAnalysis';
 import type {
   BatterStats,
@@ -494,18 +495,31 @@ export function formatNaturalAmateurLore(player: Player): string {
   );
 }
 
-/** #12: 3-line Scout Evaluation Report (Strength / Challenge / Future Projection). */
-export function buildProspectScoutReport(prospect: Player): ScoutEvaluationReport {
+/**
+ * #12: 3-line Scout Evaluation Report (Strength / Challenge / Future Projection). Given the
+ * club's scouting view, its numbers are the club's estimates (推定OVR, 推定潜在, the scouted
+ * control), the same the prospect card shows; a prospect's true ratings are first shown in
+ * the ドラフト答え合わせ. The radar gun's velocity is public and stays as measured.
+ */
+export function buildProspectScoutReport(
+  prospect: Player,
+  view?: Pick<ClubProspectScoutView, 'estimatedOvr' | 'estimatedPotOvr' | 'abilityEstimates'>,
+): ScoutEvaluationReport {
   const epithet = buildProspectEpithet(prospect);
   const amateurBiography = formatNaturalAmateurLore(prospect);
-  const curOvr = displayOVR(prospect, prospect.isP ? undefined : prospect.pos);
-  const ceilOvr = playerCeilingOVR(prospect);
+  const curOvr =
+    view?.estimatedOvr ?? displayOVR(prospect, prospect.isP ? undefined : prospect.pos);
+  const ceilOvr = view?.estimatedPotOvr ?? playerCeilingOVR(prospect);
+  const curLabel = view ? '推定OVR' : '現在OVR';
+  const ceilLabel = view ? '推定潜在' : '将来上限目安';
+  const scouted = (abilityKey: string, actual: number) =>
+    view?.abilityEstimates.find((item) => item.key === abilityKey)?.estimated ?? actual;
   const key = `scout:${prospect.id}`;
 
   if (prospect.isP) {
     const kmh = velocityToKmh(prospect.p.vel);
     const potKmh = velocityToKmh(prospect.pot.vel ?? prospect.p.vel);
-    const ctrl = prospect.p.ctrl ?? 50;
+    const ctrl = scouted('ctrl', prospect.p.ctrl ?? 50);
     const stam = prospect.p.stam ?? 50;
     const brk = bestBreakingBall(prospect.p);
 
@@ -545,17 +559,17 @@ export function buildProspectScoutReport(prospect: Player): ScoutEvaluationRepor
     const projectionLine =
       ceilOvr >= 78
         ? pickVariant(`${key}:pProjAce`, [
-            `順調に育てば球団の開幕投手を張れるエース器（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
-            `将来はタイトル争いの常連となる大黒柱候補（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。1位指名の価値十分だ。`,
+            `順調に育てば球団の開幕投手を張れるエース器（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
+            `将来はタイトル争いの常連となる大黒柱候補（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。1位指名の価値十分だ。`,
           ])
         : prospect.role === '先発'
           ? pickVariant(`${key}:pProjSp`, [
-              `2〜3年後には先発ローテーションの一角として二桁勝利を計算できる好素材（将来上限目安 ${ceilOvr}）。`,
-              `実戦経験を積めば年間を通してローテを守れる安定型スターターへ育つ見込み（将来上限目安 ${ceilOvr}）。`,
+              `2〜3年後には先発ローテーションの一角として二桁勝利を計算できる好素材（${ceilLabel} ${ceilOvr}）。`,
+              `実戦経験を積めば年間を通してローテを守れる安定型スターターへ育つ見込み（${ceilLabel} ${ceilOvr}）。`,
             ])
           : pickVariant(`${key}:pProjRp`, [
-              `早期から一軍ブルペンの勝ちパターン・火消し役としてフル回転が期待できる（将来上限目安 ${ceilOvr}）。`,
-              `短いイニングで出力を全開にできる適性があり、将来のセットアッパー・抑え候補（将来上限目安 ${ceilOvr}）。`,
+              `早期から一軍ブルペンの勝ちパターン・火消し役としてフル回転が期待できる（${ceilLabel} ${ceilOvr}）。`,
+              `短いイニングで出力を全開にできる適性があり、将来のセットアッパー・抑え候補（${ceilLabel} ${ceilOvr}）。`,
             ]);
 
     return { epithet, strengthLine, challengeLine, projectionLine, amateurBiography };
@@ -563,9 +577,9 @@ export function buildProspectScoutReport(prospect: Player): ScoutEvaluationRepor
 
   const pw = prospect.p.pw ?? 50;
   const potPw = prospect.pot.pw ?? pw;
-  const contact = Math.round(((prospect.p.cf ?? 50) + (prospect.p.cb ?? 50)) / 2);
-  const sp = prospect.p.sp ?? 50;
-  const df = prospect.p.df ?? 50;
+  const contact = scouted('meet', Math.round(((prospect.p.cf ?? 50) + (prospect.p.cb ?? 50)) / 2));
+  const sp = scouted('sp', prospect.p.sp ?? 50);
+  const df = scouted('df', prospect.p.df ?? 50);
 
   const strengthLine =
     potPw >= 78
@@ -609,17 +623,17 @@ export function buildProspectScoutReport(prospect: Player): ScoutEvaluationRepor
   const projectionLine =
     ceilOvr >= 78
       ? pickVariant(`${key}:bProjStar`, [
-          `将来はチームの顔となる看板クリーンアップ・ゴールデンルーキー候補（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
-          `オールスター常連・主要タイトル争いを狙えるスター候補生（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
+          `将来はチームの顔となる看板クリーンアップ・ゴールデンルーキー候補（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
+          `オールスター常連・主要タイトル争いを狙えるスター候補生（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
         ])
       : ceilOvr >= 68
         ? pickVariant(`${key}:bProjReg`, [
-            `経験を積めば不動のレギュラーとして長年スタメンを支える中核選手になれる器（将来上限目安 ${ceilOvr}）。`,
-            `攻守の軸として20代中盤から全盛期を迎える好素材（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
+            `経験を積めば不動のレギュラーとして長年スタメンを支える中核選手になれる器（${ceilLabel} ${ceilOvr}）。`,
+            `攻守の軸として20代中盤から全盛期を迎える好素材（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
           ])
         : pickVariant(`${key}:bProjDepth`, [
-            `貴重な一軍戦力・ユーティリティとして選手層を厚くする堅実な指名候補（将来上限目安 ${ceilOvr}）。`,
-            `役割を明確にして磨けばバイプレーヤーとして長く一軍に貢献できる存在（将来上限目安 ${ceilOvr}）。`,
+            `貴重な一軍戦力・ユーティリティとして選手層を厚くする堅実な指名候補（${ceilLabel} ${ceilOvr}）。`,
+            `役割を明確にして磨けばバイプレーヤーとして長く一軍に貢献できる存在（${ceilLabel} ${ceilOvr}）。`,
           ]);
 
   return { epithet, strengthLine, challengeLine, projectionLine, amateurBiography };

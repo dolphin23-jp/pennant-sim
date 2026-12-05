@@ -15,7 +15,7 @@ import {
   holdPoints,
   inningsText,
   ops,
-  playerCeilingOVR,
+  displayPotentialOVR,
   playerWar,
   uzr,
   whip,
@@ -136,7 +136,7 @@ function sortValue(
   if (key === 'ovr') return playerOVR(player);
   if (key === 'effective') return playerEffectiveOVR(player);
   if (key === 'display') return playerDisplayOVR(player);
-  if (key === 'potential') return playerCeilingOVR(player);
+  if (key === 'potential') return displayPotentialOVR(player) ?? -1;
   if (key === 'salary') return player.salary ?? 0;
   if (key === 'war') {
     return playerWar(accumulated[player.id], fieldingContextFromPlayer(player));
@@ -252,7 +252,7 @@ function compactFigure(
   accumulated: AccumulatedStats,
 ): { label: string; value: string | number } {
   if (sortKey === 'potential') {
-    return { label: '潜在OVR', value: playerCeilingOVR(player) };
+    return { label: '潜在OVR', value: displayPotentialOVR(player) ?? '―' };
   }
   if (sortKey === 'war') {
     return {
@@ -313,7 +313,7 @@ function RosterCompactRow({
     <CompactPlayerRow
       name={player.name}
       gold={hasGoldSpecial(player)}
-      meta={`${clubPrefix}${player.isP ? player.role : player.pos} ・ ${player.age}歳 ・ 潜在OVR ${playerCeilingOVR(player)}`}
+      meta={`${clubPrefix}${player.isP ? player.role : player.pos} ・ ${player.age}歳 ・ 潜在OVR ${displayPotentialOVR(player) ?? '―'}`}
       stats={
         player.isP
           ? `防${pitching.era} ・ ${pitching.record} ・ WAR ${formatWar(warVal)}`
@@ -741,7 +741,7 @@ export function RosterTable({
                   <tbody>
                     {desktopRows.map(({ player, teamKey }) => {
                       const dispOvr = playerDisplayOVR(player);
-                      const ceiling = playerCeilingOVR(player);
+                      const ceiling = displayPotentialOVR(player);
                       const warVal = playerWar(
                         accumulated[player.id],
                         fieldingContextFromPlayer(player),
@@ -795,9 +795,9 @@ export function RosterTable({
                             />
                           </td>
                           <td
-                            className={`roster-cell--center roster-cell--strong${ceiling >= 80 ? ' metric-highlight' : ceiling - dispOvr >= 6 ? ' roster-cell--upside' : ` ${ovrKindClass('potential')}`}`}
+                            className={`roster-cell--center roster-cell--strong${ceiling == null ? ' roster-cell--muted' : ceiling >= 80 ? ' metric-highlight' : ceiling - dispOvr >= 6 ? ' roster-cell--upside' : ` ${ovrKindClass('potential')}`}`}
                           >
-                            {ceiling}
+                            {ceiling ?? '―'}
                           </td>
                           <td
                             className={`roster-cell--center${warVal !== null && warVal >= 3 ? ' metric-highlight' : ' roster-cell--muted'}`}

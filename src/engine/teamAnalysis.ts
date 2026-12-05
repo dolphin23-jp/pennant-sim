@@ -1,4 +1,5 @@
 import { CENTRAL, FIELD_POSITIONS, PACIFIC } from '../data';
+import { developmentAgeCoefficient } from './growth';
 import { aptitudeFor, calcOVR, displayOVR, effectiveOVR } from './ratings';
 import { batterWar, fieldingContextFromPlayer, pitcherWar, uzr } from './sabermetrics';
 import type { AccumulatedStats, FieldPosition, Player, Team, TeamKey, Teams } from './types';
@@ -52,9 +53,23 @@ export interface ClubStrengthReport {
   teamKey: TeamKey;
   overallRank: number;
   overallGrade: StrengthGrade;
+  /** The score the overall rank is taken from (one decimal). */
+  overallScore: number;
   pillars: PillarGrade[];
   slots: PositionSlotAnalysis[];
   reinforcements: ReinforcementPoint[];
+}
+
+/**
+ * 潜在OVR as every screen shows it: the OVR (display scale, specials included) he reaches
+ * with every ability at its ceiling, never below his OVR today. Null once his abilities
+ * have turned down (past his maturity's peak and plateau, developmentAgeCoefficient below
+ * zero): a veteran's ceilings are out of reach, so a 39-year-old has no 潜在 to show.
+ */
+export function displayPotentialOVR(player: Player): number | null {
+  if (developmentAgeCoefficient(player.age, player.mat) < 0) return null;
+  const position = player.isP ? undefined : (player._assignedPos ?? player.pos);
+  return Math.max(displayOVR(player, position), playerCeilingOVR(player));
 }
 
 /** OVR when every ability reaches its potential ceiling (`player.pot`). */
@@ -438,6 +453,7 @@ export function analyzeClubStrength(
     teamKey,
     overallRank,
     overallGrade,
+    overallScore: Math.round(myRaw.overall * 10) / 10,
     pillars,
     slots,
     reinforcements: reinforcements.slice(0, 5),
@@ -525,21 +541,13 @@ export function analyzeAllClubs(
         PillarGrade['id'],
         PillarGrade
       >;
-      const overallScore =
-        Math.round(
-          (byId.lineup.score * 0.24 +
-            byId.rotation.score * 0.24 +
-            byId.bullpen.score * 0.16 +
-            byId.defense.score * 0.12 +
-            byId.depth.score * 0.1 +
-            byId.future.score * 0.14) *
-            10,
-        ) / 10;
+      // The score shown is the one the clubs are ranked by (before, a second weighting of
+      // the rounded pillars, so the order and the scores disagreed).
       return {
         teamKey: key,
         overallRank: report.overallRank,
         overallGrade: report.overallGrade,
-        overallScore,
+        overallScore: report.overallScore,
         pillars: byId,
         topNeed: report.reinforcements.find((r) => r.priority !== 'surplus') ?? null,
         topSurplus: report.reinforcements.find((r) => r.priority === 'surplus') ?? null,

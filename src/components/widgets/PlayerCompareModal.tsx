@@ -7,7 +7,7 @@ import {
   formatSignedRuns,
   formatWar,
   ops,
-  playerCeilingOVR,
+  displayPotentialOVR,
   playerWar,
   uzr,
   velocityKmhText,
@@ -72,8 +72,8 @@ const basicMetrics: CompareMetric[] = [
   },
   {
     id: 'ceiling-ovr',
-    label: '潜在上限OVR',
-    value: (player) => playerCeilingOVR(player),
+    label: '潜在OVR',
+    value: (player) => displayPotentialOVR(player),
     format: integerText,
   },
 ];

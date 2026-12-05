@@ -91,7 +91,8 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
   const game = useGameState();
   const summary = seasonEndSummary(game);
   const action = seasonEndAction(game);
-  const { teams, leagueAccumulated, standings, season, gameBoxScores, honorHistory } = game;
+  const { teams, leagueAccumulated, standings, season, gameBoxScores, honorHistory, yearlyStats } =
+    game;
   const titles = useMemo(
     () =>
       teams
@@ -114,12 +115,13 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
       leagueAccumulated,
       standings,
       completeGamesByPitcher(Object.values(gameBoxScores), season.year),
+      yearlyStats,
     );
     const post = honorHistory.filter(
       (record) => record.year === season.year && POSTSEASON_HONOR_IDS.includes(record.honorId),
     );
     return [...regular, ...post];
-  }, [teams, season.year, leagueAccumulated, standings, gameBoxScores, honorHistory]);
+  }, [teams, season.year, leagueAccumulated, standings, gameBoxScores, honorHistory, yearlyStats]);
   if (!summary) return null;
   const info = TINFO[summary.team];
   const ownTitles = titles.filter((title) => title.teamKey === summary.team);

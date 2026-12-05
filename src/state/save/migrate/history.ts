@@ -30,6 +30,7 @@ import {
   type ChampionRecord,
   type GameSaveData,
 } from '../types';
+import { CENTRAL } from '../../../data';
 import { isRecord, isValidTeamKey, migrateStatLine } from './shapes';
 
 export function migrateYearlyStats(value: unknown): YearlyPlayerRecords {
@@ -269,7 +270,13 @@ export function migrateChampionHistory(value: unknown): ChampionRecord[] {
     if (!candidate || typeof candidate !== 'object') return [];
     const raw = candidate as Partial<ChampionRecord>;
     if (typeof raw.year !== 'number' || !isValidTeamKey(raw.champion)) return [];
-    const runnerUp = isValidTeamKey(raw.runnerUp) ? raw.runnerUp : null;
+    // A runner-up from the champion's own league cannot have met it in the Japan Series:
+    // early fictional histories drew one from any club, so it is not shown.
+    const runnerUp =
+      isValidTeamKey(raw.runnerUp) &&
+      CENTRAL.includes(raw.runnerUp) !== CENTRAL.includes(raw.champion)
+        ? raw.runnerUp
+        : null;
     return [
       {
         year: raw.year,

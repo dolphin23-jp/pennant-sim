@@ -7,6 +7,8 @@ import {
   kneeSoftRatingDelta,
   softRatingDelta,
 } from './atBat';
+import { countsAsServiceSeason, domesticFreeAgencyYears } from './contracts';
+import { isForeignPlayer } from './foreign';
 import { closerRating } from './pitcherPlan';
 import { calcOVR } from './ratings';
 import { hasGold, specialLevel } from './specials';
@@ -1182,6 +1184,36 @@ function addRecord(
   careerStats[record.playerId] = mergeStats(careerStats[record.playerId], record.stats);
 }
 
+/**
+ * Service time (在籍年数, the count FA rights follow) as the records show it: the seasons
+ * in the books that count as a season with the top team (countsAsServiceSeason), so the
+ * player card agrees with the year-by-year list. A player who has used his FA rights keeps
+ * the seasons he has served since; one whose records would not have given him the rights
+ * never used them. Foreign players keep their NPB seasons from the profile.
+ */
+function withRecordedServiceTime(
+  entries: ReadonlyArray<[TeamKey, Team]>,
+  yearlyStats: YearlyPlayerRecords,
+): void {
+  const served = new Map<string, number>();
+  for (const records of Object.values(yearlyStats))
+    for (const record of records)
+      if (countsAsServiceSeason(record.stats))
+        served.set(record.playerId, (served.get(record.playerId) ?? 0) + 1);
+  for (const [, team] of entries)
+    for (const player of [...team.fielders, ...team.pitchers]) {
+      if (isForeignPlayer(player)) continue;
+      const before = player.serviceYears ?? 0;
+      const serviceYears = served.get(player.id) ?? 0;
+      player.serviceYears = serviceYears;
+      if (player.faExercisedAt == null) continue;
+      const since = Math.max(0, before - player.faExercisedAt);
+      const exercisedAt = serviceYears - since;
+      if (exercisedAt >= domesticFreeAgencyYears(player)) player.faExercisedAt = exercisedAt;
+      else delete player.faExercisedAt;
+    }
+}
+
 /** Foreign players have played only their NPB seasons here. */
 function recordedProYears(player: Player, proYears: number): number {
   const profile = player.foreignProfile;
@@ -1438,6 +1470,9 @@ export function createFictionalLeagueHistory(
         possibleYears === 0 ? 0 : clamp(possibleYears - randomInt(random, 0, 3), 1, possibleYears),
       );
       player.proYears = proYears;
+      // He was on a roster no later than his first season in the books (the 新人王's limits).
+      if (!isForeignPlayer(player))
+        player.registeredYear = Math.min(player.registeredYear ?? Infinity, endYear + 1 - proYears);
       const firstYear = endYear - proYears + 1;
       for (let year = Math.max(startYear, firstYear); year <= endYear; year += 1) {
         const age = player.age - (endYear + 1 - year);
@@ -1492,13 +1527,21 @@ export function createFictionalLeagueHistory(
       careerStats,
       finishedRecord(record, slots.get(record)!, clubs.get(record.teamKey)!),
     );
+  withRecordedServiceTime(entries, yearlyStats);
 
   const championHistory: GeneratedChampionRecord[] = [];
   const teamKeys = entries.map(([teamKey]) => teamKey);
   for (let year = startYear; year <= endYear; year += 1) {
     const champion = teamKeys[randomInt(random, 0, teamKeys.length - 1)];
-    let runnerUp = champion;
-    while (runnerUp === champion) runnerUp = teamKeys[randomInt(random, 0, teamKeys.length - 1)];
+    // The Japan Series is played by the two leagues' champions: the runner-up comes from the
+    // other league (before, from any other club, so two Pacific clubs met in it).
+    const otherLeague = teamKeys.filter(
+      (teamKey) => CENTRAL.includes(teamKey) !== CENTRAL.includes(champion),
+    );
+    const rivals = otherLeague.length
+      ? otherLeague
+      : teamKeys.filter((teamKey) => teamKey !== champion);
+    const runnerUp = rivals[randomInt(random, 0, rivals.length - 1)];
     const championTeam = teams[champion];
     championHistory.push({
       year,

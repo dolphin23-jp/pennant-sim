@@ -12,6 +12,7 @@ import {
   generateDraftProspects,
   normalizeClubFacilitiesMap,
   resolveFirstRoundWave,
+  scoutProspectForClub,
   scoutingRankLabel,
   userScoutingPower as userScoutingAtDifficulty,
   type ClubFacilitiesMap,
@@ -643,6 +644,16 @@ export function DraftScreen({
           key={`ceremony-${ceremony.outcome.wave}`}
           outcome={ceremony.outcome}
           prospect={ceremony.prospect}
+          scouting={
+            ceremony.prospect
+              ? scoutProspectForClub(
+                  ceremony.prospect,
+                  playerTeam,
+                  userScoutingPower,
+                  narrativeYear ?? 2026,
+                )
+              : null
+          }
           playerTeam={playerTeam}
           onClose={() => setCeremony(null)}
         />

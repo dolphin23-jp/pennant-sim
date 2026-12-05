@@ -241,12 +241,56 @@ const FIRST_MARK_MEMORIAL_TEMPLATES: Record<FirstCareerMark['kind'], readonly st
   ],
 };
 
+/** A foreign player's first in NPB (来日初): his first steps in a new league. */
+const FOREIGN_FIRST_MARK_TEMPLATES: Record<FirstCareerMark['kind'], readonly string[]> = {
+  firstHit: [
+    '{detail}。日本の投手の攻め方を見極め、新天地で最初のHランプを灯した記念の一打。',
+    '{detail}。一塁ベース上で通訳と笑顔を交わし、記念球がベンチへ届けられた来日初H。',
+  ],
+  firstHr: [
+    '{detail}。来日後の初アーチがスタンドへ消え、ベンチ前で恒例のパフォーマンスが披露された。',
+    '{detail}。助っ人に期待される長打がようやく生まれ、ファンに名前を覚えさせた記念弾。',
+  ],
+  firstWin: [
+    '{detail}。日本のマウンドと公式球に適応し、新天地で挙げた記念すべき初白星。',
+    '{detail}。ウイニングボールを手に家族へ報告したいと笑った、来日初勝利の1日。',
+  ],
+  firstSave: [
+    '{detail}。最終回を任されて試合を締め、日本で守護神を務める第一歩を刻んだ。',
+    '{detail}。捕手と抱き合って喜んだ、新天地での初めてのセーブ。',
+  ],
+};
+
+/** A player back from MLB (日本復帰後初): the first of his second NPB career. */
+const RETURN_FIRST_MARK_TEMPLATES: Record<FirstCareerMark['kind'], readonly string[]> = {
+  firstHit: [
+    '{detail}。海を渡って戻った打席で快音を響かせ、スタンドがお帰りの拍手で迎えた一打。',
+    '{detail}。メジャーで磨いた打撃で日本球界復帰後のHランプを灯した記念の打席。',
+  ],
+  firstHr: [
+    '{detail}。日本球界に戻って最初の一発がスタンドへ吸い込まれ、健在ぶりを示した。',
+    '{detail}。メジャー帰りの長打力を見せつけた、日本復帰後の第1号。',
+  ],
+  firstWin: [
+    '{detail}。メジャーで積んだ経験を日本のマウンドで生かし、復帰後最初の白星を手にした。',
+    '{detail}。懐かしいマウンドで試合をつくり、日本球界復帰を勝利で飾った1日。',
+  ],
+  firstSave: [
+    '{detail}。メジャーで鍛えた投球で最終回を締め、日本復帰後初のセーブを挙げた。',
+    '{detail}。日本で再び9回を任され、経験に裏打ちされた投球で試合を締めくくった。',
+  ],
+};
+
 export function describeFirstMarkMemorial(playerId: string, mark: FirstCareerMark): string {
-  return pickTemplate(
-    `first-mark:${playerId}:${mark.kind}:${mark.date}`,
-    FIRST_MARK_MEMORIAL_TEMPLATES[mark.kind],
-    { detail: mark.detail },
-  );
+  const templates =
+    mark.scope === 'npb'
+      ? FOREIGN_FIRST_MARK_TEMPLATES
+      : mark.scope === 'return'
+        ? RETURN_FIRST_MARK_TEMPLATES
+        : FIRST_MARK_MEMORIAL_TEMPLATES;
+  return pickTemplate(`first-mark:${playerId}:${mark.kind}:${mark.date}`, templates[mark.kind], {
+    detail: mark.detail,
+  });
 }
 
 const CAREER_HIGH_BREAKOUT_TEMPLATES = [

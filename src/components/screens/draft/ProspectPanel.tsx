@@ -8,7 +8,12 @@ import {
   type TeamKey,
 } from '../../../engine';
 import { buildProspectEpithet, describeScoutUncertaintyNote } from '../../../presentation/prose';
-import { filterProspects, type OriginFilter, type ProspectSort } from '../../../state/draftBoard';
+import {
+  filterProspects,
+  scoutedPotentialText,
+  type OriginFilter,
+  type ProspectSort,
+} from '../../../state/draftBoard';
 import { POSITION_GROUP_LABEL, roleLabel, type PositionGroup } from '../../../state/offseasonView';
 import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../../ui';
 import { DraftNarrativeProfile } from '../../widgets/DraftNarrativeProfile';
@@ -23,10 +28,7 @@ const SORT_OPTIONS: Array<{ id: ProspectSort; label: string; ariaLabel: string }
 const POSITION_FILTERS: PositionGroup[] = ['all', 'pitcher', 'catcher', 'infield', 'outfield'];
 const ORIGIN_FILTERS: OriginFilter[] = ['all', '高卒', '大卒', '社会人'];
 
-function formatPotRange(view: ClubProspectScoutView): string {
-  const [lo, hi] = view.potRange;
-  return hi - lo <= 2 ? `${view.estimatedPotOvr}` : `${lo}〜${hi}`;
-}
+const formatPotRange = scoutedPotentialText;
 
 function ProspectCard({
   player,
@@ -279,7 +281,12 @@ export function ProspectPanel({
       )}
 
       {selected && narrativeYear != null && (
-        <DraftNarrativeProfile player={selected} prospects={pool} year={narrativeYear} />
+        <DraftNarrativeProfile
+          player={selected}
+          prospects={pool}
+          year={narrativeYear}
+          scouting={selectedView}
+        />
       )}
       <div className="draft-pick-bar" role="region" aria-label="指名の操作">
         <div className="draft-pick-bar__selection" aria-live="polite">

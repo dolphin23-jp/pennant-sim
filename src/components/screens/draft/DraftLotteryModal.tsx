@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { sound } from '../../../audio/sound';
 import { TINFO } from '../../../data';
-import type { Player, TeamKey } from '../../../engine';
-import { potentialOverall, type LotteryOutcome } from '../../../state/draftBoard';
-import { playerOverall, roleLabel } from '../../../state/offseasonView';
+import type { ClubProspectScoutView, Player, TeamKey } from '../../../engine';
+import { scoutedPotentialText, type LotteryOutcome } from '../../../state/draftBoard';
+import { roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
@@ -25,11 +25,14 @@ const OPENING_MS = 920;
 export function DraftLotteryModal({
   outcome,
   prospect,
+  scouting,
   playerTeam,
   onClose,
 }: {
   outcome: LotteryOutcome;
   prospect: Player | null;
+  /** The club's scouting view of the prospect: the numbers the prospect card shows. */
+  scouting: ClubProspectScoutView | null;
   playerTeam: TeamKey;
   onClose(): void;
 }) {
@@ -139,8 +142,9 @@ export function DraftLotteryModal({
             <strong className="draft-ceremony__prospect-name">{prospectName}</strong>
             {prospect && (
               <span className="draft-ceremony__prospect-meta">
-                {roleLabel(prospect)} ・ {prospect.age}歳 ・ {prospect.draftOrigin ?? 'アマチュア'}{' '}
-                ・ 総合 {playerOverall(prospect)} ／ 潜在 {potentialOverall(prospect)}
+                {roleLabel(prospect)} ・ {prospect.age}歳 ・ {prospect.draftOrigin ?? 'アマチュア'}
+                {scouting &&
+                  ` ・ 推定OVR ${scouting.estimatedOvr} ／ 潜在 ${scoutedPotentialText(scouting)}`}
               </span>
             )}
           </div>

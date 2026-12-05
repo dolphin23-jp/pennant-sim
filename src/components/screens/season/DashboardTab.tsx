@@ -71,7 +71,9 @@ function MatchupSide({
         </div>
       </div>
       <div className="matchup-side__record">
-        {record.rank ?? '-'}位 ・ {record.w}勝{record.l}敗{record.d ? `${record.d}分` : ''}
+        {record.w + record.l + record.d === 0
+          ? '開幕前'
+          : `${record.rank ?? '-'}位 ・ ${record.w}勝${record.l}敗${record.d ? `${record.d}分` : ''}`}
       </div>
       {starter && (
         <button

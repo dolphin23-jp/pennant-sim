@@ -174,6 +174,10 @@ export interface Player {
    * from saves before it was kept: see isHomegrown. */
   originTeam?: TeamKey;
   draftOrigin?: DraftOrigin;
+  /** The first season he was on a club's roster (支配下登録): set for draftees and for
+   * development-squad promotions; estimated from his age for players from before it was
+   * kept (honors.ts registeredYearOf). */
+  registeredYear?: number;
   /** ドラフトで指名されたルーキーがデビューする1シーズンだけ立つフラグ。翌年の成長フェーズで自動的に外れる。 */
   rookieSeason?: boolean;
   /** 一軍登録フラグ。undefined/true = 一軍、false = 二軍。既存セーブは全員一軍扱い。 */
@@ -235,8 +239,13 @@ export interface Player {
   [key: string]: unknown;
 }
 export type FirstCareerMarkKind = 'firstHit' | 'firstHr' | 'firstWin' | 'firstSave';
+/** Whose first it is: a career's (プロ初), a foreign player's in NPB (来日初) or a player
+ * back from MLB whose NPB seasons before he left are not in the books (日本復帰後初). */
+export type FirstCareerMarkScope = 'pro' | 'npb' | 'return';
 export interface FirstCareerMark {
   kind: FirstCareerMarkKind;
+  /** Missing on marks from older saves: a career's first. */
+  scope?: FirstCareerMarkScope;
   year: number;
   date: string;
   opponentKey: TeamKey;
@@ -667,6 +676,18 @@ export interface BatterStats {
   rispH?: number;
   rispHr?: number;
   rispRbi?: number;
+  /** 守備位置ごとの出場試合（先発でも途中からでも、その位置で守った試合）。DH・代打・代走だけの
+   * 試合は数えない。stats.ts の FIELDING_GAMES_KEY を参照。旧セーブでは未設定。 */
+  gC?: number;
+  g1B?: number;
+  g2B?: number;
+  g3B?: number;
+  gSS?: number;
+  gLF?: number;
+  gCF?: number;
+  gRF?: number;
+  /** 指名打者として出場した試合。 */
+  gDH?: number;
 }
 export interface PitcherStats {
   type: 'pit';

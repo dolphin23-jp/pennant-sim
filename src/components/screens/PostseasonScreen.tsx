@@ -104,6 +104,7 @@ export function PostseasonScreen() {
       game.leagueAccumulated,
       game.standings,
       completeGamesByPitcher(Object.values(game.gameBoxScores), year),
+      game.yearlyStats,
     ),
     ...game.honorHistory.filter(
       (record) => record.year === year && POSTSEASON_HONOR_IDS.includes(record.honorId),

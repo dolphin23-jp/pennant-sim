@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import type { Team } from '../src/engine';
+import { CENTRAL } from '../src/data';
+import type { Team, TeamKey } from '../src/engine';
 import {
   LEGACY_MIGRATED_KEY,
   LEGACY_SAVE_KEY,
@@ -139,7 +140,20 @@ test('an old monolithic save still migrates with its rosters, season and history
 
   // History.
   // Fields added to champion records since are left unset (undefined, so not in the JSON).
-  assert.deepEqual(JSON.parse(JSON.stringify(save.championHistory)), raw.championHistory);
+  // A Japan Series runner-up from the champion's own league (early fictional histories drew
+  // one from any club) is not kept: it could not have met the champion there.
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(save.championHistory)),
+    (raw.championHistory as Array<{ champion: TeamKey; runnerUp?: TeamKey | null }>).map(
+      (record) => ({
+        ...record,
+        runnerUp:
+          record.runnerUp && CENTRAL.includes(record.runnerUp) === CENTRAL.includes(record.champion)
+            ? null
+            : record.runnerUp,
+      }),
+    ),
+  );
   const record = save.yearlyStats['2025']?.[0];
   assert.equal(record?.playerId, raw.yearlyStats['2025'][0].playerId);
   assert.equal(record?.stats.type === 'bat' ? record.stats.hr : null, 28);

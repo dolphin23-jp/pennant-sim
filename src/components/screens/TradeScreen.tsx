@@ -1,10 +1,9 @@
 import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { CLUB_PLAN_LABEL, displayPotentialOVR, formatManYen, salaryOf } from '../../engine';
 import { buildIncomingOfferPitch } from '../../presentation/prose';
 import type { AccumulatedStats, Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
-import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';
 import {
   contractStatus,
@@ -54,7 +53,9 @@ function TradeSidePanel({
               <span>{player.age}歳</span>
               <span>OVR {uiPlayerOverall(player)}</span>
               {/* Clubs weigh a young player's room to grow, so show his ceiling too. */}
-              {player.age <= YOUNG_AGE && <span>潜在 {potentialOverall(player)}</span>}
+              {player.age <= YOUNG_AGE && displayPotentialOVR(player) != null && (
+                <span>潜在 {displayPotentialOVR(player)}</span>
+              )}
             </div>
             <div className="trade-side__salary">
               <span>年俸{formatManYen(salaryOf(player))}</span>

@@ -215,7 +215,10 @@ export function TeamReportTab() {
   const isOwnTeam = viewedKey === game.playerTeam;
   const record = game.standings[viewedKey];
   const form = deriveTeamForm(game.season.schedule, viewedKey);
-  const pctText = record.pct === undefined ? '.---' : record.pct.toFixed(3).replace(/^0/, '');
+  // Before the club's first game there is no rank, percentage or gap to show.
+  const opened = record.w + record.l + record.d > 0;
+  const pctText =
+    !opened || record.pct === undefined ? '.---' : record.pct.toFixed(3).replace(/^0/, '');
   const streakTone = form.streak.includes('連勝')
     ? 'var(--color-success)'
     : form.streak.includes('連敗')
@@ -299,14 +302,18 @@ export function TeamReportTab() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
               <LampFigure
                 label={TINFO[viewedKey].ab}
-                value={record.rank ? `${record.rank}位` : '-'}
-                elite={Boolean(record.rank && record.rank <= 3)}
-                ariaLabel={`${TINFO[viewedKey].n} 現在${record.rank ?? '-'}位`}
+                value={!opened ? '開幕前' : record.rank ? `${record.rank}位` : '-'}
+                elite={Boolean(opened && record.rank && record.rank <= 3)}
+                ariaLabel={
+                  opened
+                    ? `${TINFO[viewedKey].n} 現在${record.rank ?? '-'}位`
+                    : `${TINFO[viewedKey].n} 開幕前`
+                }
               />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <StatChip label="勝敗分" value={`${record.w}-${record.l}-${record.d}`} />
                 <StatChip label="勝率" value={pctText} />
-                <StatChip label="差" value={record.gb ?? '-'} />
+                <StatChip label="差" value={opened ? (record.gb ?? '-') : '―'} />
                 <StatChip
                   label="直近10"
                   value={`${form.last10.w}-${form.last10.l}-${form.last10.d}`}

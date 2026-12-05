@@ -305,7 +305,9 @@ export function withTeamContractDefaults(teams: Teams): Teams {
   return next;
 }
 
-function countsAsServiceSeason(stats: PlayerStats | undefined): boolean {
+/** Whether a season's numbers count toward service time (一軍登録の目安): enough games or
+ * plate appearances (outs for a pitcher) with the top team. */
+export function countsAsServiceSeason(stats: PlayerStats | undefined): boolean {
   if (!stats) return false;
   const balance = CONTRACT_BALANCE;
   if (stats.type === 'bat')

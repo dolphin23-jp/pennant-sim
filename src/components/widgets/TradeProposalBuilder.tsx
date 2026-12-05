@@ -7,7 +7,7 @@ import {
   clubPlanFor,
   financeOf,
   formatManYen,
-  playerCeilingOVR,
+  displayPotentialOVR,
   salaryOf,
   type AccumulatedStats,
   type Player,
@@ -103,7 +103,9 @@ function PlayerPickList({
                   <span>{roleLabel(player)}</span>
                   <span>{player.age}歳</span>
                   <span>OVR {uiPlayerOverall(player)}</span>
-                  {player.age <= 25 && <span>潜在 {playerCeilingOVR(player)}</span>}
+                  {player.age <= 25 && displayPotentialOVR(player) != null && (
+                    <span>潜在 {displayPotentialOVR(player)}</span>
+                  )}
                   <span>{formatManYen(salaryOf(player))}</span>
                 </div>
               </div>

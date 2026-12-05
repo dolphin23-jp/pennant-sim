@@ -128,16 +128,18 @@ export function scoutProspectForClub(
     signedNoise(`scout-pot:${year}:${teamKey}:${prospect.id}`) * potHalfBand,
   );
 
-  const estimatedOvr = clamp(trueOvr + ovrBias, 25, 99);
-  const estimatedPotOvr = clamp(Math.max(estimatedOvr, truePotOvr + potBias), estimatedOvr, 105);
+  // No ceiling on the estimates: the best prospects of a class differ at the top as well,
+  // on the same scale as 潜在OVR everywhere else (displayPotentialOVR).
+  const estimatedOvr = Math.max(25, trueOvr + ovrBias);
+  const estimatedPotOvr = Math.max(estimatedOvr, truePotOvr + potBias);
 
   const ovrRange: [number, number] = [
-    clamp(estimatedOvr - ovrHalfBand, 20, 99),
-    clamp(estimatedOvr + ovrHalfBand, 25, 99),
+    Math.max(20, estimatedOvr - ovrHalfBand),
+    Math.max(25, estimatedOvr + ovrHalfBand),
   ];
   const potRange: [number, number] = [
-    clamp(Math.max(ovrRange[0], estimatedPotOvr - potHalfBand), 30, 105),
-    clamp(estimatedPotOvr + potHalfBand, Math.max(ovrRange[1], 35), 108),
+    Math.max(30, ovrRange[0], estimatedPotOvr - potHalfBand),
+    Math.max(35, ovrRange[1], estimatedPotOvr + potHalfBand),
   ];
 
   const combinedConfidence = power * 0.62 + certainty * 38;
@@ -245,12 +247,15 @@ export function scoutProspectForClub(
 
   // Perceived draft value: balances immediate readiness and scouted ceiling, discounted slightly
   // when uncertainty is wide so clubs don't blindly pile onto every raw 18yo with noisy ceiling.
-  const upsideGap = Math.max(0, estimatedPotOvr - estimatedOvr);
+  // Read as the clubs always have (current OVR to 99, ceiling to 105), so CPU drafts pick
+  // as before whatever the screens show.
+  const scoreOvr = Math.min(99, estimatedOvr);
+  const upsideGap = Math.max(0, clamp(estimatedPotOvr, scoreOvr, 105) - scoreOvr);
   const uncertaintyDiscount = confidenceTier === 'C' ? 2.4 : confidenceTier === 'B' ? 1.0 : 0;
   const youthBonus = prospect.age <= 19 ? 1.5 : prospect.age <= 22 ? 0.6 : 0;
   const starAura = certainty >= 0.8 ? 2.2 : 0;
   const perceivedDraftScore =
-    estimatedOvr * 0.66 + upsideGap * 0.62 + youthBonus + starAura - uncertaintyDiscount;
+    scoreOvr * 0.66 + upsideGap * 0.62 + youthBonus + starAura - uncertaintyDiscount;
 
   return {
     prospectId: prospect.id,

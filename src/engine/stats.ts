@@ -2,12 +2,73 @@ import type {
   AccumulatedStats,
   AtBatLogEntry,
   BatterStats,
+  FieldPosition,
   GameState,
   PitcherStats,
   PlayerStats,
+  Side,
   Team,
   TeamKey,
 } from './types';
+
+/** The season line's field for games played at each position (BatterStats.gC …). */
+export const FIELDING_GAMES_KEY = {
+  捕手: 'gC',
+  一塁手: 'g1B',
+  二塁手: 'g2B',
+  三塁手: 'g3B',
+  遊撃手: 'gSS',
+  左翼手: 'gLF',
+  中堅手: 'gCF',
+  右翼手: 'gRF',
+} as const satisfies Record<FieldPosition, keyof BatterStats>;
+
+const isFieldPosition = (value: unknown): value is FieldPosition =>
+  typeof value === 'string' && value in FIELDING_GAMES_KEY;
+
+/** Games a batter played at `position` (0 for lines from before they were counted). */
+export const fieldingGames = (stats: BatterStats | undefined, position: FieldPosition): number =>
+  stats?.[FIELDING_GAMES_KEY[position]] ?? 0;
+
+type PositionGamesKey = (typeof FIELDING_GAMES_KEY)[FieldPosition] | 'gDH';
+
+/**
+ * Where each player of one side played in one game: each starter at his position or as the
+ * DH (the pitcher aside), each substitute where he played. A player who played two
+ * positions counts at both, once each.
+ */
+function positionAppearances(
+  game: GameState,
+  side: Side,
+): Array<{ id: string; name: string; key: PositionGamesKey }> {
+  const seen = new Set<string>();
+  const appearances: Array<{ id: string; name: string; key: PositionGamesKey }> = [];
+  const add = (id: string, name: string, position: unknown) => {
+    const key =
+      position === 'DH' ? 'gDH' : isFieldPosition(position) ? FIELDING_GAMES_KEY[position] : null;
+    if (!key || seen.has(`${id}:${key}`)) return;
+    seen.add(`${id}:${key}`);
+    appearances.push({ id, name, key });
+  };
+  for (const starter of game.startingLineups?.[side] ?? game.lineups?.[side] ?? [])
+    add(starter.id, starter.name, starter._isDH ? 'DH' : (starter._assignedPos ?? starter.pos));
+  for (const substitution of game.substitutions ?? [])
+    if (substitution.side === side)
+      add(substitution.inId, substitution.inName, substitution.position);
+  return appearances;
+}
+
+function countPositionGames(
+  game: GameState,
+  sides: readonly Side[],
+  ensureBatter: (id: string, name: string) => BatterStats,
+): void {
+  for (const side of sides)
+    for (const { id, name, key } of positionAppearances(game, side)) {
+      const line = ensureBatter(id, name);
+      if (line.type === 'bat') line[key] = (line[key] ?? 0) + 1;
+    }
+}
 export const createBatterStats = (name: string): BatterStats => ({
   type: 'bat',
   name,
@@ -240,6 +301,7 @@ export function accumulateStatsInto(gameResult: GameState, target: AccumulatedSt
       ensureBatter(substitution.inId, substitution.inName).g += 1;
       battersSeen.add(substitution.inId);
     }
+  countPositionGames(gameResult, ['home', 'away'], ensureBatter);
   if (gameResult.starterH) ensurePitcher(gameResult.starterH.id, gameResult.starterH.name).gs += 1;
   if (gameResult.starterA) ensurePitcher(gameResult.starterA.id, gameResult.starterA.name).gs += 1;
   if (gameResult.winnerPitcherId) {
@@ -333,6 +395,7 @@ export function accumulateStats(
       ensureBatter(substitution.inId, substitution.inName).g += 1;
       battersSeen.add(substitution.inId);
     }
+  if (playerSide) countPositionGames(gameResult, [playerSide], ensureBatter);
   if (gameResult.starterH?.tk === playerTeam && next[gameResult.starterH.id])
     (next[gameResult.starterH.id] as PitcherStats).gs += 1;
   if (gameResult.starterA?.tk === playerTeam && next[gameResult.starterA.id])

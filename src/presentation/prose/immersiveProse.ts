@@ -8,7 +8,7 @@ import {
 } from '../../engine/clubFacilities';
 import type { ClubProspectScoutView } from '../../engine/draftScouting';
 import type { PostseasonSeries, PostseasonState } from '../../engine/postseason';
-import { displayOVR, velocityToKmh } from '../../engine/ratings';
+import { aptitudeFor, displayOVR, velocityToKmh } from '../../engine/ratings';
 import { formatWar } from '../../engine/sabermetrics';
 import { specialLevel } from '../../engine/specials';
 import { formatRate } from '../../engine/statsFormat';
@@ -16,6 +16,7 @@ import { playerCeilingOVR, prospectTalentTier } from '../../engine/teamAnalysis'
 import type {
   AccumulatedStats,
   ClubFacilities,
+  FieldPosition,
   MonthlyMvpRecord,
   Player,
   PlayerStats,
@@ -69,12 +70,16 @@ export function describeLineupIdentity(
     }
   }
 
-  const upMiddle = valid.filter((p) => {
+  const CENTER_LINE: readonly FieldPosition[] = ['捕手', '二塁手', '遊撃手', '中堅手'];
+  const upMiddle = valid.flatMap((p) => {
     const pos = p._isDH ? 'DH' : (p._assignedPos ?? p.pos);
-    return pos === '捕手' || pos === '二塁手' || pos === '遊撃手' || pos === '中堅手';
+    return CENTER_LINE.includes(pos as FieldPosition) ? [{ p, pos: pos as FieldPosition }] : [];
   });
+  // Fielding where he plays: his fielding rating scaled by his aptitude for the position, so
+  // a shortstop with a D aptitude does not make the center line strong.
   const centerDef =
-    upMiddle.reduce((sum, p) => sum + (p.p.df ?? 50), 0) / Math.max(1, upMiddle.length);
+    upMiddle.reduce((sum, { p, pos }) => sum + (p.p.df ?? 50) * (aptitudeFor(p, pos) / 100), 0) /
+    Math.max(1, upMiddle.length);
 
   let totalHr = 0;
   for (const p of valid) {

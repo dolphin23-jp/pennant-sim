@@ -1,5 +1,5 @@
 import { ballparkFor, TINFO } from '../../data';
-import { displayOVR, velocityToKmh } from '../../engine/ratings';
+import { displayOVR, outPitchOf, velocityToKmh } from '../../engine/ratings';
 import { outsLabelJa } from '../../engine/statsFormat';
 import type { PlayLogDecision, PlayLogPlay } from '../../engine/playLog';
 import type { AtBatResult, BattedBallType, Player, TeamKey } from '../../engine/types';
@@ -505,15 +505,19 @@ function homeRunRunsLabel(rbi: number): string {
   return rbi <= 1 ? 'ソロ' : `${rbi}ラン`;
 }
 
-function signatureBreakingPitch(pitcher?: Player | null, seedKey = ''): string | null {
-  const pitches = (pitcher?.p.pitches ?? []).filter((p) => p.type !== '直球');
-  if (!pitches.length) return null;
-  const sorted = [...pitches].sort((a, b) => b.shr + b.brk - (a.shr + a.brk));
-  const best = sorted[0]!;
-  if (best.shr >= 64 || best.brk >= 64) {
-    return best.type;
-  }
-  return pickVariant(`${seedKey}:pitch`, sorted.slice(0, 2)).type;
+/** The breaking ball a strikeout is called on: the 決め球 (outPitchOf, the one the card
+ * marks) when it is a real weapon, its 伝家の宝刀; otherwise one of the two sharpest. */
+function signatureBreakingPitch(
+  pitcher?: Player | null,
+  seedKey = '',
+): { type: string; signature: boolean } | null {
+  const out = outPitchOf(pitcher?.p.pitches);
+  if (!out) return null;
+  if (out.shr >= 64) return { type: out.type, signature: true };
+  const sharpest = (pitcher?.p.pitches ?? [])
+    .filter((pitch) => pitch.type !== '直球')
+    .sort((a, b) => b.shr - a.shr);
+  return { type: pickVariant(`${seedKey}:pitch`, sharpest.slice(0, 2)).type, signature: false };
 }
 
 /**
@@ -746,7 +750,8 @@ export function describeLivePlay(
   // #2: Pitcher velocity (km/h) & signature breaking-ball strikeout calls
   if (res === 'K') {
     const kmh = ctx.pitcher ? velocityToKmh(ctx.pitcher.p.vel) : null;
-    const bestPitch = signatureBreakingPitch(ctx.pitcher, key);
+    const signature = signatureBreakingPitch(ctx.pitcher, key);
+    const bestPitch = signature?.type ?? null;
     const highK = hasSpecial(ctx.pitcher, '奪三振') || hasSpecial(ctx.pitcher, 'ドクターK');
 
     if (kmh !== null && kmh >= 153 && (proseHashMod(key, 2) === 0 || !bestPitch)) {
@@ -768,7 +773,9 @@ export function describeLivePlay(
       return pickCombo2(
         `${key}:brkK`,
         [
-          `勝負球は伝家の宝刀・{bestPitch}！`,
+          signature?.signature
+            ? `勝負球は伝家の宝刀・{bestPitch}！`
+            : `最後は丁寧に低めへ集めた{bestPitch}！`,
           `見事なコンビネーションから最後は切れ味抜群の{bestPitch}！`,
           `低めギリギリへ制球された渾身の{bestPitch}！`,
           `直球と同じ軌道から鋭く変化する{bestPitch}！`,

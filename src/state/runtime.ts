@@ -88,7 +88,7 @@ import {
   teamPayroll,
   type ManagerSeason,
   type MidTermGoal,
-  FIRST_CAREER_MARK_LABELS,
+  firstCareerMarkLabel,
   normalizeClubFacilitiesMap,
   seasonExpectation,
   trustLabel,
@@ -563,7 +563,8 @@ export function applySkip(
 
   // Every game's box, CPU games included: the saved ones are only the user's and notable games.
   const playedBoxes = result.allGameBoxes;
-  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ) on the day they happen.
+  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ; 来日初 and 日本復帰後初
+  // for players whose career began elsewhere) on the day they happen.
   const firstMarkResult = applyFirstCareerMarksToTeams(
     evolvedTeams,
     playedBoxes,
@@ -576,7 +577,7 @@ export function applySkip(
     .map((m) => ({
       id: `firstmark:${m.playerId}:${m.mark.kind}`,
       kind: 'achievement',
-      title: `祝・${m.playerName}が${FIRST_CAREER_MARK_LABELS[m.mark.kind]}！`,
+      title: `祝・${m.playerName}が${firstCareerMarkLabel(m.mark)}！`,
       body: m.mark.detail,
       tone: 'good',
       date: m.mark.date,
@@ -1148,6 +1149,7 @@ export function applyOffseasonCompletion(
         current.leagueAccumulated,
         current.standings,
         completeGamesByPitcher(Object.values(current.gameBoxScores), completedYear),
+        current.yearlyStats,
       )
     : [];
   // The series MVPs were chosen when the postseason ended; only the regular season's

@@ -141,14 +141,15 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
     for (const ev of events) {
       if (ev.type === 'seasonReview' && managed(ev.teamKey, yr)) {
         if (ev.rank === 1) pennantYears.push(yr);
-        if (ev.wins >= 90 && (!ninetyWinYear || ev.wins > ninetyWinYear.w)) {
+        // The first 90-win season unlocks it (not the best one).
+        if (ev.wins >= 90 && (!ninetyWinYear || yr < ninetyWinYear.year)) {
           ninetyWinYear = { year: yr, w: ev.wins };
         }
       }
     }
   }
   for (const c of ownChampions) {
-    if (c.record && c.record.w >= 90 && !ninetyWinYear) {
+    if (c.record && c.record.w >= 90 && (!ninetyWinYear || c.year < ninetyWinYear.year)) {
       ninetyWinYear = { year: c.year, w: c.record.w };
     }
   }

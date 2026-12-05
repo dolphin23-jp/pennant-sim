@@ -80,6 +80,8 @@ export function LeagueTable({
               const form = showForm ? deriveTeamForm(schedule, teamKey) : null;
               const isLeader = record.rank === 1;
               const inClimaxSpots = (record.rank ?? 99) <= CLIMAX_SERIES_SPOTS;
+              // Before a club's first game it is neither in the CS places nor out of them.
+              const opened = record.w + record.l + record.d > 0;
               return (
                 <tr
                   key={teamKey}
@@ -123,7 +125,7 @@ export function LeagueTable({
                         {TINFO[teamKey].ab}
                       </span>
                     )}
-                    {showForm && !inClimaxSpots && (
+                    {showForm && opened && !inClimaxSpots && (
                       <span className="standings-table__out">圏外</span>
                     )}
                   </th>
@@ -131,7 +133,9 @@ export function LeagueTable({
                   <td>{record.l}</td>
                   <td>{record.d}</td>
                   <td>
-                    {record.pct === undefined ? '.---' : record.pct.toFixed(3).replace(/^0/, '')}
+                    {!opened || record.pct === undefined
+                      ? '.---'
+                      : record.pct.toFixed(3).replace(/^0/, '')}
                   </td>
                   <td className="standings-table__muted">{record.gb}</td>
                   {form && (

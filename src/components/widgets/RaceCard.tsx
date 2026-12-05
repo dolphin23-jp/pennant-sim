@@ -95,7 +95,11 @@ export function RaceCard({
   let headline: string;
   let tone: 'gold' | 'hot' | 'cold' | 'plain' = 'plain';
   const secondGapNum = gamesBehind(record, standings[secondKey]);
-  if (status.clinchedPennant) {
+  // Before the club's first game every club is level: no rank, gap or CS line to show.
+  const opened = record.w + record.l + record.d > 0;
+  if (!opened) {
+    headline = '開幕前';
+  } else if (status.clinchedPennant) {
     headline = 'リーグ優勝';
     tone = 'gold';
   } else if (magicLit(status)) {
@@ -112,7 +116,7 @@ export function RaceCard({
   }
 
   const climaxLine = (() => {
-    if (status.clinchedPennant) return null;
+    if (!opened || status.clinchedPennant) return null;
     if (status.clinchedClimax) return 'CS進出決定';
     if (status.eliminatedClimax) return null;
     const third = standings[ordered[CLIMAX_SERIES_SPOTS - 1]!];
@@ -216,7 +220,7 @@ export function RaceCard({
         <div className="race-card__goal">
           <span className="race-card__goal-label">オーナーの目標</span>
           <strong>{manager.expectation.label}</strong>
-          {record.w + record.l + record.d === 0 ? (
+          {!opened ? (
             <span className="race-card__goal-status">開幕前</span>
           ) : rank <= manager.expectation.targetRank ? (
             <span className="race-card__goal-status race-card__goal-status--on">達成圏</span>

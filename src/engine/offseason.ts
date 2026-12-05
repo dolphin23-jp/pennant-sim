@@ -581,7 +581,12 @@ export function finalizeCpuRosters(
 }
 
 /** A development-squad (育成) player promoted to the roster. */
-function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosition): Player {
+function promotedPlayer(
+  teamKey: TeamKey,
+  pitcher: boolean,
+  position?: FieldPosition,
+  year?: number,
+): Player {
   const age = randomInt(19, 23);
   const quality = clamp(gaussian(50, 7), 36, 66);
   const generated = pitcher
@@ -593,6 +598,7 @@ function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosi
     originTeam: teamKey,
     draftOrigin: age <= 20 ? '高卒' : '大卒',
     signedVia: '育成から支配下登録',
+    ...(year != null ? { registeredYear: year + 1 } : {}),
     serviceYears: 0,
     contractYears: 1,
   };
@@ -637,7 +643,7 @@ function withBalancedStaff(team: Team): Team {
 function withRosterShortfallsFilled(
   team: Team,
   teamKey: TeamKey,
-  options: { targetPitchers: number; targetFielders: number },
+  options: { targetPitchers: number; targetFielders: number; year?: number },
 ): Team {
   const pitcherShortfall = Math.max(0, options.targetPitchers - team.pitchers.length);
   const fielderShortfall = Math.max(0, options.targetFielders - team.fielders.length);
@@ -649,13 +655,15 @@ function withRosterShortfallsFilled(
         fielders.filter((player) => player.pos === first).length -
         fielders.filter((player) => player.pos === second).length,
     )[0];
-    fielders.push(promotedPlayer(teamKey, false, thinnest));
+    fielders.push(promotedPlayer(teamKey, false, thinnest, options.year));
   }
   return {
     ...team,
     pitchers: [
       ...team.pitchers,
-      ...Array.from({ length: pitcherShortfall }, () => promotedPlayer(teamKey, true)),
+      ...Array.from({ length: pitcherShortfall }, () =>
+        promotedPlayer(teamKey, true, undefined, options.year),
+      ),
     ],
     fielders,
   };

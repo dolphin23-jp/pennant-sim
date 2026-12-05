@@ -13,7 +13,14 @@ import {
 import { foreignPerformanceMultiplier, isForeignPlayer } from './foreign';
 import { clamp } from './random';
 import { specialLevel } from './specials';
-import type { AccumulatedStats, FieldPosition, Player, SpecialAbility, Team } from './types';
+import type {
+  AccumulatedStats,
+  FieldPosition,
+  PitchDefinition,
+  Player,
+  SpecialAbility,
+  Team,
+} from './types';
 
 export interface DisplayOVROptions {
   includeSpecials?: boolean;
@@ -72,9 +79,19 @@ export const APTITUDE_RANK_THRESHOLDS = [
 ] as const;
 
 /** The best non-fastball pitch, as the at-bat model uses it for strikeouts. */
+/** 決め球: the breaking ball with the sharpest break (キレ), the first of equals. The one
+ * the strikeout rating counts (bestBreakingBall), the card marks and the commentary names. */
+export function outPitchOf(
+  pitches: readonly PitchDefinition[] | undefined,
+): PitchDefinition | undefined {
+  let best: PitchDefinition | undefined;
+  for (const pitch of pitches ?? [])
+    if (pitch.type !== '直球' && (!best || pitch.shr > best.shr)) best = pitch;
+  return best;
+}
+
 export function bestBreakingBall(params: Player['p']): number {
-  const breaking = (params.pitches ?? []).filter((pitch) => pitch.type !== '直球');
-  return breaking.length ? Math.max(...breaking.map((pitch) => pitch.shr)) : 50;
+  return outPitchOf(params.pitches)?.shr ?? 50;
 }
 
 export function calcOVR(player: Player | undefined, position?: FieldPosition): number {

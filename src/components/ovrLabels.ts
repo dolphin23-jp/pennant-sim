@@ -27,7 +27,8 @@ export const OVR_DESCRIPTIONS: Record<OvrKind, string> = {
     '総合OVR：本職の守備位置（投手は役割）での評価です。基礎能力と特殊能力を合わせた、どの画面でも同じ値です。',
   position:
     '守備位置OVR：その守備位置に就いたときの評価です。本職以外では守備適性に応じて下がります。',
-  potential: '潜在OVR：年齢・成長タイプ・潜在能力から見込む、将来の最高到達点の目安です。',
+  potential:
+    '潜在OVR：すべての能力が潜在の上限に届いたときのOVRです。どの画面でも同じ値で、成長期を過ぎて衰えに入った選手には表示しません。',
 };
 
 /** Which OVR a fielder's value at `position` is, and its label: 「OVR」 at their own position

@@ -1,7 +1,7 @@
 import {
   deriveCareerHighSummary,
   fieldingContextFromPlayer,
-  FIRST_CAREER_MARK_LABELS,
+  firstCareerMarkLabel,
   playerMonthlyMvpRecords,
   playerReachedMilestoneBadges,
   SEASON_HONOR_LABEL,
@@ -100,7 +100,7 @@ export function CareerTab({
               {(player.firstCareerMarks ?? []).map((mark) => (
                 <div key={`${mark.kind}:${mark.date}`} className="first-mark-plaque">
                   <span className="first-mark-plaque__tag">
-                    記念球・{FIRST_CAREER_MARK_LABELS[mark.kind]}
+                    記念球・{firstCareerMarkLabel(mark)}
                   </span>
                   <p>{describeFirstMarkMemorial(player.id, mark)}</p>
                 </div>
