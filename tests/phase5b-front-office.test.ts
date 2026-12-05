@@ -231,13 +231,16 @@ test('a one-off cost paid from the budget does not lower the budgets after it', 
   // A club with no reserve and its facilities two levels up: the upkeep comes out of the
   // budget every year.
   const facilities: ClubFacilitiesMap = {
+    ...(Object.fromEntries(
+      CLUBS.map((key) => [key, defaultClubFacilities(teams[key])]),
+    ) as ClubFacilitiesMap),
     giants: { scouting: 3, farm: 3, medical: 3 },
   };
   let league: Teams = {
     ...teams,
     giants: { ...teams.giants, finance: { ...financeOf(teams.giants), reserve: 0 } },
   };
-  const upkeep = facilityUpkeep(facilities.giants!);
+  const upkeep = facilityUpkeep(facilities.giants);
   assert.ok(upkeep > 0);
   let revenue = 0;
   for (let year = 0; year < 25; year += 1) {
