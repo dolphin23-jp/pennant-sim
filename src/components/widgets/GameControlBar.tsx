@@ -77,14 +77,16 @@ function SkipProgressLine({ progress, onStop }: { progress: SkipProgress; onStop
   return (
     <span className="game-bar__busy game-bar__skip-progress">
       <span className="game-bar__skip-text" role="status" aria-live="polite">
-        {stopping
-          ? '区切りのよいところで止めます…'
-          : `試合中… ${progress.played}/${progress.total}試合${date ? `（${date}）` : ''}`}
+        {progress.saving
+          ? `${progress.played}試合を終えました。保存しています…`
+          : stopping
+            ? '区切りのよいところで止めます…'
+            : `試合中… ${progress.played}/${progress.total}試合${date ? `（${date}）` : ''}`}
       </span>
       <span className="game-bar__skip-meter" aria-hidden="true">
         <span className="game-bar__skip-fill" style={{ width: `${Math.round(share * 100)}%` }} />
       </span>
-      {progress.mode === 'season' && !stopping && (
+      {progress.mode === 'season' && !stopping && !progress.saving && (
         <button
           type="button"
           className="game-bar__skip-stop"
@@ -164,7 +166,13 @@ function SeasonEndActions({
  * says how it went, the way a scoreboard lights up after the last out, and stays until the
  * next advance. 観戦する opens the replay first and lights the flash when it closes.
  */
-export function GameControlBar() {
+export function GameControlBar({
+  beforeAdvance,
+}: {
+  /** Asked before any game is played (an editor with unsaved changes asks the user); false
+   * stops the advance. */
+  beforeAdvance?: () => Promise<boolean>;
+} = {}) {
   const game = useGameState();
   const { busy: actionBusy, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
@@ -232,8 +240,9 @@ export function GameControlBar() {
   }, [liveGameId, game.season.schedule, game.standings, team]);
 
   /** Plays the next game; `mode` is remembered for the next time. */
-  const playNext = (mode: 'watch' | 'result') => {
+  const playNext = async (mode: 'watch' | 'result') => {
     sound.unlock();
+    if (beforeAdvance && !(await beforeAdvance())) return;
     setFlash(null);
     pendingFlash.current = null;
     pressedNext.current = mode;
@@ -251,7 +260,8 @@ export function GameControlBar() {
   };
   // The live viewer's end panel (次の試合へ) plays the next game through this same flow.
   useProvideLiveNextGame(playNext);
-  const skip = (mode: 'week' | 'month' | 'season') => {
+  const skip = async (mode: 'week' | 'month' | 'season') => {
+    if (beforeAdvance && !(await beforeAdvance())) return;
     setFlash(null);
     pendingFlash.current = null;
     run(() => game.skip(mode));
@@ -344,6 +354,7 @@ export function GameControlBar() {
               <span className="game-bar__label">次の試合</span>
               <span className="game-bar__matchup">
                 {nextGame.date.slice(5).replace('-', '/')} {matchup}
+                {nextGame.doubleHeaderGame ? ` 第${nextGame.doubleHeaderGame}試合` : ''}
               </span>
             </div>
             <div className="game-bar__actions">
@@ -415,7 +426,11 @@ export function GameControlBar() {
             <SkipProgressLine progress={skipProgress} onStop={game.cancelSkip} />
           ) : (
             <span className="game-bar__busy" role="status" aria-live="polite">
-              {advanceProgress ? 'おまかせ進行中…' : '試合中…'}
+              {advanceProgress?.saving
+                ? '保存しています…'
+                : advanceProgress
+                  ? 'おまかせ進行中…'
+                  : '試合中…'}
             </span>
           ))}
       </nav>

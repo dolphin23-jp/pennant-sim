@@ -831,3 +831,39 @@
     grid-template-columns: 36px;
   }
 }
+
+/* オーダー: 故障者の復帰 */
+.lineup-holds__switch {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-top: 0.5rem;
+  line-height: 1.5;
+}
+
+.lineup-holds__switch input {
+  margin-top: 0.3rem;
+}
+
+.lineup-holds__list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lineup-holds__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  line-height: 1.5;
+}
+
+.lineup-holds__empty {
+  margin: 0.75rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}

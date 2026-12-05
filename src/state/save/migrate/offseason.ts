@@ -9,15 +9,18 @@ import type {
 } from '../../../engine';
 import { migrateNarrativeEventsLenient } from '../../../narrative/ledger';
 import type { NarrativeEvent } from '../../../narrative/types';
+import type { LotteryOutcome } from '../../draftBoard';
 import type { TradeOffer } from '../../offseason';
 import {
   OFFSEASON_PHASES,
   type DraftProgressSnapshot,
   type OffseasonOpening,
   type OffseasonProgress,
+  type RetirementChoices,
 } from '../../offseasonProgress';
 import { teamKeys, type GameSaveData } from '../types';
 import { migrateTeamsSpecialSchema } from './club';
+import { migrateRetiredNumbers } from './history';
 import { migrateNotices } from './season';
 import {
   isRecord,
@@ -167,6 +170,23 @@ function migrateDraftSnapshot(value: unknown): DraftProgressSnapshot | null {
     isRecord(value.lottery) && typeof value.lottery.headline === 'string'
       ? (value.lottery as unknown as DraftProgressSnapshot['lottery'])
       : null;
+  const ceremony =
+    isRecord(value.ceremony) &&
+    isRecord(value.ceremony.outcome) &&
+    typeof value.ceremony.outcome.headline === 'string' &&
+    typeof value.ceremony.pickCount === 'number' &&
+    typeof value.ceremony.bidCount === 'number' &&
+    typeof value.ceremony.round === 'number'
+      ? {
+          outcome: value.ceremony.outcome as unknown as LotteryOutcome,
+          prospectId:
+            typeof value.ceremony.prospectId === 'string' ? value.ceremony.prospectId : null,
+          pickCount: value.ceremony.pickCount,
+          bidCount: value.ceremony.bidCount,
+          prospectIds: stringIds(value.ceremony.prospectIds),
+          round: value.ceremony.round,
+        }
+      : null;
   const order = Array.isArray(value.order) ? value.order.filter(isValidTeamKey) : [];
   const validOrder =
     order.length === teamKeys.length && new Set(order).size === teamKeys.length ? order : undefined;
@@ -183,6 +203,7 @@ function migrateDraftSnapshot(value: unknown): DraftProgressSnapshot | null {
     waves: value.waves,
     lottery,
     finished: Array.isArray(value.finished) ? migrateDraftPicks(value.finished) : null,
+    ...(ceremony ? { ceremony } : {}),
   };
 }
 
@@ -202,6 +223,15 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
     developmentNotices: migrateNotices(opening.developmentNotices),
     eventCount: Math.max(0, Math.min(events.length, opening.eventCount)),
     exits: migratePlayerArray(opening.exits),
+    ...(isRecord(opening.rosters)
+      ? {
+          rosters: Object.fromEntries(
+            Object.entries(opening.rosters).flatMap(([teamKey, ids]) =>
+              isValidTeamKey(teamKey) ? [[teamKey, stringIds(ids)]] : [],
+            ),
+          ),
+        }
+      : {}),
   };
   return {
     year: value.year,
@@ -267,6 +297,9 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
           ),
         }
       : {}),
+    ...(isRecord(value.retirement)
+      ? { retirement: migrateRetirementChoices(value.retirement) }
+      : {}),
     pendingCompensations: Array.isArray(value.pendingCompensations)
       ? value.pendingCompensations.flatMap((pending: unknown) =>
           isRecord(pending) &&
@@ -283,6 +316,33 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
             : [],
         )
       : [],
+  };
+}
+
+const stringIds = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+
+const COACH_ROLES = new Set(['batting', 'pitching', 'farm']);
+
+function migrateRetirementChoices(value: Record<string, unknown>): RetirementChoices {
+  return {
+    retireIds: stringIds(value.retireIds),
+    releaseIds: stringIds(value.releaseIds),
+    coachOffers: Array.isArray(value.coachOffers)
+      ? value.coachOffers.flatMap((offer: unknown) =>
+          isRecord(offer) &&
+          typeof offer.playerId === 'string' &&
+          COACH_ROLES.has(String(offer.role))
+            ? [
+                {
+                  role: offer.role as RetirementChoices['coachOffers'][number]['role'],
+                  playerId: offer.playerId,
+                },
+              ]
+            : [],
+        )
+      : [],
+    jerseys: migrateRetiredNumbers(value.jerseys) ?? [],
   };
 }
 

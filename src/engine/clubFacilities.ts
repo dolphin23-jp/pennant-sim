@@ -209,18 +209,20 @@ export interface FacilityUpkeepRecord {
   downgraded: Array<{ dept: FacilityDepartment; from: number; to: number }>;
 }
 
-/** Take an amount from the reserve first, then from the operating budget. */
+/** Take an amount from the reserve first, then from the operating budget (a one-off cost
+ * there: see TeamFinance.spentFromBudget). */
 function spendFacilityFunds(team: Team, amount: number): Team {
   if (!team.finance || amount <= 0) return team;
   const reserve = Math.max(0, team.finance.reserve ?? 0);
   const fromReserve = Math.min(reserve, amount);
-  const fromBudget = amount - fromReserve;
+  const fromBudget = Math.min(Math.max(0, team.finance.budget), amount - fromReserve);
   return {
     ...team,
     finance: {
       ...team.finance,
       reserve: reserve - fromReserve,
-      budget: Math.max(0, team.finance.budget - fromBudget),
+      budget: team.finance.budget - fromBudget,
+      spentFromBudget: (team.finance.spentFromBudget ?? 0) + fromBudget,
     },
   };
 }

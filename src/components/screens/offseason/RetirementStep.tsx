@@ -137,6 +137,7 @@ export function RetirementStep({
   year = 2026,
   playerTeam,
   coachingStaff = {},
+  coachOffers = [],
   retiredNumbers = [],
   onAppointCoach,
   onRetireJersey,
@@ -160,6 +161,8 @@ export function RetirementStep({
   year?: number;
   playerTeam?: TeamKey;
   coachingStaff?: ClubCoachingStaff;
+  /** Coaching posts offered to players on the list: they take them up when they retire. */
+  coachOffers?: ReadonlyArray<{ role: CoachRole; playerId: string }>;
   retiredNumbers?: readonly RetiredJerseyRecord[];
   onAppointCoach?(role: CoachRole, player: Player): void;
   onRetireJersey?(record: RetiredJerseyRecord): void;
@@ -267,9 +270,10 @@ export function RetirementStep({
                 honorsCount: playerTitles.length,
               });
               const primaryCoachRole: CoachRole = player.isP ? 'pitching' : 'batting';
-              const alreadyCoach = Object.values(coachingStaff).some(
-                (c) => c?.playerId === player.id,
-              );
+              const offered = coachOffers.find((offer) => offer.playerId === player.id);
+              const alreadyCoach =
+                Boolean(offered) ||
+                Object.values(coachingStaff).some((c) => c?.playerId === player.id);
               const jerseyNum = player.jerseyNumber ?? 18;
               const alreadyRetiredNum =
                 playerTeam != null &&
@@ -347,7 +351,9 @@ export function RetirementStep({
                       )}
                       {alreadyCoach && (
                         <span className="exp-gauge-chip exp-gauge-chip--cleared">
-                          ✓ コーチ就任内定済
+                          {offered
+                            ? `✓ ${COACH_ROLE_LABELS[offered.role]}に内定（引退の確定で就任）`
+                            : '✓ コーチ就任内定済'}
                         </span>
                       )}
                       {onRetireJersey &&

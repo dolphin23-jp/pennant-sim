@@ -33,8 +33,12 @@ function AutoAdvanceProgress({
     <div className="auto-advance__progress">
       <span role="status" aria-live="polite" className="auto-advance__status">
         <span className="auto-advance__spinner" aria-hidden="true" />
-        {progress.year && part ? `${progress.year}年 ${part}を進めています…` : '準備しています…'}（
-        {progress.done}/{progress.total}年完了）
+        {progress.saving
+          ? '進めた内容を保存しています…'
+          : progress.year && part
+            ? `${progress.year}年 ${part}を進めています…`
+            : '準備しています…'}
+        （{progress.done}/{progress.total}年完了）
       </span>
       <progress
         className="auto-advance__bar"
@@ -81,8 +85,11 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
       !skipConfirmations &&
       !(await confirm({
         title: `${years}年分をおまかせで進めますか？`,
-        message:
-          '自球団のオフシーズン（引退・FA・外国人・ドラフト・戦力整理）もCPUが行います。自球団の選手がトレードに出されることはありません。',
+        message: `自球団のオフシーズン（引退・FA・外国人・ドラフト・戦力整理）もCPUが行います。自球団の選手がトレードに出されることはありません。${
+          game.autoFrontOffice
+            ? '施設の強化と空いたコーチ枠も、CPU球団と同じ判断でフロントが行います。'
+            : '施設とコーチは今のまま動かしません。'
+        }`,
         confirmLabel: `${years}年進める`,
       }))
     )
@@ -96,6 +103,15 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
       <p className="auto-advance__lead">
         レギュラーシーズン・ポストシーズン・オフシーズンをまとめて進めます。終わると、その間の順位や補強をまとめて表示します。
       </p>
+      <label className="auto-advance__switch">
+        <input
+          type="checkbox"
+          checked={game.autoFrontOffice}
+          disabled={progress !== null}
+          onChange={(event) => game.setAutoFrontOffice(event.target.checked)}
+        />
+        施設とコーチもフロントに任せる（CPU球団と同じ判断で施設を強化し、空いたコーチ枠を埋めます）
+      </label>
       {progress ? (
         <AutoAdvanceProgress progress={progress} onCancel={game.cancelAdvance} />
       ) : (

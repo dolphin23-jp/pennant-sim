@@ -468,13 +468,15 @@ export function sacrificeBuntDecision(
   );
   const lateClose = context.inning >= 7 && Math.abs(context.scoreDifference) <= 1;
   const situation =
-    context.scoreDifference <= -2
-      ? sacrifice.trailingFactor
-      : context.scoreDifference >= 3
-        ? sacrifice.leadingFactor
-        : lateClose
-          ? sacrifice.lateCloseFactor
-          : 1;
+    Math.abs(context.scoreDifference) >= sacrifice.blowoutMargin
+      ? sacrifice.blowoutFactor
+      : context.scoreDifference <= -2
+        ? sacrifice.trailingFactor
+        : context.scoreDifference >= 3
+          ? sacrifice.leadingFactor
+          : lateClose
+            ? sacrifice.lateCloseFactor
+            : 1;
   const rateFor = (weaknessValue: number, rateMultiplier: number) => {
     const raw =
       (sacrifice.attemptScale * weaknessValue * skill +
@@ -731,13 +733,19 @@ export function stealThirdSuccessRate(
   );
 }
 
-function approximatePositionScore(player: Player, position: FieldPosition): number {
+/** The bat and legs approximatePositionScore weighs, alone. */
+function approximateBattingScore(player: Player): number {
   const contact = ((player.p.cf ?? 50) + (player.p.cb ?? 50)) / 2;
-  const offense =
+  return (
     contact * 0.42 +
     (player.p.pw ?? 50) * 0.28 +
     (player.p.dc ?? 50) * 0.18 +
-    (player.p.sp ?? 50) * 0.12;
+    (player.p.sp ?? 50) * 0.12
+  );
+}
+
+function approximatePositionScore(player: Player, position: FieldPosition): number {
+  const offense = approximateBattingScore(player);
   const defense =
     (player.p.df ?? 50) * 0.62 +
     (player.p.arm ?? 50) * 0.28 +
@@ -884,7 +892,117 @@ export function strategicBestLineup(
     selected.push({ ...player, _assignedPos: undefined, _isDH: true });
     used.add(player.id);
   }
-  return { lineup: strategicBattingOrder(selected.slice(0, 9), strategy), audit };
+  const assigned = improveLineupAssignment(selected.slice(0, 9), pool, strategy, allowCatcherRest);
+  return { lineup: strategicBattingOrder(assigned, strategy), audit };
+}
+
+export type LineupSlotKey = FieldPosition | 'DH';
+
+const slotKeyOf = (player: Player): LineupSlotKey =>
+  player._isDH ? 'DH' : ((player._assignedPos as FieldPosition | undefined) ?? 'DH');
+
+/** What one player is worth to the lineup in one slot, on the scale the AI picks starters
+ * by. At DH only the bat counts: a good glove there is a glove unused. */
+export function lineupSlotScore(
+  player: Player,
+  slot: LineupSlotKey,
+  strategy: TeamStrategy,
+  allowCatcherRest: boolean,
+): number {
+  if (slot !== 'DH')
+    return auditLineupCandidate(player, slot, strategy, approximatePositionScore(player, slot), {
+      allowCatcherRest,
+    }).score;
+  const audit = auditLineupCandidate(
+    player,
+    '一塁手',
+    strategy,
+    approximateBattingScore(player) * 0.58,
+  );
+  const glove = audit.components.find((entry) => entry.id === 'defense')?.value ?? 0;
+  return audit.score - glove;
+}
+
+/**
+ * The positions of the nine the greedy pass picked, improved as a whole: the greedy pass
+ * fills 捕手, 遊撃手, 中堅手 and on in turn with the best player left, so a natural 中堅手 can end
+ * up at DH while a poor fit plays third. Swapping two starters' positions, or a starter for a
+ * player on the bench, is kept whenever it raises the nine's total; a player takes only a
+ * position they have played (or the one the greedy pass gave them when no one had), and DH is
+ * open to anyone. Repeated until no swap helps, which a 9-slot lineup reaches in a few rounds.
+ */
+function improveLineupAssignment(
+  selected: Player[],
+  pool: Player[],
+  strategy: TeamStrategy,
+  allowCatcherRest: boolean,
+): Player[] {
+  if (selected.length < 9) return selected;
+  const slots = selected.map(slotKeyOf);
+  if (new Set(slots).size !== slots.length) return selected;
+  const fallbackSlot = new Map(selected.map((player) => [player.id, slotKeyOf(player)]));
+  const plays = (player: Player, slot: LineupSlotKey) =>
+    slot === 'DH' ||
+    player.pos === slot ||
+    Boolean(player.positions?.some((entry) => entry.pos === slot)) ||
+    fallbackSlot.get(player.id) === slot;
+  const cache = new Map<string, number>();
+  const value = (player: Player, slot: LineupSlotKey): number => {
+    if (!plays(player, slot)) return Number.NEGATIVE_INFINITY;
+    const key = `${player.id}|${slot}`;
+    let score = cache.get(key);
+    if (score === undefined) {
+      score = lineupSlotScore(player, slot, strategy, allowCatcherRest);
+      cache.set(key, score);
+    }
+    return score;
+  };
+  const players = [...selected];
+  const limit = FOREIGN_PLAYER_BALANCE.simultaneousHitterLimit;
+  const foreignIn = () => players.filter(isForeignPlayer).length;
+  const bench = () => pool.filter((candidate) => !players.some((p) => p.id === candidate.id));
+  const EPSILON = 0.05;
+  for (let round = 0; round < 30; round += 1) {
+    let improved = false;
+    for (let first = 0; first < players.length; first += 1) {
+      for (let second = first + 1; second < players.length; second += 1) {
+        const a = players[first] as Player;
+        const b = players[second] as Player;
+        const before = value(a, slots[first]!) + value(b, slots[second]!);
+        const after = value(b, slots[first]!) + value(a, slots[second]!);
+        if (after > before + EPSILON) {
+          players[first] = b;
+          players[second] = a;
+          improved = true;
+        }
+      }
+    }
+    for (let index = 0; index < players.length; index += 1) {
+      const out = players[index] as Player;
+      const slot = slots[index]!;
+      let best: Player | null = null;
+      let bestValue = value(out, slot) + EPSILON;
+      for (const candidate of bench()) {
+        if (isForeignPlayer(candidate) && !isForeignPlayer(out) && foreignIn() >= limit) continue;
+        const candidateValue = value(candidate, slot);
+        if (candidateValue > bestValue) {
+          best = candidate;
+          bestValue = candidateValue;
+        }
+      }
+      if (best) {
+        players[index] = best;
+        improved = true;
+      }
+    }
+    if (!improved) break;
+  }
+  return players.map((player, index) => {
+    const slot = slots[index]!;
+    return slot === 'DH'
+      ? { ...player, _assignedPos: undefined, _isDH: true }
+      : { ...player, _assignedPos: slot, _isDH: undefined };
+  });
 }
 
 /** The lineup the AI would play for this club: the same strategy-driven selection CPU
@@ -912,8 +1030,14 @@ export function repairLineup(
   team: Team,
   saved: readonly Player[],
   options?: { allowCatcherRest?: boolean },
-): { lineup: Player[]; substitutions: LineupSubstitution[] } {
-  if (!saved.length) return { lineup: recommendedLineup(team), substitutions: [] };
+): {
+  lineup: Player[];
+  substitutions: LineupSubstitution[];
+  /** Too few fielders were left to repair the order, so the AI picked the whole lineup. */
+  aiFallback?: boolean;
+} {
+  if (!saved.length)
+    return { lineup: recommendedLineup(team), substitutions: [], aiFallback: true };
   const roster = new Map(team.fielders.map((player) => [player.id, player]));
   const available = (player: Player) =>
     (player.injuryDays ?? 0) <= 0 && player.activeRoster !== false;
@@ -992,8 +1116,181 @@ export function repairLineup(
     });
   }
   // Too few fielders left to repair the order: the AI picks the whole lineup.
-  if (lineup.length < 9) return { lineup: recommendedLineup(team), substitutions };
+  if (lineup.length < 9)
+    return { lineup: recommendedLineup(team), substitutions, aiFallback: true };
   return { lineup, substitutions };
+}
+
+/** A starter the user's lineup keeps while they are hurt: a stand-in fills the slot for now,
+ * and the starter takes it back the first game they are fit. */
+export interface LineupHold {
+  playerId: string;
+  name: string;
+  /** The position the starter returns to, or 'DH'. */
+  slot: string;
+  /** Batting order, 1-9. */
+  order: number;
+  standInId: string;
+  standInName: string;
+}
+
+/** A starter back from injury who took the slot back from the stand-in. */
+export type LineupRestoration = LineupHold;
+
+const lineupSlotLabel = (entry: Player): string =>
+  entry._isDH ? 'DH' : (entry._assignedPos ?? entry.pos ?? 'DH');
+
+/**
+ * The next game's lineup from the lineup the user chose (the plan). Anyone hurt, sent down or
+ * gone is replaced one for one, as repairLineup does. A replacement for someone sent down or
+ * gone is for good: it is written into the plan. One for a starter who is hurt is for now:
+ * with `restoreInjured` (the default) the plan keeps the starter, so the first game they are fit
+ * they are back in their own batting slot and position, and the stand-in returns to the bench.
+ * Without it the plan takes the stand-in, the way a hand-edited lineup would.
+ */
+export function lineupFromPlan(
+  team: Team,
+  plan: readonly Player[],
+  options: { restoreInjured?: boolean } = {},
+): {
+  /** The lineup the next game plays. */
+  lineup: Player[];
+  /** The user's lineup as it now stands (only holds differ from `lineup`). */
+  plan: Player[];
+  /** The starters the plan keeps while they are hurt. */
+  holds: LineupHold[];
+  substitutions: LineupSubstitution[];
+} {
+  const repaired = repairLineup(team, plan);
+  const restore = options.restoreInjured ?? true;
+  const planned = plan.slice(0, 9);
+  if (repaired.aiFallback || planned.length !== repaired.lineup.length) {
+    return {
+      lineup: repaired.lineup,
+      plan: repaired.lineup,
+      holds: [],
+      substitutions: repaired.substitutions,
+    };
+  }
+  const injured = new Set(
+    repaired.substitutions.flatMap((sub) => (sub.reason === 'injury' ? [sub.outId] : [])),
+  );
+  const holds: LineupHold[] = [];
+  const nextPlan = planned.map((entry, index) => {
+    const today = repaired.lineup[index] as Player;
+    if (today.id === entry.id) return today;
+    if (!restore || !injured.has(entry.id)) return today;
+    holds.push({
+      playerId: entry.id,
+      name: entry.name,
+      slot: lineupSlotLabel(today),
+      order: index + 1,
+      standInId: today.id,
+      standInName: today.name,
+    });
+    return entry;
+  });
+  return { lineup: repaired.lineup, plan: nextPlan, holds, substitutions: repaired.substitutions };
+}
+
+/**
+ * The plan behind a lineup the user saves by hand. A starter the old plan kept while hurt
+ * stays kept when the user leaves the stand-in at the same position (moving them up or down
+ * the order is fine): the starter returns to wherever the stand-in now bats. Anything else -
+ * the stand-in moved or replaced, or the starter fit again - is the user's own choice, and
+ * the plan is the saved lineup.
+ */
+export function planForSavedLineup(
+  team: Team,
+  holds: readonly LineupHold[],
+  saved: readonly Player[],
+): Player[] {
+  if (!holds.length) return [...saved];
+  const roster = new Map(team.fielders.map((player) => [player.id, player]));
+  const savedIds = new Set(saved.map((entry) => entry.id));
+  return saved.map((entry) => {
+    const hold = holds.find(
+      (candidate) =>
+        candidate.standInId === entry.id &&
+        candidate.slot === lineupSlotLabel(entry) &&
+        !savedIds.has(candidate.playerId),
+    );
+    const starter = hold ? roster.get(hold.playerId) : undefined;
+    if (!hold || !starter || (starter.injuryDays ?? 0) <= 0) return entry;
+    return { ...starter, _assignedPos: entry._assignedPos, _isDH: entry._isDH };
+  });
+}
+
+/** The holds a saved plan and the lineup played from it imply: a planned starter, hurt, whose
+ * slot another player fills. Anything else that differs means the two are not one plan. */
+export function holdsBetween(
+  team: Team,
+  plan: readonly Player[],
+  lineup: readonly Player[],
+): LineupHold[] | null {
+  if (plan.length !== lineup.length) return null;
+  const roster = new Map(team.fielders.map((player) => [player.id, player]));
+  const holds: LineupHold[] = [];
+  for (let index = 0; index < plan.length; index += 1) {
+    const planned = plan[index] as Player;
+    const today = lineup[index] as Player;
+    if (planned.id === today.id) continue;
+    const starter = roster.get(planned.id);
+    if (!starter || (starter.injuryDays ?? 0) <= 0) return null;
+    if (lineupSlotLabel(planned) !== lineupSlotLabel(today)) return null;
+    holds.push({
+      playerId: planned.id,
+      name: planned.name,
+      slot: lineupSlotLabel(today),
+      order: index + 1,
+      standInId: today.id,
+      standInName: today.name,
+    });
+  }
+  return holds;
+}
+
+/** The user's plan and its holds, from the saved plan and the lineup played from it. A save
+ * without a plan, or with one the lineup no longer matches (the lineup was set some other
+ * way), plans the lineup itself. */
+export function resolveLineupPlan(
+  team: Team,
+  plan: readonly Player[],
+  lineup: readonly Player[],
+): { plan: Player[]; holds: LineupHold[] } {
+  if (!plan.length) return { plan: [...lineup], holds: [] };
+  const holds = holdsBetween(team, plan, lineup);
+  return holds ? { plan: [...plan], holds } : { plan: [...lineup], holds: [] };
+}
+
+/**
+ * One step of the user's lineup: the next game's lineup from the plan (lineupFromPlan), with
+ * what changed since the step before, whose holds were `before`. A starter still hurt and still
+ * covered by the same stand-in was announced already, so only new replacements are listed, and
+ * every starter back in the lineup is a restoration.
+ */
+export function advanceLineupPlan(
+  team: Team,
+  plan: readonly Player[],
+  before: readonly LineupHold[],
+  options: { restoreInjured?: boolean } = {},
+): ReturnType<typeof lineupFromPlan> & { restorations: LineupRestoration[] } {
+  const step = lineupFromPlan(team, plan, options);
+  const held = new Map(before.map((hold) => [hold.playerId, hold]));
+  const substitutions = step.substitutions.filter(
+    (sub) => !(sub.reason === 'injury' && held.get(sub.outId)?.standInId === sub.inId),
+  );
+  const restorations: LineupRestoration[] = [];
+  for (const hold of before) {
+    const index = step.lineup.findIndex((player) => player.id === hold.playerId);
+    if (index < 0) continue;
+    restorations.push({
+      ...hold,
+      order: index + 1,
+      slot: lineupSlotLabel(step.lineup[index] as Player),
+    });
+  }
+  return { ...step, substitutions, restorations };
 }
 
 export function strategicPitcherOrder(

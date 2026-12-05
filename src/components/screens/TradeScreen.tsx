@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from 'react';
 import { TINFO } from '../../data';
 import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
 import { buildIncomingOfferPitch } from '../../presentation/prose';
-import type { Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
+import type { AccumulatedStats, Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
 import { potentialOverall } from '../../state/draftBoard';
 import type { TradeOffer } from '../../state/offseason';
 import {
@@ -191,6 +191,7 @@ export function TradeScreen({
   team,
   teams,
   outcome,
+  seasonStats,
   tradesUsedThisYear = 0,
   playerTeam,
   finances,
@@ -210,6 +211,8 @@ export function TradeScreen({
   /** All 12 clubs, enabling user-initiated trade proposals. */
   teams?: Teams;
   outcome?: SeasonOutcome;
+  /** The season just played: a player's numbers move his trade value. */
+  seasonStats?: AccumulatedStats;
   tradesUsedThisYear?: number;
   playerTeam: TeamKey;
   finances: Finances;
@@ -290,6 +293,7 @@ export function TradeScreen({
           inquiry={inquiry}
           onExecuteTrade={onAccept}
           onSelectPlayer={onSelectPlayer}
+          seasonStats={seasonStats}
         />
       ) : !offers.length ? (
         <Card>

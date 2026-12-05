@@ -41,8 +41,9 @@ import {
   postseasonOutcomes,
   postseasonResults,
   postseasonRunnerUp,
+  advanceLineupPlan,
   recommendedLineup,
-  repairLineup,
+  resolveLineupPlan,
   runFullOffseason,
   selectSeasonHonors,
   toSummary,
@@ -57,6 +58,8 @@ import {
   applyOwnerBudget,
   cpuAutoUpgradeFacilities,
   DEPARTMENT_SHORT_LABELS,
+  FACILITY_DEPARTMENTS,
+  standardCoachingStaff,
   difficultyRules,
   effectiveScoutingPower,
   userScoutingPower,
@@ -104,6 +107,7 @@ import type {
   AchievementEvent,
   AllStarRecord,
   ClubCoachingStaff,
+  ClubFacilities,
   ClubFacilitiesMap,
   FacilityUpkeepRecord,
   GameBoxScore,
@@ -136,6 +140,7 @@ import {
   createInjuryNotices,
   createInjuryReturnNotices,
   createLineupRepairNotice,
+  createLineupRestoreNotice,
   createPopularityNotices,
   createRaceNotices,
   createOffseasonDevelopmentNotices,
@@ -188,7 +193,16 @@ export interface RuntimeState {
   viewTeam: TeamKey | null;
   season: SeasonState;
   rotN: Record<TeamKey, number>;
+  /** The next game's lineup: the plan with anyone unavailable replaced. */
   lineup: Player[];
+  /** The lineup the user chose (the plan): it differs from `lineup` only where a starter
+   * who is hurt is kept to return (see lineupFromPlan). Empty: the lineup is the plan. */
+  lineupPlan: Player[];
+  /** Whether a starter back from injury takes their slot back by themselves. */
+  lineupAutoRestore: boolean;
+  /** おまかせ進行 hands the club's facilities and coaching staff to the front office too:
+   * it invests in facilities and fills empty coaching posts as the CPU clubs do. */
+  autoFrontOffice: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's games; おまかせ進行 plays the standard rules instead. */
   tactics: TeamTactics;
@@ -268,6 +282,9 @@ export const initialState: RuntimeState = {
   season: { year: 2026, schedule: [] },
   rotN: createEmptyRotations(),
   lineup: [],
+  lineupPlan: [],
+  lineupAutoRestore: true,
+  autoFrontOffice: true,
   pitcherPlan: createEmptyPitcherPlan(),
   tactics: { ...DEFAULT_TEAM_TACTICS },
   standings: calcStandings([]),
@@ -394,6 +411,19 @@ function seasonDayContext(current: RuntimeState): SeasonDayContext {
 const rosterReviewMap = (current: RuntimeState): Map<TeamKey, string> =>
   new Map(Object.entries(current.rosterReviewDates ?? {}) as Array<[TeamKey, string]>);
 
+/** The user's lineup plan and the starters it keeps while hurt (see lineupFromPlan). */
+export function userLineupPlan(current: RuntimeState): {
+  plan: Player[];
+  holds: ReturnType<typeof resolveLineupPlan>['holds'];
+} {
+  if (!current.teams || !current.playerTeam) return { plan: current.lineup, holds: [] };
+  return resolveLineupPlan(
+    current.teams[current.playerTeam],
+    current.lineupPlan ?? [],
+    current.lineup,
+  );
+}
+
 /** Play out the schedule in bulk (the "skip" buttons). `played` hands in games already
  * simulated from `current` (おまかせ進行's month-by-month season, see AutoSeasonRun). */
 export function applySkip(
@@ -418,6 +448,8 @@ export function applySkip(
   const allStar = played ? null : allStarBreakHook(current);
   const reviews = played?.reviews ?? rosterReviewMap(current);
   const farm = played?.farm ?? copyFarmLedger(current.farm);
+  const startPlan = userLineupPlan(current);
+  const restoreInjured = current.lineupAutoRestore !== false;
   let result = played?.result;
   result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
@@ -430,23 +462,33 @@ export function applySkip(
     manageUserRoster ? createEmptyPitcherPlan() : current.pitcherPlan,
     current.leagueAccumulated,
     manageUserRoster,
-    manageUserRoster ? null : current.lineup,
+    manageUserRoster ? null : startPlan.plan,
     manageUserRoster ? null : current.tactics,
     reviews,
     allStar?.hook ?? null,
     {
       ...seasonDayContext(current),
       farm,
+      userLineupHolds: startPlan.holds,
+      restoreInjured,
       ...(userGameChoices ? { userGameChoices } : {}),
     },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
-  // The lineup the day loop carried game to game, made playable for the next game; the
-  // notice lists every change the run made to it.
-  const carried = repairLineup(teams[current.playerTeam], result.userLineup ?? current.lineup);
+  // The plan the day loop carried game to game, made playable for the next game; the
+  // notices list every change the run made to it.
+  const carried = advanceLineupPlan(
+    teams[current.playerTeam],
+    result.userLineup ?? startPlan.plan,
+    result.userLineup ? result.lineupHolds : startPlan.holds,
+    { restoreInjured },
+  );
   const repaired = {
     lineup: carried.lineup,
+    plan: carried.plan,
+    holds: carried.holds,
     substitutions: [...result.lineupSubstitutions, ...carried.substitutions],
+    restorations: [...result.lineupRestorations, ...carried.restorations],
   };
   const accumulated = mergeStats(current.accumulated, result.distStats);
   const leagueAccumulated = mergeStats(current.leagueAccumulated, result.leagueDistStats);
@@ -621,9 +663,12 @@ export function applySkip(
       teamKey: m.teamKey,
     }));
 
+  // The lineup's players as they now stand, after the midseason shifts and career marks.
   const finalRepaired =
     result.midSeasonShifts.length > 0 || firstMarkResult.newMarks.length > 0
-      ? repairLineup(evolvedTeams[current.playerTeam], repaired.lineup)
+      ? advanceLineupPlan(evolvedTeams[current.playerTeam], repaired.plan, repaired.holds, {
+          restoreInjured,
+        })
       : repaired;
 
   // The season ends on the season screen (its final standings card); the postseason opens
@@ -666,6 +711,7 @@ export function applySkip(
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
     lastGame: null,
     lineup: finalRepaired.lineup,
+    lineupPlan: finalRepaired.plan,
     announcedPace: withAnnouncedPace(current.announcedPace, current.season.year, paceNotices),
     // Race milestones lead; a skip's game results fold into one digest at the end.
     notices: mergeNotices(
@@ -682,6 +728,11 @@ export function applySkip(
         ),
         lineupRepair: createLineupRepairNotice(
           repaired.substitutions,
+          current.playerTeam,
+          noticeDate,
+        ),
+        lineupRestore: createLineupRestoreNotice(
+          repaired.restorations,
           current.playerTeam,
           noticeDate,
         ),
@@ -910,6 +961,7 @@ export function takeNewJob(current: RuntimeState, teamKey: TeamKey): RuntimeStat
     playerTeam: teamKey,
     viewTeam: teamKey,
     lineup: recommendedLineup(club),
+    lineupPlan: [],
     pitcherPlan: createEmptyPitcherPlan(),
     tactics: { ...DEFAULT_TEAM_TACTICS },
     coachingStaff: {},
@@ -1055,6 +1107,9 @@ export function applyOffseasonCompletion(
   events: NarrativeEvent[] = [],
   retired: Player[] = [],
   overseas: Player[] = current.overseasPlayers,
+  /** おまかせ with the front office in charge: the user's club invests in its facilities
+   * as the CPU clubs do. */
+  frontOffice = false,
 ): RuntimeState {
   // Every club, the user's included, opens the season with a fresh 一軍 registration.
   // A 練習方針 stays with the user's club; players who left it this winter train balanced.
@@ -1125,10 +1180,18 @@ export function applyOffseasonCompletion(
   const cpuFacResult = cpuAutoUpgradeFacilities(
     upkeep.teams,
     upkeep.facilitiesMap,
-    current.playerTeam,
+    frontOffice ? null : current.playerTeam,
     completedYear,
     current.worldId,
   );
+  const frontOfficeNotice = frontOffice
+    ? facilityInvestmentNotice(
+        upkeep.facilitiesMap[current.playerTeam],
+        cpuFacResult.facilitiesMap[current.playerTeam],
+        current.playerTeam,
+        completedYear,
+      )
+    : null;
   const nextTeams = cpuFacResult.teams;
   const nextFacilities = cpuFacResult.facilitiesMap;
   const year = completedYear + 1;
@@ -1178,6 +1241,7 @@ export function applyOffseasonCompletion(
     season: { year, schedule },
     rotN: createEmptyRotations(),
     lineup: recommendedLineup(nextTeams[current.playerTeam]),
+    lineupPlan: [],
     // A new season starts from the AI's staff; last year's plan names departed pitchers.
     pitcherPlan: createEmptyPitcherPlan(),
     standings: calcStandings(schedule),
@@ -1211,6 +1275,7 @@ export function applyOffseasonCompletion(
       ...createPopularityNotices(popularity.changes, current.playerTeam, completedYear),
       ...developmentNotices,
       ...(upkeepNotice ? [upkeepNotice] : []),
+      ...(frontOfficeNotice ? [frontOfficeNotice] : []),
       {
         id: `active-roster:${year}:${current.playerTeam}`,
         kind: 'system',
@@ -1230,6 +1295,29 @@ export function applyOffseasonCompletion(
 }
 
 /** What the user's club paid to keep its facilities running, and what it let slip. */
+/** The front office's facility investment for the user's club under おまかせ. */
+export function facilityInvestmentNotice(
+  before: ClubFacilities | undefined,
+  after: ClubFacilities | undefined,
+  teamKey: TeamKey,
+  year: number,
+): Notice | null {
+  if (!before || !after) return null;
+  const raised = FACILITY_DEPARTMENTS.filter((dept) => after[dept] > before[dept]);
+  if (!raised.length) return null;
+  return {
+    id: `facility-front-office:${year}:${teamKey}`,
+    kind: 'system',
+    title: 'フロントが球団施設を強化',
+    body: `${raised
+      .map((dept) => `${DEPARTMENT_SHORT_LABELS[dept]} Lv${before[dept]}→Lv${after[dept]}`)
+      .join('、')}に強化しました（費用は内部留保から）。`,
+    tone: 'good',
+    date: `${year}年オフ`,
+    teamKey,
+  };
+}
+
 export function facilityUpkeepNotice(
   record: FacilityUpkeepRecord | undefined,
   year: number,
@@ -1443,9 +1531,11 @@ export function startSkipRun(
       narrativeEvents: [],
       playLogs: {},
       midSeasonShifts: [],
-      // A manual skip carries the saved lineup from part to part, as from game to game.
-      userLineup: manageUserRoster ? null : current.lineup,
+      // A manual skip carries the user's plan from part to part, as from game to game.
+      userLineup: manageUserRoster ? null : userLineupPlan(current).plan,
+      lineupHolds: userLineupPlan(current).holds,
       lineupSubstitutions: [],
+      lineupRestorations: [],
     },
   };
 }
@@ -1469,6 +1559,8 @@ export interface SkipProgress {
   played: number;
   total: number;
   date: string | null;
+  /** The games are played; the autosave is being written before the screen is free. */
+  saving?: boolean;
 }
 
 export function skipRunProgress(run: SkipRun): SkipProgress {
@@ -1511,7 +1603,12 @@ export function playSkipPart(run: SkipRun): SkipRun {
     manageUserRoster ? null : start.tactics,
     run.reviews,
     allStarHook,
-    { ...seasonDayContext(start), farm: run.farm },
+    {
+      ...seasonDayContext(start),
+      farm: run.farm,
+      userLineupHolds: result.lineupHolds,
+      restoreInjured: start.lineupAutoRestore !== false,
+    },
   );
   return {
     ...run,
@@ -1528,7 +1625,9 @@ export function playSkipPart(run: SkipRun): SkipRun {
       playLogs: { ...result.playLogs, ...part.playLogs },
       midSeasonShifts: [...result.midSeasonShifts, ...part.midSeasonShifts],
       userLineup: manageUserRoster ? null : part.userLineup,
+      lineupHolds: part.lineupHolds,
       lineupSubstitutions: [...result.lineupSubstitutions, ...part.lineupSubstitutions],
+      lineupRestorations: [...result.lineupRestorations, ...part.lineupRestorations],
     },
   };
 }
@@ -1557,6 +1656,8 @@ export const skipRunStillApplies = (current: RuntimeState, run: SkipRun): boolea
     // A manual skip plays the saved lineup, 作戦方針 and staff plan.
     (run.manageUserRoster ||
       (current.lineup === start.lineup &&
+        current.lineupPlan === start.lineupPlan &&
+        current.lineupAutoRestore === start.lineupAutoRestore &&
         current.tactics === start.tactics &&
         current.pitcherPlan === start.pitcherPlan))
   );
@@ -1605,11 +1706,16 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
   const year = state.season.year;
   const teams = state.teams as Teams;
   const events: NarrativeEvent[] = [];
+  const frontOffice = state.autoFrontOffice !== false;
   const winter = {
     year,
     seasonStats: state.leagueAccumulated,
     playerTeam,
-    coachingStaff: state.coachingStaff,
+    // With the front office in charge, an empty coaching post is filled by the club's own
+    // staff coach for the winter, as at every CPU club; appointed coaches stay.
+    coachingStaff: frontOffice
+      ? { ...standardCoachingStaff(teams[playerTeam], year), ...state.coachingStaff }
+      : state.coachingStaff,
     clubFacilities: state.clubFacilities,
     // おまかせ runs the user's 師弟自主トレ and skill lab as a CPU club runs its own.
     autoCamps: true,
@@ -1669,6 +1775,18 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     ...winterNotices.camps,
     ...createForeignLifecycleNotices(offseason.foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
+    ...offseason.postingRefusals
+      .filter((request) => request.teamKey === playerTeam)
+      .map((request): Notice => ({
+        id: `posting-refused:${year}:${request.player.id}`,
+        kind: 'system',
+        title: `${request.player.name}のポスティング申請を認めませんでした`,
+        body: 'おまかせ進行中のため、球団は移籍を認めず残留させました。本人は不満を抱えたまま、来季を調子が上がらない状態で迎えます。',
+        tone: 'warn',
+        date: `${year}年オフ`,
+        playerId: request.player.id,
+        teamKey: playerTeam,
+      })),
     clubPlanNotice(state.teams?.[playerTeam], seasonOutcome(state), year),
   ].filter((notice): notice is Notice => notice !== null);
   return applyOffseasonCompletion(
@@ -1678,6 +1796,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     events,
     offseason.exits.map((exit) => exit.player),
     offseason.overseas,
+    frontOffice,
   );
 }
 
@@ -1690,4 +1809,6 @@ export interface AdvanceProgress {
   phase?: AutoAdvancePhase;
   /** The month the regular season has reached. */
   month?: number;
+  /** The years are played; the autosave is being written before the screen is free. */
+  saving?: boolean;
 }

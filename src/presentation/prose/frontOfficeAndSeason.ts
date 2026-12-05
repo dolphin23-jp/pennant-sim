@@ -1234,7 +1234,7 @@ export function describeInjuryContext(injury: InjuryEvent): string {
     }
     if (injury.severity === 'mid') {
       return pickVariant(`${key}:pM`, [
-        'ブルペン調整中に違和感を覚え、大事を取って登録抹消・ノースロー調整に入る。',
+        'ブルペン調整中に違和感を覚え、大事を取って戦列を離れ、ノースロー調整に入る。',
         '登板翌日に患部の張りが引かず一時離脱。二軍施設で段階的にキャッチボール再開を目指す。',
       ]);
     }
@@ -1254,7 +1254,7 @@ export function describeInjuryContext(injury: InjuryEvent): string {
   if (injury.severity === 'mid') {
     return pickVariant(`${key}:bM`, [
       '守備・走塁中に違和感を訴えて途中交代。数週間の別メニュー調整で回復を待つ。',
-      '打席でのスイング時に張りを覚え登録抹消。完治を優先して実戦復帰の時期を見極める。',
+      '打席でのスイング時に張りを覚えて戦列を離れる。完治を優先して実戦復帰の時期を見極める。',
     ]);
   }
   return pickVariant(`${key}:bL`, [

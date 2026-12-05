@@ -191,6 +191,9 @@ export interface Player {
   salary?: number;
   /** Seasons left on the current contract, the coming one included; 0 means expired. */
   contractYears?: number;
+  /** Over the winter, while his contract has run out: the salary his 契約更改 is expected
+   * to bring (set when the winter opens, gone once he renews). Clubs plan on it. */
+  renewalEstimate?: number;
   /** Seasons of top-team service, the basis of FA rights. */
   serviceYears?: number;
   /** serviceYears when FA rights were last exercised; they return after four more. */
@@ -293,6 +296,12 @@ export interface TeamFinance {
   reserve?: number;
   /** Merchandise & sponsorship revenue from team and star-player popularity (万円, included in revenue). */
   merchandiseRevenue?: number;
+  /** 金銭補償 received this winter for free agents who left (万円, already in `reserve`). */
+  compensation?: number;
+  /** One-off costs taken out of this season's operating budget since the budget was last
+   * set (万円): facility upkeep and upgrades, 金銭補償 paid. The next budget is set from the
+   * budget before them, so a cost paid once is not carried into the years after. */
+  spentFromBudget?: number;
 }
 export interface Team extends TeamInfo {
   key: TeamKey;

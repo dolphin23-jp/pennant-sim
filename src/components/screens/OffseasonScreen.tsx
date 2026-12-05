@@ -33,6 +33,7 @@ import {
   MAX_SKILL_LAB_USES_PER_OFFSEASON,
   renewContracts,
   settleFreeAgency,
+  winterRosterRoom,
   signFreeAgent,
   signPlayerToTeam,
   teamPayroll,
@@ -67,11 +68,13 @@ import type {
 import { useGameState } from '../../state/gameState';
 import { createFreeAgencyNotices } from '../../state/notices';
 import {
+  emptyRetirementChoices,
   openOffseasonProgress,
   type DraftProgressSnapshot,
   type MentorshipSessionLog,
   type OffseasonProgress,
   type PostingRequest,
+  type RetirementChoices,
   type SkillLabSessionLog,
 } from '../../state/offseasonProgress';
 import {
@@ -212,8 +215,26 @@ function OffseasonContent({
   // Players in MLB after this winter: those who stayed, plus returnees nobody signed.
   const [overseas, setOverseas] = useState<Player[]>(initial.overseas);
   const [foreignMarket, setForeignMarket] = useState<Player[]>(initial.foreignMarket);
-  const [retireIds, setRetireIds] = useState<string[]>([]);
-  const [releaseIds, setReleaseIds] = useState<string[]>([]);
+  // The retirement step's choices are part of the winter's state: a reload keeps them, and a
+  // coaching post or retired number offered to a player takes effect when the player retires.
+  const [retirement, setRetirement] = useState<RetirementChoices>(
+    () => initial.retirement ?? emptyRetirementChoices(),
+  );
+  const { retireIds, releaseIds } = retirement;
+  const setRetireIds = (update: (current: string[]) => string[]) =>
+    setRetirement((current) => {
+      const retireIds = update(current.retireIds);
+      const staying = (playerId: string) => !retireIds.includes(playerId);
+      return {
+        ...current,
+        retireIds,
+        // A player taken off the list keeps playing: what went with the retirement goes too.
+        coachOffers: current.coachOffers.filter((offer) => !staying(offer.playerId)),
+        jerseys: current.jerseys.filter((record) => !staying(record.playerId)),
+      };
+    });
+  const setReleaseIds = (update: (current: string[]) => string[]) =>
+    setRetirement((current) => ({ ...current, releaseIds: update(current.releaseIds) }));
   const [signed, setSigned] = useState<{ fa: Player[]; foreign: Player[] }>(initial.signed);
   const [toast, setToast] = useState<SigningToastMessage | null>(null);
   // Players who turned the user's offer down: their answer stands for the winter.
@@ -266,6 +287,7 @@ function OffseasonContent({
       postingRequests,
       ...(protectedIds ? { protectedIds } : {}),
       pendingCompensations,
+      retirement,
     });
   }, [
     saveOffseasonProgress,
@@ -289,6 +311,7 @@ function OffseasonContent({
     postingRequests,
     protectedIds,
     pendingCompensations,
+    retirement,
   ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
@@ -472,6 +495,15 @@ function OffseasonContent({
     const releasedResult = capture((context) =>
       releaseDomesticPlayers(retiredResult.teams, playerTeam, releaseIds, context),
     );
+    // The coaching posts and retired numbers that went with a retirement take effect now.
+    const retiredById = new Map(retiredResult.retiredPlayers.map((player) => [player.id, player]));
+    for (const offer of retirement.coachOffers) {
+      const player = retiredById.get(offer.playerId);
+      if (player) game.appointCoach(offer.role, player);
+    }
+    for (const record of retirement.jerseys)
+      if (retiredById.has(record.playerId)) game.retireJerseyNumber(record);
+    setRetirement(emptyRetirementChoices());
     setWorkTeams(releasedResult.teams);
     if (retiredResult.retiredPlayers.length) {
       setRetired((current) => [...current, ...retiredResult.retiredPlayers]);
@@ -725,6 +757,7 @@ function OffseasonContent({
     payroll: teamPayroll(workTeams[playerTeam]),
     budget: effectiveBudget(workTeams[playerTeam]),
     reserve: fin.reserve ?? 0,
+    compensation: fin.compensation ?? 0,
   };
   const tradesUsedThisYear = countUserTradesInYear(
     game.narrativeEvents,
@@ -860,9 +893,31 @@ function OffseasonContent({
           year={year}
           playerTeam={playerTeam}
           coachingStaff={game.coachingStaff}
-          retiredNumbers={game.retiredNumbers}
-          onAppointCoach={game.appointCoach}
-          onRetireJersey={game.retireJerseyNumber}
+          coachOffers={retirement.coachOffers}
+          retiredNumbers={[...game.retiredNumbers, ...retirement.jerseys]}
+          onAppointCoach={(role, player) =>
+            setRetirement((current) => ({
+              ...current,
+              // One offer per post, and one post per player.
+              coachOffers: [
+                ...current.coachOffers.filter(
+                  (offer) => offer.role !== role && offer.playerId !== player.id,
+                ),
+                { role, playerId: player.id },
+              ],
+            }))
+          }
+          onRetireJersey={(record) =>
+            setRetirement((current) => ({
+              ...current,
+              jerseys: [
+                ...current.jerseys.filter(
+                  (entry) => !(entry.teamKey === record.teamKey && entry.number === record.number),
+                ),
+                record,
+              ],
+            }))
+          }
           selectedIds={retireIds}
           onToggle={(playerId) =>
             setRetireIds((current) =>
@@ -927,7 +982,12 @@ function OffseasonContent({
               settleFreeAgency(
                 workTeams,
                 faMarket,
-                { excludedTeam: playerTeam, outcome, deferCompensationFor: playerTeam },
+                {
+                  excludedTeam: playerTeam,
+                  outcome,
+                  deferCompensationFor: playerTeam,
+                  hasRoom: winterRosterRoom({ outcome, openingRosters: opening.rosters }),
+                },
                 context,
               ),
             );
@@ -975,6 +1035,7 @@ function OffseasonContent({
                 playerTeam,
                 context,
                 outcome,
+                { hasRoom: winterRosterRoom({ outcome, openingRosters: opening.rosters }) },
               ),
             );
             const traded = capture(
@@ -984,7 +1045,10 @@ function OffseasonContent({
             setWorkTeams(traded);
             setForeignMarket(result.remaining);
             setTrades({
-              open: generateTradeOffers(traded, playerTeam, { outcome }),
+              open: generateTradeOffers(traded, playerTeam, {
+                outcome,
+                seasonStats: game.leagueAccumulated,
+              }),
               accepted: [],
               withdrawn: [],
             });
@@ -1002,6 +1066,7 @@ function OffseasonContent({
           team={workTeams[playerTeam]}
           teams={workTeams}
           outcome={outcome}
+          seasonStats={game.leagueAccumulated}
           tradesUsedThisYear={tradesUsedThisYear}
           playerTeam={playerTeam}
           finances={finances}
@@ -1041,7 +1106,7 @@ function OffseasonContent({
             const events = [...pendingEvents, ...draftEvents];
             const finalized = finalizeCpuRosters(
               draftedTeams,
-              { excludedTeam: playerTeam, outcome },
+              { excludedTeam: playerTeam, outcome, openingRosters: opening.rosters },
               {
                 year: game.season.year,
                 date: `${game.season.year}年オフ`,

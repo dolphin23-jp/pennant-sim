@@ -316,6 +316,18 @@ export function simHalf(
               (random() * pitchBalance.relieverVariation - pitchBalance.relieverVariation / 2),
           );
     const reliefPitchBuffer = isStartingPitcher ? 0 : isCloser ? 3 : 4;
+    // A lopsided game is a long man's: a reliever keeps the ball for a few innings instead of
+    // the bullpen being emptied one inning at a time.
+    const scoreNow = {
+      home: gameState.score.home + (battingSide === 'home' ? runs : 0),
+      away: gameState.score.away + (battingSide === 'away' ? runs : 0),
+    };
+    const blowoutLead =
+      fieldingSide === 'home' ? scoreNow.home - scoreNow.away : scoreNow.away - scoreNow.home;
+    const blowoutStretch =
+      !isStartingPitcher && Math.abs(blowoutLead) >= pitchBalance.blowoutMargin
+        ? pitchBalance.blowoutReliefStretch
+        : 0;
     const runsOffStarter = isStartingPitcher
       ? (openAppearanceFor(gameState, currentPitcher.id)?.runsCharged ?? 0)
       : 0;
@@ -337,7 +349,8 @@ export function simHalf(
         5,
         Math.round(
           baseMaximumPitchCount +
-            reliefPitchBuffer -
+            reliefPitchBuffer +
+            blowoutStretch -
             earlyHookPitches -
             (fieldingStrategy.bullpenAggression - 1) * 16 +
             (noHitBid ? pitchBalance.noHitBid.extraPitches : 0) +

@@ -9,6 +9,7 @@ import {
   formatManYen,
   playerCeilingOVR,
   salaryOf,
+  type AccumulatedStats,
   type Player,
   type SeasonOutcome,
   type TeamKey,
@@ -131,10 +132,13 @@ export function TradeProposalBuilder({
   inquiry,
   onExecuteTrade,
   onSelectPlayer,
+  seasonStats,
 }: {
   teams: Teams;
   playerTeam: TeamKey;
   outcome?: SeasonOutcome;
+  /** The season's numbers (the one just played in the winter): they move trade values. */
+  seasonStats?: AccumulatedStats;
   tradesUsedThisYear: number;
   inquiry: TradeInquiryAccess;
   onExecuteTrade(offer: TradeOffer): void;
@@ -154,8 +158,8 @@ export function TradeProposalBuilder({
     [teams, partnerKey],
   );
   const protectedIds = useMemo(
-    () => protectedPartnerPlayerIds(partnerClub, outcome),
-    [partnerClub, outcome],
+    () => protectedPartnerPlayerIds(partnerClub, outcome, seasonStats),
+    [partnerClub, outcome, seasonStats],
   );
 
   const ownRoster = useMemo(() => [...ownClub.fielders, ...ownClub.pitchers], [ownClub]);
@@ -192,8 +196,10 @@ export function TradeProposalBuilder({
         outcome,
         tradesUsedThisYear,
         cash: offeredCash,
+        seasonStats,
       }),
     [
+      seasonStats,
       teams,
       playerTeam,
       partnerKey,

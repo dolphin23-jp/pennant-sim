@@ -1,6 +1,12 @@
-import { ensureAllTeamsJerseyNumbers, genForeignMarket, openOffseason } from '../engine';
+import {
+  ensureAllTeamsJerseyNumbers,
+  genForeignMarket,
+  openOffseason,
+  rosterIdsByTeam,
+} from '../engine';
 import type {
   AccumulatedStats,
+  CoachRole,
   FarmStats,
   PendingCompensation,
   ClubCoachingStaff,
@@ -53,6 +59,20 @@ export interface DraftProgressSnapshot {
   lottery: LotteryOutcome | null;
   /** Every pick, once the last round is over (shown as the class summary). */
   finished: DraftPick[] | null;
+  /** A lottery the user has still to draw (くじ引き): its result is already in the picks,
+   * and the board shows the draft as it stood before it until the lot is drawn. */
+  ceremony?: DraftCeremonySnapshot | null;
+}
+
+/** The lottery still to be drawn, and the board before it (counts of the picks and bids
+ * made by then, the prospects then available). */
+export interface DraftCeremonySnapshot {
+  outcome: LotteryOutcome;
+  prospectId: string | null;
+  pickCount: number;
+  bidCount: number;
+  prospectIds: string[];
+  round: number;
 }
 
 /** What the winter opened with: growth, the foreign review, MLB moves and pre-draft cuts. */
@@ -65,6 +85,9 @@ export interface OffseasonOpening {
   eventCount: number;
   /** Everyone who left a roster as the winter opened; they keep a place in the records. */
   exits: Player[];
+  /** Each club's players as the winter's moves begin: the CPU clubs keep the ones they add
+   * this winter through the final cuts (see CpuRosterOptions.openingRosters). */
+  rosters?: Partial<Record<TeamKey, string[]>>;
 }
 
 export interface MentorshipSessionLog {
@@ -131,7 +154,26 @@ export interface OffseasonProgress {
   protectedIds?: string[];
   /** The user's free agents other clubs signed: a player or cash for the user to choose. */
   pendingCompensations?: PendingCompensation[];
+  /** The retirement step's choices, kept until it is confirmed (a reload keeps them). */
+  retirement?: RetirementChoices;
 }
+
+/** What the user has chosen on the retirement step before confirming it. A coaching post
+ * or a retired number goes with a player's retirement: it takes effect when the player
+ * retires, and falls away if the player is taken off the list. */
+export interface RetirementChoices {
+  retireIds: string[];
+  releaseIds: string[];
+  coachOffers: Array<{ role: CoachRole; playerId: string }>;
+  jerseys: RetiredJerseyRecord[];
+}
+
+export const emptyRetirementChoices = (): RetirementChoices => ({
+  retireIds: [],
+  releaseIds: [],
+  coachOffers: [],
+  jerseys: [],
+});
 
 /**
  * The winter as it opens: the foreign review, growth, MLB moves, FA declarations and the
@@ -208,6 +250,7 @@ export function openOffseasonProgress(input: {
       exits: [...foreignReview.exits, ...opened.mlb.exits, ...opened.prepared.exits].map(
         (exit) => exit.player,
       ),
+      rosters: rosterIdsByTeam(coachedTeams, opened.declared),
     },
     teams: coachedTeams,
     faMarket: opened.freeAgentMarket,
