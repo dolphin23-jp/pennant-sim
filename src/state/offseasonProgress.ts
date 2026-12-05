@@ -3,10 +3,12 @@ import {
   genForeignMarket,
   openOffseason,
   rosterIdsByTeam,
+  userFinanceRules,
 } from '../engine';
 import type {
   AccumulatedStats,
   CoachRole,
+  Difficulty,
   FarmStats,
   PendingCompensation,
   ClubCoachingStaff,
@@ -195,6 +197,8 @@ export function openOffseasonProgress(input: {
   clubFacilities?: ClubFacilitiesMap;
   /** Whether the CPU clubs train over the winter (難易度). On unless said otherwise. */
   cpuTraining?: boolean;
+  /** The user's club's budget ceiling and levy at the difficulty (難易度). */
+  difficulty?: Difficulty;
 }): OffseasonProgress {
   const {
     teams,
@@ -211,10 +215,18 @@ export function openOffseasonProgress(input: {
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
     teams,
-    { year, seasonStats, farmStats: input.farmStats, outcome, userTeam: playerTeam, overseas },
+    {
+      year,
+      seasonStats,
+      farmStats: input.farmStats,
+      outcome,
+      userTeam: playerTeam,
+      overseas,
+      clubFinanceRules: { teamKey: playerTeam, ...userFinanceRules(input.difficulty) },
+    },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
-  const foreignMarket = genForeignMarket(year + 1);
+  const foreignMarket = genForeignMarket(year + 1, opened.teams);
   const { foreignReview, growth } = opened;
 
   // The winter's training, on the rosters the screens show (growth) and the ones the

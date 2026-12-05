@@ -252,6 +252,17 @@ export function baseBudget(teamKey: TeamKey): number {
   );
 }
 
+/**
+ * 7b: the budget's ceiling (万円), the same for every club: `share` of the league's average
+ * base budget (FINANCE_BALANCE.maximumBudgetShare; the user's club's at the difficulty, see
+ * difficulty.ts userFinanceRules). A big market reaches it sooner; any club can.
+ */
+export function budgetCeiling(share: number = FINANCE_BALANCE.maximumBudgetShare): number {
+  const keys = teamKeys();
+  const average = keys.reduce((total, teamKey) => total + baseBudget(teamKey), 0) / keys.length;
+  return roundBudget(average * share);
+}
+
 export const financeOf = (team: Team): TeamFinance =>
   team.finance ?? { budget: baseBudget(team.key), revenue: baseBudget(team.key), reserve: 0 };
 
@@ -261,8 +272,10 @@ export function effectiveBudget(team: Team): number {
   return fin.budget + (fin.reserve ?? 0);
 }
 
-/** Merchandise & sponsor income driven by club fan popularity and star players (万円). */
-export function merchandiseRevenueFor(team: Team, winPct = 0.5): number {
+/** A club's merchandise & sponsorship appeal (万円): its fans' popularity above the pivot and
+ * its popular stars, scaled by how the season went. Half of what it earns goes into a pool
+ * the league shares (merchandiseRevenues). */
+export function merchandiseAppeal(team: Team, winPct = 0.5): number {
   const balance = FINANCE_BALANCE;
   const clubPop = teamPopularity(team);
   const clubBonus =
@@ -274,9 +287,47 @@ export function merchandiseRevenueFor(team: Team, winPct = 0.5): number {
     return sum + balance.merchandisePerStarPlayer + (pop >= 88 ? 8000 : 0);
   }, 0);
   const momentum = clamp((winPct - 0.43) / 0.14, 0, 1.35);
-  return roundBudget(
-    Math.min(balance.maximumMerchandiseRevenue, (clubBonus + starBonus) * momentum),
-  );
+  return (clubBonus + starBonus) * momentum;
+}
+
+/**
+ * Each club's merchandise & sponsorship income for the season (万円): the share of its own
+ * appeal it keeps (FINANCE_BALANCE.merchandiseShareKept), and an even share of the rest of
+ * the league's, within 0 and the maximum. A popular, winning club earns the most, a losing
+ * club still earns its share of the pool, and the league's total is what its clubs' appeal
+ * adds up to.
+ */
+export function merchandiseRevenues(
+  teams: Teams,
+  winPctOf: (teamKey: TeamKey) => number,
+): Record<TeamKey, number> {
+  const balance = FINANCE_BALANCE;
+  const keys = teamKeys().filter((teamKey) => teams[teamKey]);
+  const appeal = Object.fromEntries(
+    keys.map((teamKey) => [teamKey, merchandiseAppeal(teams[teamKey], winPctOf(teamKey))]),
+  ) as Record<TeamKey, number>;
+  const average =
+    keys.reduce((sum, teamKey) => sum + appeal[teamKey], 0) / Math.max(1, keys.length);
+  return Object.fromEntries(
+    keys.map((teamKey) => [
+      teamKey,
+      roundBudget(
+        clamp(
+          average + (appeal[teamKey] - average) * balance.merchandiseShareKept,
+          0,
+          balance.maximumMerchandiseRevenue,
+        ),
+      ),
+    ]),
+  ) as Record<TeamKey, number>;
+}
+
+/** 7b: what the season's payroll is measured against for the 課徴金 and the owner's
+ * evaluation: the budget before the year's one-off costs (facility upkeep and upgrades,
+ * 金銭補償), which are not payroll, plus the reserve. */
+export function payrollAllowance(team: Team): number {
+  const fin = financeOf(team);
+  return fin.budget + Math.max(0, fin.spentFromBudget ?? 0) + (fin.reserve ?? 0);
 }
 
 /** Budget left for new salaries, including carried-over reserve (may be negative when over). */
@@ -444,22 +495,44 @@ export function seasonRevenue(teamKey: TeamKey, outcome: SeasonOutcome): number 
   );
 }
 
-/** Revenue from the season just finished moves each club's budget and carried-over reserve. */
-export function updateTeamFinances(teams: Teams, outcome?: SeasonOutcome): Teams {
+/** 7b: one club's money rules where they differ from the league's: the user's club at the
+ * game's difficulty (difficulty.ts userFinanceRules). */
+export interface ClubFinanceRules {
+  teamKey: TeamKey;
+  /** The budget's ceiling as a share of the league's average base budget (budgetCeiling). */
+  budgetCeilingShare: number;
+  /** Scales FINANCE_BALANCE.overspendLevyRate. */
+  overspendLevyScale: number;
+}
+
+/**
+ * Revenue from the season just finished moves each club's budget and carried-over reserve.
+ * A club whose payroll ran past its budget and reserve pays a 課徴金 out of the next budget
+ * (FINANCE_BALANCE.overspendLevyRate of the excess). `clubRules` sets the user's club's
+ * ceiling and levy at the difficulty.
+ */
+export function updateTeamFinances(
+  teams: Teams,
+  outcome?: SeasonOutcome,
+  clubRules?: ClubFinanceRules | null,
+): Teams {
   const next = { ...teams };
+  const winPctOf = (teamKey: TeamKey): number => {
+    const standing = outcome?.standings[teamKey];
+    return standing && standing.w + standing.l > 0 ? standing.w / (standing.w + standing.l) : 0.5;
+  };
+  const merchandise = outcome ? merchandiseRevenues(teams, winPctOf) : null;
   for (const teamKey of teamKeys()) {
     const team = next[teamKey];
     const current = financeOf(team);
-    if (!outcome) {
+    if (!outcome || !merchandise) {
       next[teamKey] = { ...team, finance: current };
       continue;
     }
-    const standing = outcome.standings[teamKey];
-    const winPct =
-      standing && standing.w + standing.l > 0 ? standing.w / (standing.w + standing.l) : 0.5;
-    const merchandiseRevenue = merchandiseRevenueFor(team, winPct);
+    const winPct = winPctOf(teamKey);
+    const merchandiseRevenue = merchandise[teamKey];
     // Fan following against the league average moves gate revenue by up to 5% either way,
-    // plus merchandise & sponsorship income from club/star popularity.
+    // plus merchandise & sponsorship income set against the league's.
     const revenue = roundBudget(
       seasonRevenue(teamKey, outcome) * popularityRevenueFactor(team, teams) + merchandiseRevenue,
     );
@@ -467,14 +540,21 @@ export function updateTeamFinances(teams: Teams, outcome?: SeasonOutcome): Teams
     // The budget moves from where it stood before this year's one-off costs (facility
     // upkeep, 金銭補償): those were paid once, and do not lower every budget after.
     const budgetBefore = current.budget + Math.max(0, current.spentFromBudget ?? 0);
+    const payroll = teamPayroll(team);
+    const rules = clubRules?.teamKey === teamKey ? clubRules : null;
+    const overspendLevy = roundBudget(
+      Math.max(0, payroll - payrollAllowance(team)) *
+        FINANCE_BALANCE.overspendLevyRate *
+        (rules?.overspendLevyScale ?? 1),
+    );
     const budget = roundBudget(
       clamp(
-        budgetBefore + (revenue - budgetBefore) * FINANCE_BALANCE.budgetAdjustment,
+        budgetBefore + (revenue - budgetBefore) * FINANCE_BALANCE.budgetAdjustment - overspendLevy,
         base * FINANCE_BALANCE.minimumBudgetShare,
-        base * FINANCE_BALANCE.maximumBudgetShare,
+        budgetCeiling(rules?.budgetCeilingShare),
       ),
     );
-    const unusedOperating = Math.max(0, current.budget - teamPayroll(team));
+    const unusedOperating = Math.max(0, current.budget - payroll);
     const carryRate = winPct >= 0.45 ? FINANCE_BALANCE.surplusCarryoverRate : 0.25;
     const reserve = roundBudget(
       clamp(
@@ -485,7 +565,13 @@ export function updateTeamFinances(teams: Teams, outcome?: SeasonOutcome): Teams
     );
     next[teamKey] = {
       ...team,
-      finance: { budget, revenue, reserve, merchandiseRevenue },
+      finance: {
+        budget,
+        revenue,
+        reserve,
+        merchandiseRevenue,
+        ...(overspendLevy > 0 ? { overspendLevy } : {}),
+      },
     };
   }
   return next;

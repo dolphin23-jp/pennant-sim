@@ -176,13 +176,66 @@ export function genFreeAgentMarket(): Player[] {
       (first.isP ? calcOVR(first) : effectiveOVR(first, first.pos)),
   );
 }
-export function genForeignMarket(arrivalYear = 2026): Player[] {
+/**
+ * The level of the league's regulars: each club's nine best fielders (at the position they
+ * play best) and twelve best pitchers by OVR, averaged over the league.
+ */
+export function leagueRegularLevel(teams: Teams): { fielders: number; pitchers: number } {
+  const fielders: number[] = [],
+    pitchers: number[] = [];
+  for (const teamKey of [...CENTRAL, ...PACIFIC]) {
+    const team = teams[teamKey];
+    if (!team) continue;
+    const best = (values: number[], count: number) =>
+      values.sort((first, second) => second - first).slice(0, count);
+    fielders.push(
+      ...best(
+        team.fielders.map((player) => effectiveOVR(player, player.pos)),
+        9,
+      ),
+    );
+    pitchers.push(
+      ...best(
+        team.pitchers.map((player) => calcOVR(player)),
+        12,
+      ),
+    );
+  }
+  const mean = (values: number[]) =>
+    values.reduce((total, value) => total + value, 0) / Math.max(1, values.length);
+  return { fielders: mean(fielders), pitchers: mean(pitchers) };
+}
+
+/**
+ * 7b: how far the foreign market's quality moves with the league: the regulars' level
+ * against a new world's (FOREIGN_PLAYER_BALANCE.marketLevel), within its bounds. Without
+ * the league, no move.
+ */
+export function foreignMarketShift(teams?: Teams): { fielders: number; pitchers: number } {
+  if (!teams) return { fielders: 0, pitchers: 0 };
+  const { reference, minimumShift, maximumShift } = FOREIGN_PLAYER_BALANCE.marketLevel;
+  const level = leagueRegularLevel(teams);
+  return {
+    fielders: clamp(level.fielders - reference.fielders, minimumShift, maximumShift),
+    pitchers: clamp(level.pitchers - reference.pitchers, minimumShift, maximumShift),
+  };
+}
+
+/**
+ * The foreign players on offer for the coming season. Their quality follows the league's
+ * regulars (foreignMarketShift): as the league's best get better, so do the players clubs
+ * can bring over.
+ */
+export function genForeignMarket(arrivalYear = 2026, teams?: Teams): Player[] {
   const output: Player[] = [],
-    batterPositions: FieldPosition[] = ['一塁手', '三塁手', '左翼手', '中堅手', '右翼手'];
+    batterPositions: FieldPosition[] = ['一塁手', '三塁手', '左翼手', '中堅手', '右翼手'],
+    shift = foreignMarketShift(teams);
   for (let index = 0; index < FOREIGN_PLAYER_BALANCE.marketPlayers; index += 1) {
     if (index < FOREIGN_PLAYER_BALANCE.marketPitchers) {
       const age = randomInt(25, 31),
-        quality = generateMarketQuality(72, 7, 58, 92),
+        quality =
+          generateMarketQuality(72, 7, 58, 92) +
+          (shift.pitchers && Math.round(shift.pitchers * 10) / 10),
         role = index === 0 ? '先発' : 'リリーフ',
         player = generatePitcher('foreign', age, quality, role);
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
@@ -195,7 +248,9 @@ export function genForeignMarket(arrivalYear = 2026): Player[] {
       output.push(player);
     } else {
       const age = randomInt(24, 31),
-        quality = generateMarketQuality(73, 7, 60, 94),
+        quality =
+          generateMarketQuality(73, 7, 60, 94) +
+          (shift.fielders && Math.round(shift.fielders * 10) / 10),
         position = randomChoice(batterPositions),
         player = generateBatter('foreign', age, position, quality);
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);

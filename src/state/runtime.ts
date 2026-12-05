@@ -55,13 +55,19 @@ import {
   allStarHonorees,
   applyFirstCareerMarksToTeams,
   applyInSeasonPopularity,
-  applyOwnerBudget,
   cpuAutoUpgradeFacilities,
+  financeOf,
+  formatManYen,
+  overspendTrust,
+  ownerBudgetDecision,
+  payrollAllowance,
+  trustStepsText,
   DEPARTMENT_SHORT_LABELS,
   FACILITY_DEPARTMENTS,
   standardCoachingStaff,
   difficultyRules,
   effectiveScoutingPower,
+  userFinanceRules,
   userScoutingPower,
   payFacilityUpkeep,
   restTeamsOverWinter,
@@ -807,24 +813,30 @@ function managerEvaluation(
   const finalRank = current.standings[team].rank ?? 6;
   const postseason = postseasonReach(current, team, champion, runnerUp, finalRank);
   const difficulty = current.manager.difficulty;
-  const graded = evaluateSeason(current.manager, expectation, finalRank, postseason);
   // The three-year plan: met this season, missed at its last, or still running. Its end
   // moves trust (and a plan met, the budget) on top of the season's grade.
   const plan = current.manager.midTerm?.teamKey === team ? current.manager.midTerm : undefined;
   const planResult = plan
     ? settleMidTermGoal(
         plan,
-        { year: graded.year, finalRank, champion: postseason === 'champion' },
+        { year: expectation.year, finalRank, champion: postseason === 'champion' },
         current.teams[team],
         current.leagueAccumulated,
       )
     : null;
   const planTrust = planResult ? midTermTrustChange(planResult, difficulty) : 0;
-  const trustAfter = Math.max(0, Math.min(100, graded.trustAfter + planTrust));
+  // 7b: a payroll that ran past the budget and reserve costs trust too.
+  const payroll = teamPayroll(current.teams[team]);
+  const available = payrollAllowance(current.teams[team]);
+  const overspend = overspendTrust(payroll, available);
+  const graded = evaluateSeason(current.manager, expectation, finalRank, postseason, {
+    plan: planTrust,
+    overspend,
+  });
+  const trustAfter = graded.trustAfter;
   const dismissed = isDismissal(trustAfter, difficulty);
   const season: ManagerSeason = {
     ...graded,
-    trustAfter,
     budgetChange:
       planResult === 'achieved'
         ? Math.round((graded.budgetChange + MID_TERM_BALANCE.achievedBudget) * 1000) / 1000
@@ -864,12 +876,29 @@ function managerEvaluation(
           },
         ]
       : [];
+  // A raise the budget's ceiling holds back goes to the reserve instead (7b).
+  const decision = ownerBudgetDecision(
+    current.teams[team],
+    season.budgetChange,
+    userFinanceRules(difficulty).budgetCeilingShare,
+  );
+  const granted = decision.reserveGrant;
+  const budgetMoved =
+    (decision.team.finance?.budget ?? 0) - (financeOf(current.teams[team]).budget ?? 0);
   const budgetText =
     season.budgetChange > 0
-      ? `来季の予算は${Math.round(season.budgetChange * 100)}%増額。`
+      ? granted > 0
+        ? budgetMoved > 0
+          ? `来季の予算は上限まで増額し、残りの${formatManYen(granted)}を補強資金（内部留保）に回す。`
+          : `予算は上限に達しているため、増額分の${formatManYen(granted)}を補強資金（内部留保）に回す。`
+        : `来季の予算は${Math.round(season.budgetChange * 100)}%増額。`
       : season.budgetChange < 0
         ? `来季の予算は${Math.round(-season.budgetChange * 100)}%削減。`
         : '';
+  const overspendText = overspend
+    ? ` 年俸総額が予算と内部留保を${formatManYen(Math.max(0, payroll - available))}上回り、信頼度${overspend}。`
+    : '';
+  const steps = trustStepsText(season);
   const tenures = managerTenures(current.manager, team, expectation.year);
   const ranks = Object.fromEntries(
     (Object.keys(current.standings) as TeamKey[]).map((key) => [key, current.standings[key].rank]),
@@ -885,7 +914,7 @@ function managerEvaluation(
     id: `manager:${season.year}:${team}`,
     kind: 'race',
     title: `監督評価 ${season.grade}（${GRADE_LABEL[season.grade]}）`,
-    body: `目標「${season.targetLabel}」に対して${season.finalRank}位。オーナー「${season.comment}」 信頼度 ${season.trustBefore}→${season.trustAfter}。${budgetText}${riskText}`,
+    body: `目標「${season.targetLabel}」に対して${season.finalRank}位。オーナー「${season.comment}」 信頼度 ${season.trustBefore}→${season.trustAfter}${steps ? `（${steps}）` : ''}。${budgetText}${overspendText}${riskText}`,
     tone: season.grade === 'C' || season.grade === 'D' || riskText ? 'warn' : 'good',
     date: `${season.year}年オフ`,
     teamKey: team,
@@ -907,7 +936,10 @@ function managerEvaluation(
     manager: {
       ...current.manager,
       trust: season.trustAfter,
-      history: [...current.manager.history, season],
+      history: [
+        ...current.manager.history,
+        granted ? { ...season, reserveGrant: granted } : season,
+      ],
       tenures: dismissal
         ? tenures.map((tenure, index) =>
             index === tenures.length - 1
@@ -923,7 +955,7 @@ function managerEvaluation(
           }
         : {}),
     },
-    teams: { ...current.teams, [team]: applyOwnerBudget(current.teams[team], season.budgetChange) },
+    teams: { ...current.teams, [team]: decision.team },
     notices: mergeNotices(current.notices, [evaluationNotice, ...planNotice, ...dismissalNotice]),
   };
 }
@@ -1205,11 +1237,13 @@ export function applyOffseasonCompletion(
   const nextTeams = cpuFacResult.teams;
   const nextFacilities = cpuFacResult.facilitiesMap;
   const year = completedYear + 1;
+  // 7b: the goal leans on where the club finished the season just played too.
   const nextExpectation = seasonExpectation(
     nextTeams,
     current.playerTeam,
     year,
     current.manager.difficulty,
+    current.standings[current.playerTeam]?.rank,
   );
   // A new three-year plan when none runs for the club: the first winter of a save from
   // before plans, after one ends, or at a new club.
@@ -1395,7 +1429,7 @@ export function expectationNotice(
     id: `manager:goal:${expectation.year}:${playerTeam}`,
     kind: 'race',
     title: `${expectation.year}年の目標は「${expectation.label}」`,
-    body: `戦力はリーグ${expectation.strengthRank}番手。オーナーは${expectation.targetRank === 1 ? '優勝' : `${expectation.targetRank}位以内`}を求めています（信頼度 ${trust}・${trustLabel(trust)}）。`,
+    body: `戦力はリーグ${expectation.strengthRank}番手${expectation.previousRank ? `、昨季は${expectation.previousRank}位` : ''}。オーナーは${expectation.targetRank === 1 ? '優勝' : `${expectation.targetRank}位以内`}を求めています（信頼度 ${trust}・${trustLabel(trust)}）。`,
     tone: 'info',
     date: `${expectation.year}年開幕`,
     teamKey: playerTeam,
@@ -1758,6 +1792,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
       userTeam: playerTeam,
       outcome: seasonOutcome(state),
       overseas: state.overseasPlayers,
+      clubFinanceRules: { teamKey: playerTeam, ...userFinanceRules(state.manager.difficulty) },
       develop: (opened) => {
         developed.value = applyWinterDevelopment(opened, winter);
         return developed.value.teams;

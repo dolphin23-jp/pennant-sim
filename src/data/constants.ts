@@ -216,17 +216,34 @@ export const FINANCE_BALANCE = {
   /** Share of the gap to this season's revenue closed each winter. */
   budgetAdjustment: 0.38,
   minimumBudgetShare: 0.88,
-  maximumBudgetShare: 1.4,
+  /** 7b: the budget's ceiling, the same for every club (contracts.ts budgetCeiling): this
+   * share of the league's average base budget, 約34.3億. Before, 1.4 times each club's own
+   * base (41億 for the biggest market, 34.3億 for the smallest), where a run of titles bought
+   * the next run (§3.4 of the proposals). A lower ceiling on each club's own base (1.25, as
+   * the proposals suggested) was tried and made the market's size the order of the budgets:
+   * the biggest market reached in an ordinary season what was every other club's ceiling,
+   * and won the league in most seasons of the long runs. */
+  maximumBudgetShare: 1.3,
   /** Surplus carryover (内部留保): share of unused budget retained into next year, and cap as a share of baseBudget. */
   surplusCarryoverRate: 0.5,
   reserveDecayRate: 0.75,
   maximumReserveShare: 0.35,
-  /** Merchandise & sponsorship bonus from club fan popularity (>55) and star players (popularity >= 75), in 万円. */
+  /** Merchandise & sponsorship appeal (merchandiseAppeal) from club fan popularity (>55) and
+   * star players (popularity >= 75), in 万円, scaled by how the season went. */
   merchandisePerClubPopularityPoint: 900,
   merchandiseClubPopularityPivot: 55,
   merchandiseStarPopularityThreshold: 75,
   merchandisePerStarPlayer: 12000,
-  maximumMerchandiseRevenue: 110000,
+  /** 7b: the income itself is shared (merchandiseRevenues): each club keeps this share of
+   * what its appeal earns, and the rest goes into a pool the league splits evenly, within 0
+   * and the maximum. A popular, winning club still earns the most, but half as far above the
+   * league's average as before, and a losing club no longer earns nothing (before, 0 for a
+   * losing club and up to 11億 for a winning one with stars). */
+  merchandiseShareKept: 0.5,
+  maximumMerchandiseRevenue: 80000,
+  /** 7b, 課徴金: a club whose payroll ran past its budget (reserve included) loses this share
+   * of the excess from the next season's budget. */
+  overspendLevyRate: 0.25,
   /** Clubs may overspend the budget by this share to complete a signing. */
   overspendAllowance: 0.03,
   /** A club over budget scales renewals by budget / payroll, down to this factor. */
@@ -351,6 +368,10 @@ export const CLUB_PLAN_BALANCE = {
   rebuildAgeTradeWeight: 0.25,
   contendOvrTradeWeight: 0.1,
   rebuildRetentionPerYear: 0.8,
+  /** 7b: the draft of a club on the 若手・育成重視 policy (the user's, when おまかせ drafts):
+   * added to a prospect's score for the route in and the ceiling. The scores run on the
+   * prospect's OVR scale, and the scouts' own opinions differ by up to about 4. */
+  youthPolicyDraft: { highSchool: 4, industrial: -2, elite: 4 },
 } as const;
 
 /** The top-team (一軍) registration: NPB allows 31, split here between pitchers and
@@ -425,6 +446,17 @@ export const FOREIGN_PLAYER_BALANCE = {
   activeSideLimit: 3,
   marketPlayers: 20,
   marketPitchers: 8,
+  /** 7b: the market's quality moves with the league's regulars (market.ts
+   * foreignMarketShift): by their level's distance from a new world's, within these bounds.
+   * Before, it stayed where a new world's was while the league's best kept improving. It
+   * does not fall below a new world's market: the generated rosters a world is settled from
+   * start below this level, and the opening world was tuned with the market as it was. */
+  marketLevel: {
+    // leagueRegularLevel of new worlds (8 seeds: 78.0 to 79.9 and 63.3 to 67.9).
+    reference: { fielders: 79, pitchers: 65 },
+    minimumShift: 0,
+    maximumShift: 12,
+  },
   originWeights: {
     アメリカ: 0.42,
     ドミニカ共和国: 0.22,

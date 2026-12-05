@@ -4,6 +4,7 @@ import { CENTRAL, TINFO } from '../../../data';
 import {
   aggregateTeamStats,
   bestLineup,
+  budgetCeiling,
   CLOSER_SLOT_COUNT,
   CLUB_PLAN_LABEL,
   clubPlanFor,
@@ -20,6 +21,7 @@ import {
   salaryOf,
   teamPayroll,
   teamStrategyFor,
+  userFinanceRules,
   yearsUntilFreeAgency,
 } from '../../../engine';
 import { describeClubFinanceNarrative } from '../../../presentation/prose';
@@ -100,6 +102,7 @@ function ClubFinances({
   year,
   onSelect,
   isOwnTeam,
+  ceiling,
 }: {
   team: Team;
   standings: Record<TeamKey, StandingRecord>;
@@ -108,6 +111,8 @@ function ClubFinances({
   onSelect(player: Player): void;
   /** The user's club gets contract-extension offers on its FA watch list. */
   isOwnTeam: boolean;
+  /** The club's budget ceiling (万円): the league's, or the user's at the difficulty. */
+  ceiling: number;
 }) {
   const homeGames = schedule.filter((game) => game.played && game.homeKey === team.key);
   const attendance = homeGames.length
@@ -166,6 +171,13 @@ function ClubFinances({
         {finance.merchandiseRevenue != null && (
           <StatChip label="グッズ・スポンサー" value={formatManYen(finance.merchandiseRevenue)} />
         )}
+        {(finance.overspendLevy ?? 0) > 0 && (
+          <StatChip
+            label="予算超過の課徴金"
+            value={`-${formatManYen(finance.overspendLevy ?? 0)}`}
+            tone="var(--color-warning)"
+          />
+        )}
         <StatChip label="ファン人気" value={String(pop)} />
         {attendance !== null && (
           <StatChip label="観客動員（平均）" value={`${attendance.toLocaleString('ja-JP')}人`} />
@@ -198,7 +210,9 @@ function ClubFinances({
         <div className="club-empty">該当する選手はいません</div>
       )}
       <p className="club-note">
-        予算は市場規模・成績・人気選手のグッズ収入で決まり、前年の予算余剰の50%は繰越留保（最大基本予算の35%）として翌年の実質予算に加算されます。
+        予算は市場規模・成績・グッズ収入（半分はリーグで均等に分配）で決まります。予算の上限は
+        {formatManYen(ceiling)}
+        です（どの球団も同じ額で、自球団の上限だけ難易度で変わります）。前年の予算余剰の50%は繰越留保（最大基本予算の35%）として翌年の実質予算に加算されます。年俸総額が実質予算を超えたままシーズンを終えると、超過分の25%が課徴金として翌年の予算から引かれます。
       </p>
     </Card>
   );
@@ -341,6 +355,9 @@ export function TeamReportTab() {
             year={game.season.year}
             onSelect={game.selectPlayer}
             isOwnTeam={isOwnTeam}
+            ceiling={budgetCeiling(
+              isOwnTeam ? userFinanceRules(game.manager.difficulty).budgetCeilingShare : undefined,
+            )}
           />
 
           <ClubFacilitiesCard team={viewedTeam} teamKey={viewedKey} isOwnTeam={isOwnTeam} />

@@ -307,6 +307,9 @@ export interface TeamFinance {
   merchandiseRevenue?: number;
   /** 金銭補償 received this winter for free agents who left (万円, already in `reserve`). */
   compensation?: number;
+  /** 課徴金: taken from this budget because last season's payroll ran past the budget and
+   * reserve (万円, FINANCE_BALANCE.overspendLevyRate of the excess). */
+  overspendLevy?: number;
   /** One-off costs taken out of this season's operating budget since the budget was last
    * set (万円): facility upkeep and upgrades, 金銭補償 paid. The next budget is set from the
    * budget before them, so a cost paid once is not carried into the years after. */

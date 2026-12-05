@@ -16,6 +16,7 @@ import {
   renewContracts,
   updateTeamFinances,
   withTeamContractDefaults,
+  type ClubFinanceRules,
   type SeasonOutcome,
 } from './contracts';
 import { clubPlanFor, planRetentionAdjustment, type ClubPlan } from './clubPlan';
@@ -689,6 +690,8 @@ export function openOffseason(
     consentWithheldBy?: TeamKey | null;
     /** Players currently in MLB. */
     overseas?: readonly Player[];
+    /** The user's club's budget ceiling and levy at the difficulty (7b). */
+    clubFinanceRules?: ClubFinanceRules | null;
   },
   context?: NarrativeEventContext,
 ) {
@@ -706,7 +709,10 @@ export function openOffseason(
   const growth = growthPhase(served, context, seasonStats, options.farmStats ?? undefined);
   // Last season's money first (its payroll as it was), then next season's payroll with the
   // 契約更改 to come, which every step of the winter plans on.
-  const funded = projectRenewals(updateTeamFinances(growth.teams, options.outcome), seasonStats);
+  const funded = projectRenewals(
+    updateTeamFinances(growth.teams, options.outcome, options.clubFinanceRules),
+    seasonStats,
+  );
   const mlb = resolveMlbDepartures(
     funded,
     {
@@ -821,7 +827,7 @@ export function runAutomatedOffseason(
     },
     context,
   );
-  const foreignPlayers = genForeignMarket(resolved.year + 1);
+  const foreignPlayers = genForeignMarket(resolved.year + 1, opened.teams);
   const openingRosters = rosterIdsByTeam(opened.teams, opened.declared);
   const hasRoom = winterRosterRoom({ ...resolved, openingRosters });
   const afterFreeAgents = settleFreeAgency(
@@ -916,6 +922,8 @@ export function runFullOffseason(
      * second, shorter round (3) once the user is done.
      */
     lateTradeRounds?: number;
+    /** The user's club's budget ceiling and levy at the difficulty (7b). */
+    clubFinanceRules?: ClubFinanceRules | null;
   },
   context?: NarrativeEventContext,
 ): FullOffseasonResult {
@@ -928,6 +936,7 @@ export function runFullOffseason(
       outcome: options.outcome,
       consentWithheldBy: options.userTeam,
       overseas: options.overseas,
+      clubFinanceRules: options.clubFinanceRules,
     },
     context,
   );
@@ -944,7 +953,7 @@ export function runFullOffseason(
     year: options.year,
     outcome: options.outcome,
   };
-  const foreignMarket = genForeignMarket(options.year + 1);
+  const foreignMarket = genForeignMarket(options.year + 1, opened.teams);
   const openingRosters = rosterIdsByTeam(opened.teams, opened.declared);
   const hasRoom = winterRosterRoom({ ...rosterOptions, openingRosters });
   const afterFreeAgents = settleFreeAgency(

@@ -6,6 +6,7 @@ import { CENTRAL, PACIFIC } from '../data';
 import { difficultyRules, type Difficulty } from './difficulty';
 import { teamStrength } from './draft';
 import { hashSeed, seededRandom } from './random';
+import { calcOVR, effectiveOVR } from './ratings';
 import type { AccumulatedStats, Player, Team, TeamKey, Teams } from './types';
 
 export type MidTermGoalKind = 'climax' | 'pennant' | 'japanSeries' | 'homegrownCore' | 'youthCore';
@@ -74,9 +75,55 @@ export function midTermDetail(goal: Pick<MidTermGoal, 'kind'>): string {
 
 const leagueOf = (team: TeamKey) => (CENTRAL.includes(team) ? CENTRAL : PACIFIC);
 
+/** Before a season: the players likely to be its regulars, by OVR (eight fielders, five
+ * starters, five relievers). */
+export function likelyRegulars(team: Team): Player[] {
+  const best = (players: Player[], count: number, ovr: (player: Player) => number) =>
+    [...players].sort((first, second) => ovr(second) - ovr(first)).slice(0, count);
+  return [
+    ...best(team.fielders, 8, (player) => effectiveOVR(player, player.pos)),
+    ...best(
+      team.pitchers.filter((player) => player.role === '先発'),
+      5,
+      (player) => calcOVR(player),
+    ),
+    ...best(
+      team.pitchers.filter((player) => player.role !== '先発'),
+      5,
+      (player) => calcOVR(player),
+    ),
+  ];
+}
+
+/**
+ * 7b: whether a count plan would already be met by the roster as it stands (its likely
+ * regulars within one of the target): the owner does not set a plan the club meets on
+ * opening day. (Before, 生え抜きを主力に was often met in its first season: the fictional
+ * history keeps most players at the club that drafted them, so a new world's rosters are
+ * mostly the clubs' own.)
+ */
+export function countPlanAlreadyMet(
+  kind: 'homegrownCore' | 'youthCore',
+  team: Team,
+  teamKey: TeamKey,
+): boolean {
+  const regulars = likelyRegulars(team);
+  const count =
+    kind === 'homegrownCore'
+      ? regulars.filter((player) => isHomegrown(player, teamKey)).length
+      : regulars.filter((player) => player.age <= MID_TERM_BALANCE.youthMaxAge).length;
+  const target =
+    kind === 'homegrownCore'
+      ? MID_TERM_BALANCE.homegrownCoreTarget
+      : MID_TERM_BALANCE.youthCoreTarget;
+  return count >= target - 1;
+}
+
 /**
  * The plan the owner sets for `teamKey` from `fromYear`: by where its roster ranks in the
- * league, drawn from the club, the year and the world (the same plan on every reload).
+ * league, drawn from the club, the year and the world (the same plan on every reload). A
+ * count plan the roster already meets gives way to the other count plan, or to the results
+ * plan for the club's rank.
  */
 export function midTermGoalFor(teams: Teams, teamKey: TeamKey, fromYear: number): MidTermGoal {
   const ranked = [...leagueOf(teamKey)].sort(
@@ -84,7 +131,7 @@ export function midTermGoalFor(teams: Teams, teamKey: TeamKey, fromYear: number)
   );
   const rank = ranked.indexOf(teamKey) + 1;
   const draw = seededRandom(hashSeed(`mid-term:${teamKey}:${fromYear}`))();
-  const kind: MidTermGoalKind =
+  const drawn: MidTermGoalKind =
     rank <= 2
       ? 'japanSeries'
       : rank <= 4
@@ -96,6 +143,20 @@ export function midTermGoalFor(teams: Teams, teamKey: TeamKey, fromYear: number)
           : draw < 0.75
             ? 'youthCore'
             : 'homegrownCore';
+  const team = teams[teamKey];
+  const met = (kind: 'homegrownCore' | 'youthCore') =>
+    Boolean(team) && countPlanAlreadyMet(kind, team, teamKey);
+  const results: MidTermGoalKind = rank <= 4 ? 'pennant' : 'climax';
+  const other = (kind: 'homegrownCore' | 'youthCore') =>
+    kind === 'homegrownCore' ? 'youthCore' : 'homegrownCore';
+  const kind: MidTermGoalKind =
+    drawn === 'homegrownCore' || drawn === 'youthCore'
+      ? !met(drawn)
+        ? drawn
+        : rank > 4 && !met(other(drawn))
+          ? other(drawn)
+          : results
+      : drawn;
   return { kind, teamKey, fromYear, toYear: fromYear + MID_TERM_YEARS - 1 };
 }
 

@@ -1,6 +1,7 @@
 import { TINFO } from '../../data';
 import {
   difficultyRules,
+  formatManYen,
   GRADE_LABEL,
   isDismissalRisk,
   managerTenures,
@@ -10,6 +11,7 @@ import {
   POSTSEASON_REACH_LABEL,
   seasonResultLabel,
   trustLabel,
+  trustStepsText,
   type ManagerRecord,
   type ManagerSeason,
   type MidTermGoal,
@@ -52,6 +54,7 @@ export function ManagerSeasonCard({ season }: { season: ManagerSeason }) {
   const ctx = useOptionalGameState();
   const teamKey = season.teamKey ?? ctx?.playerTeam ?? 'giants';
   const delta = season.trustAfter - season.trustBefore;
+  const steps = trustStepsText(season);
   return (
     <Card ariaLabel={`${season.year}年の監督評価`} className="manager-card">
       <SectionTitle>監督評価</SectionTitle>
@@ -75,8 +78,11 @@ export function ManagerSeasonCard({ season }: { season: ManagerSeason }) {
             信頼度 {season.trustBefore} → <strong>{season.trustAfter}</strong>（
             {delta >= 0 ? `+${delta}` : delta}）
             {season.budgetChange !== 0 &&
-              ` ・ 来季予算 ${season.budgetChange > 0 ? '+' : ''}${Math.round(season.budgetChange * 100)}%`}
+              (season.reserveGrant
+                ? ` ・ 予算は上限、補強資金+${formatManYen(season.reserveGrant)}`
+                : ` ・ 来季予算 ${season.budgetChange > 0 ? '+' : ''}${Math.round(season.budgetChange * 100)}%`)}
           </div>
+          {steps && <div className="manager-card__line manager-card__line--sub">内訳：{steps}</div>}
           {season.midTerm && (
             <div className="manager-card__line">
               中期計画「{MID_TERM_LABEL[season.midTerm.kind]}」
@@ -186,7 +192,8 @@ export function ManagerHistoryCard({
       {record.expectation && (
         <p className="manager-card__goal">
           {record.expectation.year}年の目標：<strong>{record.expectation.label}</strong>
-          （戦力はリーグ{record.expectation.strengthRank}番手）
+          （戦力はリーグ{record.expectation.strengthRank}番手
+          {record.expectation.previousRank ? `・昨季${record.expectation.previousRank}位` : ''}）
         </p>
       )}
       {record.history.length > 0 ? (

@@ -185,6 +185,7 @@ function OffseasonContent({
         retiredNumbers: game.retiredNumbers,
         clubFacilities: game.clubFacilities,
         cpuTraining: difficultyRules(game.manager.difficulty).cpuWinterTraining,
+        difficulty: game.manager.difficulty,
       }),
   );
   const { opening } = initial;

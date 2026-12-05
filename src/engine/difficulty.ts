@@ -34,6 +34,12 @@ export interface DifficultyRules {
   scoutingShift: number;
   /** Whether the CPU clubs train over the winter (coaches, 師弟自主トレ, skill lab). */
   cpuWinterTraining: boolean;
+  /** 7b: how far the user's budget can rise, as a share of the league's average base budget
+   * (contracts.ts budgetCeiling; the league's clubs: FINANCE_BALANCE.maximumBudgetShare), and
+   * how heavily the user's club is charged for overspending (a share of
+   * FINANCE_BALANCE.overspendLevyRate). */
+  budgetCeilingShare: number;
+  overspendLevyScale: number;
 }
 
 export const DIFFICULTY_RULES: Readonly<Record<Difficulty, DifficultyRules>> = {
@@ -46,6 +52,7 @@ export const DIFFICULTY_RULES: Readonly<Record<Difficulty, DifficultyRules>> = {
       'FAと外国人の交渉で他球団が競り合わない',
       'スカウトの見立てが正確（調査力+12）',
       'CPU球団は冬のコーチ指導・自主トレ・改造を行わない',
+      '予算の上限が他球団より高く（約37億円）、予算超過の課徴金は半分',
     ],
     dismissalTrust: null,
     trustGainScale: 1.25,
@@ -55,6 +62,8 @@ export const DIFFICULTY_RULES: Readonly<Record<Difficulty, DifficultyRules>> = {
     faCompetition: 'none',
     scoutingShift: 12,
     cpuWinterTraining: false,
+    budgetCeilingShare: 1.4,
+    overspendLevyScale: 0.5,
   },
   normal: {
     label: 'ふつう',
@@ -72,6 +81,8 @@ export const DIFFICULTY_RULES: Readonly<Record<Difficulty, DifficultyRules>> = {
     faCompetition: 'normal',
     scoutingShift: 0,
     cpuWinterTraining: true,
+    budgetCeilingShare: 1.3,
+    overspendLevyScale: 1,
   },
   hard: {
     label: 'きびしい',
@@ -82,6 +93,7 @@ export const DIFFICULTY_RULES: Readonly<Record<Difficulty, DifficultyRules>> = {
       'FAと外国人の交渉で他球団がより多く、より激しく競り合う',
       'スカウトの見立ての誤差が大きい（調査力-10）',
       '全球団が冬にコーチ指導・自主トレ・改造を行う',
+      '予算の上限が他球団より低く（約31.7億円）、予算超過の課徴金は1.5倍',
     ],
     dismissalTrust: 15,
     trustGainScale: 0.8,
@@ -91,6 +103,8 @@ export const DIFFICULTY_RULES: Readonly<Record<Difficulty, DifficultyRules>> = {
     faCompetition: 'fierce',
     scoutingShift: -10,
     cpuWinterTraining: true,
+    budgetCeilingShare: 1.2,
+    overspendLevyScale: 1.5,
   },
 };
 
@@ -105,4 +119,16 @@ export function difficultyRules(difficulty: Difficulty | undefined): DifficultyR
 /** The user's scouting power at the difficulty: the club's own, read better or worse. */
 export function userScoutingPower(power: number, difficulty: Difficulty | undefined): number {
   return Math.max(45, Math.min(98, power + difficultyRules(difficulty).scoutingShift));
+}
+
+/** 7b: the user's club's money rules at the difficulty (updateTeamFinances, applyOwnerBudget). */
+export function userFinanceRules(difficulty: Difficulty | undefined): {
+  budgetCeilingShare: number;
+  overspendLevyScale: number;
+} {
+  const rules = difficultyRules(difficulty);
+  return {
+    budgetCeilingShare: rules.budgetCeilingShare,
+    overspendLevyScale: rules.overspendLevyScale,
+  };
 }

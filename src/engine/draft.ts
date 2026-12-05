@@ -1,5 +1,11 @@
 import type { NarrativeEventContext } from '../narrative/types';
-import { CENTRAL, FIELD_POSITIONS, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../data';
+import {
+  CENTRAL,
+  CLUB_PLAN_BALANCE,
+  FIELD_POSITIONS,
+  PACIFIC,
+  PLAYER_DEVELOPMENT_BALANCE,
+} from '../data';
 import { generateBatter, generatePitcher, type PlayerGenerationOptions } from './players';
 import { clamp, gaussian, hashSeed, random, randomChoice, randomInt } from './random';
 import { bestLineup, calcOVR, effectiveOVR, topStarters } from './ratings';
@@ -385,7 +391,22 @@ function clubDraftPolicyFit(team: Team, prospect: Player): number {
     (prospect.draftOrigin === '高卒' ? 1 : prospect.draftOrigin === '社会人' ? -0.6 : -0.2) *
     (pol.dev - 6.25) *
     0.7;
-  return pitBias + pwrBias + devBias;
+  return pitBias + pwrBias + devBias + youthPolicyDraftFit(team, prospect);
+}
+
+/** 7b: a club on the 若手・育成重視 policy (the user's choice, when おまかせ drafts for it)
+ * drafts for the years ahead: the high-school players and those with the most room to grow
+ * over the ready-made ones. */
+export function youthPolicyDraftFit(team: Team, prospect: Player): number {
+  if (team.rosterPolicy !== 'youth') return 0;
+  const balance = CLUB_PLAN_BALANCE.youthPolicyDraft;
+  const origin =
+    prospect.draftOrigin === '高卒'
+      ? balance.highSchool
+      : prospect.draftOrigin === '社会人'
+        ? balance.industrial
+        : 0;
+  return origin + (prospect.potentialClass === 'elite' ? balance.elite : 0);
 }
 
 /** Deterministic per-club scout opinion (-4.2 to +4.2), consuming zero main-stream RNG draws. */

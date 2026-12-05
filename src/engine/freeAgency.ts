@@ -1,11 +1,13 @@
 import type { NarrativeEventContext } from '../narrative/types';
-import { CENTRAL, FREE_AGENCY_BALANCE, PACIFIC, TINFO } from '../data';
+import { CENTRAL, CLUB_PLAN_BALANCE, FREE_AGENCY_BALANCE, PACIFIC, TINFO } from '../data';
+import { clubPlanFor } from './clubPlan';
 import {
   budgetRoom,
   financeOf,
   hasDomesticFreeAgency,
   hasOverseasFreeAgency,
   marketSalary,
+  renewalFloorSalary,
   roundSalary,
   salaryOf,
   type SeasonOutcome,
@@ -298,10 +300,21 @@ function onMarket(player: Player, teamKey: TeamKey, rank: FreeAgentRank): Player
 }
 
 /**
+ * Whether a club keeps a player who stays on a multi-year deal (宣言残留の複数年契約): a
+ * player worth a regular's place. A rebuilding club ties up only its young players and lets
+ * the others test the market (7b).
+ */
+function offersStayDeal(player: Player, rebuilding: () => boolean): boolean {
+  if (playerOvr(player) < FREE_AGENCY_BALANCE.minimumDeclareOvr + 5) return false;
+  return player.age <= CLUB_PLAN_BALANCE.youngAge || !rebuilding();
+}
+
+/**
  * FA宣言: players holding domestic FA rights whose contract is up decide whether to test
  * the market. Underpaid players, stars, and players on losing or cash-strapped clubs are
  * the likeliest to go. A player who stays and is worth a regular's place usually signs a
- * multi-year deal instead, which keeps him off the market until it ends.
+ * multi-year deal instead, which keeps the player off the market until it ends
+ * (offersStayDeal), at the market's pay, within the 減額制限 of the current salary.
  */
 export function declareFreeAgents(
   teams: Teams,
@@ -319,20 +332,27 @@ export function declareFreeAgents(
     const winPct = winPctOf(options.outcome, teamKey);
     const leaving = new Set<string>();
     const extended = new Map<string, Player>();
+    let plan: ReturnType<typeof clubPlanFor> | null = null;
+    const rebuilding = () => (plan ??= clubPlanFor(team, options.outcome)).mode === 'rebuild';
     for (const player of [...team.pitchers, ...team.fielders]) {
       if (!hasDomesticFreeAgency(player) || (player.contractYears ?? 0) > 0) continue;
       if (random() < declareChance(team, player, winPct)) {
         leaving.add(player.id);
         declared.push(onMarket(player, teamKey, freeAgentRank(team, player)));
       } else if (
-        playerOvr(player) >= FREE_AGENCY_BALANCE.minimumDeclareOvr + 5 &&
+        offersStayDeal(player, rebuilding) &&
         random() < 0.5 &&
         teamKey !== options.userTeam
       ) {
         const years = Math.max(2, Math.min(4, freeAgentContractYears(player)));
+        // At the market's pay (which falls past the decline age), within the 減額制限 of the
+        // current salary. 7b: before, never below the current salary, so a veteran at the top
+        // of the scale kept it two years at a time to the end of a career.
         extended.set(player.id, {
           ...player,
-          salary: roundSalary(Math.max(salaryOf(player), marketSalary(player) * 0.95)),
+          salary: roundSalary(
+            Math.max(renewalFloorSalary(player) ?? 0, marketSalary(player) * 0.95),
+          ),
           contractYears: years,
         });
       }
