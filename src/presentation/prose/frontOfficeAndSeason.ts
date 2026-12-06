@@ -1167,19 +1167,62 @@ export function describeMidSeasonShiftReason(shift: {
   );
 }
 
-/** #34: Coach training-policy commentary in offseason development notices & training UI (every line starts with 'コーチ評'). */
-export function describeCoachTrainingComment(policy: TrainPolicyId, deltaOvr: number): string {
-  const key = `train:${policy}:${deltaOvr}`;
-  if (policy === 'balanced') {
-    return deltaOvr >= 3
-      ? pickVariant(`${key}:balHi`, [
-          'コーチ評「基礎体力から実戦技術までバランス良く底上げできた充実のキャンプだった。」',
-          'コーチ評「走攻守・投球全体の出力がひと回り大きくなった。今季の飛躍が楽しみだぞ。」',
+/** #34: Coach training-policy commentary in offseason development notices & training UI
+ * (every line starts with 'コーチ評'). 8b: the words follow the change: a fall is not praised
+ * as building a base, +3 is not 大きく成長 (that is +5 and over), the training's own lines
+ * are for a real gain (+2 and over), and a pitcher is not told about 走攻守. */
+export function describeCoachTrainingComment(
+  policy: TrainPolicyId,
+  deltaOvr: number,
+  isPitcher = false,
+): string {
+  const tier = deltaOvr >= 5 ? 'big' : deltaOvr >= 2 ? 'up' : deltaOvr <= -2 ? 'down' : 'flat';
+  const key = `train:${policy}:${deltaOvr}:${isPitcher ? 'p' : 'b'}`;
+  if (tier === 'down') {
+    return isPitcher
+      ? pickVariant(`${key}:down`, [
+          'コーチ評「球威の落ち込みは隠せない。投げ方と調整の仕方を見直して、もう一度立て直そう。」',
+          'コーチ評「数字は正直に落ちた。登板間隔や役割も含めて、今の体に合ったやり方を一緒に探したい。」',
         ])
-      : pickVariant(`${key}:balStd`, [
-          'コーチ評「大きな偏りなく全体メニューを消化し、シーズンを戦う土台を整えている。」',
+      : pickVariant(`${key}:down`, [
+          'コーチ評「体のキレが落ちてきているのは確かだ。役割と調整法を見直して来季に備えたい。」',
+          'コーチ評「数字は正直に落ちた。年齢と向き合いながら、今の体でできることを突き詰めよう。」',
+        ]);
+  }
+  if (policy === 'balanced') {
+    if (tier === 'big') {
+      return isPitcher
+        ? 'コーチ評「投球全体の出力がひと回り大きくなった。今季の飛躍が楽しみだぞ。」'
+        : 'コーチ評「走攻守の出力がひと回り大きくなった。今季の飛躍が楽しみだぞ。」';
+    }
+    return tier === 'up'
+      ? pickVariant(`${key}:balUp`, [
+          'コーチ評「基礎体力から実戦技術まで、バランス良く底上げできた充実のキャンプだった。」',
+          'コーチ評「全体メニューを地道にこなした分が、そのまま数字に表れてきた。」',
+        ])
+      : pickVariant(`${key}:balFlat`, [
+          'コーチ評「大きな偏りなく全体メニューを消化し、今の力をしっかり保っている。」',
           'コーチ評「怪我なく総合練習を完走できた。実戦の中でさらに感覚を研ぎ澄ませていきたい。」',
         ]);
+  }
+  if (tier === 'flat') {
+    const focus: Record<Exclude<TrainPolicyId, 'balanced'>, string> = {
+      power: 'パワー',
+      contact: 'ミート',
+      speed: '走塁',
+      defense: '守備',
+      velocity: '球速',
+      control: '制球',
+      stamina_t: 'スタミナ',
+    };
+    return pickTemplate(
+      `${key}:flat`,
+      [
+        'コーチ評「{focus}強化の手応えはあるが、数字にはまだ表れていない。続けることが大事だ。」',
+        'コーチ評「{focus}のメニューは消化できた。形になるのはこれからだ。」',
+      ],
+      { focus: focus[policy] },
+    );
   }
   const map: Record<Exclude<TrainPolicyId, 'balanced'>, readonly string[]> = {
     power: [

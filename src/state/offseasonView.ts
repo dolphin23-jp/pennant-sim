@@ -46,16 +46,25 @@ export function askText(player: Player): string {
   return years > 1 ? `${formatManYen(player.ask)}×${years}年` : formatManYen(player.ask);
 }
 
-/** Retirement candidates for the user's club: veterans of 35 and over, the furthest in
- * decline first (OVR against age), at most ten. */
-export function retirementCandidates(team: Team): Player[] {
+/** Retirement candidates for the user's club: veterans of 35 and over, at most ten, the
+ * furthest in decline first. 8b: the decline is this winter's fall in OVR (`before` holds the
+ * players as they were before the winter's growth), as the screen says; among players who
+ * fell as far, the weakest for their age first (OVR against age), as before. */
+export function retirementCandidates(team: Team, before?: ReadonlyMap<string, Player>): Player[] {
+  const fall = (player: Player) => {
+    const previous = before?.get(player.id);
+    return previous ? uiPlayerOverall(previous) - uiPlayerOverall(player) : 0;
+  };
   return [...team.pitchers, ...team.fielders]
     .filter((player) => player.age >= 35)
-    .sort(
-      (first, second) =>
-        calcOVR(first, first.pos) - first.age - (calcOVR(second, second.pos) - second.age),
-    )
-    .slice(0, 10);
+    .map((player) => ({
+      player,
+      fall: fall(player),
+      standing: calcOVR(player, player.pos) - player.age,
+    }))
+    .sort((first, second) => second.fall - first.fall || first.standing - second.standing)
+    .slice(0, 10)
+    .map(({ player }) => player);
 }
 
 /** Domestic players under 35 not on multi-year contracts, weakest current + ceiling value

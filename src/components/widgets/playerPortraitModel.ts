@@ -17,7 +17,10 @@ const CATCHER_NUMBERS = [2, 10, 22, 27, 32, 37, 45, 52] as const;
 const INFIELD_NUMBERS = [1, 3, 4, 5, 6, 7, 23, 25, 31, 33, 51, 55, 60] as const;
 const OUTFIELD_NUMBERS = [0, 1, 7, 8, 9, 24, 38, 44, 50, 51, 55, 61] as const;
 
+/** The number on the portrait's jersey: the player's own number (8b: a free agent's portrait
+ * showed a made-up 8 for #63), or, for a player without one yet, one that suits the role. */
 export function jerseyNumberFor(player: Player, ovr: number): string {
+  if (player.jerseyNumber != null) return String(player.jerseyNumber);
   const h = hashPlayerSeed(`${player.id}:num`);
   if (player.isDev) {
     return String(120 + (h % 40));

@@ -8,9 +8,11 @@ import type {
   RetiredJerseyRecord,
   SeasonTitleRecord,
   TeamKey,
+  YearlyPlayerRecords,
 } from '../../../engine';
 import {
   averageText,
+  careerPath,
   COACH_ROLE_LABELS,
   earnedRunAverage,
   evaluateRetiredNumberEligibility,
@@ -134,6 +136,7 @@ export function RetirementStep({
   accumulated,
   careerAccumulated = {},
   awardHistory = [],
+  yearlyStats = {},
   year = 2026,
   playerTeam,
   coachingStaff = {},
@@ -158,6 +161,8 @@ export function RetirementStep({
   accumulated: AccumulatedStats;
   careerAccumulated?: AccumulatedStats;
   awardHistory?: readonly SeasonTitleRecord[];
+  /** The year-by-year books: the clubs each player played for, for the farewell. */
+  yearlyStats?: YearlyPlayerRecords;
   year?: number;
   playerTeam?: TeamKey;
   coachingStaff?: ClubCoachingStaff;
@@ -259,15 +264,18 @@ export function RetirementStep({
           <div className="prose-retire-speeches" aria-label="引退予定選手の惜別コメントと処遇">
             {selectedRetire.map((player) => {
               const tk = typeof player.tk === 'string' ? (player.tk as TeamKey) : null;
-              const seasons = Math.max(1, player.serviceYears ?? Math.max(1, player.age - 20));
+              const path = careerPath(player, yearlyStats[player.id]);
+              const seasons = path.seasons;
               const playerTitles = awardHistory.filter((a) => a.playerId === player.id);
               const speech = buildRetirementSpeech({
                 playerId: player.id,
                 playerName: player.name,
                 isPitcher: player.isP,
                 seasons,
-                clubs: tk ? [tk] : [],
+                clubs: path.clubs,
                 honorsCount: playerTitles.length,
+                entry: path.entry,
+                mlbSeasons: path.mlbSeasons,
               });
               const primaryCoachRole: CoachRole = player.isP ? 'pitching' : 'batting';
               const offered = coachOffers.find((offer) => offer.playerId === player.id);

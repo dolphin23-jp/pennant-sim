@@ -190,3 +190,12 @@
 .facility-dept-box__action {
   margin-top: 4px;
 }
+
+/* 8b: narrowing the 特別改造 list. */
+.offseason-lab-filter {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  max-width: 220px;
+}

@@ -968,7 +968,10 @@ export function buildSabermetricsDiagnostic(
   return `${offNote}${defNote}`;
 }
 
-/** #19: Retirement speech & career farewell story. */
+/** #19: Retirement speech & career farewell story. 8b: told from the player's own path:
+ * the clubs played for in order, how the player came in (draft, from abroad, or not known)
+ * and the seasons in MLB, so a player from abroad is not 生え抜き and only a draftee
+ * remembers the day of the draft. */
 export function buildRetirementSpeech(input: {
   playerId: string;
   playerName: string;
@@ -977,52 +980,104 @@ export function buildRetirementSpeech(input: {
   clubs: readonly TeamKey[];
   honorsCount: number;
   careerHeadlineStat?: string;
+  /** How the player came into NPB (careerPath); a draftee when not given. */
+  entry?: 'draft' | 'foreign' | 'unknown';
+  /** Seasons in MLB, majors and minors alike. */
+  mlbSeasons?: number;
 }): { narrative: string; quote: string } {
   const key = `retire:${input.playerId}`;
+  const entry = input.entry ?? 'draft';
+  const mlbSeasons = Math.max(0, input.mlbSeasons ?? 0);
   const isOneClub = input.clubs.length <= 1;
   const mainClub = input.clubs[0] ? TINFO[input.clubs[0]].n : '球団';
   const clubList = input.clubs.map((c) => TINFO[c].press).join('・');
   const seasonsCount = Math.max(1, input.seasons);
   const statNote = input.careerHeadlineStat ? `（${input.careerHeadlineStat}）` : '';
+  const values = {
+    mainClub,
+    clubList,
+    clubCount: input.clubs.length,
+    seasons: seasonsCount,
+    mlbSeasons,
+    statNote,
+  };
 
-  const narrative = isOneClub
-    ? pickTemplate(
-        `${key}:oneClubNar`,
-        [
-          `{mainClub}一筋{seasons}年。良い時も苦しい時も同じユニフォームで戦い抜き{statNote}、惜しまれながら現役生活に幕を下ろすフランチャイズプレイヤー。`,
-          `入団から引退まで{mainClub}一筋{seasons}年を貫いた生え抜きの象徴{statNote}。ファンの記憶に深く刻まれた背番号がグラウンドに別れを告げる。`,
-          `{mainClub}一筋{seasons}年の誇りを胸にユニフォームを脱ぐ功労者{statNote}。黄金期も再建期もチームを支え続けた姿勢が称えられる。`,
-        ],
-        { mainClub, seasons: seasonsCount, statNote },
-      )
-    : pickTemplate(
-        `${key}:multiNar`,
-        [
-          `{clubList}の{clubCount}球団を渡り歩き、計{seasons}シーズンにわたりプロの厳しい世界で居場所を切り拓き続けた歴戦のプレーヤー。`,
-          `{clubList}（計{clubCount}球団・{seasons}年）でそれぞれ確かな足跡を残した仕事人{statNote}。必要とされる場所で輝き続けた野球人生が幕を閉じる。`,
-        ],
-        { clubList, clubCount: input.clubs.length, seasons: seasonsCount, statNote },
-      );
-
-  const quote =
-    input.honorsCount >= 3 || input.seasons >= 15
-      ? pickVariant(`${key}:legend`, [
-          '「素晴らしい監督、仲間、そしてどんな時も背中を押してくれたファンの声援のおかげで、ここまで長い野球人生を歩めました。悔いは一つもありません。本当にありがとうございました！」',
-          '「ボロボロになるまで大好きな野球をやり切ることができました。満員のスタンドから見た景色は一生の宝物です。」',
-          '「若い頃はがむしゃらに、ベテランになってからは1球の重みを噛みしめてプレーしてきました。最高のプロ野球人生でした！」',
-          '「たくさんの歓喜と悔し涙をこのグラウンドで経験させてもらいました。これからはスタンドから後輩たちの夢を応援します！」',
-        ])
+  const narrative =
+    mlbSeasons > 0
+      ? pickTemplate(
+          `${key}:mlbNar`,
+          isOneClub
+            ? [
+                `{mainClub}で{seasons}年、海を渡ってメジャーで{mlbSeasons}年。日米で戦い抜いた{statNote}野球人生に、古巣のユニフォームで幕を下ろす。`,
+                `メジャーでの{mlbSeasons}年をはさみ、{mainClub}で通算{seasons}年{statNote}。海の向こうで磨いた経験を後輩に伝え続けた功労者がユニフォームを脱ぐ。`,
+              ]
+            : [
+                `{clubList}の{clubCount}球団で{seasons}年、メジャーで{mlbSeasons}年{statNote}。日米を渡り歩いた野球人生が幕を閉じる。`,
+                `NPBで{clubCount}球団・{seasons}年、メジャーで{mlbSeasons}年を戦った{statNote}歴戦のプレーヤーがユニフォームを脱ぐ。`,
+              ],
+          values,
+        )
       : isOneClub
-        ? pickVariant(`${key}:oneclub`, [
-            '「この球団に拾ってもらい、このユニフォームのまま引退できることを誇りに思います。温かいご声援に心から感謝しています。」',
-            '「一軍のマウンド・打席に立つ喜びを教えてくれたこのチームが大好きでした。次の世代の選手たちに夢を託します。」',
-            '「ドラフトで指名された日から今日まで、ずっとこの球団のファン皆さんの声援が私の支えでした。本当に幸せでした！」',
+        ? pickTemplate(
+            `${key}:oneClubNar`,
+            entry === 'foreign'
+              ? [
+                  `来日から{mainClub}ひと筋{seasons}年{statNote}。異国の地で居場所を築き、ファンに愛された助っ人が日本でのキャリアに別れを告げる。`,
+                  `海を渡って{mainClub}に加わってから{seasons}年{statNote}。助っ人の枠を超えてチームの顔となった功労者がユニフォームを脱ぐ。`,
+                ]
+              : [
+                  `{mainClub}一筋{seasons}年。良い時も苦しい時も同じユニフォームで戦い抜き{statNote}、惜しまれながら現役生活に幕を下ろすフランチャイズプレイヤー。`,
+                  `入団から引退まで{mainClub}一筋{seasons}年を貫いた生え抜きの象徴{statNote}。ファンの記憶に深く刻まれた背番号がグラウンドに別れを告げる。`,
+                  `{mainClub}一筋{seasons}年の誇りを胸にユニフォームを脱ぐ功労者{statNote}。黄金期も再建期もチームを支え続けた姿勢が称えられる。`,
+                ],
+            values,
+          )
+        : pickTemplate(
+            `${key}:multiNar`,
+            [
+              `{clubList}の{clubCount}球団を渡り歩き、計{seasons}シーズンにわたりプロの厳しい世界で居場所を切り拓き続けた歴戦のプレーヤー{statNote}。`,
+              `{clubList}（計{clubCount}球団・{seasons}年）でそれぞれ確かな足跡を残した仕事人{statNote}。必要とされる場所で輝き続けた野球人生が幕を閉じる。`,
+            ],
+            values,
+          );
+
+  const legend = input.honorsCount >= 3 || input.seasons >= 15;
+  const quote = legend
+    ? pickVariant(`${key}:legend`, [
+        '「素晴らしい監督、仲間、そしてどんな時も背中を押してくれたファンの声援のおかげで、ここまで長い野球人生を歩めました。悔いは一つもありません。本当にありがとうございました！」',
+        '「ボロボロになるまで大好きな野球をやり切ることができました。満員のスタンドから見た景色は一生の宝物です。」',
+        '「若い頃はがむしゃらに、ベテランになってからは1球の重みを噛みしめてプレーしてきました。最高のプロ野球人生でした！」',
+        '「たくさんの歓喜と悔し涙をこのグラウンドで経験させてもらいました。これからはスタンドから後輩たちの夢を応援します！」',
+      ])
+    : mlbSeasons > 0
+      ? pickVariant(`${key}:mlb`, [
+          '「海の向こうで挑戦させてもらい、また日本でプレーできたことに感謝しています。メジャーで学んだことを、これからは若い選手たちに伝えていきたいです。」',
+          '「日米どちらのマウンドでも、どちらの打席でも、送り出してくれたファンの皆さんの声援が支えでした。本当にありがとうございました。」',
+        ])
+      : entry === 'foreign'
+        ? pickVariant(`${key}:foreign`, [
+            '「言葉も文化も違う国で、チームメイトとファンの皆さんが家族のように迎えてくれました。日本で野球ができたことは私の誇りです。ありがとう！」',
+            '「来日したときは、こんなに長くプレーできるとは思っていませんでした。応援してくれた日本のファンの皆さんを、ずっと忘れません。」',
           ])
-        : pickVariant(`${key}:journey`, [
-            '「いくつもの球団でご縁をいただき、それぞれの土地で熱い応援をもらえた幸せな現役生活でした。すべての出会いに感謝します。」',
-            '「移籍のたびに新しい野球を学び、自分らしく泥臭く戦い抜くことができました。長い間ありがとうございました。」',
-            '「どのユニフォームを着ている時も、1球に魂を込めてプレーしてきました。支えてくれた全ての球団関係者とファンに感謝します。」',
-          ]);
+        : isOneClub
+          ? pickVariant(
+              `${key}:oneclub`,
+              entry === 'draft'
+                ? [
+                    '「この球団に拾ってもらい、このユニフォームのまま引退できることを誇りに思います。温かいご声援に心から感謝しています。」',
+                    '「一軍のマウンド・打席に立つ喜びを教えてくれたこのチームが大好きでした。次の世代の選手たちに夢を託します。」',
+                    '「ドラフトで指名された日から今日まで、ずっとこの球団のファン皆さんの声援が私の支えでした。本当に幸せでした！」',
+                  ]
+                : [
+                    '「この球団に拾ってもらい、このユニフォームのまま引退できることを誇りに思います。温かいご声援に心から感謝しています。」',
+                    '「一軍のマウンド・打席に立つ喜びを教えてくれたこのチームが大好きでした。次の世代の選手たちに夢を託します。」',
+                  ],
+            )
+          : pickVariant(`${key}:journey`, [
+              '「いくつもの球団でご縁をいただき、それぞれの土地で熱い応援をもらえた幸せな現役生活でした。すべての出会いに感謝します。」',
+              '「移籍のたびに新しい野球を学び、自分らしく泥臭く戦い抜くことができました。長い間ありがとうございました。」',
+              '「どのユニフォームを着ている時も、1球に魂を込めてプレーしてきました。支えてくれた全ての球団関係者とファンに感謝します。」',
+            ]);
 
   return { narrative, quote };
 }

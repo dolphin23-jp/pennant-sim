@@ -36,6 +36,7 @@ import {
   winterRosterRoom,
   signFreeAgent,
   signPlayerToTeam,
+  welcomeJerseyNumber,
   teamPayroll,
   contractTerms,
   difficultyRules,
@@ -438,8 +439,8 @@ function OffseasonContent({
   const growthSummary = developmentNotices.filter((notice) => notice.kind === 'growth');
   const awakeningSummary = developmentNotices.filter((notice) => notice.kind === 'awakening');
   const candidates = useMemo(
-    () => retirementCandidates(workTeams[playerTeam]),
-    [playerTeam, workTeams],
+    () => retirementCandidates(workTeams[playerTeam], beforeWinter),
+    [playerTeam, workTeams, beforeWinter],
   );
   const releasePool = useMemo(
     () => releaseCandidates(workTeams[playerTeam]),
@@ -624,6 +625,17 @@ function OffseasonContent({
     }
     return true;
   };
+  /** 8b: the newcomer takes a number at the club as the player joins, so the presser and
+   * the roster agree on it. */
+  const withWelcomeNumber = (teams: Teams, newcomer: Player) => {
+    const team = welcomeJerseyNumber(teams[playerTeam], newcomer.id, [
+      ...game.retiredNumbers,
+      ...retirement.jerseys,
+    ]);
+    const player =
+      [...team.pitchers, ...team.fielders].find((entry) => entry.id === newcomer.id) ?? newcomer;
+    return { teams: { ...teams, [playerTeam]: team }, player };
+  };
   const signMarketFreeAgent = (player: Player, offer: SigningOffer) => {
     if (unaffordable(player) || !negotiate('fa', player, offer)) return;
     const contracted = withOffer(player, offer);
@@ -633,12 +645,13 @@ function OffseasonContent({
     // The engine hands the rosters back untouched when the player cannot join.
     if (next === workTeams) return;
     const lost = departedPlayers(workTeams[playerTeam], next[playerTeam]);
-    setWorkTeams(next);
+    const joined = withWelcomeNumber(next, contracted);
+    setWorkTeams(joined.teams);
     removeFromMarket('fa', player);
-    setSigned((current) => ({ ...current, fa: [...current.fa, contracted] }));
-    setToast(signingMessage(contracted, playerTeam, lost));
+    setSigned((current) => ({ ...current, fa: [...current.fa, joined.player] }));
+    setToast(signingMessage(joined.player, playerTeam, lost));
     if (!reduceEffects) {
-      setPressConf({ player: contracted, kind: 'fa', compensationLost: lost[0] ?? null });
+      setPressConf({ player: joined.player, kind: 'fa', compensationLost: lost[0] ?? null });
     }
   };
   const signForeignPlayer = (player: Player, offer: SigningOffer) => {
@@ -648,12 +661,13 @@ function OffseasonContent({
       signPlayerToTeam(workTeams, playerTeam, contracted, context, offer.salary),
     );
     if (next === workTeams) return;
-    setWorkTeams(next);
+    const joined = withWelcomeNumber(next, contracted);
+    setWorkTeams(joined.teams);
     removeFromMarket('foreign', player);
-    setSigned((current) => ({ ...current, foreign: [...current.foreign, contracted] }));
-    setToast(signingMessage(contracted, playerTeam, []));
+    setSigned((current) => ({ ...current, foreign: [...current.foreign, joined.player] }));
+    setToast(signingMessage(joined.player, playerTeam, []));
     if (!reduceEffects) {
-      setPressConf({ player: contracted, kind: 'foreign', compensationLost: null });
+      setPressConf({ player: joined.player, kind: 'foreign', compensationLost: null });
     }
   };
   // The protected list: the user's own, kept to the domestic players still on the roster.
@@ -893,6 +907,7 @@ function OffseasonContent({
             accumulated={game.leagueAccumulated}
             careerAccumulated={game.leagueCareerAccumulated}
             awardHistory={game.awardHistory}
+            yearlyStats={game.yearlyStats}
             year={year}
             playerTeam={playerTeam}
             coachingStaff={game.coachingStaff}
