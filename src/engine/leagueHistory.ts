@@ -280,15 +280,21 @@ export const LEAGUE_HISTORY_BALANCE = {
     setupGamesSpread: 9,
     inningsPerGame: 0.98,
     inningsPerGameSpread: 0.12,
-    /** Saves of the club's closer: base + per appearance − per point of ERA. */
-    saves: { base: 24.5859, perGame: 0.1155, perEra: -2.3557, spread: 6.4 },
+    /** Saves of the club's closer: base + per appearance − per point of ERA. 7c: the base
+     * was 24.59; refit so the club's top saves in the history's full-roster years match the
+     * played seasons (26.7), as the bullpen is used since 7a. */
+    saves: { base: 27.2, perGame: 0.1155, perEra: -2.3557, spread: 6.4 },
     closerHoldsPerGame: 0.058,
     closerBlownSavesPerGame: 0.033,
     blownSaveSpread: 1.2,
-    /** Holds per appearance of the bullpen's second arm, falling by this ratio a place. */
-    setupHoldsPerGame: 0.21,
+    /** Holds per appearance of the bullpen's second arm, falling by this ratio a place. 7c:
+     * 0.21 and 0.04 before, when the history's top setup man held 12-14 a season against
+     * 17.9 in the played seasons, and a played season set a new league record for holds in
+     * a quarter of the seasons (docs/improvement-proposals-2.md 2.3.6). Now the history's
+     * yearly leader holds about what the played seasons' does (26-27). */
+    setupHoldsPerGame: 0.32,
     holdsDecayPerRank: 0.87,
-    minimumHoldsPerGame: 0.04,
+    minimumHoldsPerGame: 0.06,
     setupBlownSavesPerGame: 0.025,
     closerWinsPerGame: 0.052,
     closerLossesPerGame: 0.076,

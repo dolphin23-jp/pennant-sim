@@ -176,6 +176,52 @@ test('a generated history has about as many 30-homer seasons a year as live play
   );
 });
 
+/** Played seasons (3 worlds × 10, with the bullpen as 7a uses it): the league's holds
+ * leader each season, and each club's top saves. */
+const LIVE_HOLDS_LEADER = 26.5;
+const LIVE_CLUB_TOP_SAVES = 26.7;
+
+test('the bullpen books of the history sit where played seasons do, so records are not set at once', () => {
+  // 7c (docs/improvement-proposals-2.md 2.3.6): the history's top setup man held 12-14 a
+  // season, and a played season set a new league record for holds in a quarter of seasons.
+  const leaders: number[] = [];
+  const clubSaves: number[] = [];
+  try {
+    configureRandom(mulberry32(13), () => 1);
+    const history = createFictionalLeagueHistory(initSettledTeams(2026), {
+      endYear: 2025,
+      seasons: 20,
+      seed: 13,
+      legendsPerTeam: 2,
+    });
+    for (const records of Object.values(history.yearlyStats)) {
+      const pitching = records.flatMap((record) =>
+        record.stats.type === 'pit' ? [{ teamKey: record.teamKey, stats: record.stats }] : [],
+      );
+      // The history reconstructs a bullpen only for its recent seasons.
+      if (!pitching.some(({ stats }) => stats.hld > 0)) continue;
+      leaders.push(Math.max(...pitching.map(({ stats }) => stats.hld)));
+      const top = new Map<string, number>();
+      for (const { teamKey, stats } of pitching)
+        top.set(teamKey, Math.max(top.get(teamKey) ?? 0, stats.sv));
+      // Clubs whose closer the history has reconstructed.
+      clubSaves.push(...[...top.values()].filter((saves) => saves > 0));
+    }
+  } finally {
+    resetRandom();
+  }
+  assert.ok(leaders.length >= 5, `seasons with a bullpen: ${leaders.length}`);
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  assert.ok(
+    Math.abs(mean(leaders) / LIVE_HOLDS_LEADER - 1) <= 0.25,
+    `holds leader ${mean(leaders).toFixed(1)} a season against ${LIVE_HOLDS_LEADER} played`,
+  );
+  assert.ok(
+    Math.abs(mean(clubSaves) / LIVE_CLUB_TOP_SAVES - 1) <= 0.25,
+    `a club's top saves ${mean(clubSaves).toFixed(1)} against ${LIVE_CLUB_TOP_SAVES} played`,
+  );
+});
+
 test('generated seasons keep runs, one closer a club-season and a sane saves book', () => {
   const history = createFictionalLeagueHistory(initTeams(), {
     endYear: 2025,
