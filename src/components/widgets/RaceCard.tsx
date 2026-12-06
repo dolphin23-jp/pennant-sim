@@ -97,6 +97,10 @@ export function RaceCard({
   const secondGapNum = gamesBehind(record, standings[secondKey]);
   // Before the club's first game every club is level: no rank, gap or CS line to show.
   const opened = record.w + record.l + record.d > 0;
+  // 8a: once the club's last game is played the goal is settled, not still to chase.
+  const finished =
+    opened &&
+    !schedule.some((game) => !game.played && (game.homeKey === team || game.awayKey === team));
   if (!opened) {
     headline = '開幕前';
   } else if (status.clinchedPennant) {
@@ -222,6 +226,14 @@ export function RaceCard({
           <strong>{manager.expectation.label}</strong>
           {!opened ? (
             <span className="race-card__goal-status">開幕前</span>
+          ) : finished ? (
+            rank <= manager.expectation.targetRank ? (
+              <span className="race-card__goal-status race-card__goal-status--on">目標達成</span>
+            ) : (
+              <span className="race-card__goal-status race-card__goal-status--off">
+                {rank}位で届かず
+              </span>
+            )
           ) : rank <= manager.expectation.targetRank ? (
             <span className="race-card__goal-status race-card__goal-status--on">達成圏</span>
           ) : (

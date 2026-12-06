@@ -1523,3 +1523,94 @@ export function buildAutoAdvanceEraChronicle(
     body: `${span}はAクラス${aClassCount}回（平均${avgRank.toFixed(1)}位）。あと一歩で頂点に手が届く土台は整っており、勝負どころの補強と采配が次なる飛躍の鍵を握る。`,
   };
 }
+
+/** 8a: how far October took the club: 'none' (no CS), the round it lost in, 'champion', or
+ * null while it is still to play or under way. */
+export type SeasonOctober = 'none' | 'firstStage' | 'final' | 'japanSeries' | 'champion' | null;
+
+const OCTOBER_LOSS_LABEL: Record<'firstStage' | 'final' | 'japanSeries', string> = {
+  firstStage: 'CSファーストステージ',
+  final: 'CSファイナルステージ',
+  japanSeries: '日本シリーズ',
+};
+
+/**
+ * 8a: the owner's word at the end of the season, before the season's grade is decided
+ * (buildOwnerVerdictQuote gives it after the Japan Series): it answers whether the goal was
+ * met and how far October went, not the goal as if the season were still to play.
+ */
+export function buildSeasonEndOwnerQuote(input: {
+  year: number;
+  teamKey: TeamKey;
+  rank: number;
+  goal: { label: string; met: boolean } | null;
+  october: SeasonOctober;
+  trust: number;
+}): string {
+  const { year, teamKey, rank, goal, october, trust } = input;
+  const key = `owner-season-end:${year}:${teamKey}:${october ?? 'ahead'}:${goal?.met ?? 'none'}`;
+  const lost = october === 'firstStage' || october === 'final' || october === 'japanSeries';
+  const stage = lost ? OCTOBER_LOSS_LABEL[october] : '';
+  const shaky = trust <= 35;
+  if (october === 'champion')
+    return `オーナー「日本一、本当によくやってくれた！今季の戦いは${TINFO[teamKey].n}の誇りだ。」`;
+  if (!goal)
+    return october === null
+      ? 'オーナー「長いシーズン、ご苦労だった。短期決戦も悔いのないように戦ってくれ。」'
+      : `オーナー「${rank}位で今季を終えた。来季に向けて、編成の話をじっくりしよう。」`;
+  if (goal.met) {
+    if (october === null)
+      return pickVariant(key, [
+        `オーナー「目標の${goal.label}を果たしてくれた。短期決戦は勢いだ、存分に暴れてきてくれ。」`,
+        `オーナー「${goal.label}、見事だった。ここからはおまけではない、頂点を狙ってくれ。」`,
+      ]);
+    if (october === 'none')
+      return `オーナー「目標の${goal.label}は果たしてくれた。来季はCSの舞台に立つ姿を見たい。」`;
+    if (october === 'japanSeries')
+      return 'オーナー「日本シリーズまで勝ち進んでくれた。あと一歩の悔しさは、来季に晴らそう。」';
+    return pickVariant(key, [
+      `オーナー「目標は果たした。${stage}で敗れたのは悔しいが、来季につながる戦いだった。」`,
+      `オーナー「${goal.label}は見事だった。${stage}の悔しさを、来季の糧にしてほしい。」`,
+    ]);
+  }
+  if (october === null)
+    return 'オーナー「目標には届かなかったが、まだ短期決戦が残っている。ここで意地を見せてくれ。」';
+  if (lost)
+    return shaky
+      ? `オーナー「目標に届かず、${stage}で終わった。来季は結果で応えてもらわないと困る。」`
+      : `オーナー「目標には届かなかったが、${stage}まで戦い抜いた。来季は結果で応えてほしい。」`;
+  return shaky
+    ? `オーナー「${rank}位、目標の${goal.label}には遠く及ばなかった。このままでは、私もかばいきれない。」`
+    : pickVariant(key, [
+        `オーナー「${rank}位、目標の${goal.label}には届かなかった。オフの編成で立て直しを頼む。」`,
+        `オーナー「今季は${rank}位に終わった。何が足りなかったのか、一緒に洗い出そう。」`,
+      ]);
+}
+
+/** 8a: the season summary's line to next season. */
+export function buildNextSeasonLine(input: {
+  year: number;
+  teamKey: TeamKey;
+  goalMet: boolean | null;
+  october: SeasonOctober;
+  rising: { name: string; age: number } | null;
+}): string {
+  const { year, teamKey, goalMet, october, rising } = input;
+  const key = `next-season:${year}:${teamKey}:${october ?? 'ahead'}:${goalMet ?? 'none'}`;
+  const aim =
+    october === 'champion'
+      ? '来季は連覇への挑戦が始まります。'
+      : october === 'japanSeries'
+        ? '来季は、日本一まであと一歩の壁を越えに行きます。'
+        : goalMet
+          ? pickVariant(key, [
+              '来季は今季を上回る順位を目指します。',
+              '来季は一段上の目標が待っています。',
+            ])
+          : pickVariant(key, [
+              '来季こそ巻き返しを。オフの補強とドラフトが最初の一手になります。',
+              '来季へ向けて、足りなかったところを冬のうちに埋めましょう。',
+            ]);
+  const young = rising ? `${rising.name}（${rising.age}歳）の伸びしろも楽しみです。` : '';
+  return `${year + 1}年へ：${aim}${young}`;
+}

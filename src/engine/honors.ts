@@ -95,6 +95,10 @@ function pitcherLine(stats: PitcherStats): string {
   return `${stats.w}勝${stats.l}敗 防御率${era}`;
 }
 
+/** A season's line as the honors show it: ".315 32本 98打点", "15勝5敗 防御率2.10". */
+export const seasonStatLine = (stats: BatterStats | PitcherStats): string =>
+  stats.type === 'bat' ? batterLine(stats) : pitcherLine(stats);
+
 /** Runs above an average player, roughly: on-base and slugging over playing time, plus
  * the scarcity of the position he plays. */
 export function batterValue(player: Player, stats: BatterStats): number {
@@ -159,6 +163,50 @@ export function crossValue(
   const lift =
     MVP_INNINGS_WEIGHT.maximumLift * Math.min(1, innings / MVP_INNINGS_WEIGHT.fullInnings);
   return seasonRunsAboveReplacement(stats, environment) * (1 + lift);
+}
+
+/** 8a: one of a club's standouts in its season summary. */
+export interface ClubStandout {
+  playerId: string;
+  playerName: string;
+  age: number;
+  isPitcher: boolean;
+  /** ".315 32本 98打点" */
+  summary: string;
+  /** The MVP's measure: runs over replacement against the league's season. */
+  value: number;
+}
+
+/**
+ * 8a: the club's most valuable player of the season by the MVP's own measure (crossValue
+ * against its league's season), and its best young player beside (`youngAge` or under, with
+ * a positive value), for the season summary. Null when nobody has played.
+ */
+export function clubSeasonStandouts(
+  teams: Teams,
+  teamKey: TeamKey,
+  accumulated: AccumulatedStats,
+  youngAge = 24,
+): { mvp: ClubStandout | null; rising: ClubStandout | null } {
+  const league: AwardLeague = CENTRAL.includes(teamKey) ? 'central' : 'pacific';
+  const candidates = leagueCandidates(teams, league, accumulated);
+  const environment = seasonEnvironment(candidates.map((candidate) => candidate.stats));
+  const own = candidates
+    .filter((candidate) => candidate.teamKey === teamKey)
+    .map((candidate): ClubStandout => ({
+      playerId: candidate.player.id,
+      playerName: candidate.player.name,
+      age: candidate.player.age,
+      isPitcher: candidate.stats.type === 'pit',
+      summary: seasonStatLine(candidate.stats),
+      value: crossValue(candidate.player, candidate.stats, environment),
+    }))
+    .sort((first, second) => second.value - first.value);
+  const mvp = own[0] ?? null;
+  const rising =
+    own.find((standout) => standout !== mvp && standout.age <= youngAge && standout.value > 0) ??
+    null;
+  return { mvp, rising };
 }
 
 const lineOf = (candidate: Candidate) =>
