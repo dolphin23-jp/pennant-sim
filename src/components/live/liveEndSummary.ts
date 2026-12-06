@@ -8,7 +8,7 @@ import type {
   ScheduleGame,
   TeamKey,
 } from '../../engine';
-import { isRunningPlay, type LiveGame } from './liveTimeline';
+import { isRunningPlay, liveTeam, type LiveGame } from './liveTimeline';
 
 /**
  * What the live viewer's end panel says once the replay reaches the last out: the result,
@@ -85,7 +85,7 @@ function notesFor(game: LiveGame): string[] {
   const { away, home } = game.final;
   if (away === home) notes.push('引き分け');
   else if (Math.min(away, home) === 0)
-    notes.push(`${TINFO[away > home ? game.awayKey : game.homeKey].ab}完封`);
+    notes.push(`${liveTeam(game, away > home ? game.awayKey : game.homeKey).ab}完封`);
   return notes;
 }
 

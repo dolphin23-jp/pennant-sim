@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   IN_SEASON_POPULARITY_CAP,
   SPOTLIGHT_EFFECT,
+  allStarVotes,
   amateurFame,
   applyInSeasonPopularity,
   assignAllActiveRosters,
@@ -16,12 +17,14 @@ import {
   popularityOf,
   popularityRevenueFactor,
   resetRandom,
+  seasonOpeningPopularity,
   spotlightMultiplier,
   temperamentOf,
   updateSeasonPopularity,
   type AccumulatedStats,
   type GameBoxScore,
   type Player,
+  type Teams,
 } from '../src/engine';
 
 function mulberry32(seed: number): () => number {
@@ -204,4 +207,41 @@ test('temperament is fixed per player, and only a popular player feels the spotl
     1,
     'no spotlight on an unknown',
   );
+});
+
+test("a season's games read the name a player brought into it, not its moments so far", () => {
+  // The moments are added once an advance has played its games, so the popularity as it
+  // stands depends on how the season was advanced; the at-bat and the All-Star vote must not.
+  const teams = world();
+  const base = teams.giants.fielders[0]!;
+  const star = { ...base, popularity: 80, temperament: 'bigStage' as const };
+  const walkoff = {
+    notableEvents: [{ type: 'walkoffHr' as const, playerId: star.id, description: '' }],
+  } as unknown as GameBoxScore;
+  const withStar = { ...teams, giants: { ...teams.giants, fielders: [star] } };
+  let after: Teams = withStar;
+  for (let game = 0; game < 3; game += 1)
+    after = applyInSeasonPopularity(after, 2026, [walkoff], []);
+  const hero = after.giants.fielders[0]!;
+  assert.equal(popularityOf(hero), 89, 'three walk-off homers: +9 as it stands');
+  assert.equal(seasonOpeningPopularity(hero, 2026), 80);
+  assert.equal(spotlightMultiplier(hero, true, 2026), spotlightMultiplier(star, true, 2026));
+  assert.ok(spotlightMultiplier(hero, true) > spotlightMultiplier(star, true), 'as it stands');
+  assert.equal(allStarVotes(hero, undefined, 2026), allStarVotes(star, undefined, 2026));
+  // Next season, this season's moments are part of the name.
+  assert.equal(seasonOpeningPopularity(hero, 2027), 89);
+
+  // Past 100, only what was actually added is taken back out.
+  const icon = { ...base, popularity: 98 };
+  const crowned = applyInSeasonPopularity(
+    { ...teams, giants: { ...teams.giants, fielders: [icon] } },
+    2026,
+    [walkoff].map((box) => ({
+      ...box,
+      notableEvents: [{ type: 'walkoffHr' as const, playerId: icon.id, description: '' }],
+    })),
+    [],
+  ).giants.fielders[0]!;
+  assert.equal(popularityOf(crowned), 100);
+  assert.equal(seasonOpeningPopularity(crowned, 2026), 98);
 });

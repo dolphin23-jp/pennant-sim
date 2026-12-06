@@ -436,3 +436,11 @@
   line-height: 1.6;
   color: var(--color-text-muted);
 }
+
+/* MLB成績 card: the minor-league seasons and what the years abroad changed on return. */
+.detail-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}

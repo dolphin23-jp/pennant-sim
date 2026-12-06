@@ -1,9 +1,8 @@
 import type { CSSProperties } from 'react';
 
-import { TINFO } from '../../data';
 import type { TeamKey } from '../../engine';
 import { basesLabel, type LiveBoard } from './liveScoreboard';
-import type { Bases, LiveGame } from './liveTimeline';
+import { liveTeam, type Bases, type LiveGame } from './liveTimeline';
 
 /** The three bases as a broadcast's corner diamond: second on top, first on the right. */
 const DIAMOND_BASES = [
@@ -98,8 +97,8 @@ export function LiveScoreboard({
             const key = side === 'away' ? game.awayKey : game.homeKey;
             return (
               <tr key={side} className={battingKey === key ? 'live__batting' : ''}>
-                <th scope="row" style={{ '--team': TINFO[key].c } as CSSProperties}>
-                  {TINFO[key].ab}
+                <th scope="row" style={{ '--team': liveTeam(game, key).c } as CSSProperties}>
+                  {liveTeam(game, key).ab}
                 </th>
                 {board.line[side].map((runs, index) => {
                   const now =
@@ -123,10 +122,12 @@ export function LiveScoreboard({
       </table>
       <div className="live__situation">
         <BaseDiamond bases={board.bases} />
-        <div
-          className="live__bso"
-          aria-label={`${count.balls}ボール${count.strikes}ストライク${board.outs}アウト`}
-        >
+        {/* A label on a plain div is not read: the count is said in words instead (not live,
+            so it is not read out at every pitch; the viewer's status line says the plays). */}
+        <div className="live__bso">
+          <span className="visually-hidden">
+            {`カウント ${count.balls}ボール${count.strikes}ストライク、${board.outs}アウト`}
+          </span>
           {(
             [
               ['B', count.balls, 3, 'ball'],
@@ -134,7 +135,7 @@ export function LiveScoreboard({
               ['O', board.outs, 2, 'out'],
             ] as const
           ).map(([label, value, lamps, tone]) => (
-            <div key={label} className="live__bso-row">
+            <div key={label} className="live__bso-row" aria-hidden="true">
               <span>{label}</span>
               {Array.from({ length: lamps }, (_, index) => (
                 <i

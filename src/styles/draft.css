@@ -502,8 +502,16 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* 8c: the list is part of the page here (a page of cards at a time), not a scroll box
+     inside a long page; the scouting sheet opens under the card tapped. */
   .draft-prospects {
-    max-height: min(540px, 58vh);
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .draft-prospects > .draft-scout-detail-sheet {
+    grid-column: 1 / -1;
+    margin: 0;
   }
 
   .draft-pick-bar__actions {

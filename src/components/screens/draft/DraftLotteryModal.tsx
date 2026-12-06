@@ -2,9 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { sound } from '../../../audio/sound';
 import { TINFO } from '../../../data';
-import type { Player, TeamKey } from '../../../engine';
-import { potentialOverall, type LotteryOutcome } from '../../../state/draftBoard';
-import { playerOverall, roleLabel } from '../../../state/offseasonView';
+import type { ClubProspectScoutView, Player, TeamKey } from '../../../engine';
+import {
+  scoutedPotentialText,
+  type LotteryDraw,
+  type LotteryOutcome,
+} from '../../../state/draftBoard';
+import { roleLabel } from '../../../state/offseasonView';
 import { useSettings } from '../../../state/settings';
 import { Button, teamTextColor } from '../../ui';
 import { Confetti } from '../../widgets/Confetti';
@@ -21,33 +25,61 @@ const OPENING_MS = 920;
  * 1) Displays the contested prospect and all competing clubs.
  * 2) Lets the user choose one sealed envelope from the lottery box (抽選箱).
  * 3) Unseals the chosen envelope with suspense and stamps 交渉権確定 or 白紙.
+ *
+ * 8b: the envelope the user chooses decides the user's lot. Until it is chosen there is no
+ * `outcome`: `onDraw` draws it (the other clubs take the envelopes left), and the reveal
+ * shows which club drew which envelope.
  */
 export function DraftLotteryModal({
   outcome,
+  bidders: lotBidders,
+  wave,
   prospect,
+  scouting,
   playerTeam,
+  onDraw,
   onClose,
 }: {
-  outcome: LotteryOutcome;
+  /** The lottery's result; null while the user has still to draw. */
+  outcome: LotteryOutcome | null;
+  /** The clubs bidding for the prospect (the user's club among them). */
+  bidders: readonly TeamKey[];
+  wave: number;
   prospect: Player | null;
+  /** The club's scouting view of the prospect: the numbers the prospect card shows. */
+  scouting: ClubProspectScoutView | null;
   playerTeam: TeamKey;
+  /** Draws the lot with the envelope chosen (only while `outcome` is null). */
+  onDraw?(envelope: number): void;
   onClose(): void;
 }) {
   const { reduceEffects } = useSettings();
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstEnvelopeRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const [phase, setPhase] = useState<CeremonyPhase>(() => (reduceEffects ? 'revealed' : 'choose'));
-  const [chosenIndex, setChosenIndex] = useState<number | null>(() => (reduceEffects ? 0 : null));
+  // A lottery already drawn with an envelope (a draft resumed after the draw) opens on its
+  // result; an older one still plays its envelope (its result was fixed beforehand).
+  const drawnAlready = Boolean(outcome?.draw);
+  const [phase, setPhase] = useState<CeremonyPhase>(() =>
+    drawnAlready || (outcome && reduceEffects) ? 'revealed' : 'choose',
+  );
+  const [chosenIndex, setChosenIndex] = useState<number | null>(() =>
+    outcome?.draw ? outcome.draw.chosen : outcome && reduceEffects ? 0 : null,
+  );
 
-  const bidders = outcome.bidders?.length ? outcome.bidders : [playerTeam];
-  const envelopeCount = Math.max(2, bidders.length);
-  const winnerKey = outcome.winner ?? (outcome.won ? playerTeam : bidders[0]!);
+  const bidders = outcome?.bidders?.length
+    ? outcome.bidders
+    : lotBidders.length
+      ? lotBidders
+      : [playerTeam];
+  const envelopeCount = Math.max(2, outcome?.draw?.envelopes.length ?? bidders.length);
+  const won = outcome?.won ?? false;
+  const winnerKey = outcome?.winner ?? (won ? playerTeam : bidders[0]!);
   const ownInfo = TINFO[playerTeam];
   const winnerInfo = TINFO[winnerKey];
-  const prospectName = prospect?.name ?? outcome.prospectName ?? '指名候補';
-  const roundLabel =
-    outcome.wave === 1 ? '第1巡選択希望選手' : `外れ1位（第${outcome.wave}回入札）`;
+  const prospectName = prospect?.name ?? outcome?.prospectName ?? '指名候補';
+  const lotWave = outcome?.wave ?? wave;
+  const roundLabel = lotWave === 1 ? '第1巡選択希望選手' : `外れ1位（第${lotWave}回入札）`;
 
   useEffect(() => {
     sound.play('chime');
@@ -61,7 +93,7 @@ export function DraftLotteryModal({
     if (phase !== 'opening') return;
     const timer = window.setTimeout(() => {
       setPhase('revealed');
-      if (outcome.won) {
+      if (won) {
         sound.play('stamp');
         sound.play('fanfare');
       } else {
@@ -69,7 +101,7 @@ export function DraftLotteryModal({
       }
     }, OPENING_MS);
     return () => window.clearTimeout(timer);
-  }, [phase, outcome.won]);
+  }, [phase, won]);
 
   useEffect(() => {
     if (phase === 'revealed') {
@@ -81,9 +113,10 @@ export function DraftLotteryModal({
     if (phase !== 'choose') return;
     sound.unlock();
     setChosenIndex(index);
+    // The lot is drawn now, with this envelope; the result arrives with this render.
+    if (!outcome) onDraw?.(index);
     if (reduceEffects) {
       setPhase('revealed');
-      sound.play(outcome.won ? 'stamp' : 'lose');
       return;
     }
     sound.play('paper');
@@ -99,7 +132,7 @@ export function DraftLotteryModal({
       className={[
         'draft-ceremony',
         `draft-ceremony--${phase}`,
-        phase === 'revealed' && (outcome.won ? 'draft-ceremony--won' : 'draft-ceremony--lost'),
+        phase === 'revealed' && (won ? 'draft-ceremony--won' : 'draft-ceremony--lost'),
       ]
         .filter(Boolean)
         .join(' ')}
@@ -108,9 +141,7 @@ export function DraftLotteryModal({
       dialogRef={dialogRef}
       closeOnBackdrop={phase === 'revealed'}
       autoFocus={false}
-      backdropContent={
-        phase === 'revealed' && outcome.won && !reduceEffects && <Confetti pieces={56} />
-      }
+      backdropContent={phase === 'revealed' && won && !reduceEffects && <Confetti pieces={56} />}
     >
       <header className="draft-ceremony__header">
         <div>
@@ -124,9 +155,11 @@ export function DraftLotteryModal({
             type="button"
             className="draft-ceremony__skip"
             onClick={onClose}
-            aria-label="抽選演出をスキップして結果へ進む"
+            aria-label={
+              outcome ? '抽選演出をスキップして結果へ進む' : '封筒をおまかせで引いて、結果へ進む'
+            }
           >
-            スキップ
+            {outcome ? 'スキップ' : 'おまかせで引く'}
           </button>
         )}
       </header>
@@ -139,8 +172,9 @@ export function DraftLotteryModal({
             <strong className="draft-ceremony__prospect-name">{prospectName}</strong>
             {prospect && (
               <span className="draft-ceremony__prospect-meta">
-                {roleLabel(prospect)} ・ {prospect.age}歳 ・ {prospect.draftOrigin ?? 'アマチュア'}{' '}
-                ・ 総合 {playerOverall(prospect)} ／ 潜在 {potentialOverall(prospect)}
+                {roleLabel(prospect)} ・ {prospect.age}歳 ・ {prospect.draftOrigin ?? 'アマチュア'}
+                {scouting &&
+                  ` ・ 推定OVR ${scouting.estimatedOvr} ／ 潜在 ${scoutedPotentialText(scouting)}`}
               </span>
             )}
           </div>
@@ -175,6 +209,11 @@ export function DraftLotteryModal({
         <div className="draft-ceremony__box-area">
           <p className="draft-ceremony__prompt" role="status">
             抽選箱から封筒を1つ選んで引いてください（当たりくじ 1枚 ／ 全{envelopeCount}枚）
+            {!outcome && (
+              <small className="draft-ceremony__prompt-note">
+                選んだ封筒で結果が決まります。残りの封筒は他球団が引きます。
+              </small>
+            )}
           </p>
           <div className="draft-ceremony__box" role="group" aria-label="抽選箱の封筒">
             <div className="draft-ceremony__box-rim" aria-hidden="true">
@@ -208,8 +247,7 @@ export function DraftLotteryModal({
               'draft-slip-stage',
               phase === 'opening' && 'draft-slip-stage--opening',
               phase === 'revealed' && 'draft-slip-stage--revealed',
-              phase === 'revealed' &&
-                (outcome.won ? 'draft-slip-stage--won' : 'draft-slip-stage--lost'),
+              phase === 'revealed' && (won ? 'draft-slip-stage--won' : 'draft-slip-stage--lost'),
             ]
               .filter(Boolean)
               .join(' ')}
@@ -222,9 +260,9 @@ export function DraftLotteryModal({
             </div>
 
             <div className="draft-slip">
-              {phase === 'opening' ? (
+              {phase === 'opening' || !outcome ? (
                 <span className="draft-slip__suspense">開封中…</span>
-              ) : outcome.won ? (
+              ) : won ? (
                 <div className="draft-slip__stamp">
                   <span className="draft-slip__stamp-sub">NPB DRAFT OFFICIAL</span>
                   <strong className="draft-slip__stamp-main">交渉権確定</strong>
@@ -237,25 +275,23 @@ export function DraftLotteryModal({
             </div>
           </div>
 
-          {phase === 'revealed' && (
+          {phase === 'revealed' && outcome && (
             <div className="draft-ceremony__verdict">
               <strong className="draft-ceremony__verdict-headline">
-                {outcome.won
+                {won
                   ? `${ownInfo.n}が${prospectName}の交渉権を獲得！`
                   : `無念… 交渉権は${winnerInfo.n}が獲得`}
               </strong>
               <p className="draft-ceremony__verdict-detail">{outcome.detail}</p>
+              {outcome.draw && <LotteryEnvelopes draw={outcome.draw} playerTeam={playerTeam} />}
               {outcome.others.length > 0 && (
                 <p className="draft-ceremony__others">
                   他球団の競合結果：{outcome.others.join(' ／ ')}
                 </p>
               )}
               <div className="draft-ceremony__actions" ref={actionsRef}>
-                <Button
-                  onClick={onClose}
-                  color={outcome.won ? ownInfo.c : 'var(--color-surface-muted)'}
-                >
-                  {outcome.won ? '第2巡指名へ進む' : '外れ1位指名へ進む'}
+                <Button onClick={onClose} color={won ? ownInfo.c : 'var(--color-surface-muted)'}>
+                  {won ? '第2巡指名へ進む' : '外れ1位指名へ進む'}
                 </Button>
               </div>
             </div>
@@ -263,5 +299,30 @@ export function DraftLotteryModal({
         </div>
       )}
     </ModalShell>
+  );
+}
+
+/** Which club drew each envelope, the winning lot marked. */
+function LotteryEnvelopes({ draw, playerTeam }: { draw: LotteryDraw; playerTeam: TeamKey }) {
+  return (
+    <ol className="draft-ceremony__lots" aria-label="封筒を引いた球団">
+      {draw.envelopes.map((teamKey, index) => {
+        const winning = index === draw.winningEnvelope;
+        return (
+          <li
+            key={index}
+            className={['draft-ceremony__lot', winning && 'draft-ceremony__lot--winner']
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <span className="draft-ceremony__lot-num">くじ {index + 1}</span>
+            <TeamCrest teamKey={teamKey} size={14} />
+            {TINFO[teamKey].ab}
+            {teamKey === playerTeam && <small>（自軍）</small>}
+            <span className="draft-ceremony__lot-result">{winning ? '当たり' : '白紙'}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

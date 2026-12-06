@@ -20,7 +20,9 @@ import {
 import { describeMarketCandidatePitch, describeMarketOverview } from '../../presentation/prose';
 import {
   askText,
+  chanceText,
   filterByPosition,
+  offerStepLimits,
   uiPlayerOverall,
   positionGroupOf,
   POSITION_GROUP_LABEL,
@@ -31,30 +33,26 @@ import {
   type MarketSort,
   type PositionGroup,
   type SigningPreview,
+  type StepLimits,
 } from '../../state/offseasonView';
 import { useSettings } from '../../state/settings';
 import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../ui';
 import { PlayerStatusBadges } from '../widgets/PlayerStatusBadges';
-import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
+import { BudgetSummary, type BudgetAdvanceControl, type Finances } from './offseason/BudgetSummary';
 import { FilterGroup } from './offseason/FilterGroup';
 import { ForeignRosterPanel } from './offseason/ForeignRosterPanel';
+import type { ForeignRecall } from './offseason/ForeignRecallList';
 import { SigningConfirmDialog } from './offseason/SigningConfirmDialog';
 
 /** The scouts' estimate for a player the club has not seen play in Japan. */
 type ScoutingOf = (player: Player) => ClubProspectScoutView | null;
-
-/** The chance shown for an offer, rounded to 5%: never 0 or 100 while either can happen. */
-function chanceText(chance: number): string {
-  if (chance >= 0.975) return 'ほぼ確実';
-  if (chance < 0.025) return 'ごくわずか';
-  return `約${Math.min(95, Math.max(5, Math.round((chance * 100) / 5) * 5))}%`;
-}
 
 function Stepper({
   label,
   value,
   canDown,
   canUp,
+  limits,
   onDown,
   onUp,
 }: {
@@ -62,9 +60,14 @@ function Stepper({
   value: string;
   canDown: boolean;
   canUp: boolean;
+  /** 8b: why − / ＋ cannot be pressed, shown beside the stepper. */
+  limits?: StepLimits;
   onDown(): void;
   onUp(): void;
 }) {
+  const reason = [!canUp ? limits?.up : null, !canDown ? limits?.down : null]
+    .filter((text): text is string => Boolean(text))
+    .join(' ');
   return (
     <span className="market-offer__stepper">
       <span className="market-offer__label">{label}</span>
@@ -74,6 +77,7 @@ function Stepper({
         onClick={onDown}
         disabled={!canDown}
         aria-label={`${label}を下げる`}
+        title={!canDown ? (limits?.down ?? undefined) : undefined}
       >
         −
       </button>
@@ -86,9 +90,11 @@ function Stepper({
         onClick={onUp}
         disabled={!canUp}
         aria-label={`${label}を上げる`}
+        title={!canUp ? (limits?.up ?? undefined) : undefined}
       >
         ＋
       </button>
+      {reason && <span className="market-offer__limit">{reason}</span>}
     </span>
   );
 }
@@ -101,6 +107,8 @@ function OfferControls({
   shares,
   years,
   yearRange,
+  askYears,
+  foreign,
   outlook,
   onShare,
   onYears,
@@ -111,11 +119,21 @@ function OfferControls({
   shares: number[];
   years: number;
   yearRange: { minimum: number; maximum: number };
+  askYears: number;
+  foreign: boolean;
   outlook: NegotiationOutlook | null;
   onShare(share: number): void;
   onYears(years: number): void;
 }) {
   const index = shares.indexOf(share);
+  const limits = offerStepLimits({
+    share,
+    affordable: shares,
+    years,
+    yearRange,
+    askYears,
+    foreign,
+  });
   return (
     <div className="market-offer" role="group" aria-label="提示条件">
       <Stepper
@@ -123,6 +141,7 @@ function OfferControls({
         value={`${formatManYen(offer.salary)}（要求の${Math.round(share * 100)}%）`}
         canDown={index > 0}
         canUp={index >= 0 && index < shares.length - 1}
+        limits={limits.salary}
         onDown={() => onShare(shares[index - 1]!)}
         onUp={() => onShare(shares[index + 1]!)}
       />
@@ -131,6 +150,7 @@ function OfferControls({
         value={`${years}年`}
         canDown={years > yearRange.minimum}
         canUp={years < yearRange.maximum}
+        limits={limits.years}
         onDown={() => onYears(years - 1)}
         onUp={() => onYears(years + 1)}
       />
@@ -143,6 +163,11 @@ function OfferControls({
             獲得の見込み <strong>{chanceText(outlook.chance)}</strong>
           </span>
         </span>
+      )}
+      {outlook && (
+        <p className="market-offer__note">
+          見込みは、この条件で選手がこちらを選ぶ確率で、判定もこの数字で行います。選手の気持ちはこの冬のあいだ変わらないため、同じ条件なら何度申し込んでも結果は同じです。条件を良くすると見込みが上がります。
+        </p>
       )}
     </div>
   );
@@ -176,8 +201,6 @@ function MarketCard({
     <button
       className="selection-button market-card"
       type="button"
-      role="option"
-      aria-selected={active}
       aria-pressed={active}
       aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${overallText(player, view)}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
       onClick={onToggle}
@@ -338,11 +361,12 @@ export function MarketScreen({
   onSign,
   negotiate,
   onNext,
-  nextLabel = 'スキップして次へ',
+  nextLabel = '次へ',
   signDisabled = false,
   signDisabledReason,
   playerTeam,
   finances,
+  budgetAdvance,
   foreignRoster,
   signed = [],
   unavailableReason,
@@ -369,14 +393,22 @@ export function MarketScreen({
   signDisabledReason?: string;
   playerTeam: TeamKey;
   finances: Finances;
+  /** 8b: the 前借り from next winter's budget. */
+  budgetAdvance?: BudgetAdvanceControl;
   foreignRoster?: { count: number; limit: number };
   /** Players signed in this step so far. */
   signed?: Player[];
   /** Why this particular player cannot be signed (e.g. the budget), or null. */
   unavailableReason?(player: Player): string | null;
   onSelectPlayer(player: Player): void;
-  /** The club's own foreign players, with 自由契約 to make room (the foreign step). */
-  ownForeign?: { players: Player[]; onRelease(player: Player): void };
+  /** The club's own foreign players, with 自由契約 to make room (the foreign step), and
+   * (8b) those let go this winter who can be called back. */
+  ownForeign?: {
+    players: Player[];
+    onRelease(player: Player): void;
+    recalls?: readonly ForeignRecall[];
+    onRecall?(player: Player): void;
+  };
   /** The scouts' estimate for each player the club can only estimate (new foreign
    * players): shown, and sorted by, in place of the true OVR. */
   scouting?: ScoutingOf;
@@ -466,6 +498,8 @@ export function MarketScreen({
         shares={affordableShares}
         years={years}
         yearRange={offerYearRange(selected)}
+        askYears={askYearsOf(selected)}
+        foreign={kind === 'foreign'}
         outlook={outlook}
         onShare={(next) => setTerms({ id: selected.id, share: next, years })}
         onYears={(next) => setTerms({ id: selected.id, share, years: next })}
@@ -494,14 +528,16 @@ export function MarketScreen({
           finances={finances}
           foreignRoster={foreignRoster}
           done={{ label: '獲得済み', names: signed.map((player) => player.name) }}
+          advance={budgetAdvance}
         />
         {panel}
         {ownForeign && foreignRoster && (
           <ForeignRosterPanel
             players={ownForeign.players}
             limit={foreignRoster.limit}
-            finances={finances}
             onRelease={ownForeign.onRelease}
+            recalls={ownForeign.recalls}
+            onRecall={ownForeign.onRecall}
             onSelectPlayer={onSelectPlayer}
           />
         )}
@@ -534,7 +570,7 @@ export function MarketScreen({
               )}
             </div>
             <div
-              role="listbox"
+              role="group"
               aria-label={`${title}の候補選手`}
               className="fill-grid fill-grid--compact market__list"
             >

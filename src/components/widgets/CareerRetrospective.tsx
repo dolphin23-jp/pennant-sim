@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { type Player, type TeamKey } from '../../engine';
+import { careerPath, type Player } from '../../engine';
 import { buildRetirementSpeech } from '../../presentation/prose';
 import { buildCareerRetrospective } from '../../narrative/careerRetrospective';
 import { loadNarrativeConnection } from '../../narrative/connection';
@@ -117,11 +117,7 @@ export function CareerRetrospective({ player }: { player: Player }) {
 
   const farewell = useMemo(() => {
     if (!retrospective?.retired) return null;
-    const records = game.yearlyStats[player.id] ?? [];
-    const clubs: TeamKey[] = [];
-    for (const rec of records) {
-      if (!clubs.includes(rec.teamKey)) clubs.push(rec.teamKey);
-    }
+    const path = careerPath(player, game.yearlyStats[player.id]);
     const honorsCount =
       game.honorHistory.filter((h) => h.playerId === player.id).length +
       game.awardHistory.filter((a) => a.playerId === player.id).length;
@@ -129,9 +125,11 @@ export function CareerRetrospective({ player }: { player: Player }) {
       playerId: player.id,
       playerName: player.name,
       isPitcher: player.isP,
-      seasons: records.length,
-      clubs,
+      seasons: path.seasons,
+      clubs: path.clubs,
       honorsCount,
+      entry: path.entry,
+      mlbSeasons: path.mlbSeasons,
     });
   }, [retrospective?.retired, game.yearlyStats, game.honorHistory, game.awardHistory, player]);
 

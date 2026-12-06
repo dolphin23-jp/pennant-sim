@@ -25,9 +25,17 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** 30+ home-run seasons per season in 40 settled live seasons of balance-new-engine play
- * (seeds 20260723 and 20260743, 20 each) on the engine the history is calibrated to. */
-const LIVE_THIRTY_HOME_RUN_SEASONS = 4.4;
+/** 30+ home-run seasons per season in the 100 settled live seasons of the recorded balance
+ * baseline (baseline/season-stats.json, seed 20260723) on the engine the history is
+ * calibrated to. 7c: 4.4 before the opening world settled at its played level and the
+ * home-run rate was lowered to NPB's band. A world's own count swings widely with the
+ * sluggers it happens to have (one world's history here averages 6.8, another's 1.8), so the
+ * history is averaged over six worlds; set against live play on the same worlds (22 worlds
+ * measured in 7c) it came to 0.97 of it. 7d: 2.9 before the batting tail was brought to
+ * NPB's (a steeper power curve above 70, アーチスト learned from play, foreign sluggers); the
+ * history's own home runs were scaled to it (LEAGUE_HISTORY_BALANCE.batting.homeRunScale),
+ * and its six worlds here average 5.3. */
+const LIVE_THIRTY_HOME_RUN_SEASONS = 5.5;
 
 const referencePitcher: Player = {
   id: 'reference-pitcher',
@@ -143,7 +151,8 @@ function fullLineupSeasons(yearlyStats: YearlyPlayerRecords) {
 test('a generated history has about as many 30-homer seasons a year as live play', () => {
   const perSeason: number[] = [];
   try {
-    for (const seed of [11, 12]) {
+    const worlds = [11, 12, 13, 14, 15, 16];
+    for (const seed of worlds) {
       configureRandom(mulberry32(seed), () => 1);
       const history = createFictionalLeagueHistory(initSettledTeams(2026), {
         endYear: 2025,
@@ -152,12 +161,14 @@ test('a generated history has about as many 30-homer seasons a year as live play
         legendsPerTeam: 2,
       });
       const seasons = fullLineupSeasons(history.yearlyStats);
-      assert.ok(seasons.length >= 4, 'the last seasons record full lineups');
+      // A world whose regulars came up late records fewer of them (one here records three).
+      assert.ok(seasons.length >= 3, 'the last seasons record full lineups');
       for (const records of seasons)
         perSeason.push(
           records.filter((record) => record.stats.type === 'bat' && record.stats.hr >= 30).length,
         );
     }
+    assert.ok(perSeason.length >= 4 * worlds.length, `full-lineup seasons: ${perSeason.length}`);
   } finally {
     resetRandom();
   }
@@ -165,6 +176,52 @@ test('a generated history has about as many 30-homer seasons a year as live play
   assert.ok(
     Math.abs(mean / LIVE_THIRTY_HOME_RUN_SEASONS - 1) <= 0.4,
     `${mean.toFixed(2)} 30-homer seasons a year against ${LIVE_THIRTY_HOME_RUN_SEASONS} live`,
+  );
+});
+
+/** Played seasons (3 worlds × 10, with the bullpen as 7a uses it): the league's holds
+ * leader each season, and each club's top saves. */
+const LIVE_HOLDS_LEADER = 26.5;
+const LIVE_CLUB_TOP_SAVES = 26.7;
+
+test('the bullpen books of the history sit where played seasons do, so records are not set at once', () => {
+  // 7c (docs/improvement-proposals-2.md 2.3.6): the history's top setup man held 12-14 a
+  // season, and a played season set a new league record for holds in a quarter of seasons.
+  const leaders: number[] = [];
+  const clubSaves: number[] = [];
+  try {
+    configureRandom(mulberry32(13), () => 1);
+    const history = createFictionalLeagueHistory(initSettledTeams(2026), {
+      endYear: 2025,
+      seasons: 20,
+      seed: 13,
+      legendsPerTeam: 2,
+    });
+    for (const records of Object.values(history.yearlyStats)) {
+      const pitching = records.flatMap((record) =>
+        record.stats.type === 'pit' ? [{ teamKey: record.teamKey, stats: record.stats }] : [],
+      );
+      // The history reconstructs a bullpen only for its recent seasons.
+      if (!pitching.some(({ stats }) => stats.hld > 0)) continue;
+      leaders.push(Math.max(...pitching.map(({ stats }) => stats.hld)));
+      const top = new Map<string, number>();
+      for (const { teamKey, stats } of pitching)
+        top.set(teamKey, Math.max(top.get(teamKey) ?? 0, stats.sv));
+      // Clubs whose closer the history has reconstructed.
+      clubSaves.push(...[...top.values()].filter((saves) => saves > 0));
+    }
+  } finally {
+    resetRandom();
+  }
+  assert.ok(leaders.length >= 5, `seasons with a bullpen: ${leaders.length}`);
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  assert.ok(
+    Math.abs(mean(leaders) / LIVE_HOLDS_LEADER - 1) <= 0.25,
+    `holds leader ${mean(leaders).toFixed(1)} a season against ${LIVE_HOLDS_LEADER} played`,
+  );
+  assert.ok(
+    Math.abs(mean(clubSaves) / LIVE_CLUB_TOP_SAVES - 1) <= 0.25,
+    `a club's top saves ${mean(clubSaves).toFixed(1)} against ${LIVE_CLUB_TOP_SAVES} played`,
   );
 });
 

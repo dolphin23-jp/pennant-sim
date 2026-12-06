@@ -100,6 +100,7 @@ export function SeasonTradeTab() {
           }}
           onExecuteTrade={game.executeInSeasonTrade}
           onSelectPlayer={game.selectPlayer}
+          seasonStats={game.leagueAccumulated}
         />
       ) : (
         <Card>

@@ -174,6 +174,10 @@ export interface Player {
    * from saves before it was kept: see isHomegrown. */
   originTeam?: TeamKey;
   draftOrigin?: DraftOrigin;
+  /** The first season he was on a club's roster (支配下登録): set for draftees and for
+   * development-squad promotions; estimated from his age for players from before it was
+   * kept (honors.ts registeredYearOf). */
+  registeredYear?: number;
   /** ドラフトで指名されたルーキーがデビューする1シーズンだけ立つフラグ。翌年の成長フェーズで自動的に外れる。 */
   rookieSeason?: boolean;
   /** 一軍登録フラグ。undefined/true = 一軍、false = 二軍。既存セーブは全員一軍扱い。 */
@@ -191,6 +195,9 @@ export interface Player {
   salary?: number;
   /** Seasons left on the current contract, the coming one included; 0 means expired. */
   contractYears?: number;
+  /** Over the winter, while his contract has run out: the salary his 契約更改 is expected
+   * to bring (set when the winter opens, gone once he renews). Clubs plan on it. */
+  renewalEstimate?: number;
   /** Seasons of top-team service, the basis of FA rights. */
   serviceYears?: number;
   /** serviceYears when FA rights were last exercised; they return after four more. */
@@ -210,6 +217,17 @@ export interface Player {
   homeTeam?: TeamKey;
   /** Seasons played in MLB before returning to NPB. A returnee does not leave again. */
   mlbSeasons?: number;
+  /** 7d: each season played in MLB (leagueHistory.ts generateMlbSeason), kept through a
+   * return home so the player's 日米通算 can be told. */
+  mlbStats?: MlbSeasonRecord[];
+  /** 7d: the year a player who went to MLB ended a career there instead of coming home. */
+  mlbRetiredYear?: number;
+  /** 7d: what MLB left a returning player with (freeAgency.ts applyMlbExperience). */
+  mlbReturn?: {
+    year: number;
+    changes: Array<{ param: keyof PlayerParams; diff: number }>;
+    newSpecial?: string;
+  };
   /** Fan following, 0-100 (engine/popularity.ts). Missing until the first season is
    * scored; popularityOf() then falls back to a value from ability. */
   popularity?: number;
@@ -232,8 +250,13 @@ export interface Player {
   [key: string]: unknown;
 }
 export type FirstCareerMarkKind = 'firstHit' | 'firstHr' | 'firstWin' | 'firstSave';
+/** Whose first it is: a career's (プロ初), a foreign player's in NPB (来日初) or a player
+ * back from MLB whose NPB seasons before he left are not in the books (日本復帰後初). */
+export type FirstCareerMarkScope = 'pro' | 'npb' | 'return';
 export interface FirstCareerMark {
   kind: FirstCareerMarkKind;
+  /** Missing on marks from older saves: a career's first. */
+  scope?: FirstCareerMarkScope;
   year: number;
   date: string;
   opponentKey: TeamKey;
@@ -293,6 +316,21 @@ export interface TeamFinance {
   reserve?: number;
   /** Merchandise & sponsorship revenue from team and star-player popularity (万円, included in revenue). */
   merchandiseRevenue?: number;
+  /** 金銭補償 received this winter for free agents who left (万円, already in `reserve`). */
+  compensation?: number;
+  /** 課徴金: taken from this budget because last season's payroll ran past the budget and
+   * reserve (万円, FINANCE_BALANCE.overspendLevyRate of the excess). */
+  overspendLevy?: number;
+  /** One-off costs taken out of this season's operating budget since the budget was last
+   * set (万円): facility upkeep and upgrades, 金銭補償 paid. The next budget is set from the
+   * budget before them, so a cost paid once is not carried into the years after. */
+  spentFromBudget?: number;
+  /** 8b 前借り: borrowed this winter from the budget set next winter (万円; the user's club
+   * only). It counts as budget until then, and the next budget repays it with interest
+   * (FINANCE_BALANCE.budgetAdvanceInterest). */
+  budgetAdvance?: number;
+  /** 8b: the 前借り repaid out of this budget, interest included (万円). */
+  advanceRepaid?: number;
 }
 export interface Team extends TeamInfo {
   key: TeamKey;
@@ -325,6 +363,9 @@ export interface AtBatSituation {
   fieldingLineup?: Player[];
   /** A moment that matters: late and close, or any postseason plate appearance. */
   highLeverage?: boolean;
+  /** The season the game belongs to: the spotlight reads the name each player brought into
+   * it. Left out (a test at-bat), it reads the popularity as it stands. */
+  year?: number;
 }
 export interface AtBatOutcome {
   result: PlateAppearanceResult;
@@ -551,6 +592,8 @@ export interface DatedPostGameEvents {
 export interface GameState {
   /** A postseason game makes every plate appearance a big moment. */
   stage?: 'regular' | 'postseason';
+  /** The season of a game played on a date (see AtBatSituation.year). */
+  year?: number;
   teams: Record<Side, Team>;
   lineups: Record<Side, Player[]>;
   park: ParkFactors;
@@ -658,6 +701,18 @@ export interface BatterStats {
   rispH?: number;
   rispHr?: number;
   rispRbi?: number;
+  /** 守備位置ごとの出場試合（先発でも途中からでも、その位置で守った試合）。DH・代打・代走だけの
+   * 試合は数えない。stats.ts の FIELDING_GAMES_KEY を参照。旧セーブでは未設定。 */
+  gC?: number;
+  g1B?: number;
+  g2B?: number;
+  g3B?: number;
+  gSS?: number;
+  gLF?: number;
+  gCF?: number;
+  gRF?: number;
+  /** 指名打者として出場した試合。 */
+  gDH?: number;
 }
 export interface PitcherStats {
   type: 'pit';
@@ -700,6 +755,17 @@ export interface PitcherStats {
   rispHr?: number;
 }
 export type PlayerStats = BatterStats | PitcherStats;
+
+/** 7d: one season of a player's in MLB: in the majors (some or all of it, with its line) or
+ * wholly in the minor leagues (no line). */
+export interface MlbSeasonRecord {
+  year: number;
+  age: number;
+  level: 'majors' | 'minors';
+  /** A regular (lineup, rotation or closer) for the season, not a part-time player. */
+  regular: boolean;
+  stats?: PlayerStats;
+}
 export type AccumulatedStats = Record<string, PlayerStats>;
 export interface PlayerSeasonRecord {
   playerId: string;

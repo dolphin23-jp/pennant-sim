@@ -8,20 +8,23 @@ import {
 import { TitleScreen } from './components/screens/TitleScreen';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { focusGameBar, focusScreenStartWhenReady, GAME_BAR_ID } from './components/focusFallback';
 import { LiveGameIdContext, OpenLiveViewerContext } from './components/live/liveViewerContext';
 import { OpenNewspaperContext } from './components/newspaper/newspaperContext';
 import { OpenGlossaryContext } from './components/glossaryContext';
 import { OpenSettingsContext } from './components/settingsSheetContext';
 import { PageShell, SettingsButton } from './components/ui';
+import { BackToTop } from './components/widgets/BackToTop';
 import { SaveStatusBanner } from './components/widgets/SaveStatusBanner';
 import { TouchTitleTips } from './components/widgets/TouchTitleTips';
 import { lazyNamed, whenIdle } from './lazyLoad';
 import { CENTRAL, PACIFIC } from './data';
 import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey } from './engine';
 import type { NarrativeArticle } from './narrative/types';
-import { GameProvider, useAdvanceProgress, useGameState } from './state/gameState';
+import { GameProvider, useAdvanceProgress, useGameState, useSkipRunning } from './state/gameState';
+import { difficultyChangeConfirmation } from './state/difficultyChange';
 import { isHeadlineAchievement } from './state/milestoneSpotlight';
-import { guideActions } from './state/onboarding';
+import { guideActions, setGuideWorld } from './state/onboarding';
 import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
 
@@ -126,6 +129,10 @@ function sceneFor(
 
 function GameRouter() {
   const game = useGameState();
+  // 8a: the first-season guide follows the save in play (a new game starts it afresh).
+  useEffect(() => {
+    setGuideWorld(game.playerTeam ? game.worldId : null);
+  }, [game.playerTeam, game.worldId]);
   const advanceProgress = useAdvanceProgress();
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The 用語集, open at a term (or '' at the top); null while closed. */
@@ -155,6 +162,17 @@ function GameRouter() {
     return whenIdle(() => PRELOAD_ORDER.forEach((component) => component.preload()));
   }, []);
 
+  // 8c: a screen changed under the focused element (a club chosen, a new game started, the
+  // season over): its heading takes focus, not the top of the page.
+  // The save's loading shell counts as a screen of its own: it gives way to the season.
+  const screenKey = `${game.screen}:${game.loading ? 'loading' : 'ready'}`;
+  const shownScreen = useRef(screenKey);
+  useEffect(() => {
+    if (shownScreen.current === screenKey) return;
+    shownScreen.current = screenKey;
+    return focusScreenStartWhenReady();
+  }, [screenKey]);
+
   const scene = sceneFor(game.screen, game.season.schedule);
   useEffect(() => {
     if (scene) document.documentElement.dataset.scene = scene;
@@ -162,9 +180,13 @@ function GameRouter() {
   }, [scene]);
   const liveLog = liveGameId ? game.recentPlayLogs[liveGameId] : null;
 
+  // 7.3: a month or season skip shows no celebration until it has finished (saving
+  // included); what it brought is shown then, together.
+  const skipRunning = useSkipRunning();
+
   // Detect fresh league pennant clinches after any live game viewer closes, never on load or multi-year skip.
   useEffect(() => {
-    if (game.loading || !game.teams || !game.playerTeam || liveLog) return;
+    if (game.loading || !game.teams || !game.playerTeam || liveLog || skipRunning) return;
     if (game.screen !== 'season' || !game.season.schedule.length) return;
     const team = game.playerTeam;
     const key = `${game.worldId}:${game.season.year}:${team}`;
@@ -196,11 +218,14 @@ function GameRouter() {
     game.advanceReport,
     liveLog,
     advanceProgress,
+    skipRunning,
   ]);
 
   // Detect fresh major feats & milestones on the user's club after any live game viewer closes.
+  // During a skip the feats stay unseen, so its end shows the best of them (and the count of
+  // the rest) at once.
   useEffect(() => {
-    if (game.loading || !game.teams || !game.playerTeam || liveLog) return;
+    if (game.loading || !game.teams || !game.playerTeam || liveLog || skipRunning) return;
     const currentIds = game.achievementHistory.map((entry) => entry.id);
     if (!seenAchievementsRef.current || seenAchievementsRef.current.worldId !== game.worldId) {
       seenAchievementsRef.current = { worldId: game.worldId, ids: new Set(currentIds) };
@@ -246,6 +271,7 @@ function GameRouter() {
     game.advanceReport,
     liveLog,
     advanceProgress,
+    skipRunning,
   ]);
   const livePlayers = useMemo(() => {
     if (!liveLog) return undefined;
@@ -345,7 +371,23 @@ function GameRouter() {
       <OpenGlossaryContext.Provider value={openGlossary}>
         <OpenLiveViewerContext.Provider value={setLiveGameId}>
           <OpenNewspaperContext.Provider value={setFrontPage}>
+            {(game.screen === 'season' || game.screen === 'postseason') && (
+              // 8c: the game bar is at the bottom of the screen and the end of the page; the
+              // first Tab offers a way straight there.
+              <a
+                href={`#${GAME_BAR_ID}`}
+                className="skip-link"
+                onClick={(event) => {
+                  if (focusGameBar()) event.preventDefault();
+                }}
+              >
+                試合の進行へ移動
+              </a>
+            )}
             {game.screen !== 'season' && <SettingsButton onClick={() => setSettingsOpen(true)} />}
+            {(game.screen === 'season' ||
+              game.screen === 'postseason' ||
+              game.screen === 'offseason') && <BackToTop />}
             <Suspense fallback={null}>
               {settingsOpen && (
                 <SettingsSheet
@@ -354,8 +396,10 @@ function GameRouter() {
                   hasActiveGame={Boolean(game.teams && game.playerTeam)}
                   difficulty={game.manager.difficulty}
                   onChangeDifficulty={game.setDifficulty}
+                  describeDifficultyChange={(next) => difficultyChangeConfirmation(game, next)}
                   worldSeed={game.worldSeed}
                   onSaveCurrent={game.saveCurrent}
+                  unsavedProgress={game.progressAtRisk}
                   onActiveSlotCleared={() => {
                     game.startNewGame();
                     setSettingsOpen(false);
@@ -430,7 +474,15 @@ function GameRouter() {
                 <LiveGameViewer
                   key={liveLog.gameId}
                   log={liveLog}
-                  ownTeam={game.playerTeam}
+                  // Another club's game or the All-Star game (8a, watched as a spectator) has no side
+                  // to take.
+                  ownTeam={
+                    game.playerTeam &&
+                    !liveLog.teamLabels &&
+                    (liveLog.homeKey === game.playerTeam || liveLog.awayKey === game.playerTeam)
+                      ? game.playerTeam
+                      : null
+                  }
                   players={livePlayers}
                   managed={game.managedGameId === liveLog.gameId}
                   onDecide={(index, choice) =>

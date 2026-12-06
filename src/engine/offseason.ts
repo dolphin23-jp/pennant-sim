@@ -12,9 +12,12 @@ import {
   accrueServiceTime,
   estimatedSalary,
   performanceSignal,
+  projectRenewals,
   renewContracts,
+  openingFinances,
   updateTeamFinances,
   withTeamContractDefaults,
+  type ClubFinanceRules,
   type SeasonOutcome,
 } from './contracts';
 import { clubPlanFor, planRetentionAdjustment, type ClubPlan } from './clubPlan';
@@ -25,10 +28,12 @@ import { foreignPerformanceMultiplier, isForeignPlayer } from './foreign';
 import {
   advanceOverseasPlayers,
   declareFreeAgents,
+  refusePosting,
   resolveMlbDepartures,
   returnUnsignedFreeAgents,
   type MlbDeparture,
 } from './freeAgency';
+import { estimatedPlayingTime } from './burnInPlayingTime';
 import { growthPhase } from './growth';
 import { restTeamsOverWinter } from './playerEvents';
 import {
@@ -37,6 +42,7 @@ import {
   genForeignMarket,
   genFreeAgentMarket,
   withoutMarketFields,
+  type MarketRoomCheck,
   type PendingCompensation,
 } from './market';
 import { clamp, gaussian, random, randomChoice, randomInt } from './random';
@@ -71,6 +77,9 @@ export interface RosterExit {
   reason: RosterExitReason;
   /** The player as he left, so his record can be archived with the retired players. */
   player: Player;
+  /** 8b: a foreign player the review let go, as the review left him (the season counted,
+   * his adaptation updated): the user's club may keep him after all (契約デスク). */
+  renewal?: Player;
 }
 
 export interface CpuRosterOptions {
@@ -84,6 +93,32 @@ export interface CpuRosterOptions {
   seasonStats?: AccumulatedStats;
   /** Last season, so each club's winter plan can shape its cuts. */
   outcome?: SeasonOutcome;
+  /** Each club's players as the winter's moves began (after the pre-draft cuts, with its own
+   * declared free agents): anyone else on the roster joined this winter from elsewhere (FA,
+   * foreign, compensation, trade) and is cut at the end of the winter only when the roster
+   * cannot be brought down otherwise. */
+  openingRosters?: Partial<Record<TeamKey, readonly string[]>>;
+}
+
+/**
+ * Each club's player ids, for CpuRosterOptions.openingRosters. A club's declared free agents
+ * (`declared`, by faFrom) count as its own: one who stays, re-signed or back unsigned, was
+ * there when the winter began. Counted as a signing, he was kept over the club's young
+ * players, and late bloomers were cut before they could peak.
+ */
+export function rosterIdsByTeam(
+  teams: Teams,
+  declared: readonly Player[] = [],
+): Record<TeamKey, string[]> {
+  return Object.fromEntries(
+    teamKeys().map((teamKey) => [
+      teamKey,
+      [
+        ...[...teams[teamKey].pitchers, ...teams[teamKey].fielders].map((player) => player.id),
+        ...declared.filter((player) => player.faFrom === teamKey).map((player) => player.id),
+      ],
+    ]),
+  ) as Record<TeamKey, string[]>;
 }
 
 export interface ForeignLifecycleEvent {
@@ -118,6 +153,8 @@ export interface AutomatedOffseasonResult {
   freeAgentMoves: number;
   /** Players in MLB after this winter. */
   overseas: Player[];
+  /** Players who ended their careers in MLB this winter. */
+  retiredAbroad: Player[];
   narrativeEvents: NarrativeEvent[];
 }
 
@@ -251,6 +288,7 @@ export function reviewForeignPlayers(
           ovr,
           reason: 'foreignRelease',
           player,
+          ...(reviewed.age < 39 ? { renewal: reviewed } : {}),
         });
         return null;
       }
@@ -367,14 +405,24 @@ function removePlayers(
           .map((player) => player.id)
       : [],
   );
+  const opening = options.openingRosters[teamKey];
+  const openingIds = opening ? new Set(opening) : null;
   const choose = (players: Player[], count: number, minimum: number): Player[] => {
     // The winter's final cuts come after the draft: a club does not release a player it has
     // just drafted (rookieSeason) before he has played a season. Without this, late picks with
-    // a low current rating were the first to go, a quarter of every draft class.
+    // a low current rating were the first to go, a quarter of every draft class. Nor one it
+    // signed or traded for this winter, unless there is no other way to get down to size:
+    // clubs sign only with room for the player (winterRosterRoom), so this seldom costs one of
+    // their own.
     const candidates =
       reasonMode === 'competition' ? players.filter((player) => !player.rookieSeason) : players;
+    const joined = (player: Player) =>
+      reasonMode === 'competition' && openingIds !== null && !openingIds.has(player.id);
+    const mandatoryFirst = (player: Player) => (removalPriority(player, retiring) === 0 ? 0 : 1);
     const ordered = [...candidates].sort(
       (first, second) =>
+        mandatoryFirst(first) - mandatoryFirst(second) ||
+        Number(joined(first)) - Number(joined(second)) ||
         removalPriority(first, retiring) - removalPriority(second, retiring) ||
         retentionScore(first, plan) - retentionScore(second, plan),
     );
@@ -426,6 +474,57 @@ function resolvedOptions(options: CpuRosterOptions): Required<
     year: options.year ?? 2026,
     seasonStats: options.seasonStats ?? {},
     outcome: options.outcome,
+    openingRosters: options.openingRosters ?? {},
+  };
+}
+
+/** The draft picks a club makes room for on its pitching staff: about 45%, at least two. */
+const draftPitcherSlots = (rounds: number): number =>
+  Math.min(rounds, Math.max(2, Math.round(rounds * 0.45)));
+
+/**
+ * Whether a CPU club has room at the end of the winter for a player it is about to sign
+ * (MarketSigningOptions.hasRoom). The draft still to come fills its share of the roster (as
+ * the pre-draft cuts reserved it); past the target, the player must outrank, in the order of
+ * the final cuts, the last of the club's own players who would go to make room for him. The
+ * final cuts keep this winter's arrivals and the new draftees, so only the club's own players
+ * (openingRosters) make room. Without this, clubs filled the draft's slots with veterans off
+ * the market, and the final cuts, which keep them, released young players instead.
+ */
+export function winterRosterRoom(
+  options: CpuRosterOptions & { draftToCome?: boolean } = {},
+): MarketRoomCheck {
+  const resolved = resolvedOptions(options);
+  const draftPicks = options.draftToCome === false ? 0 : resolved.draftRounds;
+  const pitcherPicks = draftPicks ? draftPitcherSlots(draftPicks) : 0;
+  const nobodyRetiring = new Set<string>();
+  const ranked = new WeakMap<Team, { plan: ClubPlan; pitchers: Player[]; fielders: Player[] }>();
+  const cutOrder = (plan: ClubPlan) => (first: Player, second: Player) =>
+    removalPriority(first, nobodyRetiring) - removalPriority(second, nobodyRetiring) ||
+    retentionScore(first, plan) - retentionScore(second, plan);
+  const rankedFor = (team: Team) => {
+    const cached = ranked.get(team);
+    if (cached) return cached;
+    const plan = clubPlanFor(team, resolved.outcome);
+    const opening = resolved.openingRosters[team.key];
+    const openingIds = opening ? new Set(opening) : null;
+    const cuttable = (players: Player[]) =>
+      players
+        .filter((player) => !player.rookieSeason && (!openingIds || openingIds.has(player.id)))
+        .sort(cutOrder(plan));
+    const entry = { plan, pitchers: cuttable(team.pitchers), fielders: cuttable(team.fielders) };
+    ranked.set(team, entry);
+    return entry;
+  };
+  return (team, pick) => {
+    const side = pick.isP ? team.pitchers : team.fielders;
+    const target = pick.isP ? resolved.targetPitchers : resolved.targetFielders;
+    const picks = pick.isP ? pitcherPicks : draftPicks - pitcherPicks;
+    const excess = side.length + picks + 1 - target;
+    if (excess <= 0) return true;
+    const { plan, pitchers, fielders } = rankedFor(team);
+    const lastOut = (pick.isP ? pitchers : fielders)[excess - 1];
+    return lastOut !== undefined && cutOrder(plan)(pick, lastOut) > 0;
   };
 }
 
@@ -442,10 +541,7 @@ export function prepareCpuRostersForDraft(
     const team = next[teamKey];
     const mandatoryPitcherRetirements = team.pitchers.filter((player) => player.age >= 42).length;
     const mandatoryFielderRetirements = team.fielders.filter((player) => player.age >= 42).length;
-    const desiredPitcherSlots = Math.min(
-      resolved.draftRounds,
-      Math.max(2, Math.round(resolved.draftRounds * 0.45)),
-    );
+    const desiredPitcherSlots = draftPitcherSlots(resolved.draftRounds);
     const existingPitcherSlots = Math.max(0, resolved.targetPitchers - team.pitchers.length);
     const existingFielderSlots = Math.max(0, resolved.targetFielders - team.fielders.length);
     const result = removePlayers(
@@ -494,7 +590,12 @@ export function finalizeCpuRosters(
 }
 
 /** A development-squad (育成) player promoted to the roster. */
-function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosition): Player {
+function promotedPlayer(
+  teamKey: TeamKey,
+  pitcher: boolean,
+  position?: FieldPosition,
+  year?: number,
+): Player {
   const age = randomInt(19, 23);
   const quality = clamp(gaussian(50, 7), 36, 66);
   const generated = pitcher
@@ -506,6 +607,7 @@ function promotedPlayer(teamKey: TeamKey, pitcher: boolean, position?: FieldPosi
     originTeam: teamKey,
     draftOrigin: age <= 20 ? '高卒' : '大卒',
     signedVia: '育成から支配下登録',
+    ...(year != null ? { registeredYear: year + 1 } : {}),
     serviceYears: 0,
     contractYears: 1,
   };
@@ -550,7 +652,7 @@ function withBalancedStaff(team: Team): Team {
 function withRosterShortfallsFilled(
   team: Team,
   teamKey: TeamKey,
-  options: { targetPitchers: number; targetFielders: number },
+  options: { targetPitchers: number; targetFielders: number; year?: number },
 ): Team {
   const pitcherShortfall = Math.max(0, options.targetPitchers - team.pitchers.length);
   const fielderShortfall = Math.max(0, options.targetFielders - team.fielders.length);
@@ -562,13 +664,15 @@ function withRosterShortfallsFilled(
         fielders.filter((player) => player.pos === first).length -
         fielders.filter((player) => player.pos === second).length,
     )[0];
-    fielders.push(promotedPlayer(teamKey, false, thinnest));
+    fielders.push(promotedPlayer(teamKey, false, thinnest, options.year));
   }
   return {
     ...team,
     pitchers: [
       ...team.pitchers,
-      ...Array.from({ length: pitcherShortfall }, () => promotedPlayer(teamKey, true)),
+      ...Array.from({ length: pitcherShortfall }, () =>
+        promotedPlayer(teamKey, true, undefined, options.year),
+      ),
     ],
     fielders,
   };
@@ -594,6 +698,11 @@ export function openOffseason(
     consentWithheldBy?: TeamKey | null;
     /** Players currently in MLB. */
     overseas?: readonly Player[];
+    /** The user's club's budget ceiling and levy at the difficulty (7b). */
+    clubFinanceRules?: ClubFinanceRules | null;
+    /** The playing time the growth works from, when no season was played (the opening
+     * world's burn-in: estimatedPlayingTime). The season's stats otherwise. */
+    growthStats?: AccumulatedStats;
   },
   context?: NarrativeEventContext,
 ) {
@@ -608,8 +717,18 @@ export function openOffseason(
     context,
   );
   const served = accrueServiceTime(foreignReview.teams, seasonStats);
-  const growth = growthPhase(served, context, seasonStats, options.farmStats ?? undefined);
-  const funded = updateTeamFinances(growth.teams, options.outcome);
+  const growth = growthPhase(
+    served,
+    context,
+    options.growthStats ?? seasonStats,
+    options.farmStats ?? undefined,
+  );
+  // Last season's money first (its payroll as it was), then next season's payroll with the
+  // 契約更改 to come, which every step of the winter plans on.
+  const funded = projectRenewals(
+    updateTeamFinances(growth.teams, options.outcome, options.clubFinanceRules),
+    seasonStats,
+  );
   const mlb = resolveMlbDepartures(
     funded,
     {
@@ -619,7 +738,10 @@ export function openOffseason(
     },
     context,
   );
-  const declaration = declareFreeAgents(mlb.teams, { outcome: options.outcome });
+  const declaration = declareFreeAgents(mlb.teams, {
+    outcome: options.outcome,
+    userTeam: options.userTeam ?? null,
+  });
   const prepared = prepareCpuRostersForDraft(
     declaration.teams,
     { excludedTeam: options.userTeam ?? null, year: options.year, outcome: options.outcome },
@@ -637,6 +759,8 @@ export function openOffseason(
     freeAgentMarket: [...declaration.declared, ...abroad.returning, ...genFreeAgentMarket()],
     /** Players in MLB after this winter's departures (returning players not included). */
     overseas: [...abroad.overseas, ...mlb.abroad],
+    /** Players who ended their careers in MLB this winter. */
+    retiredAbroad: abroad.retired,
   };
 }
 
@@ -650,6 +774,8 @@ export function settleFreeAgency(
     rounds?: number;
     /** The club (the user's) that chooses its own 人的補償 or 金銭補償 afterwards. */
     deferCompensationFor?: TeamKey | null;
+    /** Where a club has room for a signing (winterRosterRoom). */
+    hasRoom?: MarketRoomCheck;
   } = {},
   context?: NarrativeEventContext,
 ): {
@@ -670,7 +796,7 @@ export function settleFreeAgency(
     options.excludedTeam ?? null,
     context,
     options.outcome,
-    { deferCompensationFor: options.deferCompensationFor ?? null },
+    { deferCompensationFor: options.deferCompensationFor ?? null, hasRoom: options.hasRoom },
   );
   const unsigned = returnUnsignedFreeAgents(bidding.teams, bidding.remaining, context);
   const remainingIds = new Set(bidding.remaining.map((player) => player.id));
@@ -700,7 +826,12 @@ export function settleFreeAgency(
 
 export function runAutomatedOffseason(
   teams: Teams,
-  options: CpuRosterOptions & { outcome?: SeasonOutcome; overseas?: readonly Player[] } = {},
+  options: CpuRosterOptions & {
+    outcome?: SeasonOutcome;
+    overseas?: readonly Player[];
+    /** See openOffseason: the burn-in's estimated playing time. */
+    growthStats?: AccumulatedStats;
+  } = {},
 ): AutomatedOffseasonResult {
   const resolved = resolvedOptions(options);
   const narrativeEvents: NarrativeEvent[] = [];
@@ -716,14 +847,17 @@ export function runAutomatedOffseason(
       seasonStats: resolved.seasonStats,
       outcome: options.outcome,
       overseas: options.overseas,
+      growthStats: options.growthStats,
     },
     context,
   );
-  const foreignPlayers = genForeignMarket(resolved.year + 1);
+  const foreignPlayers = genForeignMarket(resolved.year + 1, opened.teams);
+  const openingRosters = rosterIdsByTeam(opened.teams, opened.declared);
+  const hasRoom = winterRosterRoom({ ...resolved, openingRosters });
   const afterFreeAgents = settleFreeAgency(
     opened.teams,
     opened.freeAgentMarket,
-    { excludedTeam: resolved.excludedTeam, outcome: options.outcome },
+    { excludedTeam: resolved.excludedTeam, outcome: options.outcome, hasRoom },
     context,
   );
   const afterForeign = cpuAutoSignMarketRounds(
@@ -734,9 +868,10 @@ export function runAutomatedOffseason(
     resolved.excludedTeam,
     context,
     options.outcome,
+    { hasRoom },
   );
   const draft = runCpuDraft(afterForeign.teams, resolved.draftRounds, context);
-  const finalized = finalizeCpuRosters(draft.teams, resolved, context);
+  const finalized = finalizeCpuRosters(draft.teams, { ...resolved, openingRosters }, context);
   const foreignReview = opened.foreignReview;
   return {
     narrativeEvents,
@@ -760,6 +895,7 @@ export function runAutomatedOffseason(
     declaredFreeAgents: opened.declared,
     freeAgentMoves: afterFreeAgents.moved,
     overseas: [...opened.overseas, ...afterFreeAgents.unsignedReturnees],
+    retiredAbroad: opened.retiredAbroad,
   };
 }
 
@@ -773,9 +909,13 @@ export interface FullOffseasonResult {
   freeAgentSignings: number;
   foreignSignings: number;
   mlbDepartures: MlbDeparture[];
+  /** The user's players whose posting request the CPU-run winter turned down. */
+  postingRefusals: MlbDeparture[];
   declaredFreeAgents: Player[];
   freeAgentMoves: number;
   overseas: Player[];
+  /** Players who ended their careers in MLB this winter. */
+  retiredAbroad: Player[];
 }
 
 /**
@@ -809,6 +949,8 @@ export function runFullOffseason(
      * second, shorter round (3) once the user is done.
      */
     lateTradeRounds?: number;
+    /** The user's club's budget ceiling and levy at the difficulty (7b). */
+    clubFinanceRules?: ClubFinanceRules | null;
   },
   context?: NarrativeEventContext,
 ): FullOffseasonResult {
@@ -821,20 +963,30 @@ export function runFullOffseason(
       outcome: options.outcome,
       consentWithheldBy: options.userTeam,
       overseas: options.overseas,
+      clubFinanceRules: options.clubFinanceRules,
     },
     context,
   );
-  const opened = options.develop ? { ...opening, teams: options.develop(opening.teams) } : opening;
+  // The user's players who asked to be posted are turned down, as an unanswered request is
+  // when the user runs the winter: they stay and open the season out of sorts.
+  const answered = opening.mlb.postingRequests.reduce(
+    (teams, request) => refusePosting(teams, request.teamKey, request.player.id),
+    opening.teams,
+  );
+  const refused = { ...opening, teams: answered };
+  const opened = options.develop ? { ...refused, teams: options.develop(refused.teams) } : refused;
   const rosterOptions: CpuRosterOptions = {
     excludedTeam: null,
     year: options.year,
     outcome: options.outcome,
   };
-  const foreignMarket = genForeignMarket(options.year + 1);
+  const foreignMarket = genForeignMarket(options.year + 1, opened.teams);
+  const openingRosters = rosterIdsByTeam(opened.teams, opened.declared);
+  const hasRoom = winterRosterRoom({ ...rosterOptions, openingRosters });
   const afterFreeAgents = settleFreeAgency(
     opened.teams,
     opened.freeAgentMarket,
-    { excludedTeam: null, outcome: options.outcome },
+    { excludedTeam: null, outcome: options.outcome, hasRoom },
     context,
   );
   const afterForeign = cpuAutoSignMarketRounds(
@@ -845,6 +997,7 @@ export function runFullOffseason(
     null,
     context,
     options.outcome,
+    { hasRoom },
   );
   const firstTrades = cpuAutoTradeBetweenTeams(
     afterForeign.teams,
@@ -869,7 +1022,7 @@ export function runFullOffseason(
     options.draftOrder,
     options.draft,
   );
-  const finalized = finalizeCpuRosters(draft.teams, rosterOptions, context);
+  const finalized = finalizeCpuRosters(draft.teams, { ...rosterOptions, openingRosters }, context);
   return {
     teams: renewContracts(finalized.teams, options.seasonStats),
     exits: [
@@ -884,9 +1037,11 @@ export function runFullOffseason(
     freeAgentSignings: afterFreeAgents.signed,
     foreignSignings: foreignMarket.length - afterForeign.remaining.length,
     mlbDepartures: opened.mlb.departures,
+    postingRefusals: opened.mlb.postingRequests,
     declaredFreeAgents: opened.declared,
     freeAgentMoves: afterFreeAgents.moved,
     overseas: [...opened.overseas, ...afterFreeAgents.unsignedReturnees],
+    retiredAbroad: opened.retiredAbroad,
   };
 }
 
@@ -915,14 +1070,19 @@ export function initSettledWorld(
   let teams = withTeamContractDefaults(initTeams());
   let overseas: Player[] = [];
   for (let index = 0; index < burnInYears; index += 1) {
+    const year = firstSeason - burnInYears + index;
     const offseason = runAutomatedOffseason(teams, {
-      year: firstSeason - burnInYears + index,
+      year,
       overseas,
+      // No games are played between these winters: each player grows on the playing time
+      // that their place on the club would have given (burnInPlayingTime.ts).
+      growthStats: estimatedPlayingTime(teams, year),
     });
     teams = offseason.teams;
     overseas = offseason.overseas;
   }
-  return { teams, overseas };
+  // No season has moved the budgets either: each club opens on an ordinary season's.
+  return { teams: openingFinances(teams), overseas };
 }
 
 /** Called by the user-retirement command, before removing the explicitly selected players. */

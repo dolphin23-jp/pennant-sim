@@ -222,7 +222,7 @@ export const ROSTER_POLICY_LABEL: Record<RosterPolicy, string> = {
 export const ROSTER_POLICY_EXPLANATION: Record<RosterPolicy, string> = {
   balanced: '総合力を素直に評価して一軍登録・AIオーダーを組みます。',
   youth:
-    '25歳以下・高潜在の若手を一軍昇格・スタメンで積極抜擢します（実戦経験による成長・叩き上げと好相性）。',
+    '25歳以下・高潜在の若手を一軍昇格・スタメンで積極抜擢します（実戦経験による成長・叩き上げと好相性）。おまかせのドラフトでは高卒・高潜在の選手を重く見ます。',
   defense: '捕手・二遊間・中堅を中心に守備力と肩力を高く評価してオーダーを組みます。',
   power: '長打力・強打者を優先して一軍枠と中軸打順を組みます。',
   speed: '走力と選球眼・出塁能力を重視して機動力型の打線を組みます。',

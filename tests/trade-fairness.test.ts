@@ -39,6 +39,7 @@ import {
   tradeSummary,
 } from '../src/state/offseasonView';
 import {
+  clubCoreIds,
   judgeTrade,
   TRADE_BALANCE,
   tradeClubView,
@@ -146,12 +147,19 @@ test("a club keeps its core: its best players (a rebuilding club's best young on
     for (const user of USERS) {
       for (const offer of generateTradeOffers(teams, user, { outcome })) {
         const view = tradeClubView(teams[offer.fromTeam], outcome);
+        // The club's best by trade value (a rebuilding club's young ones), as many as its plan
+        // keeps, are never on offer.
         const byValue = [...roster(view.team)].sort((a, b) => tradeValue(b) - tradeValue(a));
         const candidates =
           view.plan.mode === 'rebuild'
             ? byValue.filter((player) => player.age <= TRADE_BALANCE.rebuildCoreMaximumAge)
             : byValue;
-        const core = new Set(candidates.slice(0, TRADE_BALANCE.coreSize).map((p) => p.id));
+        const core = new Set(
+          candidates.slice(0, TRADE_BALANCE.coreSize[view.plan.mode]).map((p) => p.id),
+        );
+        assert.ok(core.size > 0);
+        for (const id of clubCoreIds(view.team, view.plan.mode, (player) => tradeValue(player)))
+          core.add(id);
         assert.ok(
           offer.give.every((player) => !core.has(player.id)),
           `${offer.summary} gives up a core player`,

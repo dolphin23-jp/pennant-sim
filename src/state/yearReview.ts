@@ -257,7 +257,9 @@ export function buildYearReview(source: YearReviewSource, year: number): YearRev
   const yearHonors = (source.honorHistory ?? []).filter((honor) => honor.year === year);
   const champion = source.championHistory.find((record) => record.year === year) ?? null;
   const growth = (event: DevelopmentNarrativeEvent) =>
-    event.developmentKind === 'awakening' ? 100 : (event.ovrAfter ?? 0) - (event.ovrBefore ?? 0);
+    event.developmentKind === 'awakening'
+      ? 100
+      : (event.ovrAfter ?? 0) - (event.ovrBefore ?? 0) + (event.newSpecial ? 6 : 0);
   return {
     year,
     standings,

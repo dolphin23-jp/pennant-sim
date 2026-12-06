@@ -6,6 +6,7 @@ import { PlayByPlay } from './PlayByPlay';
 import { Button, SegmentedControl, teamTextColor } from '../ui';
 import { GameDetailView } from './GameDetailView';
 import { ModalShell } from './ModalShell';
+import { readPreference, writePreference } from '../../state/preferenceStore';
 
 type GameDetailViewId = 'box' | 'playByPlay';
 
@@ -17,19 +18,11 @@ const VIEW_OPTIONS: Array<{ id: GameDetailViewId; label: string }> = [
 ];
 
 function readStoredView(): GameDetailViewId {
-  try {
-    return window.localStorage.getItem(VIEW_STORAGE_KEY) === 'playByPlay' ? 'playByPlay' : 'box';
-  } catch {
-    return 'box';
-  }
+  return readPreference(VIEW_STORAGE_KEY) === 'playByPlay' ? 'playByPlay' : 'box';
 }
 
 function storeView(view: GameDetailViewId) {
-  try {
-    window.localStorage.setItem(VIEW_STORAGE_KEY, view);
-  } catch {
-    // Storage can be unavailable (private windows); the choice then lasts this session only.
-  }
+  writePreference(VIEW_STORAGE_KEY, view);
 }
 
 /** 延長・サヨナラ・完封・引分 for the header's meta line. */

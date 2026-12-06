@@ -13,6 +13,7 @@ import {
   type AllStarSelection,
   type AllStarSelectionKind,
   type CalendarBreakHook,
+  type GamePlayLog,
   type League,
   type ScheduleGame,
   type TeamKey,
@@ -46,14 +47,18 @@ export function pendingAllStarDate(current: AllStarSeasonState): string | null {
  * record it produced (null until then, or when the skip stops short of the break). A failure
  * is logged and leaves the season to go on without it.
  */
-export function allStarBreakHook(
-  current: AllStarSeasonState,
-): { hook: CalendarBreakHook; record(): AllStarRecord | null } | null {
+export function allStarBreakHook(current: AllStarSeasonState): {
+  hook: CalendarBreakHook;
+  record(): AllStarRecord | null;
+  /** 8a: the games' play-by-play, to watch them (kept in memory, not in the save). */
+  playLogs(): GamePlayLog[];
+} | null {
   const date = pendingAllStarDate(current);
   const days = allStarBreak(current.season.schedule);
   if (!date || !days) return null;
   const year = current.season.year;
   let record: AllStarRecord | null = null;
+  const logs: GamePlayLog[] = [];
   return {
     hook: {
       date,
@@ -66,6 +71,7 @@ export function allStarBreakHook(
             teamGames: (schedule.filter((game) => game.played).length * 2) / 12,
             seed: allStarSeed(current.worldId, year),
             dates: days.gameDates,
+            onPlayLog: (log) => logs.push(log),
           });
         } catch (error) {
           console.error('The All-Star game could not be played', error);
@@ -73,6 +79,7 @@ export function allStarBreakHook(
       },
     },
     record: () => record,
+    playLogs: () => (record ? logs : []),
   };
 }
 

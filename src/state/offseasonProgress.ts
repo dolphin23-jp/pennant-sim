@@ -1,6 +1,14 @@
-import { ensureAllTeamsJerseyNumbers, genForeignMarket, openOffseason } from '../engine';
+import {
+  ensureAllTeamsJerseyNumbers,
+  genForeignMarket,
+  openOffseason,
+  rosterIdsByTeam,
+  userFinanceRules,
+} from '../engine';
 import type {
   AccumulatedStats,
+  CoachRole,
+  Difficulty,
   FarmStats,
   PendingCompensation,
   ClubCoachingStaff,
@@ -53,6 +61,35 @@ export interface DraftProgressSnapshot {
   lottery: LotteryOutcome | null;
   /** Every pick, once the last round is over (shown as the class summary). */
   finished: DraftPick[] | null;
+  /** A lottery the user has still to draw (くじ引き): its result is already in the picks,
+   * and the board shows the draft as it stood before it until the lot is drawn. */
+  ceremony?: DraftCeremonySnapshot | null;
+  /** 8b スカウト派遣: how often the user's scouts have been sent to each prospect. */
+  scoutVisits?: Record<string, number>;
+}
+
+/** The lottery still to be drawn, and the board before it (counts of the picks and bids
+ * made by then, the prospects then available). */
+export interface DraftCeremonySnapshot {
+  /** Null while the user has still to choose an envelope (`pendingDraw` holds the wave). */
+  outcome: LotteryOutcome | null;
+  prospectId: string | null;
+  pickCount: number;
+  bidCount: number;
+  prospectIds: string[];
+  round: number;
+  /** 8b 抽選箱: the wave waiting on the envelope the user draws; nothing of it is in the
+   * picks yet. */
+  pendingDraw?: DraftPendingDrawSnapshot;
+}
+
+/** A first-round wave decided but for the user's own lottery: who took whom as the clubs'
+ * lots fell (the user's lot is decided by the envelope the user draws). */
+export interface DraftPendingDrawSnapshot {
+  wave: number;
+  picks: { id: string; teamKey: TeamKey }[];
+  unresolvedTeams: TeamKey[];
+  bids: Record<string, TeamKey[]>;
 }
 
 /** What the winter opened with: growth, the foreign review, MLB moves and pre-draft cuts. */
@@ -65,6 +102,12 @@ export interface OffseasonOpening {
   eventCount: number;
   /** Everyone who left a roster as the winter opened; they keep a place in the records. */
   exits: Player[];
+  /** Each club's players as the winter's moves begin: the CPU clubs keep the ones they add
+   * this winter through the final cuts (see CpuRosterOptions.openingRosters). */
+  rosters?: Partial<Record<TeamKey, string[]>>;
+  /** 8b: the user's foreign players the staff did not renew, as the review left them: the
+   * 契約デスク can keep them after all (resignForeignPlayer). */
+  foreignReleases?: Player[];
 }
 
 export interface MentorshipSessionLog {
@@ -131,7 +174,31 @@ export interface OffseasonProgress {
   protectedIds?: string[];
   /** The user's free agents other clubs signed: a player or cash for the user to choose. */
   pendingCompensations?: PendingCompensation[];
+  /** The retirement step's choices, kept until it is confirmed (a reload keeps them). */
+  retirement?: RetirementChoices;
+  /** 8b: the foreign players of `opening.foreignReleases` the user kept after all. */
+  resignedForeign?: string[];
+  /** 8b: back on the FA or foreign step from the trades, for what is left on the market:
+   * leaving it returns to the trades without another round of CPU bidding. */
+  marketRevisit?: boolean;
 }
+
+/** What the user has chosen on the retirement step before confirming it. A coaching post
+ * or a retired number goes with a player's retirement: it takes effect when the player
+ * retires, and falls away if the player is taken off the list. */
+export interface RetirementChoices {
+  retireIds: string[];
+  releaseIds: string[];
+  coachOffers: Array<{ role: CoachRole; playerId: string }>;
+  jerseys: RetiredJerseyRecord[];
+}
+
+export const emptyRetirementChoices = (): RetirementChoices => ({
+  retireIds: [],
+  releaseIds: [],
+  coachOffers: [],
+  jerseys: [],
+});
 
 /**
  * The winter as it opens: the foreign review, growth, MLB moves, FA declarations and the
@@ -153,6 +220,8 @@ export function openOffseasonProgress(input: {
   clubFacilities?: ClubFacilitiesMap;
   /** Whether the CPU clubs train over the winter (難易度). On unless said otherwise. */
   cpuTraining?: boolean;
+  /** The user's club's budget ceiling and levy at the difficulty (難易度). */
+  difficulty?: Difficulty;
 }): OffseasonProgress {
   const {
     teams,
@@ -169,10 +238,18 @@ export function openOffseasonProgress(input: {
   const events: NarrativeEvent[] = [];
   const opened = openOffseason(
     teams,
-    { year, seasonStats, farmStats: input.farmStats, outcome, userTeam: playerTeam, overseas },
+    {
+      year,
+      seasonStats,
+      farmStats: input.farmStats,
+      outcome,
+      userTeam: playerTeam,
+      overseas,
+      clubFinanceRules: { teamKey: playerTeam, ...userFinanceRules(input.difficulty) },
+    },
     { year, date: `${year}年オフ`, emit: (event) => events.push(event) },
   );
-  const foreignMarket = genForeignMarket(year + 1);
+  const foreignMarket = genForeignMarket(year + 1, opened.teams);
   const { foreignReview, growth } = opened;
 
   // The winter's training, on the rosters the screens show (growth) and the ones the
@@ -205,9 +282,19 @@ export function openOffseasonProgress(input: {
       growthPlayers: [...grown.fielders, ...grown.pitchers],
       developmentNotices,
       eventCount: events.length,
-      exits: [...foreignReview.exits, ...opened.mlb.exits, ...opened.prepared.exits].map(
-        (exit) => exit.player,
-      ),
+      // With the players who ended their careers in MLB, so the winter files them as retired.
+      exits: [
+        ...[...foreignReview.exits, ...opened.mlb.exits, ...opened.prepared.exits].map(
+          (exit) => exit.player,
+        ),
+        ...opened.retiredAbroad,
+      ],
+      rosters: rosterIdsByTeam(coachedTeams, opened.declared),
+      foreignReleases: foreignReview.exits
+        .filter(
+          (exit) => exit.teamKey === playerTeam && exit.reason === 'foreignRelease' && exit.renewal,
+        )
+        .map((exit) => exit.renewal!),
     },
     teams: coachedTeams,
     faMarket: opened.freeAgentMarket,

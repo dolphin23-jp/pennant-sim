@@ -76,24 +76,68 @@ export const PLAYER_DEVELOPMENT_BALANCE = {
     inSeasonBaseRate: 0.0001,
     offseasonBaseRate: 0.012,
   },
+  /**
+   * 7d: a regular learns the batting special their play shows (growth.ts
+   * acquireSpecialFromPlay), at most one a winter and only after a season of
+   * `minimumPlateAppearances`: each rule's chance rises by `chancePerPoint` for every point of
+   * its rating above `from` (contact: the mean of 対速球 and 対変化球 ミート), up to
+   * `maximumChance`; a special with levels gains one. Before it the batting specials were
+   * rolled once, when a player was generated (most as teenagers), so アーチスト sat on one
+   * regular in nine at every level of power.
+   */
+  specialAcquisition: {
+    minimumPlateAppearances: 300,
+    batting: [
+      {
+        id: 'slugger_gold',
+        rating: 'power',
+        from: 105,
+        chancePerPoint: 0.006,
+        maximumChance: 0.18,
+      },
+      { id: 'avg_gold', rating: 'contact', from: 110, chancePerPoint: 0.005, maximumChance: 0.12 },
+      { id: 'avg', rating: 'contact', from: 95, chancePerPoint: 0.006, maximumChance: 0.2 },
+    ],
+  },
+  /**
+   * The 一軍 playing-time development bonus (playingTimeGrowthMultiplier): up to `maximum`
+   * faster growth, in full from these workloads. 7a raised them from 450 PA, 390 outs (130
+   * IP) and 50 games: some 90 hitters and 65 starters a year reached the full bonus, which
+   * fed the league's rating inflation.
+   */
+  playingTimeBonus: { maximum: 0.35, fullPlateAppearances: 600, fullOuts: 520, fullGames: 60 },
+  /**
+   * Injuries in a game, per player who took part (a starting pitcher his own chance). 7a
+   * made them about three and a half times as common (some 100 a season across the league,
+   * from 28) and let the heavy ones last from 30 up to 150 team games, most near the short
+   * end (a draw squared, `heavyLengthSkew`): before it, 180 seasons saw no absence past 70
+   * games. About two in five are a few days' knock (dayToDay in activeRoster.ts) that
+   * keeps its place on the first team.
+   */
   injury: {
-    participantGameRate: 0.0011,
-    starterGameRate: 0.0024,
+    participantGameRate: 0.004,
+    /** A starting pitcher's own chance per start: higher than a fielder's per game, and
+     * more past 100 pitches and when he takes the mound tired (an overworked, tired starter
+     * about four times a fielder's). */
+    starterGameRate: 0.005,
     starterOverworkPitchThreshold: 100,
-    starterOverworkPerPitch: 0.00009,
-    starterFatigueScale: 0.0014,
-    severityWeights: { light: 0.76, mid: 0.22, heavy: 0.02 },
+    starterOverworkPerPitch: 0.00025,
+    starterFatigueScale: 0.004,
+    severityWeights: { light: 0.79, mid: 0.165, heavy: 0.045 },
     recoveryDays: {
-      light: { minimum: 2, maximum: 6 },
-      mid: { minimum: 8, maximum: 21 },
-      heavy: { minimum: 35, maximum: 70 },
+      light: { minimum: 1, maximum: 6 },
+      mid: { minimum: 8, maximum: 24 },
+      heavy: { minimum: 30, maximum: 150 },
     },
+    /** The heavy length is minimum + (maximum - minimum) x draw^skew: half reach 60
+     * games, a quarter reach 100. */
+    heavyLengthSkew: 2,
     /**
      * The winter's worth of recovery, in team games (injuryDays counts team games): from
-     * the end of the season to opening day is about four months, longer than any injury
-     * the game hands out, so every current injury heals over the winter.
+     * the end of the season to opening day is some five and a half months, more than the
+     * longest injury the game hands out, so every current injury heals over the winter.
      */
-    winterRecoveryGames: 120,
+    winterRecoveryGames: 155,
     heavyPermanentLoss: {
       parameterMinimum: 1,
       parameterMaximum: 2,
@@ -195,19 +239,49 @@ export const FINANCE_BALANCE = {
   /** Share of the gap to this season's revenue closed each winter. */
   budgetAdjustment: 0.38,
   minimumBudgetShare: 0.88,
-  maximumBudgetShare: 1.4,
+  /** 7b: the budget's ceiling, the same for every club (contracts.ts budgetCeiling): this
+   * share of the league's average base budget, 約34.3億. Before, 1.4 times each club's own
+   * base (41億 for the biggest market, 34.3億 for the smallest), where a run of titles bought
+   * the next run (§3.4 of the proposals). A lower ceiling on each club's own base (1.25, as
+   * the proposals suggested) was tried and made the market's size the order of the budgets:
+   * the biggest market reached in an ordinary season what was every other club's ceiling,
+   * and won the league in most seasons of the long runs. */
+  maximumBudgetShare: 1.3,
   /** Surplus carryover (内部留保): share of unused budget retained into next year, and cap as a share of baseBudget. */
   surplusCarryoverRate: 0.5,
   reserveDecayRate: 0.75,
   maximumReserveShare: 0.35,
-  /** Merchandise & sponsorship bonus from club fan popularity (>55) and star players (popularity >= 75), in 万円. */
+  /** Merchandise & sponsorship appeal (merchandiseAppeal) from club fan popularity (>55) and
+   * star players (popularity >= 75), in 万円, scaled by how the season went. */
   merchandisePerClubPopularityPoint: 900,
   merchandiseClubPopularityPivot: 55,
   merchandiseStarPopularityThreshold: 75,
   merchandisePerStarPlayer: 12000,
-  maximumMerchandiseRevenue: 110000,
+  /** 7b: the income itself is shared (merchandiseRevenues): each club keeps this share of
+   * what its appeal earns, and the rest goes into a pool the league splits evenly, within 0
+   * and the maximum. A popular, winning club still earns the most, but half as far above the
+   * league's average as before, and a losing club no longer earns nothing (before, 0 for a
+   * losing club and up to 11億 for a winning one with stars). */
+  merchandiseShareKept: 0.5,
+  maximumMerchandiseRevenue: 80000,
+  /** 7c: the league's average merchandise & sponsorship income per club in the season before a
+   * new world opens (contracts.ts openingFinances). Its players have played no season, so their
+   * popularity still stands on their ability alone and would earn about a third of what a
+   * played league's does. Measured over seasons 6-31 of six worlds of 30 seasons: merchandise
+   * averages 5.39億 a club, and the budgets settle 1.65億 below the season's revenue (the
+   * ceiling, the 課徴金, and a budget that closes only part of the gap each winter). At 4.5億
+   * the new world's budgets open where the played league's settle (30.8億 a club). */
+  openingMerchandiseRevenue: 45000,
+  /** 7b, 課徴金: a club whose payroll ran past its budget (reserve included) loses this share
+   * of the excess from the next season's budget. */
+  overspendLevyRate: 0.25,
   /** Clubs may overspend the budget by this share to complete a signing. */
   overspendAllowance: 0.03,
+  /** 8b 前借り: the user's club may borrow up to this share of its budget from the budget
+   * set next winter, in steps of budgetAdvanceStep (万円), and repays it with this interest. */
+  maximumBudgetAdvanceShare: 0.1,
+  budgetAdvanceStep: 5000,
+  budgetAdvanceInterest: 0.1,
   /** A club over budget scales renewals by budget / payroll, down to this factor. */
   minimumRenewalFactor: 0.85,
 } as const;
@@ -263,6 +337,34 @@ export const FREE_AGENCY_BALANCE = {
   returnChancePerYearOfAge: 0.08,
   maximumReturnChance: 0.6,
   retireAbroadAge: 38,
+} as const;
+
+/**
+ * 7d: the seasons the league's stars play in MLB (leagueHistory.ts generateMlbSeason) and
+ * what those seasons leave them with when they come home (freeAgency.ts
+ * applyMlbExperience). MLB is the stronger league: a season there is drawn from the books'
+ * own generators with the player's ratings at `ratingShare` of themselves. His place comes
+ * from the player's OVR, with `standingSpread` of a draw on it: from `regularOvr` a regular, from
+ * `benchOvr` a part-time player, below it a season in the minors.
+ */
+export const MLB_BALANCE = {
+  ratingShare: 0.86,
+  regularOvr: 95,
+  benchOvr: 86,
+  standingSpread: 6,
+  /** MLB clubs run about as NPB's do and bunt far less. */
+  clubTendencies: { steal: 1, bunt: 0.3 },
+  /** On coming home: a point of 選球眼 (batters) or コントロール (pitchers) for each season as
+   * a regular in the majors, up to `maximumApproachGain`; a regular with three such seasons
+   * learns 対エース○ (batters, one level) or ピンチ◎ (pitchers); each season wholly in the
+   * minors costs a point or two of the player's best rating, up to `maximumRust`. */
+  returnEffects: {
+    approachGainPerRegularSeason: 1,
+    maximumApproachGain: 4,
+    seasonsForSpecial: 3,
+    rustPerMinorSeason: [1, 2],
+    maximumRust: 5,
+  },
 } as const;
 
 /**
@@ -330,6 +432,10 @@ export const CLUB_PLAN_BALANCE = {
   rebuildAgeTradeWeight: 0.25,
   contendOvrTradeWeight: 0.1,
   rebuildRetentionPerYear: 0.8,
+  /** 7b: the draft of a club on the 若手・育成重視 policy (the user's, when おまかせ drafts):
+   * added to a prospect's score for the route in and the ceiling. The scores run on the
+   * prospect's OVR scale, and the scouts' own opinions differ by up to about 4. */
+  youthPolicyDraft: { highSchool: 4, industrial: -2, elite: 4 },
 } as const;
 
 /** The top-team (一軍) registration: NPB allows 31, split here between pitchers and
@@ -346,6 +452,9 @@ export const ACTIVE_ROSTER_BALANCE = {
   /** 出場選手登録の抹消: a player taken off the 一軍 can be registered again only this many
    * days later (the day of the move counts as the first). */
   reregistrationDays: 10,
+  /** 7a: a light injury of at most this many games keeps an active player registered
+   * (day-to-day, as clubs do with a knock); a longer one sends him down. */
+  dayToDayGames: 3,
 } as const;
 
 /** 二軍戦 (engine/farmLeague.ts). */
@@ -395,8 +504,31 @@ export const POSITION_CONVERSION_BALANCE = {
 export const FOREIGN_PLAYER_BALANCE = {
   registeredLimit: 5,
   simultaneousHitterLimit: 3,
+  // NPB's 一軍 registration: at most four foreign players, and not four pitchers or four
+  // fielders (three of one side at most).
+  activeLimit: 4,
+  activeSideLimit: 3,
   marketPlayers: 20,
   marketPitchers: 8,
+  /**
+   * 7d: most foreign batters clubs can bring over are sluggers, built for power at the cost
+   * of contact and speed (the means of generateBatter's draws move by `shift`), as NPB's
+   * 助っ人 are. Before, they were built like the league's own hitters: foreign regulars hit
+   * 8.7 home runs a 600 PA against the Japanese regulars' 12.9 and had 3.5% of the 30-homer
+   * seasons, where in NPB they have about two in five.
+   */
+  sluggerProfile: { share: 0.7, shift: { contact: -8, power: 24, speed: -10 } },
+  /** 7b: the market's quality moves with the league's regulars (market.ts
+   * foreignMarketShift): by their level's distance from a new world's, within these bounds.
+   * Before, it stayed where a new world's was while the league's best kept improving. It
+   * does not fall below a new world's market: the generated rosters a world is settled from
+   * start below this level, and the opening world was tuned with the market as it was. */
+  marketLevel: {
+    // leagueRegularLevel of new worlds (8 seeds: 78.0 to 79.9 and 63.3 to 67.9).
+    reference: { fielders: 79, pitchers: 65 },
+    minimumShift: 0,
+    maximumShift: 12,
+  },
   originWeights: {
     アメリカ: 0.42,
     ドミニカ共和国: 0.22,
@@ -477,6 +609,11 @@ export const PITCHER_USAGE_BALANCE = {
     /** Extra pitches the current pitcher throws when no rested reliever is left. */
     exhaustedBullpenStretch: 30,
     exhaustedBullpenReliefStretch: 18,
+    /** A game this many runs apart either way is lopsided: a reliever works
+     * `blowoutReliefStretch` more pitches (a long man's few innings), so the bullpen is not
+     * emptied one inning at a time. */
+    blowoutMargin: 5,
+    blowoutReliefStretch: 22,
     /** From `fromInning` on, a starter who has not allowed a hit works `extraPitches` past
      * his usual limit: a no-hitter is decided on the field, and he leaves only when he is
      * clearly spent. */
@@ -569,6 +706,25 @@ export const MANAGER_MODE_BALANCE = {
   perHalfInning: 2,
 } as const;
 
+/** How often 采配モード stops a game, as the user sets it: ふつう is the rule above; 多め
+ * starts from the 5th and takes wider margins; 少なめ keeps to the 8th on and the closest
+ * games, once a half. */
+export const MANAGER_MODE_FREQUENCY = {
+  many: {
+    fromInning: 5,
+    batting: { minimumLead: -3, maximumLead: 1 },
+    fielding: { minimumLead: -1, maximumLead: 4 },
+    perHalfInning: 2,
+  },
+  normal: MANAGER_MODE_BALANCE,
+  few: {
+    fromInning: 8,
+    batting: { minimumLead: -1, maximumLead: 0 },
+    fielding: { minimumLead: 0, maximumLead: 2 },
+    perHalfInning: 1,
+  },
+} as const;
+
 export const FORM_BALANCE = {
   limit: 10,
   persistence: 0.8,
@@ -595,33 +751,52 @@ export const FORM_BALANCE = {
 /**
  * Fatigue of position players, 0-100: each game played adds the load of the position (a
  * substitute half of it), and each calendar day takes off `recoveryBase` and
- * `recoveryShare` of what is left. Playing every day, a catcher settles near 70, a
- * shortstop near 44, a DH near 12. Above `effectFrom` it costs a little at the plate and
- * raises the chance of getting hurt.
+ * `recoveryShare` of what is left. The load grows for a player with little スタミナ and for
+ * a veteran. Playing every game, an average fielder settles after a game near 75 as a
+ * catcher, 51 at shortstop, 33 at first base and 17 as the DH (a shortstop starts the next
+ * game near 45, past most clubs' rest point). Above `effectFrom` it costs a little at the plate
+ * and raises the chance of getting hurt; from `restFrom` the regular season gives him a day
+ * off when someone else can play his position (7a: before it, nothing but a catcher's run of
+ * starts ever sat a regular, and some 70 fielders a year played every game).
  */
 export const FIELDER_FATIGUE_BALANCE = {
   load: {
-    捕手: 9,
-    遊撃手: 6,
-    二塁手: 6,
-    中堅手: 6,
-    三塁手: 5,
-    左翼手: 4.5,
-    右翼手: 4.5,
-    一塁手: 4,
-    DH: 2.5,
+    捕手: 9.5,
+    遊撃手: 6.8,
+    二塁手: 6.8,
+    中堅手: 6.8,
+    三塁手: 6,
+    左翼手: 5.4,
+    右翼手: 5.4,
+    一塁手: 4.8,
+    DH: 3,
   },
   substituteShare: 0.5,
   recoveryBase: 1,
   recoveryShare: 0.1,
-  effectFrom: 40,
+  /** スタミナ: each point below `pivot` (about the settled league's everyday fielder) adds
+   * this share of the load, each point above takes it off, within the bounds. */
+  staminaLoad: { pivot: 60, perPoint: 0.008, minimum: 0.75, maximum: 1.3 },
+  /** Age: from `from`, each year adds this share of the load, up to `maximum`. */
+  ageLoad: { from: 31, perYear: 0.035, maximum: 0.35 },
+  effectFrom: 30,
   /** The batting penalty at fatigue 100 (linear from `effectFrom`). */
   maximumBattingPenalty: 0.05,
   /** The injury chance multiplier at fatigue 100 (linear from 1 at `effectFrom`). */
   maximumInjuryMultiplier: 2,
-  /** Shown as 疲労 from here, 疲労大 from `heavy`. */
-  tired: 45,
-  heavy: 60,
+  /** The lineup: each point above `effectFrom` takes this off a starter's score (times the
+   * club's fatigue reaction), so a tired regular gives way to a backup nearly as good. */
+  lineupPenaltyPerPoint: 0.3,
+  /** 休養日: from this fatigue a regular-season lineup sits him when someone else can play
+   * his position (a club's own order too, as the catcher's rest). Each club has its own
+   * point by its fatigue reaction (aiStrategy): the most careful rest a regular from
+   * `minimum`, the hardest-driving ride him to `maximum`. */
+  restFrom: { minimum: 38, maximum: 46 },
+  /** Times the club's fatigue reaction: a star far better than his backup plays through. */
+  restPenalty: 30,
+  /** Shown as 疲労 from here, 疲労大 (a day off likely) from `heavy`. */
+  tired: 34,
+  heavy: 42,
 } as const;
 
 export const FIELDING_BALANCE = {
@@ -646,13 +821,62 @@ export const FIELDING_BALANCE = {
 } as const;
 
 // simAB probability model. Context multipliers intentionally stay small so player ratings remain primary.
+/**
+ * A pitcher's repertoire as the at-bat model reads it (engine/arsenal.ts): every pitch's
+ * キレ, 変化量 and 制球 count, not only the best breaking ball's キレ.
+ */
+export const ARSENAL_BALANCE = {
+  /** A breaking ball's stuff is its キレ and 変化量 together. */
+  sharpnessWeight: 0.55,
+  breakWeight: 0.45,
+  /** How strongly a pitcher leans on his best breaking ball: a pitch this many points of
+   * stuff behind it is thrown e (2.7) times less often. */
+  usageSoftness: 10,
+  /** A second and third breaking ball keep the hitter guessing: rating points per pitch of
+   * effective depth past the first (counted from the usage, so a show-me pitch adds little). */
+  depthBonusPerPitch: 2.5,
+  maximumDepthBonus: 5,
+  /** How often the fastball is thrown: less with more breaking balls, more when it is the
+   * better pitch. */
+  fastballShare: {
+    base: 0.55,
+    perExtraBreakingBall: 0.04,
+    perStuffPoint: 1 / 300,
+    minimum: 0.35,
+    maximum: 0.7,
+  },
+  /** Walks: the part of the effective control that comes from each pitch's own 制球, by
+   * how often it is thrown. */
+  commandShare: 0.35,
+  /** Calibrated on settled leagues (pitch 制球 develops with 制球 since 7a): what keeps the
+   * mix's stuff and command on the scales the old best-breaking-ball キレ and the overall
+   * 制球 were on, so the league's strikeout and walk rates stay where they were. */
+  stuffOffset: 1.5,
+  commandOffset: 5.5,
+} as const;
+
 export const AT_BAT_BALANCE = {
   strikeout: {
-    baseRate: 0.22,
+    /** 7d: 0.22 before; raised as contact came to cut strikeouts further
+     * (batterContactScale), which keeps the league's at about 20% of plate appearances. */
+    baseRate: 0.245,
     velocityScale: 210,
     movementScale: 270,
     breakingBallScale: 320,
-    batterContactScale: 190,
+    /** 7d: 190 and a softness of 45 before, under which the regulars' strikeouts barely
+     * fell with contact (0.04 points a point): a 120-contact hitter struck out as often as a
+     * 60-contact one with the same power. */
+    batterContactScale: 120,
+    /** How far contact keeps cutting strikeouts at the top (softRatingDelta's softness). */
+    batterContactSoftness: 90,
+    /**
+     * A slugger swings to drive the ball and misses more: strikeouts per point of power
+     * above the league regulars' level (`powerSwingReference`), fewer below it. 7a: before
+     * it a slugger struck out as seldom as a singles hitter of the same contact, so the
+     * home-run leaders also led in batting average.
+     */
+    powerSwingPerPoint: 0.0015,
+    powerSwingReference: 75,
     fatiguePenalty: 0.26,
     minRate: 0.07,
     maxRate: 0.34,
@@ -675,12 +899,16 @@ export const AT_BAT_BALANCE = {
   // pitcher's and batter's tendencies move them; NPB sits near 45% grounders, 20% liners,
   // 27% fly balls and 8% pop-ups.
   battedBall: {
-    shares: { ground: 0.45, line: 0.2, fly: 0.27, popup: 0.08 },
+    shares: { ground: 0.45, line: 0.191, fly: 0.27, popup: 0.08 },
     groundPerPitcherLevel: 0.035,
     flyPerPitcherMovement: 0.0016,
     groundPerBatterOppoLevel: 0.02,
     flyPerBatterPullLevel: 0.025,
     flyPerPowerPoint: 0.0022,
+    /** Line drives per point of contact above 50 (tapered at the top like the hit rate on
+     * contact). The base line share is lowered to match, so the league's mix is where it
+     * was with power behind the line drives. */
+    linePerContactPoint: 0.0011,
     minShare: 0.02,
   },
   // Stage 3 — pull / centre / opposite field.
@@ -696,8 +924,14 @@ export const AT_BAT_BALANCE = {
   hitOnContact: {
     /** Hit rates for a fielder of league-average defence (defenseReference). Raised a
      * little when 対エース○ stopped inflating its holders' hit rates and the speed/contact top
-     * end was tapered, so the league BABIP (about .290) did not move. */
-    base: { ground: 0.191, line: 0.602, fly: 0.148, popup: 0.01 },
+     * end was tapered, so the league BABIP (about .290) did not move. 7c: raised again (from
+     * 0.191 / 0.602 / 0.148) with the home-run cut: the fly balls that no longer carried out
+     * were mostly caught, and the world opening on its settled, better gloves took the
+     * league BABIP from .286 to .282 and its .300 hitters below NPB's band (2.0 a season,
+     * against 3-18). Back at .289, with 4.5 of them. 7d: lowered by 0.007 each as contact
+     * came to count for more (contactKnee, ballsInPlay.contactScale), which keeps the league
+     * BABIP near .293 while the best hitters' climbs. */
+    base: { ground: 0.191, line: 0.604, fly: 0.147, popup: 0.01 },
     /** Rating points of fielder defence needed to move the hit rate by one unit. Team
      * defence is the widest run-prevention lever, so it is kept gentle enough that a
      * club's gloves do not outweigh its pitching staff. */
@@ -711,6 +945,16 @@ export const AT_BAT_BALANCE = {
      * (NPB record: 216). */
     topEndKnee: 25,
     topEndSoftness: 40,
+    /**
+     * Contact's own knee and softness (its hit rate on contact and its line drives). 7d: in
+     * full up to 95 (from 75, which is below the median regular's 84), then flattening fast:
+     * at 75 a 110-contact hitter batted .271 and a 120 one .275 against a .247 qualifier, and
+     * the league had 4.5 .300 hitters a season against NPB's 9. A softer top (40) let the
+     * best of them bat .40 with .500 BABIPs, and 20 still gave a 242-hit season and a
+     * .386 batting champion in 40 seasons (15: 216 and .374, with 9.3 .300 hitters a season).
+     */
+    contactKnee: 45,
+    contactSoftness: 15,
     /** Balls hit to the gaps and down the lines are harder to field than centre cuts. */
     directionFactor: { pull: 1.04, center: 0.93, oppo: 1.03 },
     /** Rating points of pitcher stuff (velocity, movement and best breaking ball averaged)
@@ -726,19 +970,26 @@ export const AT_BAT_BALANCE = {
   // Stage 4b — a fly ball that carries out. Only outfield fly balls and line drives are
   // eligible; the batter's power moves this far more than anything else.
   homeRunOnFly: {
-    flyBase: 0.033,
+    // 7c: 0.033 before. Once the world opened at the level its played seasons settle at
+    // (burnInPlayingTime.ts), its league hit about 1280 home runs a season from the first to
+    // the thirtieth (six worlds of 30 seasons), above NPB's 1000-1200 (target 1096). Lowered
+    // by 12%: about 1070 in a new world's first season and 1100-1140 over the thirty that
+    // follow (docs/improvement-proposals-2.md 1.1). See hitOnContact.base for the hits.
+    flyBase: 0.029,
     lineDriveFactor: 0.28,
     powerCurveReference: 60,
-    // Power has its own, much gentler rating softness than the strikeout tail (45). With the
-    // shared 45 a power point above 100 was worth under a quarter of one near 50, so a
-    // 130-power hitter averaged barely 1.5x the home runs of a 90-power one and the 30/40 HR
-    // tail came almost only from stacked specials. 120 keeps the curve rising through the
-    // whole attainable range without a plateau; no cap is placed on a record season.
-    powerDeltaSoftness: 120,
-    powerCurveScale: 22,
+    // Power has its own rating curve (kneeSoftRatingDelta), not the strikeout tail's. 7d: in
+    // full up to 120 (`powerKnee` 70 over 50), so each point there multiplies the home runs
+    // by the same factor (1.028, `powerCurveScale`), then flattening fast. Before, a softness
+    // of 120 from 50 up (scale 22) gave 100-power regulars 17 home runs a 600 PA and 130-power
+    // ones only 31: 2.9 30-homer seasons a year against NPB's 6, 0.4 40-homer ones against
+    // 1.4. Without the knee, a 130-power hitter on a hot streak reached 79.
+    powerKnee: 70,
+    powerDeltaSoftness: 25,
+    powerCurveScale: 36,
     minimumPowerLogMultiplier: -1.6,
-    // A guard rather than the shape of the curve: not reached below about 139 adjusted power.
-    maximumPowerLogMultiplier: 1.9,
+    // A guard rather than the shape of the curve: not reached in play.
+    maximumPowerLogMultiplier: 2.4,
     velocityScale: 3400,
     movementScale: 3400,
     directionFactor: { pull: 1.4, center: 0.85, oppo: 0.62 },
@@ -746,10 +997,14 @@ export const AT_BAT_BALANCE = {
     // アーチスト is a finishing touch on top of power, not the source of the tail: at the old
     // 1.38-1.78x its holders (about a tenth of regulars) owned four in five 30+ HR seasons,
     // and stacked with プルヒッター and a hitter's park it produced lone 50+ seasons while
-    // 120-130 power hitters without it stalled near 25.
-    sluggerBaseMultiplier: 1.15,
-    sluggerPowerBonusScale: 100,
-    sluggerMaximumPowerBonus: 0.15,
+    // 120-130 power hitters without it stalled near 25. 7d: the more power, the more it adds,
+    // as its description says (1.05x and a point for each 3 of power over 60, to 1.25x at
+    // 120): it was 1.3x from 75 power up. Regulars now learn it from their power
+    // (PLAYER_DEVELOPMENT_BALANCE.specialAcquisition), so it sits on two in five 120-power
+    // hitters, not one in nine at every level.
+    sluggerBaseMultiplier: 1.05,
+    sluggerPowerBonusScale: 300,
+    sluggerMaximumPowerBonus: 0.2,
     minRate: 0.0005,
     maxRate: 0.6,
   },
@@ -817,6 +1072,9 @@ export const AT_BAT_BALANCE = {
     powerVetoScale: 20,
     trailingFactor: 0.4,
     leadingFactor: 0.55,
+    // Five runs or more apart either way, a sacrifice gives away an out for nothing.
+    blowoutMargin: 5,
+    blowoutFactor: 0.08,
     lateCloseFactor: 1.3,
     /** Soft ceiling on the situational rate (rate / (1 + rate / saturation)). */
     saturation: 1.2,
@@ -864,7 +1122,8 @@ export const AT_BAT_BALANCE = {
   ballsInPlay: {
     baseAverage: 0.298,
     speedScale: 1600,
-    contactScale: 1500,
+    /** 7d: 1500 before; see hitOnContact.contactKnee. */
+    contactScale: 1000,
     minAverage: 0.22,
     maxAverage: 0.36,
   },
@@ -899,5 +1158,13 @@ export const AT_BAT_BALANCE = {
     /** 初球○/×: swinging early trades walks for balls in play. */
     firstPitchWalkPerLevel: 0.05,
     firstPitchContactPerLevel: 0.012,
+    /**
+     * The most アベレージ, 広角打法, 安打製造機 and 芸術的流し打ち together lift a ball in
+     * play's chance of a hit (hitSkillMultiplier). 7d: once a regular could learn them, a
+     * 130-contact hitter holding all of them (1.33x) batted .442. At 1.12 the league's hits
+     * leader averaged 204 with 1.0 seasons of 200 a year and a 242 (NPB record: 216); at 1.10,
+     * with contactSoftness 15, 199, 0.65 and 216.
+     */
+    maximumHitSkillMultiplier: 1.1,
   },
 } as const;

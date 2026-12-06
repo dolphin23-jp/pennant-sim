@@ -7,10 +7,12 @@ import {
   featPreviousText,
   isCombinedPerfectGame,
   magicLit,
+  raceReachedDate,
 } from '../engine';
 import { buildForeignAdaptationNote, describeInjuryReturnWelcome } from '../presentation/prose';
 import type {
   ForeignLifecycleEvent,
+  LineupRestoration,
   LineupSubstitution,
   NotableEventType,
   PopularityChange,
@@ -25,6 +27,7 @@ import type {
   Player,
   PlayerParams,
   PostGameEvents,
+  ScheduleGame,
   StandingRecord,
   Team,
   TeamKey,
@@ -330,13 +333,17 @@ function achievementBody(event: AchievementEvent): string {
   return `これまでの最多は${event.previousHolderName}の${event.previousValue}。これを更新しました。`;
 }
 
-export function createAchievementNotices(events: AchievementEvent[]): Notice[] {
+export function createAchievementNotices(
+  events: AchievementEvent[],
+  playerTeam?: TeamKey,
+): Notice[] {
   return events.map((event) => ({
     id: noticeId(['achievement', event.id]),
     kind: 'achievement',
     title: achievementTitle(event),
     body: achievementBody(event),
-    tone: 'good',
+    // Another club's feat is news, not the club's good news.
+    tone: playerTeam === undefined || event.teamKey === playerTeam ? 'good' : 'info',
     date: event.date,
     playerId: event.playerId,
     teamKey: event.teamKey,
@@ -537,6 +544,7 @@ const SUBSTITUTION_REASON: Record<LineupSubstitution['reason'], string> = {
   injury: '故障',
   farm: '二軍',
   departed: '退団',
+  rest: '休養',
 };
 
 /** The saved lineup had to change: who went out, why, and who took the place. */
@@ -557,6 +565,29 @@ export function createLineupRepairNotice(
       )
       .join('、'),
     tone: 'warn',
+    date,
+    teamKey: playerTeam,
+  };
+}
+
+/** Starters back from injury who took their own slot back from the stand-in. */
+export function createLineupRestoreNotice(
+  restorations: readonly LineupRestoration[],
+  playerTeam: TeamKey,
+  date: string,
+): Notice | null {
+  if (!restorations.length) return null;
+  return {
+    id: `lineup-restore:${date}:${restorations.map((entry) => entry.playerId).join('-')}`,
+    kind: 'system',
+    title: '故障から復帰した選手をオーダーに戻しました',
+    body: restorations
+      .map(
+        (entry) =>
+          `${entry.name}が${entry.order}番・${entry.slot === 'DH' ? '指名打者' : entry.slot}に復帰（${entry.standInName}は控えへ）`,
+      )
+      .join('、'),
+    tone: 'good',
     date,
     teamKey: playerTeam,
   };
@@ -656,6 +687,14 @@ const GAME_DIGEST_PREFIX = 'games:';
 
 export const isGameDigestNotice = (notice: Notice): boolean =>
   notice.id.startsWith(GAME_DIGEST_PREFIX);
+
+/**
+ * 8c: a notice about another club (its player's record, its award, its title): league news,
+ * listed apart from the club's own. A notice without a club (the pennant race, the system's)
+ * is the club's own.
+ */
+export const isLeagueNotice = (notice: Notice, playerTeam: TeamKey): boolean =>
+  notice.teamKey !== undefined && notice.teamKey !== playerTeam;
 
 /** Where the club stands after an advance: games behind the leader, or the lead. */
 function raceStandingText(
@@ -759,8 +798,12 @@ export function createGameDigestNotice(
 export function orderAdvanceNotices(parts: {
   playerTeam: TeamKey;
   favorites: readonly string[];
+  /** 8a: why a skip stopped short; it leads, as the reason the skip ended there. */
+  stop?: Notice | null;
   race: readonly Notice[];
   lineupRepair: Notice | null;
+  /** Starters back from injury put back in their slots. */
+  lineupRestore?: Notice | null;
   development: readonly Notice[];
   injuries: readonly Notice[];
   achievements: readonly Notice[];
@@ -780,8 +823,10 @@ export function orderAdvanceNotices(parts: {
       (second.date ?? '9999').localeCompare(first.date ?? '9999'),
     );
   return [
+    ...(parts.stop ? [parts.stop] : []),
     ...parts.race,
     ...(parts.lineupRepair ? [parts.lineupRepair] : []),
+    ...(parts.lineupRestore ? [parts.lineupRestore] : []),
     ...newestFirst(parts.development),
     ...newestFirst(parts.injuries),
     ...newestFirst(parts.achievements.filter(followed)),
@@ -802,15 +847,28 @@ export function createRaceNotices(
   playerTeam: TeamKey,
   year: number,
   date: string,
+  /** 8a: the schedule as it now stands: each notice is dated to the day it came true. */
+  schedule?: ScheduleGame[],
 ): Notice[] {
   if (!after) return [];
   const team = TINFO[playerTeam].press;
+  const REACHED: Record<string, (status: RaceStatus) => boolean> = {
+    pennant: (status) => status.clinchedPennant,
+    climax: (status) => status.clinchedClimax,
+    magic: (status) => magicLit(status),
+    'out-pennant': (status) => status.eliminatedPennant,
+    'out-climax': (status) => status.eliminatedClimax,
+  };
+  const dayOf = (key: string): string => {
+    const reached = REACHED[key];
+    return (schedule && reached && raceReachedDate(schedule, playerTeam, reached)) || date;
+  };
   const notice = (key: string, title: string, body: string, tone: Notice['tone']): Notice => ({
     id: noticeId(['race', year, playerTeam, key]),
     title,
     body,
     tone,
-    date,
+    date: dayOf(key),
     kind: 'race',
     teamKey: playerTeam,
   });

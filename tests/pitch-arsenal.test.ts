@@ -38,7 +38,7 @@ test('break levels run from 1 to 7 around the settled-league median', () => {
   assert.equal(breakLevel(130), 7);
 });
 
-test('the arsenal lists the fastball first and marks the sharpest breaking ball', () => {
+test('the arsenal lists the fastball first and marks the breaking ball with the most stuff', () => {
   const arsenal = describePitchArsenal(pitcher('右'));
   assert.deepEqual(
     arsenal.entries.map((entry) => entry.type),
@@ -49,8 +49,9 @@ test('the arsenal lists the fastball first and marks the sharpest breaking ball'
   assert.equal(fastball.breakLevel, 0);
   // The fastball is graded on movement (ノビ), not on the velocity its entry mirrors.
   assert.equal(fastball.sharpness, 52);
-  assert.equal(slider.isOutPitch, true);
-  assert.equal(fork.isOutPitch, false);
+  // キレ and 変化量 together (7a): the fork's 58/80 edges the slider's 70/64.
+  assert.equal(slider.isOutPitch, false);
+  assert.equal(fork.isOutPitch, true);
   assert.equal(fork.breakLevel, 6);
   assert.equal(slider.sharpnessGrade, 'B');
   assert.equal(arsenal.fastballKmh != null && arsenal.fastballKmh > 120, true);

@@ -1,6 +1,6 @@
 import { SPECIAL_INDEX, TINFO } from '../../data';
 import type { BreakthroughEventRecord } from '../../engine/awakeningBreakthrough';
-import { decisionPitcherName, type GameSummary } from '../../engine/boxScore';
+import { decisionPitcherName, type GameBoxScore, type GameSummary } from '../../engine/boxScore';
 import {
   DEPARTMENT_SHORT_LABELS,
   effectiveScoutingPower,
@@ -8,7 +8,7 @@ import {
 } from '../../engine/clubFacilities';
 import type { ClubProspectScoutView } from '../../engine/draftScouting';
 import type { PostseasonSeries, PostseasonState } from '../../engine/postseason';
-import { displayOVR, velocityToKmh } from '../../engine/ratings';
+import { aptitudeFor, displayOVR, velocityToKmh } from '../../engine/ratings';
 import { formatWar } from '../../engine/sabermetrics';
 import { specialLevel } from '../../engine/specials';
 import { formatRate } from '../../engine/statsFormat';
@@ -16,12 +16,14 @@ import { playerCeilingOVR, prospectTalentTier } from '../../engine/teamAnalysis'
 import type {
   AccumulatedStats,
   ClubFacilities,
+  FieldPosition,
   MonthlyMvpRecord,
   Player,
   PlayerStats,
   Team,
   TeamKey,
 } from '../../engine/types';
+import { applicable } from './gameFacts';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /**
@@ -69,12 +71,16 @@ export function describeLineupIdentity(
     }
   }
 
-  const upMiddle = valid.filter((p) => {
+  const CENTER_LINE: readonly FieldPosition[] = ['捕手', '二塁手', '遊撃手', '中堅手'];
+  const upMiddle = valid.flatMap((p) => {
     const pos = p._isDH ? 'DH' : (p._assignedPos ?? p.pos);
-    return pos === '捕手' || pos === '二塁手' || pos === '遊撃手' || pos === '中堅手';
+    return CENTER_LINE.includes(pos as FieldPosition) ? [{ p, pos: pos as FieldPosition }] : [];
   });
+  // Fielding where he plays: his fielding rating scaled by his aptitude for the position, so
+  // a shortstop with a D aptitude does not make the center line strong.
   const centerDef =
-    upMiddle.reduce((sum, p) => sum + (p.p.df ?? 50), 0) / Math.max(1, upMiddle.length);
+    upMiddle.reduce((sum, { p, pos }) => sum + (p.p.df ?? 50) * (aptitudeFor(p, pos) / 100), 0) /
+    Math.max(1, upMiddle.length);
 
   let totalHr = 0;
   for (const p of valid) {
@@ -364,7 +370,7 @@ export function describePostseasonStageOutlook(
     body: pickTemplate(
       `${key}:first:${c1?.games.length ?? 0}:${p1?.games.length ?? 0}`,
       [
-        `秋の短期決戦がいよいよ開幕！セは{c2}対{c3}、パは{p2}対{p3}による3戦制サバイバル。初戦を取った側が圧倒的優位に立つ一発勝負の空気が漂う。`,
+        `秋の短期決戦がいよいよ開幕！セは{c2}対{c3}、パは{p2}対{p3}による3戦制サバイバル。2勝先取、初戦を取った側が王手をかける。`,
         `レギュラーシーズン2位と3位が激突するCSファーストステージ（セ：{c2}×{c3} ／ パ：{p2}×{p3}）。わずか2勝先取の超短期決戦に両軍が表ローテをぶつける！`,
       ],
       { c2, c3, p2, p3 },
@@ -623,6 +629,8 @@ export function describeClubFinanceNarrative(input: {
   popularity: number;
   attendance: number | null;
   year: number;
+  /** 8b: FA and foreign signings the club made in the latest winter. */
+  winterSignings?: number;
 }): string {
   const { team, payroll, effectiveBudgetAmount, reserve, merchandiseRevenue, popularity } = input;
   const room = effectiveBudgetAmount - payroll;
@@ -633,13 +641,25 @@ export function describeClubFinanceNarrative(input: {
   const key = `fin-nar:${input.year}:${team.key}:${Math.round(room / 500)}:${popularity}`;
 
   if (room < 0) {
+    // 8b: when the winter's own signings put the payroll over, the memo says so, rather
+    // than advising caution about the very market the club has just spent in.
+    const signings = input.winterSignings ?? 0;
+    if (signings > 0)
+      return pickTemplate(
+        `${key}:over-signed`,
+        [
+          `経営管理部メモ：「この冬のFA・新外国人{n}人の獲得で、年俸総額が実質予算を{over}万円超過しています。補強の成果を勝ち星で示し、興行収入で穴を埋めることが求められます」`,
+          `球団本部長レポート：「この冬の補強（{n}人）でペイロールが予算を{over}万円上回りました。これ以上の上積みは控え、高年俸選手の整理も視野に入れる局面です」`,
+        ],
+        { n: signings, over: (-room).toLocaleString('ja-JP') },
+      );
     return pickTemplate(
       `${key}:over`,
       [
-        `球団本部長レポート：「現在ペイロールが実質予算を超過しており台所事情はタイトです。主力維持を優先するなら高年俸ベテランの整理やトレードでの年俸圧縮、さらに上位躍進による興行収入増が不可欠です」`,
-        `経営管理部メモ：「大型契約が重なり予算超過状態にあります。今オフのFA参戦は慎重にならざるを得ないため、ドラフトと若手抜擢によるコスト効率の高い戦力維持が求められます」`,
+        `球団本部長レポート：「現在ペイロールが実質予算を{over}万円超過しており台所事情はタイトです。主力維持を優先するなら高年俸ベテランの整理やトレードでの年俸圧縮、さらに上位躍進による興行収入増が不可欠です」`,
+        `経営管理部メモ：「大型契約が重なり予算超過状態にあります。新たな大型補強は慎重にならざるを得ず、ドラフトと若手抜擢によるコスト効率の高い戦力維持が求められます」`,
       ],
-      {},
+      { over: (-room).toLocaleString('ja-JP') },
     );
   }
 
@@ -734,7 +754,15 @@ export function describeSpecialAbilitySynergy(player: Player): string | null {
 
 // ── #53 ダッシュボード「直近の試合」ワンポイント戦評 ────────────────────────────────
 
-export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: TeamKey): string {
+/**
+ * The dashboard's one line on the club's last game. With the box score's pitching lines it
+ * can say the winner's starter "made the game" or that a shutout was a relay; without them
+ * it says neither.
+ */
+export function describeLatestGameOneLiner(
+  summary: GameSummary & Partial<Pick<GameBoxScore, 'pitcherLines'>>,
+  playerTeam: TeamKey,
+): string {
   const isHome = summary.homeKey === playerTeam;
   const ownScore = isHome ? summary.homeScore : summary.awayScore;
   const oppScore = isHome ? summary.awayScore : summary.homeScore;
@@ -744,6 +772,26 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
   const winPit = decisionPitcherName(summary.decisions.winnerText);
   const svPit = decisionPitcherName(summary.decisions.saveText);
   const key = `latest1:${summary.gameId}:${playerTeam}`;
+  const ownPitching = summary.pitcherLines?.filter((line) => line.teamKey === playerTeam);
+  // Whether the winning pitcher started (null: the lines are not at hand).
+  const winnerStarted = ownPitching
+    ? ownPitching.some(
+        (line) => line.playerId === summary.decisions.winnerId && line.role === 'start',
+      )
+    : null;
+  const pitchersUsed = ownPitching?.length ?? null;
+  const ownRunsIn = (from: number, to: number): number =>
+    summary.innings
+      .slice(from - 1, to)
+      .reduce((sum, inning) => sum + ((isHome ? inning.home : inning.away) ?? 0), 0);
+  const scoredMiddleAndLate = ownRunsIn(4, 6) > 0 && ownRunsIn(7, 99) > 0;
+  // The innings before the last half: a walk-off from behind turns the game round, one from
+  // a tie only breaks it.
+  const walkoffFromBehind = (() => {
+    const last = summary.innings.at(-1);
+    const homeBefore = summary.homeScore - (last?.home ?? 0);
+    return homeBefore < summary.awayScore;
+  })();
 
   if (summary.tie) {
     return pickTemplate(
@@ -761,12 +809,12 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
     if (summary.walkoff) {
       return pickCombo2(
         `${key}:woW`,
-        [
+        applicable([
           `本拠地が揺れた劇的サヨナラ勝利！`,
           `最後の最後に執念が結実したサヨナラ劇！`,
-          `土壇場で試合をひっくり返す歓喜のフィナーレ！`,
+          [`土壇場で試合をひっくり返す歓喜のフィナーレ！`, walkoffFromBehind],
           `ベンチ総出で歓喜の輪が広がるサヨナラ決着！`,
-        ],
+        ]),
         [
           `{oppAb}を土壇場で振り切り、チームのムードは最高潮だ。`,
           `{oppAb}との死闘を制し、勢いに乗る大きな1勝をもぎ取った！`,
@@ -778,18 +826,28 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
     if (summary.shutoutTeam === playerTeam) {
       return pickCombo2(
         `${key}:soW`,
-        [
+        applicable([
           `{pitNote}{oppAb}打線を完璧に封じ込める零封勝利！`,
-          `スコアボードにゼロを並べ続ける会心の完封リレー！`,
-          `{pitNote}二塁すら踏ませぬ快投で{oppAb}をシャットアウト！`,
+          [`スコアボードにゼロを並べ続ける会心の完封リレー！`, (pitchersUsed ?? 0) >= 2],
+          [`スコアボードにゼロを並べ続ける会心の完封劇！`, pitchersUsed === 1],
+          `{pitNote}快投で{oppAb}をシャットアウト！`,
           `投手陣の制球と守備の集中力が冴え渡った完封勝ち！`,
-        ],
-        [
+        ]),
+        applicable([
           `投守のリズムが抜群に噛み合った理想的な白星だ。`,
           `{oppAb}に付け入る隙を一切与えず快勝を収めた。`,
-          `ブルペンの消耗も抑えつつカードの流れを引き寄せた。`,
-        ],
-        { oppAb, pitNote: winPit ? `${winPit}らの好投で` : '' },
+          [`ブルペンの消耗も抑えつつカードの流れを引き寄せた。`, pitchersUsed === 1],
+        ]),
+        {
+          oppAb,
+          pitNote: winPit
+            ? pitchersUsed === 1
+              ? `${winPit}の完封で`
+              : pitchersUsed === null
+                ? `${winPit}の好投で`
+                : `${winPit}らの好投で`
+            : '',
+        },
       );
     }
     if (margin === 1) {
@@ -832,12 +890,12 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
     }
     return pickCombo2(
       `${key}:stdW`,
-      [
+      applicable([
         `{pitNote}手堅い加点で{oppAb}に{own}―{opp}で快勝！`,
-        `先発と打線がしっかり噛み合い{own}対{opp}で白星！`,
+        [`先発と打線がしっかり噛み合い{own}対{opp}で白星！`, winnerStarted === true],
         `要所を締める落ち着いた試合運びで{oppAb}を撃破！`,
-        `効果的に中押し・ダメ押しを奪い{own}―{opp}で勝利！`,
-      ],
+        [`効果的に中押し・ダメ押しを奪い{own}―{opp}で勝利！`, scoredMiddleAndLate],
+      ]),
       [
         `良い流れのまま次の試合へ臨める充実の内容だ。`,
         `投打のバランスが取れた理想的な勝ちパターンを描けた。`,
@@ -847,7 +905,14 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
         oppAb,
         own: ownScore,
         opp: oppScore,
-        pitNote: winPit ? `${winPit}が試合を作り、` : '',
+        // Only a starter "makes the game"; a reliever who got the win came in and held.
+        pitNote: winPit
+          ? winnerStarted
+            ? `${winPit}が試合を作り、`
+            : winnerStarted === false
+              ? `救援の${winPit}が流れを渡さず、`
+              : ''
+          : '',
       },
     );
   }

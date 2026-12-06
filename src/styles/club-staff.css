@@ -102,6 +102,13 @@
   min-width: 0;
 }
 
+/* 8c: a select is as wide as its longest choice (a name with age, position and OVR); here it
+   takes its field's width instead, so it does not run off a phone's screen. */
+.offseason-lab-controls .ui-select {
+  width: 100%;
+  min-width: 0;
+}
+
 .offseason-lab-preview {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
@@ -189,4 +196,13 @@
 
 .facility-dept-box__action {
   margin-top: 4px;
+}
+
+/* 8b: narrowing the 特別改造 list. */
+.offseason-lab-filter {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  max-width: 220px;
 }

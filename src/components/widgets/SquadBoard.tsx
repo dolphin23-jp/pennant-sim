@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 
-import { ACTIVE_ROSTER_BALANCE } from '../../data';
+import { ACTIVE_ROSTER_BALANCE, FOREIGN_PLAYER_BALANCE } from '../../data';
 import {
   computeExperienceGauge,
   displayOVR,
   farmPlayerLine,
+  foreignRegistrationBlocked,
   promotionBlock,
   registrationOpensOn,
   selectFarmPromotionCandidates,
@@ -269,8 +270,10 @@ export function SquadBoard({
   const rowState = (player: Player) => {
     const active = player.activeRoster !== false;
     if (swapIn) {
-      // Swapping: only 一軍 players of the same kind can make room.
-      const candidate = active && player.isP === swapIn.isP;
+      // Swapping: only 一軍 players of the same kind can make room, and for a foreign player
+      // over the 一軍 limit, only one who takes the foreign place with them.
+      const candidate =
+        active && player.isP === swapIn.isP && !foreignRegistrationBlocked(team, swapIn, player.id);
       return {
         action: (candidate ? { kind: 'swapOut' } : { kind: 'toggle' }) as RowAction,
         dimmed: !candidate && player.id !== swapIn.id,
@@ -290,6 +293,16 @@ export function SquadBoard({
           kind: 'blocked',
           reason: `${shortDate(block.opensOn)}から`,
           ariaReason: `登録抹消から10日たっていない（${shortDate(block.opensOn)}から登録可）`,
+        } as RowAction,
+        dimmed: false,
+        selected: false,
+      };
+    if (!active && !full && foreignRegistrationBlocked(team, player))
+      return {
+        action: {
+          kind: 'blocked',
+          reason: '外国人枠',
+          ariaReason: `一軍の外国人枠（${FOREIGN_PLAYER_BALANCE.activeLimit}人、投手か野手だけで${FOREIGN_PLAYER_BALANCE.activeLimit}人は不可）が埋まっている`,
         } as RowAction,
         dimmed: false,
         selected: false,
@@ -388,7 +401,9 @@ export function SquadBoard({
         選手のボタンで一軍・二軍を切り替えます。一軍登録は{ACTIVE_ROSTER_BALANCE.limit}
         人までです。開幕時とおまかせ進行中は、投手{ACTIVE_ROSTER_BALANCE.pitchers}
         人・野手{ACTIVE_ROSTER_BALANCE.limit - ACTIVE_ROSTER_BALANCE.pitchers}
-        人を自動で登録します。CPU球団は毎週、故障者の抹消と入れ替えを行い、二軍で結果を出した選手を引き上げます。シーズン中に一軍登録を抹消した選手は、10日間は再登録できません。故障明けの選手は二軍戦で数試合の調整（リハビリ）を経てから戻るのが通例です。
+        人を自動で登録します。一軍に登録できる外国人選手は{FOREIGN_PLAYER_BALANCE.activeLimit}
+        人までで、投手だけ・野手だけで{FOREIGN_PLAYER_BALANCE.activeLimit}
+        人にはできません。CPU球団は毎週、故障者の抹消と入れ替えを行い、二軍で結果を出した選手を引き上げます。シーズン中に一軍登録を抹消した選手は、10日間は再登録できません。故障明けの選手は二軍戦で数試合の調整（リハビリ）を経てから戻るのが通例です。
       </div>
       {farmManagerNote && farmRecommendations.length > 0 && (
         <div className="farm-report-banner" aria-label="二軍監督・昇格推薦レポート">

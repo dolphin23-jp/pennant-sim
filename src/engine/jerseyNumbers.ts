@@ -189,6 +189,33 @@ export function suggestJerseyInheritance(
   return suggestions;
 }
 
+/**
+ * 8b: a newcomer's number at the new club, decided as the player joins (so the press
+ * conference shows the number the player will wear): the number brought along is kept only
+ * when no teammate wears it and the club has not retired it; otherwise the player takes a
+ * free one. Teammates keep theirs, as a newcomer does not take a number already worn.
+ */
+export function welcomeJerseyNumber(
+  team: Team,
+  playerId: string,
+  retiredNumbers: readonly RetiredJerseyRecord[] = [],
+): Team {
+  const all = [...team.pitchers, ...team.fielders];
+  const newcomer = all.find((player) => player.id === playerId);
+  if (!newcomer) return team;
+  const number = newcomer.jerseyNumber;
+  const clash =
+    number == null ||
+    all.some((player) => player.id !== playerId && player.jerseyNumber === number) ||
+    retiredNumbers.some((record) => record.teamKey === team.key && record.number === number);
+  const cleared = (player: Player): Player =>
+    player.id === playerId ? { ...player, jerseyNumber: undefined } : player;
+  const base = clash
+    ? { ...team, pitchers: team.pitchers.map(cleared), fielders: team.fielders.map(cleared) }
+    : team;
+  return ensureTeamJerseyNumbers(base, retiredNumbers);
+}
+
 /** Assigns a new jersey number to `playerId` on `team`, swapping if another teammate holds it. */
 export function assignPlayerJerseyNumber(
   team: Team,

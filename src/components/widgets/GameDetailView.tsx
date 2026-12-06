@@ -103,6 +103,8 @@ function substitutionTitle(line: BatterLine): string | undefined {
     : `${SUBSTITUTION_NAME[line.substitution]}で出場`;
 }
 
+/** `title` is the table's whole heading (「読売ジャイアンツ 打者成績」): the card and the
+ * table are named by it as it stands. */
 export function BatterTable({
   title,
   lines,
@@ -113,13 +115,13 @@ export function BatterTable({
   onSelectPlayer?: SelectBoxScorePlayer;
 }) {
   return (
-    <Card ariaLabel={`${title}の打者成績`}>
+    <Card ariaLabel={title}>
       <SectionTitle>{title}</SectionTitle>
       {!lines.length ? (
         <EmptyState>打者成績がありません。</EmptyState>
       ) : (
         <div className="table-scroll">
-          <table className="data-table" aria-label={`${title}打者成績`}>
+          <table className="data-table" aria-label={title}>
             <thead>
               <tr>
                 <th scope="col">打順</th>
@@ -214,13 +216,13 @@ export function PitcherTable({
   onSelectPlayer?: SelectBoxScorePlayer;
 }) {
   return (
-    <Card ariaLabel={`${title}の投手成績`}>
+    <Card ariaLabel={title}>
       <SectionTitle>{title}</SectionTitle>
       {!lines.length ? (
         <EmptyState>投手成績がありません。</EmptyState>
       ) : (
         <div className="table-scroll">
-          <table className="data-table" aria-label={`${title}投手成績`}>
+          <table className="data-table" aria-label={title}>
             <thead>
               <tr>
                 <th scope="col" className="game-detail-table__player-head">

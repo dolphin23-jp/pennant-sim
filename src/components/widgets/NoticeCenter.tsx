@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { type Player, type Teams } from '../../engine';
+import { type Player, type TeamKey, type Teams } from '../../engine';
 import { describeInjuryContext } from '../../presentation/prose';
 import {
   IconBaseball,
@@ -10,7 +10,7 @@ import {
   IconSparkle,
   IconTrophy,
 } from '../icons';
-import { isGameDigestNotice, isInjuryNotice } from '../../state/notices';
+import { isGameDigestNotice, isInjuryNotice, isLeagueNotice } from '../../state/notices';
 import { useSettings } from '../../state/settings';
 import type { Notice } from '../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
@@ -50,9 +50,10 @@ function noticePlayer(notice: Notice, teams: Teams): Player | null {
   return null;
 }
 
-/** Picks the card's accent (dashboard.css .notice-card--good|warn|info). */
-function toneOf(notice: Notice): 'good' | 'warn' | 'info' {
-  if (notice.tone === 'good') return 'good';
+/** Picks the card's accent (dashboard.css .notice-card--good|warn|info). Another club's news
+ * is news, not the club's good news, whatever an older save stored. */
+function toneOf(notice: Notice, league: boolean): 'good' | 'warn' | 'info' {
+  if (notice.tone === 'good') return league ? 'info' : 'good';
   if (notice.tone === 'warn') return 'warn';
   return 'info';
 }
@@ -67,9 +68,18 @@ function kindLabel(notice: Notice): string {
   return 'チーム情報';
 }
 
+/** 8c: which notices the list shows: all, the club's own, or the league's. */
+type NoticeScope = 'all' | 'own' | 'league';
+const SCOPE_OPTIONS: ReadonlyArray<[NoticeScope, string, string]> = [
+  ['all', 'すべて', 'すべてのお知らせを表示'],
+  ['own', '自球団', '自球団のお知らせだけを表示'],
+  ['league', '他球団', '他球団の記録・表彰だけを表示'],
+];
+
 export function NoticeCenter({
   notices,
   teams,
+  playerTeam,
   onSelectPlayer,
   onOpenPlayerStory,
   onSelectGame,
@@ -79,6 +89,8 @@ export function NoticeCenter({
 }: {
   notices: Notice[];
   teams: Teams;
+  /** The user's club: another club's notices are labelled and can be listed apart. */
+  playerTeam?: TeamKey | null;
   onSelectPlayer(player: Player): void;
   /** Opens a player's detail on the 歩み tab, from a notice of a career moment. */
   onOpenPlayerStory?(player: Player): void;
@@ -90,20 +102,44 @@ export function NoticeCenter({
 }) {
   const { hiddenNoticeKinds } = useSettings();
   const [showAll, setShowAll] = useState(false);
-  const visibleNotices = notices.filter(
-    (notice) => !hiddenNoticeKinds.has(notice.kind ?? 'system'),
+  const [scope, setScope] = useState<NoticeScope>('all');
+  const isLeague = (notice: Notice) => (playerTeam ? isLeagueNotice(notice, playerTeam) : false);
+  const shownKinds = notices.filter((notice) => !hiddenNoticeKinds.has(notice.kind ?? 'system'));
+  const hasLeague = shownKinds.some(isLeague);
+  const visibleNotices = shownKinds.filter((notice) =>
+    scope === 'all' || !hasLeague ? true : (scope === 'league') === isLeague(notice),
   );
   const listed = showAll ? visibleNotices : visibleNotices.slice(0, NOTICES_SHOWN);
   const hiddenCount = visibleNotices.length - NOTICES_SHOWN;
 
   return (
-    <Card ariaLabel="チーム通知センター">
+    <Card ariaLabel="お知らせ">
       <div className="notice-center__header">
         <div>
-          <SectionTitle>チームのお知らせ</SectionTitle>
+          <SectionTitle>お知らせ</SectionTitle>
           <div className="notice-center__lead">
-            ペナントの動き、故障や覚醒、記録、試合結果など、自球団の出来事を新しい順に並べます。同じ日程で進めた分は、大事な知らせから順に並べます。
+            ペナントの動き、故障や覚醒、記録、試合結果など自球団の出来事と、他球団の記録・表彰を新しい順に並べます。他球団の知らせには「他球団」と付けます。同じ日程で進めた分は、大事な知らせから順に並べます。
           </div>
+          {hasLeague && (
+            <div
+              className="segmented-control notice-center__scope"
+              role="group"
+              aria-label="お知らせの範囲"
+            >
+              {SCOPE_OPTIONS.map(([id, label, ariaLabel]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`segmented-control__option${scope === id ? ' segmented-control__option--selected' : ''}`}
+                  aria-pressed={scope === id}
+                  aria-label={ariaLabel}
+                  onClick={() => setScope(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         {notices.length > 0 && (
           <Button
@@ -118,16 +154,20 @@ export function NoticeCenter({
 
       {!visibleNotices.length ? (
         <EmptyState>
-          {notices.length
-            ? '設定で非表示にした種類以外の通知はありません。'
-            : '新しいチーム情報はありません。'}
+          {shownKinds.length
+            ? scope === 'own'
+              ? '自球団のお知らせはありません。'
+              : '他球団のお知らせはありません。'
+            : notices.length
+              ? '設定で非表示にした種類以外の通知はありません。'
+              : '新しいお知らせはありません。'}
         </EmptyState>
       ) : (
         <>
           <div
             role="log"
             aria-live="polite"
-            aria-label="新着チーム情報"
+            aria-label="新着のお知らせ"
             className="notice-center__list"
           >
             {listed.map((notice) => {
@@ -137,14 +177,19 @@ export function NoticeCenter({
                 : KIND_ICONS[notice.kind ?? 'system'];
               const digest = isGameDigestNotice(notice);
               const story = player !== null && isCareerMoment(notice);
+              const league = isLeague(notice);
               return (
-                <article key={notice.id} className={`notice-card notice-card--${toneOf(notice)}`}>
+                <article
+                  key={notice.id}
+                  className={`notice-card notice-card--${toneOf(notice, league)}`}
+                >
                   <div className="notice-card__main">
                     <div className="notice-card__head">
                       <span className="notice-card__kind">
                         <KindIcon size={11} />
                         {kindLabel(notice)}
                       </span>
+                      {league && <span className="notice-card__scope">他球団</span>}
                       {player ? (
                         <button
                           type="button"

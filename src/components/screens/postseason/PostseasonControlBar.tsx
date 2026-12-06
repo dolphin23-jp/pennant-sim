@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
-import { TINFO } from '../../../data';
-import type { PostseasonState, SeriesGame, TeamKey } from '../../../engine';
+import { CENTRAL, TINFO } from '../../../data';
+import type { PostseasonSeriesId, PostseasonState, SeriesGame, TeamKey } from '../../../engine';
 import { sound } from '../../../audio/sound';
 import { useAdvanceProgress, useGameState } from '../../../state/gameState';
 import {
   clubPostseasonGames,
   clubSeriesId,
   nextClubGame,
+  postseasonGameEntries,
+  spectatorOrder,
+  type PostseasonGameEntry,
   type PostseasonStep,
 } from '../../../state/postseasonFlow';
 import { SERIES_LABEL, nextDayLead } from '../../../state/postseasonView';
@@ -15,8 +18,16 @@ import { useSettings } from '../../../state/settings';
 import { useLiveGameId, useOpenLiveViewer } from '../../live/liveViewerContext';
 import { useBusyAction } from '../../useBusyAction';
 import { Button } from '../../ui';
+import { GAME_BAR_ID } from '../../focusFallback';
 
 type Outcome = 'win' | 'loss' | 'tie';
+
+/** 8a: one of the other clubs' games in the flash, with its links. */
+interface SpectatorLine {
+  id: string;
+  label: string;
+  score: string;
+}
 
 interface Flash {
   key: number;
@@ -24,6 +35,8 @@ interface Flash {
   headline: string;
   detail: string;
   gameId: string | null;
+  /** Other clubs' games (watched as a spectator), each on its own line. */
+  games?: SpectatorLine[];
 }
 
 const shortDate = (date: string) => date.slice(5).replace('-', '/');
@@ -59,6 +72,30 @@ function describe(games: SeriesGame[], team: TeamKey): Omit<Flash, 'key'> {
   };
 }
 
+/** 「セ・CSファイナルステージ 第2戦」: the league is named except for the Japan Series. */
+function seriesGameLabel(seriesId: PostseasonSeriesId, game: SeriesGame): string {
+  const league = seriesId === 'japanSeries' ? '' : CENTRAL.includes(game.home) ? 'セ・' : 'パ・';
+  return `${league}${SERIES_LABEL[seriesId]} 第${game.game}戦`;
+}
+
+/** 8a: a day of other clubs' games, the one to watch first at the top. */
+function describeSpectated(entries: readonly PostseasonGameEntry[]): Omit<Flash, 'key'> {
+  const first = entries[0]!.game;
+  return {
+    tone: 'tie',
+    headline: `${shortDate(first.date)}の試合`,
+    detail: entries.length > 1 ? `${entries.length}試合` : '',
+    gameId: null,
+    games: entries.map(({ seriesId, game }) => ({
+      id: game.id,
+      label: seriesGameLabel(seriesId, game),
+      score: `${TINFO[game.away].ab} ${game.awayScore}-${game.homeScore} ${TINFO[game.home].ab}${
+        game.winner ? '' : '（引き分け）'
+      }`,
+    })),
+  };
+}
+
 /** 「CSファースト 第2戦 10/11 vs 阪神」 for the bar's left side. */
 function upcomingText(
   state: PostseasonState,
@@ -88,8 +125,9 @@ function upcomingText(
 /**
  * The postseason's own game bar, stuck to the bottom like the season's: the user's next
  * game (観戦する or 結果だけ, the same remembered choice as in the season), the rest of the
- * series, or everything left. A club that is out steps one day at a time or plays the
- * rest at once. After each step a flash tells how the user's games went.
+ * series, or everything left. A club that is out watches the other clubs' games a day at a
+ * time (観戦する or 結果だけ, as a spectator) or plays the rest at once. After each step a
+ * flash tells how the user's games went, or lists the day's other games to watch.
  */
 export function PostseasonControlBar({
   state,
@@ -106,29 +144,46 @@ export function PostseasonControlBar({
   const game = useGameState();
   const { busy: stepping, run } = useBusyAction();
   const advanceProgress = useAdvanceProgress();
-  const busy = stepping || advanceProgress !== null;
-  const { autoLiveWatch, setAutoLiveWatch, managerMode } = useSettings();
+  // A tab that does not hold the saves plays nothing (the banner above says why).
+  const busy = stepping || advanceProgress !== null || game.readOnly;
+  const { autoLiveWatch, setAutoLiveWatch, managerMode, managerFrequency } = useSettings();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const [flash, setFlash] = useState<Flash | null>(null);
   const pressed = useRef<'watch' | 'result' | 'other' | null>(null);
   // The game being watched: its result (which the user's calls can still change) is
-  // worked out when the viewer closes.
-  const pendingFlash = useRef<{ gameId: string } | null>(null);
+  // worked out when the viewer closes; another club's day is shown as it was played.
+  const pendingFlash = useRef<{ gameId: string; spectated?: Omit<Flash, 'key'> } | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const playLogs = game.recentPlayLogs;
 
-  // The user's games played since the last render: what a step just played.
+  // The games played since the last render: what a step just played. The user's own are
+  // told as wins and losses; a day of only other clubs' games (8a: watched as a spectator)
+  // lists each of them, and 観戦する opens the one to watch first.
   useEffect(() => {
     if (!team) return;
-    const own = clubPostseasonGames(state, team);
+    const all = postseasonGameEntries(state);
     const previous = seen.current;
-    seen.current = new Set(own.map((entry) => entry.id));
+    seen.current = new Set(all.map((entry) => entry.game.id));
     if (!previous || advanceProgress) return;
-    const fresh = own.filter((entry) => !previous.has(entry.id));
-    if (!fresh.length) return;
+    const freshAll = all.filter((entry) => !previous.has(entry.game.id));
+    const fresh = clubPostseasonGames(state, team).filter((entry) => !previous.has(entry.id));
+    if (!freshAll.length) return;
     const mode = pressed.current;
     pressed.current = null;
+    if (!fresh.length) {
+      // Only a single day's games are listed (a longer step has its own results above).
+      if (new Set(freshAll.map((entry) => entry.game.date)).size !== 1) return;
+      const spectated = describeSpectated(spectatorOrder(freshAll, team));
+      const featured = spectated.games![0]!.id;
+      if (mode === 'watch' && playLogs[featured]) {
+        pendingFlash.current = { gameId: featured, spectated };
+        if (liveGameId !== featured) openLive(featured);
+        return;
+      }
+      setFlash({ key: Date.now(), ...spectated });
+      return;
+    }
     const described = describe(fresh, team);
     if (mode === 'watch' && described.gameId && playLogs[described.gameId]) {
       // Live viewer already opened in the same render; hold the flash until it closes.
@@ -146,6 +201,10 @@ export function PostseasonControlBar({
     if (!pending || liveGameId === pending.gameId) return;
     pendingFlash.current = null;
     if (liveGameId !== null || !team) return;
+    if (pending.spectated) {
+      setFlash({ key: Date.now(), ...pending.spectated });
+      return;
+    }
     const watched = clubPostseasonGames(state, team).filter((entry) => entry.id === pending.gameId);
     if (watched.length) setFlash({ key: Date.now(), ...describe(watched, team) });
   }, [liveGameId, state, team]);
@@ -164,7 +223,7 @@ export function PostseasonControlBar({
               if (playedId) openLive(playedId);
             }
           : undefined,
-        { managed: press === 'watch' && managerMode },
+        { managed: press === 'watch' && managerMode, frequency: managerFrequency },
       ),
     );
   };
@@ -219,9 +278,41 @@ export function PostseasonControlBar({
           >
             ×
           </button>
+          {flash.games?.map((line) => (
+            <span key={line.id} className="game-flash__game">
+              <span className="game-flash__detail">{line.label}</span>
+              <strong className="game-flash__score">{line.score}</strong>
+              {playLogs[line.id] && (
+                <button
+                  type="button"
+                  className="game-flash__link"
+                  aria-label={`${line.label}（${line.score}）をライブで見る`}
+                  onClick={() => {
+                    sound.unlock();
+                    openLive(line.id);
+                  }}
+                >
+                  ライブで見る
+                </button>
+              )}
+              <button
+                type="button"
+                className="game-flash__link"
+                aria-label={`試合を見る（${line.label}、${line.score}の試合詳細）`}
+                onClick={() => game.selectGame(line.id)}
+              >
+                試合を見る
+              </button>
+            </span>
+          ))}
         </div>
       )}
-      <nav className="game-bar__inner" aria-label="ポストシーズンの進行">
+      <nav
+        className="game-bar__inner"
+        aria-label="ポストシーズンの進行"
+        id={GAME_BAR_ID}
+        tabIndex={-1}
+      >
         {complete ? (
           <>
             <div className="game-bar__next">
@@ -251,7 +342,7 @@ export function PostseasonControlBar({
                     onClick={() => step('nextGame', 'watch')}
                     disabled={busy}
                     color={autoLiveWatch ? teamColor : 'var(--color-surface-muted)'}
-                    ariaLabel="次の試合を実行してライブで観戦"
+                    ariaLabel="観戦する（次の試合をライブで観戦）"
                     className={`game-bar__primary${autoLiveWatch ? ' game-bar__primary--chosen' : ''}`}
                   >
                     観戦する
@@ -260,7 +351,7 @@ export function PostseasonControlBar({
                     onClick={() => step('nextGame', 'result')}
                     disabled={busy}
                     color={autoLiveWatch ? 'var(--color-surface-muted)' : teamColor}
-                    ariaLabel="次の試合を実行して結果だけ表示"
+                    ariaLabel="結果だけ（次の試合を実行して結果だけ表示）"
                     className={`game-bar__primary${autoLiveWatch ? '' : ' game-bar__primary--chosen'}`}
                   >
                     結果だけ
@@ -270,7 +361,7 @@ export function PostseasonControlBar({
                       onClick={() => step('day', 'other')}
                       disabled={busy}
                       color="var(--color-surface-muted)"
-                      ariaLabel="他球団のシリーズを1日進める"
+                      ariaLabel="次の日程へ（他球団のシリーズを1日進める）"
                     >
                       次の日程へ
                     </Button>
@@ -279,22 +370,35 @@ export function PostseasonControlBar({
                       onClick={() => step('series', 'other')}
                       disabled={busy}
                       color="var(--color-surface-muted)"
-                      ariaLabel="自球団のシリーズを最後まで実行"
+                      ariaLabel="シリーズ終了まで（自球団のシリーズを最後まで実行）"
                     >
                       シリーズ終了まで
                     </Button>
                   )}
                 </>
               ) : (
-                <Button
-                  onClick={() => step('day', 'other')}
-                  disabled={busy}
-                  color={teamColor}
-                  ariaLabel="次の試合日の試合を実行"
-                  className="game-bar__primary"
-                >
-                  次の日程へ
-                </Button>
+                // 8a: out of October (or never in it), the other clubs' games can be
+                // watched a day at a time, as a spectator (no calls to make).
+                <>
+                  <Button
+                    onClick={() => step('day', 'watch')}
+                    disabled={busy}
+                    color={autoLiveWatch ? teamColor : 'var(--color-surface-muted)'}
+                    ariaLabel="観戦する（次の試合日の試合をライブで観戦）"
+                    className={`game-bar__primary${autoLiveWatch ? ' game-bar__primary--chosen' : ''}`}
+                  >
+                    観戦する
+                  </Button>
+                  <Button
+                    onClick={() => step('day', 'result')}
+                    disabled={busy}
+                    color={autoLiveWatch ? 'var(--color-surface-muted)' : teamColor}
+                    ariaLabel="結果だけ（次の試合日の試合を実行して結果だけ表示）"
+                    className={`game-bar__primary${autoLiveWatch ? '' : ' game-bar__primary--chosen'}`}
+                  >
+                    結果だけ
+                  </Button>
+                </>
               )}
               <Button
                 onClick={() => step('all', 'other')}

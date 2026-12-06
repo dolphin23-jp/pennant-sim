@@ -7,8 +7,9 @@ import {
   clubPlanFor,
   financeOf,
   formatManYen,
-  playerCeilingOVR,
+  displayPotentialOVR,
   salaryOf,
+  type AccumulatedStats,
   type Player,
   type SeasonOutcome,
   type TeamKey,
@@ -27,8 +28,12 @@ import {
   type TradeInquiryLog,
 } from '../../state/tradeProposal';
 import { Button, Card, SectionTitle } from '../ui';
+import { ShowMoreRows } from './CompactPlayerRow';
+import { PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
 
 const ALL_TEAMS: TeamKey[] = [...CENTRAL, ...PACIFIC];
+/** Players a phone shows at a time in each list. */
+const TRADE_PAGE_SIZE = 15;
 
 function PlayerPickList({
   title,
@@ -53,6 +58,11 @@ function PlayerPickList({
         .sort((a, b) => uiPlayerOverall(b) - uiPlayerOverall(a)),
     [players, filter],
   );
+  // 8c: on a phone the list is part of the page (no scroll box inside the page), a page of
+  // players at a time.
+  const phone = useMediaQuery(PHONE_TABLE_QUERY);
+  const paged = usePaged(shown, `${title}:${filter}`, TRADE_PAGE_SIZE);
+  const listed = phone ? paged.shown : shown;
 
   return (
     <div className="trade-builder__column">
@@ -70,7 +80,7 @@ function PlayerPickList({
         </select>
       </div>
       <div className="trade-builder__list" role="list" aria-label={title}>
-        {shown.map((player) => {
+        {listed.map((player) => {
           const checked = selectedIds.includes(player.id);
           const isProtected = Boolean(protectedIds?.has(player.id));
           const disabled = isProtected || (!checked && selectedIds.length >= 2);
@@ -102,7 +112,9 @@ function PlayerPickList({
                   <span>{roleLabel(player)}</span>
                   <span>{player.age}歳</span>
                   <span>OVR {uiPlayerOverall(player)}</span>
-                  {player.age <= 25 && <span>潜在 {playerCeilingOVR(player)}</span>}
+                  {player.age <= 25 && displayPotentialOVR(player) != null && (
+                    <span>潜在 {displayPotentialOVR(player)}</span>
+                  )}
                   <span>{formatManYen(salaryOf(player))}</span>
                 </div>
               </div>
@@ -110,6 +122,13 @@ function PlayerPickList({
           );
         })}
       </div>
+      {phone && (
+        <ShowMoreRows
+          remaining={paged.remaining}
+          onMore={paged.showMore}
+          pageSize={TRADE_PAGE_SIZE}
+        />
+      )}
     </div>
   );
 }
@@ -131,10 +150,13 @@ export function TradeProposalBuilder({
   inquiry,
   onExecuteTrade,
   onSelectPlayer,
+  seasonStats,
 }: {
   teams: Teams;
   playerTeam: TeamKey;
   outcome?: SeasonOutcome;
+  /** The season's numbers (the one just played in the winter): they move trade values. */
+  seasonStats?: AccumulatedStats;
   tradesUsedThisYear: number;
   inquiry: TradeInquiryAccess;
   onExecuteTrade(offer: TradeOffer): void;
@@ -154,8 +176,8 @@ export function TradeProposalBuilder({
     [teams, partnerKey],
   );
   const protectedIds = useMemo(
-    () => protectedPartnerPlayerIds(partnerClub, outcome),
-    [partnerClub, outcome],
+    () => protectedPartnerPlayerIds(partnerClub, outcome, seasonStats),
+    [partnerClub, outcome, seasonStats],
   );
 
   const ownRoster = useMemo(() => [...ownClub.fielders, ...ownClub.pitchers], [ownClub]);
@@ -192,8 +214,10 @@ export function TradeProposalBuilder({
         outcome,
         tradesUsedThisYear,
         cash: offeredCash,
+        seasonStats,
       }),
     [
+      seasonStats,
       teams,
       playerTeam,
       partnerKey,

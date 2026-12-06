@@ -1,19 +1,28 @@
 import { CENTRAL, PACIFIC } from '../data';
 import { selectSeasonTitles, type AwardLeague, type SeasonTitleId } from './awards';
 import type { GameBoxScore } from './boxScore';
-import { batterRunsAboveAverage, pitcherRunsAboveAverage } from './careerValue';
+import {
+  batterRunsAboveAverage,
+  pitcherRunsAboveAverage,
+  seasonEnvironment,
+  seasonRunsAboveReplacement,
+  type SeasonEnvironment,
+} from './careerValue';
 import { isForeignPlayer } from './foreign';
 import { aptitudeFor } from './ratings';
+import { fieldingGames } from './stats';
 import { inningsText } from './statsFormat';
 import type {
   AccumulatedStats,
   BatterStats,
+  DraftOrigin,
   FieldPosition,
   PitcherStats,
   Player,
   StandingRecord,
   TeamKey,
   Teams,
+  YearlyPlayerRecords,
 } from './types';
 
 /** Season honors voted on after the season, kept apart from the statistical titles. */
@@ -86,6 +95,10 @@ function pitcherLine(stats: PitcherStats): string {
   return `${stats.w}勝${stats.l}敗 防御率${era}`;
 }
 
+/** A season's line as the honors show it: ".315 32本 98打点", "15勝5敗 防御率2.10". */
+export const seasonStatLine = (stats: BatterStats | PitcherStats): string =>
+  stats.type === 'bat' ? batterLine(stats) : pitcherLine(stats);
+
 /** Runs above an average player, roughly: on-base and slugging over playing time, plus
  * the scarcity of the position he plays. */
 export function batterValue(player: Player, stats: BatterStats): number {
@@ -123,8 +136,179 @@ const valueOf = (candidate: Candidate) =>
     ? batterValue(candidate.player, candidate.stats)
     : pitcherValue(candidate.stats);
 
+/**
+ * How much more a pitcher's runs count toward the MVP and the 新人王 for his innings: up to
+ * `maximumLift` more, in full from `fullInnings`.
+ */
+export const MVP_INNINGS_WEIGHT = { maximumLift: 0.7, fullInnings: 180 } as const;
+
+/**
+ * The measure of the MVP and the 新人王, the honors where hitters and pitchers stand
+ * against each other (7a): runs over a replacement-level player against the league's own
+ * season (seasonRunsAboveReplacement), a pitcher's weighted up by his innings
+ * (MVP_INNINGS_WEIGHT). Against an average player alone an ace could never keep up with a
+ * slugger (358 of 360 MVPs were hitters), and over the replacement level the best pitcher
+ * is still worth about half the best hitter: the innings weight stands for what the voters
+ * see in a starter who carries a staff, so about a third of the MVPs are pitchers, as in
+ * NPB.
+ */
+export function crossValue(
+  player: Player,
+  stats: BatterStats | PitcherStats,
+  environment: Readonly<SeasonEnvironment>,
+): number {
+  if (stats.type === 'bat')
+    return seasonRunsAboveReplacement(stats, environment, player.pos as FieldPosition);
+  const innings = stats.ip3 / 3;
+  const lift =
+    MVP_INNINGS_WEIGHT.maximumLift * Math.min(1, innings / MVP_INNINGS_WEIGHT.fullInnings);
+  return seasonRunsAboveReplacement(stats, environment) * (1 + lift);
+}
+
+/** 8a: one of a club's standouts in its season summary. */
+export interface ClubStandout {
+  playerId: string;
+  playerName: string;
+  age: number;
+  isPitcher: boolean;
+  /** ".315 32本 98打点" */
+  summary: string;
+  /** The MVP's measure: runs over replacement against the league's season. */
+  value: number;
+}
+
+/**
+ * 8a: the club's most valuable player of the season by the MVP's own measure (crossValue
+ * against its league's season), and its best young player beside (`youngAge` or under, with
+ * a positive value), for the season summary. Null when nobody has played.
+ */
+export function clubSeasonStandouts(
+  teams: Teams,
+  teamKey: TeamKey,
+  accumulated: AccumulatedStats,
+  youngAge = 24,
+): { mvp: ClubStandout | null; rising: ClubStandout | null } {
+  const league: AwardLeague = CENTRAL.includes(teamKey) ? 'central' : 'pacific';
+  const candidates = leagueCandidates(teams, league, accumulated);
+  const environment = seasonEnvironment(candidates.map((candidate) => candidate.stats));
+  const own = candidates
+    .filter((candidate) => candidate.teamKey === teamKey)
+    .map((candidate): ClubStandout => ({
+      playerId: candidate.player.id,
+      playerName: candidate.player.name,
+      age: candidate.player.age,
+      isPitcher: candidate.stats.type === 'pit',
+      summary: seasonStatLine(candidate.stats),
+      value: crossValue(candidate.player, candidate.stats, environment),
+    }))
+    .sort((first, second) => second.value - first.value);
+  const mvp = own[0] ?? null;
+  const rising =
+    own.find((standout) => standout !== mvp && standout.age <= youngAge && standout.value > 0) ??
+    null;
+  return { mvp, rising };
+}
+
 const lineOf = (candidate: Candidate) =>
   candidate.stats.type === 'bat' ? batterLine(candidate.stats) : pitcherLine(candidate.stats);
+
+type AwardPlace = FieldPosition | '外野手' | '指名打者';
+
+/**
+ * Where a hitter played this season, as the Best Nine and Golden Glove count it: the infield
+ * position, or the outfield (左翼・中堅・右翼 together), where he played in at least half his
+ * club's games (NPB's rule for the Golden Glove), else 指名打者 if he was the DH that often;
+ * null if he played nowhere that much. A line without games by position (kept from before
+ * they were counted, for most of the season) falls back on his registered position.
+ */
+export function awardPlace(player: Player, stats: BatterStats, games: number): AwardPlace | null {
+  const byPlace: Array<[AwardPlace, number]> = [
+    ...INFIELD.map((position): [AwardPlace, number] => [position, fieldingGames(stats, position)]),
+    ['外野手', OUTFIELD.reduce((total, position) => total + fieldingGames(stats, position), 0)],
+    ['指名打者', stats.gDH ?? 0],
+  ];
+  const counted = byPlace.reduce((total, [, count]) => total + count, 0);
+  if (counted < stats.g * 0.5) {
+    const registered = player.pos as FieldPosition;
+    return OUTFIELD.includes(registered)
+      ? '外野手'
+      : INFIELD.includes(registered)
+        ? registered
+        : null;
+  }
+  const [place, count] = byPlace.reduce((most, entry) => (entry[1] > most[1] ? entry : most));
+  return count >= games / 2 ? place : null;
+}
+
+/** The outfield spot a hitter played most (his registered one without games by position). */
+const mainOutfieldSpot = (player: Player, stats: BatterStats): FieldPosition =>
+  OUTFIELD.reduce(
+    (most, position) =>
+      fieldingGames(stats, position) > fieldingGames(stats, most) ? position : most,
+    OUTFIELD.includes(player.pos as FieldPosition) ? (player.pos as FieldPosition) : '中堅手',
+  );
+
+/** NPB's 新人王 limits: 一軍 play before the season (innings in thirds, plate appearances),
+ * and the seasons since his first registration, this one included. */
+const ROOKIE_LIMITS = { innings3: 90, plateAppearances: 60, seasons: 5 } as const;
+/** The oldest each entry route is drafted at (draft.ts): an estimate that errs towards the
+ * player when his first season was not kept. */
+const LATEST_ENTRY_AGE: Record<DraftOrigin, number> = { 高卒: 19, 大卒: 22, 社会人: 25 };
+
+/** The first season a player was on a club's roster: kept for promotions and the fictional
+ * history's players, a draftee's professional entry (preProHistory), otherwise estimated from
+ * his age and how he entered (`year` is the season he is in). */
+export function registeredYearOf(player: Player, year: number): number {
+  if (player.registeredYear != null) return player.registeredYear;
+  const entryYear = player.preProHistory?.entryYear ?? 0;
+  if (entryYear > 0) return entryYear;
+  if (player.rookieSeason) return year;
+  const entryAge = LATEST_ENTRY_AGE[player.draftOrigin ?? '大卒'];
+  return year - Math.max(0, player.age - entryAge);
+}
+
+/** Each player's 一軍 plate appearances and innings (in thirds) before `year`, over every
+ * season kept, the fictional history's included. `registeredSince` gives a player's
+ * registration year where it is known: seasons before it belong to someone else (a player remade as a
+ * rookie in debug mode keeps the old records under the same id). */
+export function priorTopTeamPlay(
+  history: YearlyPlayerRecords | undefined,
+  year: number,
+  registeredSince?: ReadonlyMap<string, number>,
+): Map<string, { pa: number; ip3: number }> {
+  const totals = new Map<string, { pa: number; ip3: number }>();
+  for (const [season, records] of Object.entries(history ?? {})) {
+    if (Number(season) >= year) continue;
+    for (const record of records) {
+      if (Number(season) < (registeredSince?.get(record.playerId) ?? -Infinity)) continue;
+      const total = totals.get(record.playerId) ?? { pa: 0, ip3: 0 };
+      if (record.stats.type === 'bat') total.pa += record.stats.pa;
+      else total.ip3 += record.stats.ip3;
+      totals.set(record.playerId, total);
+    }
+  }
+  return totals;
+}
+
+/**
+ * NPB's rules for the 新人王: within five seasons of his first registration, at most 30
+ * innings (a pitcher) or 60 plate appearances (a batter) in the 一軍 before this season,
+ * and no professional career abroad (foreign players, players back from MLB). Before, any
+ * player without service years could win it, one with 564 games behind him included.
+ */
+export function rookieEligible(
+  player: Player,
+  year: number,
+  prior: ReadonlyMap<string, { pa: number; ip3: number }>,
+): boolean {
+  if (isForeignPlayer(player) || player.mlbSeasons != null || player.note === 'メジャー帰り')
+    return false;
+  if (year - registeredYearOf(player, year) >= ROOKIE_LIMITS.seasons) return false;
+  const before = prior.get(player.id);
+  return player.isP
+    ? (before?.ip3 ?? 0) <= ROOKIE_LIMITS.innings3
+    : (before?.pa ?? 0) <= ROOKIE_LIMITS.plateAppearances;
+}
 
 const qualifiedBatter = (candidate: Candidate, games: number) =>
   candidate.stats.type === 'bat' && candidate.stats.pa >= games * 3.1;
@@ -160,10 +344,11 @@ const best = <T>(items: T[], score: (item: T) => number): T | undefined =>
 /**
  * The season's honors for both leagues, from the finished season's statistics.
  *
- * - MVP: the most valuable regular, with a lift for the pennant winner's players.
- * - 新人王: the most valuable player in his first season of top-team service.
- * - ベストナイン: the most valuable qualified hitter at each position (three outfielders)
- *   and the most valuable pitcher.
+ * - MVP: the most valuable regular (crossValue), with a lift for the pennant winner's players.
+ * - 新人王: the most valuable player (crossValue) eligible under NPB's rules (rookieEligible),
+ *   if he was worth more than a replacement-level player.
+ * - ベストナイン: the most valuable qualified hitter at each place he played (awardPlace:
+ *   three outfielders and a DH) and the most valuable pitcher.
  * - ゴールデングラブ賞: the best fielder at each position among players who played most of
  *   the season there, and among pitchers with a full season of innings.
  * - 三冠王・投手三冠, and 沢村賞 (one for both leagues, or none): see below.
@@ -176,9 +361,11 @@ export function selectSeasonHonors(
   accumulated: AccumulatedStats,
   standings: Record<TeamKey, StandingRecord>,
   completeGames: Readonly<Record<string, number>> = {},
+  /** Past seasons' records, for the 新人王's earlier 一軍 play (none: no earlier play). */
+  history?: YearlyPlayerRecords,
 ): SeasonHonorRecord[] {
   return [
-    ...selectVotedHonors(year, teams, accumulated, standings),
+    ...selectVotedHonors(year, teams, accumulated, standings, history),
     ...selectCrowns(year, teams, accumulated, standings),
     ...(() => {
       const winner = selectSawamura(year, teams, accumulated, completeGames);
@@ -192,8 +379,17 @@ function selectVotedHonors(
   teams: Teams,
   accumulated: AccumulatedStats,
   standings: Record<TeamKey, StandingRecord>,
+  history: YearlyPlayerRecords | undefined,
 ): SeasonHonorRecord[] {
   const honors: SeasonHonorRecord[] = [];
+  const registeredSince = new Map(
+    Object.values(teams).flatMap((team) =>
+      [...team.pitchers, ...team.fielders].flatMap((player) =>
+        player.registeredYear != null ? [[player.id, player.registeredYear] as const] : [],
+      ),
+    ),
+  );
+  const prior = priorTopTeamPlay(history, year, registeredSince);
   for (const league of ['central', 'pacific'] as const) {
     const candidates = leagueCandidates(teams, league, accumulated);
     const games = Math.max(1, ...LEAGUES[league].map((teamKey) => standings[teamKey]?.g ?? 0));
@@ -204,25 +400,38 @@ function selectVotedHonors(
     const regulars = candidates.filter(
       (candidate) => qualifiedBatter(candidate, games) || qualifiedPitcher(candidate, games),
     );
+    const environment = seasonEnvironment(candidates.map((candidate) => candidate.stats));
+    const voted = (candidate: Candidate) =>
+      crossValue(candidate.player, candidate.stats, environment);
     const mvp = best(
       regulars,
-      (candidate) => valueOf(candidate) * (candidate.teamKey === pennant ? 1.15 : 1),
+      (candidate) => voted(candidate) * (candidate.teamKey === pennant ? 1.15 : 1),
     );
     if (mvp) honors.push(record(year, league, 'mvp', mvp));
 
     const rookie = best(
       candidates.filter(
         (candidate) =>
-          ((candidate.player.serviceYears ?? 0) === 0 || candidate.player.rookieSeason === true) &&
-          !isForeignPlayer(candidate.player) &&
+          rookieEligible(candidate.player, year, prior) &&
           (candidate.stats.type === 'bat'
             ? candidate.stats.pa >= 150
             : candidate.stats.ip3 >= 120 || candidate.stats.g >= 30),
       ),
-      valueOf,
+      voted,
     );
-    if (rookie && valueOf(rookie) > 0) honors.push(record(year, league, 'rookieOfYear', rookie));
+    if (rookie && voted(rookie) > 0) honors.push(record(year, league, 'rookieOfYear', rookie));
 
+    // Each hitter at the place he played (awardPlace), not his registered position: a
+    // shortstop who also served as the DH is no outfielder.
+    const placeOf = new Map(
+      candidates.flatMap((candidate) => {
+        if (candidate.stats.type !== 'bat') return [];
+        const place = awardPlace(candidate.player, candidate.stats, games);
+        return place ? [[candidate.player.id, place] as const] : [];
+      }),
+    );
+    const at = (pool: Candidate[], place: AwardPlace) =>
+      pool.filter((candidate) => placeOf.get(candidate.player.id) === place);
     const hitters = candidates.filter((candidate) => qualifiedBatter(candidate, games * 0.75));
     const taken = new Set<string>();
     const pick = (pool: Candidate[], score: (candidate: Candidate) => number, count = 1) => {
@@ -237,33 +446,31 @@ function selectVotedHonors(
     for (const candidate of pick(pitchers, valueOf))
       honors.push(record(year, league, 'bestNine', candidate, '投手'));
     for (const position of INFIELD)
-      for (const candidate of pick(
-        hitters.filter((candidate) => candidate.player.pos === position),
-        valueOf,
-      ))
+      for (const candidate of pick(at(hitters, position), valueOf))
         honors.push(record(year, league, 'bestNine', candidate, position));
-    for (const candidate of pick(
-      hitters.filter((candidate) => OUTFIELD.includes(candidate.player.pos as FieldPosition)),
-      valueOf,
-      3,
-    ))
+    for (const candidate of pick(at(hitters, '外野手'), valueOf, 3))
       honors.push(record(year, league, 'bestNine', candidate, '外野手'));
+    // Every club plays with a DH, so the Best Nine has one, as the Pacific League's does.
+    for (const candidate of pick(at(hitters, '指名打者'), valueOf))
+      honors.push(record(year, league, 'bestNine', candidate, '指名打者'));
 
+    // The Golden Glove asks for no batting title: half the club's games in the field there.
     taken.clear();
+    const fielders = candidates.filter((candidate) => candidate.stats.type === 'bat');
     const fielding = (candidate: Candidate, position: FieldPosition) =>
       (candidate.player.p.df ?? 50) * (aptitudeFor(candidate.player, position) / 100) +
       (candidate.player.p.arm ?? 50) * 0.2;
     for (const candidate of pick(pitchers, (candidate) => candidate.player.p.fld ?? 50))
       honors.push(record(year, league, 'goldenGlove', candidate, '投手'));
     for (const position of INFIELD)
-      for (const candidate of pick(
-        hitters.filter((candidate) => candidate.player.pos === position),
-        (candidate) => fielding(candidate, position),
+      for (const candidate of pick(at(fielders, position), (candidate) =>
+        fielding(candidate, position),
       ))
         honors.push(record(year, league, 'goldenGlove', candidate, position));
     for (const candidate of pick(
-      hitters.filter((candidate) => OUTFIELD.includes(candidate.player.pos as FieldPosition)),
-      (candidate) => fielding(candidate, candidate.player.pos as FieldPosition),
+      at(fielders, '外野手'),
+      (candidate) =>
+        fielding(candidate, mainOutfieldSpot(candidate.player, candidate.stats as BatterStats)),
       3,
     ))
       honors.push(record(year, league, 'goldenGlove', candidate, '外野手'));

@@ -15,6 +15,7 @@ import {
   woba,
   wrcPlus,
 } from '../../engine/sabermetrics';
+import type { ClubProspectScoutView } from '../../engine/draftScouting';
 import { playerCeilingOVR, prospectTalentTier } from '../../engine/teamAnalysis';
 import type {
   BatterStats,
@@ -251,11 +252,65 @@ export function buildProspectEpithet(prospect: Player): string {
         ]);
 }
 
+/** A season long enough to be measured: 300 plate appearances, or 50 innings. */
+const MEASURED_PA = 300;
+const MEASURED_IP3 = 150;
+
+/**
+ * 8c: what a player's seasons back up, so a name does not claim more than the record shows.
+ * NPB seasons (the season in progress included) and those in the majors; `measured` counts
+ * the full seasons (at least once), and the bests are read from them alone.
+ */
+export interface EpithetRecord {
+  measured: number;
+  bestHr: number;
+  bestAvg: number;
+  /** The fewest walks per nine innings over a measured season; null without one. */
+  bestBb9: number | null;
+}
+
+export function epithetRecord(
+  player: Player,
+  stats?: PlayerStats | null,
+  yearlyRecords: readonly PlayerSeasonRecord[] = [],
+): EpithetRecord {
+  const lines: PlayerStats[] = [
+    ...yearlyRecords.map((record) => record.stats),
+    ...(player.mlbStats ?? []).flatMap((season) => (season.stats ? [season.stats] : [])),
+    // The season in progress. Once it is filed among the yearly ones it is read twice, which
+    // changes no best.
+    ...(stats ? [stats] : []),
+  ];
+  const record: EpithetRecord = { measured: 0, bestHr: 0, bestAvg: 0, bestBb9: null };
+  for (const line of lines) {
+    if (line.type === 'bat' && !player.isP && line.pa >= MEASURED_PA && line.ab > 0) {
+      record.measured += 1;
+      record.bestHr = Math.max(record.bestHr, line.hr);
+      record.bestAvg = Math.max(record.bestAvg, line.h / line.ab);
+    }
+    if (line.type === 'pit' && player.isP && line.ip3 >= MEASURED_IP3) {
+      record.measured += 1;
+      const bb9 = (line.bb * 27) / line.ip3;
+      record.bestBb9 = record.bestBb9 === null ? bb9 : Math.min(record.bestBb9, bb9);
+    }
+  }
+  return record;
+}
+
+/** The pitches' own command backs a 制球 name: B on average, and none below D. */
+function pitchesCommanded(player: Player): boolean {
+  const pitches = player.p.pitches ?? [];
+  if (!pitches.length) return true;
+  const mean = pitches.reduce((sum, pitch) => sum + pitch.ctl, 0) / pitches.length;
+  return mean >= 70 && pitches.every((pitch) => pitch.ctl >= 50);
+}
+
 /** #13 & #16: Active / retired player epithet ("二つ名") including late-round sleeper ("叩き上げ") honors. */
 export function buildPlayerEpithet(
   player: Player,
   stats?: PlayerStats | null,
   honorsCount = 0,
+  yearlyRecords: readonly PlayerSeasonRecord[] = [],
 ): { epithet: string; isSleeperStar: boolean } {
   const ovr = displayOVR(player, player.isP ? undefined : player.pos);
   const isLatePick = (player.draftRound ?? 0) >= 4 || Boolean(player.signedVia?.includes('育成'));
@@ -302,7 +357,13 @@ export function buildPlayerEpithet(
         isSleeperStar: false,
       };
     }
-    if (ctrl >= 80) {
+    const record = epithetRecord(player, stats, yearlyRecords);
+    // 8c: 精密機械 needs pitches that are commanded, and, once measured, few walks.
+    if (
+      ctrl >= 80 &&
+      pitchesCommanded(player) &&
+      (record.bestBb9 === null || record.bestBb9 <= 2.5)
+    ) {
       return {
         epithet: pickVariant(`${key}:ctrl`, [
           'コーナーを射抜く精密機械',
@@ -354,35 +415,72 @@ export function buildPlayerEpithet(
   const df = player.p.df ?? 50;
   const dc = player.p.dc ?? 50;
 
+  // 8c: the names that claim a record need one. A player without a full season yet is named
+  // for what he can become; one whose seasons fall short is named for something else.
+  const record = epithetRecord(player, stats, yearlyRecords);
+  const unproven = record.measured === 0;
   if (pw >= 82 && cf >= 72) {
-    return {
-      epithet: pickVariant(`${key}:3c`, [
-        '球界屈指の三冠級スラッガー',
-        '確実性と破壊力を兼備する怪物主砲',
-        '死角なき完成度を誇る最強クリーンアップ',
-      ]),
-      isSleeperStar: false,
-    };
+    if (record.bestHr >= 30 && record.bestAvg >= 0.29) {
+      return {
+        epithet: pickVariant(`${key}:3c`, [
+          '球界屈指の三冠級スラッガー',
+          '確実性と破壊力を兼備する怪物主砲',
+          '死角なき完成度を誇る最強クリーンアップ',
+        ]),
+        isSleeperStar: false,
+      };
+    }
+    if (unproven) {
+      return {
+        epithet: pickVariant(`${key}:3cProspect`, [
+          '確実性と破壊力を併せ持つ主砲候補',
+          '打撃三冠も夢ではない大器',
+        ]),
+        isSleeperStar: false,
+      };
+    }
   }
   if (pw >= 80) {
-    return {
-      epithet: pickVariant(`${key}:slug`, [
-        '一振りで空気を変える和製大砲',
-        '放物線で魅せる生粋のホームランアーチスト',
-        '相手バッテリーが最も恐れる豪快主砲',
-      ]),
-      isSleeperStar: false,
-    };
+    if (record.bestHr >= 25) {
+      return {
+        epithet: pickVariant(`${key}:slug`, [
+          '一振りで空気を変える和製大砲',
+          '放物線で魅せる生粋のホームランアーチスト',
+          '相手バッテリーが最も恐れる豪快主砲',
+        ]),
+        isSleeperStar: false,
+      };
+    }
+    if (unproven) {
+      return {
+        epithet: pickVariant(`${key}:slugProspect`, [
+          '球界屈指のパワーを秘めた大砲候補',
+          '一発の魅力にあふれる長距離砲候補',
+        ]),
+        isSleeperStar: false,
+      };
+    }
   }
   if (cf >= 80) {
-    return {
-      epithet: pickVariant(`${key}:hit`, [
-        '広角へ打ち分ける安打製造機',
-        '3割を当たり前に狙う巧打のバットマン',
-        'ヒットゾーンを自在に操る天才肌ヒッター',
-      ]),
-      isSleeperStar: false,
-    };
+    if (record.bestAvg >= 0.29) {
+      return {
+        epithet: pickVariant(`${key}:hit`, [
+          '広角へ打ち分ける安打製造機',
+          '3割を当たり前に狙う巧打のバットマン',
+          'ヒットゾーンを自在に操る天才肌ヒッター',
+        ]),
+        isSleeperStar: false,
+      };
+    }
+    if (unproven) {
+      return {
+        epithet: pickVariant(`${key}:hitProspect`, [
+          '柔らかなバット捌きが光る巧打者候補',
+          '広角に打ち返す技術を備えた好打者',
+        ]),
+        isSleeperStar: false,
+      };
+    }
   }
   if (sp >= 82) {
     return {
@@ -494,18 +592,31 @@ export function formatNaturalAmateurLore(player: Player): string {
   );
 }
 
-/** #12: 3-line Scout Evaluation Report (Strength / Challenge / Future Projection). */
-export function buildProspectScoutReport(prospect: Player): ScoutEvaluationReport {
+/**
+ * #12: 3-line Scout Evaluation Report (Strength / Challenge / Future Projection). Given the
+ * club's scouting view, its numbers are the club's estimates (推定OVR, 推定潜在, the scouted
+ * control), the same the prospect card shows; a prospect's true ratings are first shown in
+ * the ドラフト答え合わせ. The radar gun's velocity is public and stays as measured.
+ */
+export function buildProspectScoutReport(
+  prospect: Player,
+  view?: Pick<ClubProspectScoutView, 'estimatedOvr' | 'estimatedPotOvr' | 'abilityEstimates'>,
+): ScoutEvaluationReport {
   const epithet = buildProspectEpithet(prospect);
   const amateurBiography = formatNaturalAmateurLore(prospect);
-  const curOvr = displayOVR(prospect, prospect.isP ? undefined : prospect.pos);
-  const ceilOvr = playerCeilingOVR(prospect);
+  const curOvr =
+    view?.estimatedOvr ?? displayOVR(prospect, prospect.isP ? undefined : prospect.pos);
+  const ceilOvr = view?.estimatedPotOvr ?? playerCeilingOVR(prospect);
+  const curLabel = view ? '推定OVR' : '現在OVR';
+  const ceilLabel = view ? '推定潜在' : '将来上限目安';
+  const scouted = (abilityKey: string, actual: number) =>
+    view?.abilityEstimates.find((item) => item.key === abilityKey)?.estimated ?? actual;
   const key = `scout:${prospect.id}`;
 
   if (prospect.isP) {
     const kmh = velocityToKmh(prospect.p.vel);
     const potKmh = velocityToKmh(prospect.pot.vel ?? prospect.p.vel);
-    const ctrl = prospect.p.ctrl ?? 50;
+    const ctrl = scouted('ctrl', prospect.p.ctrl ?? 50);
     const stam = prospect.p.stam ?? 50;
     const brk = bestBreakingBall(prospect.p);
 
@@ -545,17 +656,17 @@ export function buildProspectScoutReport(prospect: Player): ScoutEvaluationRepor
     const projectionLine =
       ceilOvr >= 78
         ? pickVariant(`${key}:pProjAce`, [
-            `順調に育てば球団の開幕投手を張れるエース器（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
-            `将来はタイトル争いの常連となる大黒柱候補（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。1位指名の価値十分だ。`,
+            `順調に育てば球団の開幕投手を張れるエース器（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
+            `将来はタイトル争いの常連となる大黒柱候補（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。1位指名の価値十分だ。`,
           ])
         : prospect.role === '先発'
           ? pickVariant(`${key}:pProjSp`, [
-              `2〜3年後には先発ローテーションの一角として二桁勝利を計算できる好素材（将来上限目安 ${ceilOvr}）。`,
-              `実戦経験を積めば年間を通してローテを守れる安定型スターターへ育つ見込み（将来上限目安 ${ceilOvr}）。`,
+              `2〜3年後には先発ローテーションの一角として二桁勝利を計算できる好素材（${ceilLabel} ${ceilOvr}）。`,
+              `実戦経験を積めば年間を通してローテを守れる安定型スターターへ育つ見込み（${ceilLabel} ${ceilOvr}）。`,
             ])
           : pickVariant(`${key}:pProjRp`, [
-              `早期から一軍ブルペンの勝ちパターン・火消し役としてフル回転が期待できる（将来上限目安 ${ceilOvr}）。`,
-              `短いイニングで出力を全開にできる適性があり、将来のセットアッパー・抑え候補（将来上限目安 ${ceilOvr}）。`,
+              `早期から一軍ブルペンの勝ちパターン・火消し役としてフル回転が期待できる（${ceilLabel} ${ceilOvr}）。`,
+              `短いイニングで出力を全開にできる適性があり、将来のセットアッパー・抑え候補（${ceilLabel} ${ceilOvr}）。`,
             ]);
 
     return { epithet, strengthLine, challengeLine, projectionLine, amateurBiography };
@@ -563,9 +674,9 @@ export function buildProspectScoutReport(prospect: Player): ScoutEvaluationRepor
 
   const pw = prospect.p.pw ?? 50;
   const potPw = prospect.pot.pw ?? pw;
-  const contact = Math.round(((prospect.p.cf ?? 50) + (prospect.p.cb ?? 50)) / 2);
-  const sp = prospect.p.sp ?? 50;
-  const df = prospect.p.df ?? 50;
+  const contact = scouted('meet', Math.round(((prospect.p.cf ?? 50) + (prospect.p.cb ?? 50)) / 2));
+  const sp = scouted('sp', prospect.p.sp ?? 50);
+  const df = scouted('df', prospect.p.df ?? 50);
 
   const strengthLine =
     potPw >= 78
@@ -609,17 +720,17 @@ export function buildProspectScoutReport(prospect: Player): ScoutEvaluationRepor
   const projectionLine =
     ceilOvr >= 78
       ? pickVariant(`${key}:bProjStar`, [
-          `将来はチームの顔となる看板クリーンアップ・ゴールデンルーキー候補（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
-          `オールスター常連・主要タイトル争いを狙えるスター候補生（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
+          `将来はチームの顔となる看板クリーンアップ・ゴールデンルーキー候補（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
+          `オールスター常連・主要タイトル争いを狙えるスター候補生（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
         ])
       : ceilOvr >= 68
         ? pickVariant(`${key}:bProjReg`, [
-            `経験を積めば不動のレギュラーとして長年スタメンを支える中核選手になれる器（将来上限目安 ${ceilOvr}）。`,
-            `攻守の軸として20代中盤から全盛期を迎える好素材（現在OVR ${curOvr} → 将来上限目安 ${ceilOvr}）。`,
+            `経験を積めば不動のレギュラーとして長年スタメンを支える中核選手になれる器（${ceilLabel} ${ceilOvr}）。`,
+            `攻守の軸として20代中盤から全盛期を迎える好素材（${curLabel} ${curOvr} → ${ceilLabel} ${ceilOvr}）。`,
           ])
         : pickVariant(`${key}:bProjDepth`, [
-            `貴重な一軍戦力・ユーティリティとして選手層を厚くする堅実な指名候補（将来上限目安 ${ceilOvr}）。`,
-            `役割を明確にして磨けばバイプレーヤーとして長く一軍に貢献できる存在（将来上限目安 ${ceilOvr}）。`,
+            `貴重な一軍戦力・ユーティリティとして選手層を厚くする堅実な指名候補（${ceilLabel} ${ceilOvr}）。`,
+            `役割を明確にして磨けばバイプレーヤーとして長く一軍に貢献できる存在（${ceilLabel} ${ceilOvr}）。`,
           ]);
 
   return { epithet, strengthLine, challengeLine, projectionLine, amateurBiography };
@@ -740,7 +851,12 @@ export function buildPlayerDirectoryBlurb(
   yearlyRecords?: readonly PlayerSeasonRecord[],
   honorsCount = 0,
 ): string {
-  const { epithet, isSleeperStar } = buildPlayerEpithet(player, currentStats, honorsCount);
+  const { epithet, isSleeperStar } = buildPlayerEpithet(
+    player,
+    currentStats,
+    honorsCount,
+    yearlyRecords,
+  );
   const ovr = displayOVR(player, player.isP ? undefined : player.pos);
   const key = `dir:${player.id}:${player.age}:${ovr}`;
 
@@ -814,9 +930,12 @@ export function buildPlayerDirectoryBlurb(
   const pw = player.p.pw ?? 50;
   const sp = player.p.sp ?? 50;
   const df = player.p.df ?? 50;
+  const measured = epithetRecord(player, currentStats, yearlyRecords);
   const styleDesc =
     pw >= 76
-      ? '豪快なフルスイングからアーチを量産する長打力'
+      ? measured.bestHr >= 20
+        ? '豪快なフルスイングからアーチを量産する長打力'
+        : '豪快なフルスイングから放つ長打力'
       : sp >= 76
         ? 'ダイヤモンドを駆け抜ける俊足と広い守備範囲'
         : df >= 76
@@ -954,7 +1073,10 @@ export function buildSabermetricsDiagnostic(
   return `${offNote}${defNote}`;
 }
 
-/** #19: Retirement speech & career farewell story. */
+/** #19: Retirement speech & career farewell story. 8b: told from the player's own path:
+ * the clubs played for in order, how the player came in (draft, from abroad, or not known)
+ * and the seasons in MLB, so a player from abroad is not 生え抜き and only a draftee
+ * remembers the day of the draft. */
 export function buildRetirementSpeech(input: {
   playerId: string;
   playerName: string;
@@ -963,90 +1085,106 @@ export function buildRetirementSpeech(input: {
   clubs: readonly TeamKey[];
   honorsCount: number;
   careerHeadlineStat?: string;
+  /** How the player came into NPB (careerPath); a draftee when not given. */
+  entry?: 'draft' | 'foreign' | 'unknown';
+  /** Seasons in MLB, majors and minors alike. */
+  mlbSeasons?: number;
 }): { narrative: string; quote: string } {
   const key = `retire:${input.playerId}`;
+  const entry = input.entry ?? 'draft';
+  const mlbSeasons = Math.max(0, input.mlbSeasons ?? 0);
   const isOneClub = input.clubs.length <= 1;
   const mainClub = input.clubs[0] ? TINFO[input.clubs[0]].n : '球団';
   const clubList = input.clubs.map((c) => TINFO[c].press).join('・');
   const seasonsCount = Math.max(1, input.seasons);
   const statNote = input.careerHeadlineStat ? `（${input.careerHeadlineStat}）` : '';
+  const values = {
+    mainClub,
+    clubList,
+    clubCount: input.clubs.length,
+    seasons: seasonsCount,
+    mlbSeasons,
+    statNote,
+  };
 
-  const narrative = isOneClub
-    ? pickTemplate(
-        `${key}:oneClubNar`,
-        [
-          `{mainClub}一筋{seasons}年。良い時も苦しい時も同じユニフォームで戦い抜き{statNote}、惜しまれながら現役生活に幕を下ろすフランチャイズプレイヤー。`,
-          `入団から引退まで{mainClub}一筋{seasons}年を貫いた生え抜きの象徴{statNote}。ファンの記憶に深く刻まれた背番号がグラウンドに別れを告げる。`,
-          `{mainClub}一筋{seasons}年の誇りを胸にユニフォームを脱ぐ功労者{statNote}。黄金期も再建期もチームを支え続けた姿勢が称えられる。`,
-        ],
-        { mainClub, seasons: seasonsCount, statNote },
-      )
-    : pickTemplate(
-        `${key}:multiNar`,
-        [
-          `{clubList}の{clubCount}球団を渡り歩き、計{seasons}シーズンにわたりプロの厳しい世界で居場所を切り拓き続けた歴戦のプレーヤー。`,
-          `{clubList}（計{clubCount}球団・{seasons}年）でそれぞれ確かな足跡を残した仕事人{statNote}。必要とされる場所で輝き続けた野球人生が幕を閉じる。`,
-        ],
-        { clubList, clubCount: input.clubs.length, seasons: seasonsCount, statNote },
-      );
-
-  const quote =
-    input.honorsCount >= 3 || input.seasons >= 15
-      ? pickVariant(`${key}:legend`, [
-          '「素晴らしい監督、仲間、そしてどんな時も背中を押してくれたファンの声援のおかげで、ここまで長い野球人生を歩めました。悔いは一つもありません。本当にありがとうございました！」',
-          '「ボロボロになるまで大好きな野球をやり切ることができました。満員のスタンドから見た景色は一生の宝物です。」',
-          '「若い頃はがむしゃらに、ベテランになってからは1球の重みを噛みしめてプレーしてきました。最高のプロ野球人生でした！」',
-          '「たくさんの歓喜と悔し涙をこのグラウンドで経験させてもらいました。これからはスタンドから後輩たちの夢を応援します！」',
-        ])
+  const narrative =
+    mlbSeasons > 0
+      ? pickTemplate(
+          `${key}:mlbNar`,
+          isOneClub
+            ? [
+                `{mainClub}で{seasons}年、海を渡ってメジャーで{mlbSeasons}年。日米で戦い抜いた{statNote}野球人生に、古巣のユニフォームで幕を下ろす。`,
+                `メジャーでの{mlbSeasons}年をはさみ、{mainClub}で通算{seasons}年{statNote}。海の向こうで磨いた経験を後輩に伝え続けた功労者がユニフォームを脱ぐ。`,
+              ]
+            : [
+                `{clubList}の{clubCount}球団で{seasons}年、メジャーで{mlbSeasons}年{statNote}。日米を渡り歩いた野球人生が幕を閉じる。`,
+                `NPBで{clubCount}球団・{seasons}年、メジャーで{mlbSeasons}年を戦った{statNote}歴戦のプレーヤーがユニフォームを脱ぐ。`,
+              ],
+          values,
+        )
       : isOneClub
-        ? pickVariant(`${key}:oneclub`, [
-            '「この球団に拾ってもらい、このユニフォームのまま引退できることを誇りに思います。温かいご声援に心から感謝しています。」',
-            '「一軍のマウンド・打席に立つ喜びを教えてくれたこのチームが大好きでした。次の世代の選手たちに夢を託します。」',
-            '「ドラフトで指名された日から今日まで、ずっとこの球団のファン皆さんの声援が私の支えでした。本当に幸せでした！」',
+        ? pickTemplate(
+            `${key}:oneClubNar`,
+            entry === 'foreign'
+              ? [
+                  `来日から{mainClub}ひと筋{seasons}年{statNote}。異国の地で居場所を築き、ファンに愛された助っ人が日本でのキャリアに別れを告げる。`,
+                  `海を渡って{mainClub}に加わってから{seasons}年{statNote}。助っ人の枠を超えてチームの顔となった功労者がユニフォームを脱ぐ。`,
+                ]
+              : [
+                  `{mainClub}一筋{seasons}年。良い時も苦しい時も同じユニフォームで戦い抜き{statNote}、惜しまれながら現役生活に幕を下ろすフランチャイズプレイヤー。`,
+                  `入団から引退まで{mainClub}一筋{seasons}年を貫いた生え抜きの象徴{statNote}。ファンの記憶に深く刻まれた背番号がグラウンドに別れを告げる。`,
+                  `{mainClub}一筋{seasons}年の誇りを胸にユニフォームを脱ぐ功労者{statNote}。黄金期も再建期もチームを支え続けた姿勢が称えられる。`,
+                ],
+            values,
+          )
+        : pickTemplate(
+            `${key}:multiNar`,
+            [
+              `{clubList}の{clubCount}球団を渡り歩き、計{seasons}シーズンにわたりプロの厳しい世界で居場所を切り拓き続けた歴戦のプレーヤー{statNote}。`,
+              `{clubList}（計{clubCount}球団・{seasons}年）でそれぞれ確かな足跡を残した仕事人{statNote}。必要とされる場所で輝き続けた野球人生が幕を閉じる。`,
+            ],
+            values,
+          );
+
+  const legend = input.honorsCount >= 3 || input.seasons >= 15;
+  const quote = legend
+    ? pickVariant(`${key}:legend`, [
+        '「素晴らしい監督、仲間、そしてどんな時も背中を押してくれたファンの声援のおかげで、ここまで長い野球人生を歩めました。悔いは一つもありません。本当にありがとうございました！」',
+        '「ボロボロになるまで大好きな野球をやり切ることができました。満員のスタンドから見た景色は一生の宝物です。」',
+        '「若い頃はがむしゃらに、ベテランになってからは1球の重みを噛みしめてプレーしてきました。最高のプロ野球人生でした！」',
+        '「たくさんの歓喜と悔し涙をこのグラウンドで経験させてもらいました。これからはスタンドから後輩たちの夢を応援します！」',
+      ])
+    : mlbSeasons > 0
+      ? pickVariant(`${key}:mlb`, [
+          '「海の向こうで挑戦させてもらい、また日本でプレーできたことに感謝しています。メジャーで学んだことを、これからは若い選手たちに伝えていきたいです。」',
+          '「日米どちらのマウンドでも、どちらの打席でも、送り出してくれたファンの皆さんの声援が支えでした。本当にありがとうございました。」',
+        ])
+      : entry === 'foreign'
+        ? pickVariant(`${key}:foreign`, [
+            '「言葉も文化も違う国で、チームメイトとファンの皆さんが家族のように迎えてくれました。日本で野球ができたことは私の誇りです。ありがとう！」',
+            '「来日したときは、こんなに長くプレーできるとは思っていませんでした。応援してくれた日本のファンの皆さんを、ずっと忘れません。」',
           ])
-        : pickVariant(`${key}:journey`, [
-            '「いくつもの球団でご縁をいただき、それぞれの土地で熱い応援をもらえた幸せな現役生活でした。すべての出会いに感謝します。」',
-            '「移籍のたびに新しい野球を学び、自分らしく泥臭く戦い抜くことができました。長い間ありがとうございました。」',
-            '「どのユニフォームを着ている時も、1球に魂を込めてプレーしてきました。支えてくれた全ての球団関係者とファンに感謝します。」',
-          ]);
+        : isOneClub
+          ? pickVariant(
+              `${key}:oneclub`,
+              entry === 'draft'
+                ? [
+                    '「この球団に拾ってもらい、このユニフォームのまま引退できることを誇りに思います。温かいご声援に心から感謝しています。」',
+                    '「一軍のマウンド・打席に立つ喜びを教えてくれたこのチームが大好きでした。次の世代の選手たちに夢を託します。」',
+                    '「ドラフトで指名された日から今日まで、ずっとこの球団のファン皆さんの声援が私の支えでした。本当に幸せでした！」',
+                  ]
+                : [
+                    '「この球団に拾ってもらい、このユニフォームのまま引退できることを誇りに思います。温かいご声援に心から感謝しています。」',
+                    '「一軍のマウンド・打席に立つ喜びを教えてくれたこのチームが大好きでした。次の世代の選手たちに夢を託します。」',
+                  ],
+            )
+          : pickVariant(`${key}:journey`, [
+              '「いくつもの球団でご縁をいただき、それぞれの土地で熱い応援をもらえた幸せな現役生活でした。すべての出会いに感謝します。」',
+              '「移籍のたびに新しい野球を学び、自分らしく泥臭く戦い抜くことができました。長い間ありがとうございました。」',
+              '「どのユニフォームを着ている時も、1球に魂を込めてプレーしてきました。支えてくれた全ての球団関係者とファンに感謝します。」',
+            ]);
 
   return { narrative, quote };
-}
-
-/** #20: Hall of Fame bronze-plaque style tribute inscription (always includes '野球殿堂レリーフ'). */
-export function buildHallOfFamePlaque(entry: {
-  playerId: string;
-  playerName: string;
-  isPitcher: boolean;
-  teamKey: TeamKey | null;
-  retiredYear: number | null;
-  careerLine: string;
-  reasons: readonly string[];
-}): string {
-  const clubText = entry.teamKey
-    ? `${TINFO[entry.teamKey].n}などで活躍し、`
-    : '長年にわたり球界の第一線に君臨し、';
-  const reasonText = entry.reasons.length ? entry.reasons.slice(0, 3).join('・') : '数々の金字塔';
-  const roleWord = entry.isPitcher
-    ? '気迫あふれる投球と卓越したゲームメイクで幾多の名勝負を演じた不世出の名投手'
-    : '類まれな打撃技術と勝負強さでスタジアムを熱狂させ続けた稀代の名選手';
-  const yearNote = entry.retiredYear ? `（${entry.retiredYear}年引退）` : '';
-
-  return pickTemplate(
-    `hof:${entry.playerId}`,
-    [
-      `{clubText}{careerLine}という不滅の通算記録を樹立。{reasonText}の栄誉に輝き、{roleWord}である。その功績と記憶は野球殿堂レリーフとともに永遠に語り継がれる{yearNote}。`,
-      `一時代を築き上げた球界の至宝。{clubText}{careerLine}の偉業を達成し、{reasonText}など輝かしい勲章を手にした{roleWord}。不朽の足跡を讃え、ここに野球殿堂レリーフとして顕彰する{yearNote}。`,
-      `世代を超えてファンに愛されたレジェンド。{clubText}{careerLine}を積み上げ、{reasonText}の快挙を成し遂げた{roleWord}であり、その栄光は野球殿堂レリーフに永久に刻まれる{yearNote}。`,
-    ],
-    {
-      clubText,
-      careerLine: entry.careerLine,
-      reasonText,
-      roleWord,
-      yearNote,
-    },
-  );
 }
 
 /** #42: Best Nine, Golden Glove & Rookie of the Year selection reason one-liners. */

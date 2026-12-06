@@ -199,9 +199,14 @@ const median = (values: readonly number[]): number =>
   [...values].sort((first, second) => first - second)[Math.floor(values.length / 2)]!;
 
 test('a fixed full season keeps pitcher usage and performance tails in diagnostic ranges', () => {
-  // Three seasons, judged by the median: a single season's leader is one draw from a wide
+  // Five seasons, judged by the median: a single season's leader is one draw from a wide
   // tail, so one seed can land outside a range the league as a whole sits well inside.
-  const seasons = [20260724, 20260725, 20260726].map(usageSeason);
+  // 7b: three seasons before. The money rules change the twenty winters each settled world
+  // is built from, and two of these three worlds drew relief innings leaders of 103 and 97;
+  // across 180 seasons of the long runs the leader averaged 86.7 innings (87.6 before 7b)
+  // and reached 95 in 14% of seasons (21% before), so the median of three is near a coin
+  // flip on the fixed worlds while the league's own range did not move.
+  const seasons = [20260724, 20260725, 20260726, 20260727, 20260728].map(usageSeason);
   const mid = (key: keyof UsageSeason) => median(seasons.map((season) => season[key]));
 
   // Ranges from recent NPB seasons: relief appearance leaders run from the low 60s to

@@ -1,0 +1,592 @@
+/* デバッグの編集タブ (components/widgets/PlayerEditTab.tsx and debugEdit/). Everything is
+   worked by touch: each control is at least 44px, and the sliders take sideways moves only so
+   a vertical swipe still scrolls the editor. */
+
+.debug-editor {
+  /* Tokens, so the light theme gets its own darker set and badge text stays legible. */
+  --grade-S: var(--color-gold);
+  --grade-A: var(--color-danger);
+  --grade-B: var(--color-leader);
+  --grade-C: color-mix(in srgb, var(--color-gold) 55%, var(--color-success));
+  --grade-D: var(--color-success);
+  --grade-E: color-mix(in srgb, var(--color-success) 50%, var(--color-accent));
+  --grade-F: var(--color-accent);
+  --grade-G: var(--color-text-faint);
+}
+
+.debug-was {
+  color: var(--color-warning);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.debug-stack {
+  display: grid;
+  gap: 12px;
+}
+
+/* The bar that stays on top while the editor scrolls: 総合力, the position (role) ratings,
+   undo/redo and the save button. */
+.debug-summary {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--color-bg) 70%, transparent);
+}
+
+.debug-summary__ovr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.debug-summary__ovr strong {
+  color: var(--color-text);
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-summary__roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.debug-summary__role {
+  padding: 1px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-summary__role--own {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.debug-summary__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.debug-summary__history {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 1.1rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.debug-summary__history:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.debug-summary__count {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+
+.debug-summary .ui-button {
+  flex: 0 0 auto;
+}
+
+.debug-summary__busy {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+}
+
+/* ± buttons: tap for one step, hold to run. */
+.debug-step {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.debug-step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* S-G grades, in the same order as the game's colours run from best to worst. */
+.debug-grade {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.7em;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--color-bg);
+  background: var(--grade, var(--color-accent));
+  font-size: var(--text-xs);
+  font-weight: 800;
+}
+
+.debug-grade--S,
+.debug-grade-fill--S {
+  --grade: var(--grade-S);
+}
+.debug-grade--A,
+.debug-grade-fill--A {
+  --grade: var(--grade-A);
+}
+.debug-grade--B,
+.debug-grade-fill--B {
+  --grade: var(--grade-B);
+}
+.debug-grade--C,
+.debug-grade-fill--C {
+  --grade: var(--grade-C);
+}
+.debug-grade--D,
+.debug-grade-fill--D {
+  --grade: var(--grade-D);
+}
+.debug-grade--E,
+.debug-grade-fill--E {
+  --grade: var(--grade-E);
+}
+.debug-grade--F,
+.debug-grade-fill--F {
+  --grade: var(--grade-F);
+}
+.debug-grade--G,
+.debug-grade-fill--G {
+  --grade: var(--grade-G);
+}
+
+/* One ability on one row. */
+.debug-slider {
+  display: grid;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.debug-slider--changed {
+  border-color: color-mix(in srgb, var(--color-warning) 55%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 6%, transparent);
+}
+
+.debug-slider__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.debug-slider__label {
+  min-width: 4.5em;
+  font-weight: 700;
+}
+
+.debug-slider__value {
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-slider__potential {
+  margin-left: auto;
+  color: var(--color-growth);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-slider__body {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.debug-slider__track {
+  position: relative;
+  height: 44px;
+  margin: 0 8px;
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.debug-slider__track::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  transform: translateY(-50%);
+}
+
+.debug-slider__fill {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--grade, var(--color-accent));
+  transform: translateY(-50%);
+}
+
+/* The room left to grow: from the value to the potential. */
+.debug-slider__room {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  background: color-mix(in srgb, var(--color-growth) 60%, transparent);
+  transform: translateY(-50%);
+}
+
+.debug-slider__thumb,
+.debug-slider__potential-mark {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.debug-slider__thumb {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--color-bg);
+  border-radius: 50%;
+  background: var(--color-text);
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+}
+
+.debug-slider__potential-mark {
+  width: 6px;
+  height: 30px;
+  border-radius: 3px;
+  background: var(--color-growth);
+}
+
+.debug-slider__thumb:focus-visible,
+.debug-slider__potential-mark:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Numbers on − / ＋. */
+.debug-stepper {
+  display: grid;
+  grid-template-columns: minmax(7em, auto) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.debug-stepper__label {
+  font-weight: 700;
+}
+
+.debug-stepper__control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.debug-stepper__value {
+  min-width: 5.5em;
+  text-align: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-stepper--changed .debug-stepper__value {
+  color: var(--color-warning);
+}
+
+.debug-stepper__hint {
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+@media (max-width: 560px) {
+  .debug-stepper {
+    grid-template-columns: 1fr;
+  }
+
+  .debug-slider__body {
+    gap: 2px;
+  }
+
+  .debug-slider__track {
+    margin: 0 6px;
+  }
+}
+
+/* Choices as chips. */
+.debug-chips {
+  display: grid;
+  gap: 4px;
+}
+
+.debug-chips__label {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.debug-chips__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.debug-chip {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.debug-chip--selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.debug-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.debug-chips--changed .debug-chips__label::after {
+  content: ' ●';
+  color: var(--color-warning);
+}
+
+.debug-text {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.debug-text input {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+}
+
+.debug-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.debug-bulk__label {
+  width: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.debug-pitch {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+}
+
+.debug-pitch__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.debug-pitch__new {
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--color-bg);
+  background: var(--color-success);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+
+.debug-pitch__remove {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  cursor: pointer;
+}
+
+.debug-pitch__remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.debug-special-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.debug-special-row--changed {
+  border-color: var(--color-warning);
+}
+
+/* 新人として作り直す. */
+.debug-rebuild__lead,
+.debug-rebuild__hint,
+.debug-rebuild__note,
+.debug-rebuild__busy {
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.debug-rebuild__lead,
+.debug-rebuild__hint {
+  color: var(--color-text-muted);
+}
+
+.debug-rebuild__note,
+.debug-rebuild__busy {
+  color: var(--color-warning);
+}
+
+.debug-rebuild__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.debug-rebuild__field {
+  display: grid;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.debug-rebuild__field select {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+}
+
+.debug-rebuild__check {
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--color-text);
+}
+
+.debug-rebuild__check input {
+  width: 22px;
+  height: 22px;
+}
+
+.debug-rebuild__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 12px;
+}
+
+.debug-rebuild__compare {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.debug-rebuild__compare th,
+.debug-rebuild__compare td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.debug-rebuild__compare thead th {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.debug-rebuild__compare tbody th {
+  color: var(--color-text-muted);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.debug-rebuild__row--changed td:last-child {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.debug-rebuild__applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-success);
+  font-size: var(--text-sm);
+}
+
+/* The roster paging buttons sit where a thumb scrolling the editor passes: smaller there. */
+.player-modal__footer--compact {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.player-modal__footer--compact .ui-button {
+  min-height: 32px;
+  padding: 2px 10px;
+  font-size: var(--text-xs);
+  opacity: 0.8;
+}

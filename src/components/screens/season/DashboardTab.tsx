@@ -5,8 +5,10 @@ import { ballparkFor, CENTRAL, PACIFIC, TINFO } from '../../../data';
 import {
   earnedRunAverage,
   probableStarter,
+  prepareTeamPitchersForGame,
   recommendedLineup,
   repairLineup,
+  strategicBestLineup,
 } from '../../../engine';
 import {
   buildPennantRaceNarration,
@@ -71,7 +73,9 @@ function MatchupSide({
         </div>
       </div>
       <div className="matchup-side__record">
-        {record.rank ?? '-'}位 ・ {record.w}勝{record.l}敗{record.d ? `${record.d}分` : ''}
+        {record.w + record.l + record.d === 0
+          ? '開幕前'
+          : `${record.rank ?? '-'}位 ・ ${record.w}勝${record.l}敗${record.d ? `${record.d}分` : ''}`}
       </div>
       {starter && (
         <button
@@ -113,6 +117,7 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
               awayKey: nextGame.awayKey,
               date: nextGame.date,
               year: game.season.year,
+              gameId: nextGame.id,
             },
           )
         : [],
@@ -137,11 +142,17 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   // The 4番 the game will actually bat: the user's saved order, or the lineup the CPU plays.
   const cleanupHitters = useMemo(() => {
     if (!nextGame || !game.teams) return null;
-    const fourth = (teamKey: TeamKey) =>
-      (teamKey === game.playerTeam
-        ? // The game rests a catcher on his sixth straight start, every way of advancing.
-          repairLineup(game.teams![teamKey], game.lineup, { allowCatcherRest: true }).lineup
-        : recommendedLineup(game.teams![teamKey]))[3] ?? null;
+    const fourth = (teamKey: TeamKey) => {
+      // Rested up to the game's date, as the game does before it picks the lineups.
+      const team = prepareTeamPitchersForGame(game.teams![teamKey], nextGame.date);
+      return (
+        (teamKey === game.playerTeam
+          ? // The game rests a catcher on his sixth straight start, and a tired regular
+            // (休養日), every way of advancing.
+            repairLineup(team, game.lineup, { allowCatcherRest: true, restDay: true }).lineup
+          : strategicBestLineup(team, undefined, { restDay: true }).lineup)[3] ?? null
+      );
+    };
     return { home: fourth(nextGame.homeKey), away: fourth(nextGame.awayKey) };
   }, [nextGame, game.teams, game.lineup, game.playerTeam]);
 
@@ -450,6 +461,12 @@ export function DashboardTab({
     standings: spoilerFree.standings,
     schedule: spoilerFree.schedule,
     year: game.season.year,
+    lastTitleYear: game.championHistory
+      .filter((record) => record.champion === game.playerTeam && record.year < game.season.year)
+      .reduce<number | null>(
+        (latest, record) => Math.max(latest ?? record.year, record.year),
+        null,
+      ),
   });
   const titleDeadHeat = buildTitleDeadHeatAlerts({
     teams: game.teams,
@@ -503,6 +520,7 @@ export function DashboardTab({
               !(notice.kind === 'game' && notice.gameId === latestOwnGameId)),
         )}
         teams={game.teams}
+        playerTeam={game.playerTeam}
         onSelectPlayer={game.selectPlayer}
         onOpenPlayerStory={(player) => game.selectPlayer(player, 'narrative')}
         onSelectGame={game.selectGame}

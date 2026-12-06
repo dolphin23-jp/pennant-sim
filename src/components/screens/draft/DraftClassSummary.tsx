@@ -1,7 +1,7 @@
 import { TINFO } from '../../../data';
-import type { DraftPick, Player, TeamKey } from '../../../engine';
-import { potentialOverall, signedProspect } from '../../../state/draftBoard';
-import { playerOverall, roleLabel } from '../../../state/offseasonView';
+import { displayPotentialOVR, type DraftPick, type Player, type TeamKey } from '../../../engine';
+import { signedProspect } from '../../../state/draftBoard';
+import { roleLabel, uiPlayerOverall } from '../../../state/offseasonView';
 import { Button, Card, SectionTitle } from '../../ui';
 
 /** ドラフト結果: the user's class, before the winter closes and the new season opens. */
@@ -63,8 +63,8 @@ export function DraftClassSummary({
               <td className="draft-summary__role">{roleLabel(pick)}</td>
               <td className="draft-summary__age">{pick.age}歳</td>
               <td className="draft-summary__origin">{pick.draftOrigin ?? '—'}</td>
-              <td className="draft-summary__num">{playerOverall(pick)}</td>
-              <td className="draft-summary__num">{potentialOverall(pick)}</td>
+              <td className="draft-summary__num">{uiPlayerOverall(pick)}</td>
+              <td className="draft-summary__num">{displayPotentialOVR(pick) ?? '―'}</td>
             </tr>
           ))}
         </tbody>

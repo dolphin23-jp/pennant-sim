@@ -96,10 +96,23 @@ function signedNoise(seedKey: string): number {
   return rng() - rng();
 }
 
+/** 8b スカウト派遣: the user's club sends its scouts to watch a prospect again, this many
+ * times a draft and at most twice to one player; each visit narrows the estimates. */
+export const SCOUT_VISIT_BALANCE = {
+  perDraft: 3,
+  perProspect: 2,
+  /** Each visit multiplies the half-widths of the estimates by this. */
+  narrowing: 0.5,
+  /** And raises the confidence the report is read with by this much. */
+  confidence: 8,
+} as const;
+
 /**
  * Deterministic club-specific scouting report for a draft prospect.
  * Higher `scoutingPower` and higher `trackRecordCertainty` shrink error bars on both
- * individual abilities and future potential.
+ * individual abilities and future potential, and so does each scouting visit (8b): the
+ * error is drawn as a share of the band, so a narrower band also brings the estimate
+ * closer to the player as he is.
  */
 export function scoutProspectForClub(
   prospect: Player,
@@ -108,15 +121,29 @@ export function scoutProspectForClub(
   year = 2026,
   /** How well-known the player is, in place of the amateur track record's (0..1). */
   knownCertainty?: number,
+  /** 8b: the club's scouting visits to the player this draft (SCOUT_VISIT_BALANCE). */
+  visits = 0,
 ): ClubProspectScoutView {
   const power = clamp(scoutingPower, 45, 98);
   const certainty = knownCertainty ?? prospectTrackRecordCertainty(prospect);
+  const visited = clamp(Math.floor(visits), 0, SCOUT_VISIT_BALANCE.perProspect);
+  const narrowing = SCOUT_VISIT_BALANCE.narrowing ** visited;
+  const widest = visited ? 1 : 2;
   // 0.08 (elite scouting + national star) .. 1.0 (weak scouting + unknown raw prospect)
   const skillAccuracyFactor = clamp((102 - power) / 54, 0.14, 1.05);
-  const ovrHalfBand = Math.max(1, Math.round(8.5 * skillAccuracyFactor * (1 - certainty * 0.58)));
+  const ovrHalfBand = Math.max(
+    1,
+    Math.round(8.5 * skillAccuracyFactor * (1 - certainty * 0.58) * narrowing),
+  );
   // Future ceiling is inherently harder to read than present skill!
-  const potHalfBand = Math.max(2, Math.round(14.5 * skillAccuracyFactor * (1 - certainty * 0.42)));
-  const abilityHalfBand = Math.max(2, Math.round(13 * skillAccuracyFactor * (1 - certainty * 0.5)));
+  const potHalfBand = Math.max(
+    widest,
+    Math.round(14.5 * skillAccuracyFactor * (1 - certainty * 0.42) * narrowing),
+  );
+  const abilityHalfBand = Math.max(
+    widest,
+    Math.round(13 * skillAccuracyFactor * (1 - certainty * 0.5) * narrowing),
+  );
 
   const trueOvr = displayOVR(prospect, prospect.isP ? undefined : prospect.pos);
   const truePotOvr = Math.max(trueOvr, playerCeilingOVR(prospect));
@@ -128,19 +155,22 @@ export function scoutProspectForClub(
     signedNoise(`scout-pot:${year}:${teamKey}:${prospect.id}`) * potHalfBand,
   );
 
-  const estimatedOvr = clamp(trueOvr + ovrBias, 25, 99);
-  const estimatedPotOvr = clamp(Math.max(estimatedOvr, truePotOvr + potBias), estimatedOvr, 105);
+  // No ceiling on the estimates: the best prospects of a class differ at the top as well,
+  // on the same scale as 潜在OVR everywhere else (displayPotentialOVR).
+  const estimatedOvr = Math.max(25, trueOvr + ovrBias);
+  const estimatedPotOvr = Math.max(estimatedOvr, truePotOvr + potBias);
 
   const ovrRange: [number, number] = [
-    clamp(estimatedOvr - ovrHalfBand, 20, 99),
-    clamp(estimatedOvr + ovrHalfBand, 25, 99),
+    Math.max(20, estimatedOvr - ovrHalfBand),
+    Math.max(25, estimatedOvr + ovrHalfBand),
   ];
   const potRange: [number, number] = [
-    clamp(Math.max(ovrRange[0], estimatedPotOvr - potHalfBand), 30, 105),
-    clamp(estimatedPotOvr + potHalfBand, Math.max(ovrRange[1], 35), 108),
+    Math.max(30, ovrRange[0], estimatedPotOvr - potHalfBand),
+    Math.max(35, ovrRange[1], estimatedPotOvr + potHalfBand),
   ];
 
-  const combinedConfidence = power * 0.62 + certainty * 38;
+  const combinedConfidence =
+    power * 0.62 + certainty * 38 + visited * SCOUT_VISIT_BALANCE.confidence;
   const confidenceTier: ScoutConfidenceTier =
     combinedConfidence >= 78
       ? 'S'
@@ -245,12 +275,15 @@ export function scoutProspectForClub(
 
   // Perceived draft value: balances immediate readiness and scouted ceiling, discounted slightly
   // when uncertainty is wide so clubs don't blindly pile onto every raw 18yo with noisy ceiling.
-  const upsideGap = Math.max(0, estimatedPotOvr - estimatedOvr);
+  // Read as the clubs always have (current OVR to 99, ceiling to 105), so CPU drafts pick
+  // as before whatever the screens show.
+  const scoreOvr = Math.min(99, estimatedOvr);
+  const upsideGap = Math.max(0, clamp(estimatedPotOvr, scoreOvr, 105) - scoreOvr);
   const uncertaintyDiscount = confidenceTier === 'C' ? 2.4 : confidenceTier === 'B' ? 1.0 : 0;
   const youthBonus = prospect.age <= 19 ? 1.5 : prospect.age <= 22 ? 0.6 : 0;
   const starAura = certainty >= 0.8 ? 2.2 : 0;
   const perceivedDraftScore =
-    estimatedOvr * 0.66 + upsideGap * 0.62 + youthBonus + starAura - uncertaintyDiscount;
+    scoreOvr * 0.66 + upsideGap * 0.62 + youthBonus + starAura - uncertaintyDiscount;
 
   return {
     prospectId: prospect.id,

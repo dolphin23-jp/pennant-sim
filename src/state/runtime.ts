@@ -1,4 +1,4 @@
-import { ACTIVE_ROSTER_BALANCE, CENTRAL, PACIFIC } from '../data';
+import { ACTIVE_ROSTER_BALANCE, CENTRAL, PACIFIC, TINFO } from '../data';
 import type { ArticleArchive } from '../narrative/protocol';
 import type { TradeInquiryLog } from './tradeProposal';
 import { appendNarrativeEventsSafe } from '../narrative/ledger';
@@ -41,8 +41,9 @@ import {
   postseasonOutcomes,
   postseasonResults,
   postseasonRunnerUp,
+  advanceLineupPlan,
   recommendedLineup,
-  repairLineup,
+  resolveLineupPlan,
   runFullOffseason,
   selectSeasonHonors,
   toSummary,
@@ -54,15 +55,24 @@ import {
   allStarHonorees,
   applyFirstCareerMarksToTeams,
   applyInSeasonPopularity,
-  applyOwnerBudget,
   cpuAutoUpgradeFacilities,
+  financeOf,
+  formatManYen,
+  overspendTrust,
+  ownerBudgetDecision,
+  payrollAllowance,
+  trustStepsText,
   DEPARTMENT_SHORT_LABELS,
+  FACILITY_DEPARTMENTS,
+  standardCoachingStaff,
   difficultyRules,
   effectiveScoutingPower,
+  userFinanceRules,
   userScoutingPower,
   payFacilityUpkeep,
   restTeamsOverWinter,
   detectCompletedMonthlyMvps,
+  scheduleDateToMvpPeriod,
   foldGamesIntoMvpPeriods,
   pruneFinishedMvpPeriods,
   detectCrossedIntermediateMilestones,
@@ -85,18 +95,22 @@ import {
   teamPayroll,
   type ManagerSeason,
   type MidTermGoal,
-  FIRST_CAREER_MARK_LABELS,
+  firstCareerMarkLabel,
   normalizeClubFacilitiesMap,
   seasonExpectation,
   trustLabel,
   updateSeasonPopularity,
   type ManagerChoice,
+  type ManagerFrequency,
   type ManagerRecord,
   type MidSeasonShift,
   type SeasonDayContext,
   type PostseasonReach,
   type PostseasonState,
   type SeasonExpectation,
+  type SkipDayView,
+  type SkipStop,
+  monthSkipTarget,
 } from '../engine';
 import { describeMidSeasonShiftReason, describeMonthlyMvpBlurb } from '../presentation/prose';
 import type {
@@ -104,6 +118,7 @@ import type {
   AchievementEvent,
   AllStarRecord,
   ClubCoachingStaff,
+  ClubFacilities,
   ClubFacilitiesMap,
   FacilityUpkeepRecord,
   GameBoxScore,
@@ -136,6 +151,7 @@ import {
   createInjuryNotices,
   createInjuryReturnNotices,
   createLineupRepairNotice,
+  createLineupRestoreNotice,
   createPopularityNotices,
   createRaceNotices,
   createOffseasonDevelopmentNotices,
@@ -159,7 +175,9 @@ import {
   winterDevelopmentNotices,
   type WinterDevelopment,
 } from './winterDevelopment';
+import { createHallOfFameVoteNotices } from './history';
 import { buildSeasonPaceWatch } from './recordPace';
+import { withMatchups, type MatchupLedger } from './matchups';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
 import { allStarBreakHook, createAllStarNotices } from './allStarSeason';
 import {
@@ -188,7 +206,16 @@ export interface RuntimeState {
   viewTeam: TeamKey | null;
   season: SeasonState;
   rotN: Record<TeamKey, number>;
+  /** The next game's lineup: the plan with anyone unavailable replaced. */
   lineup: Player[];
+  /** The lineup the user chose (the plan): it differs from `lineup` only where a starter
+   * who is hurt is kept to return (see lineupFromPlan). Empty: the lineup is the plan. */
+  lineupPlan: Player[];
+  /** Whether a starter back from injury takes their slot back by themselves. */
+  lineupAutoRestore: boolean;
+  /** おまかせ進行 hands the club's facilities and coaching staff to the front office too:
+   * it invests in facilities and fills empty coaching posts as the CPU clubs do. */
+  autoFrontOffice: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's games; おまかせ進行 plays the standard rules instead. */
   tactics: TeamTactics;
@@ -202,6 +229,9 @@ export interface RuntimeState {
   /** Players currently in MLB (see advanceOverseasPlayers). */
   overseasPlayers: Player[];
   notices: Notice[];
+  /** 8a: why the last skip stopped short (自動で止まる条件), for the result flash; null after
+   * any other advance. Not saved. */
+  lastSkipStop?: SkipStop | null;
   championHistory: ChampionRecord[];
   awardHistory: SeasonTitleRecord[];
   achievementHistory: AchievementEvent[];
@@ -243,6 +273,8 @@ export interface RuntimeState {
   streaks?: StreakLedger | null;
   /** 記録ペース notices announced this season, so none is announced twice. */
   announcedPace?: AnnouncedPace;
+  /** This season's batter-by-pitcher plate appearances in the user's games (matchups.ts). */
+  matchups?: MatchupLedger | null;
   selectedGameId: string | null;
   /** This October's postseason as far as it has been played (null before it opens and
    * once the next season starts). Saved, so a reload never replays a game. */
@@ -268,6 +300,9 @@ export const initialState: RuntimeState = {
   season: { year: 2026, schedule: [] },
   rotN: createEmptyRotations(),
   lineup: [],
+  lineupPlan: [],
+  lineupAutoRestore: true,
+  autoFrontOffice: true,
   pitcherPlan: createEmptyPitcherPlan(),
   tactics: { ...DEFAULT_TEAM_TACTICS },
   standings: calcStandings([]),
@@ -346,10 +381,16 @@ export function withPlayLogs(
   current: Record<string, GamePlayLog>,
   added: Record<string, GamePlayLog>,
 ): Record<string, GamePlayLog> {
-  const merged = Object.values({ ...current, ...added })
+  const all = Object.values({ ...current, ...added });
+  const merged = all
+    .filter((log) => !log.teamLabels)
     .sort((first, second) => first.date.localeCompare(second.date))
     .slice(-RECENT_PLAY_LOG_LIMIT);
-  return Object.fromEntries(merged.map((log) => [log.gameId, log]));
+  // 8a: the All-Star games (exhibitions, named by teamLabels) stay to be watched for the
+  // rest of their season, whatever else is played after them.
+  const year = all.reduce((latest, log) => (log.date > latest ? log.date : latest), '').slice(0, 4);
+  const exhibitions = all.filter((log) => log.teamLabels && log.date.startsWith(year));
+  return Object.fromEntries([...merged, ...exhibitions].map((log) => [log.gameId, log]));
 }
 
 let autosaveCounter = 0;
@@ -377,6 +418,33 @@ function lastNewPlayerGameDate(
 
 type SkipResult = ReturnType<typeof skipGamesWithPitcherPlan>;
 
+/** The last day with a game meeting `matches`, played or not. */
+const lastDateOf = (
+  schedule: readonly ScheduleGame[],
+  matches: (game: ScheduleGame) => boolean,
+): string | null =>
+  schedule.reduce<string | null>(
+    (last, game) => (matches(game) && (!last || game.date > last) ? game.date : last),
+    null,
+  );
+
+/** 8a: the last day of a 月間MVP period, the day its award is announced. */
+const mvpPeriodEndDate = (schedule: readonly ScheduleGame[], period: string): string | null =>
+  lastDateOf(schedule, (game) => scheduleDateToMvpPeriod(game.date) === period);
+
+/** 8a: 自動で止まる条件, asked at every day boundary of a skip (see createSkipStopCheck). */
+export type SkipStopAt = (day: SkipDayView) => SkipStop | null;
+
+/** 8a: the notice a skip that stopped short leaves, so the reason stays in the list. */
+const skipStopNotice = (stop: SkipStop, year: number): Notice => ({
+  id: `skipstop:${year}:${stop.kind}:${stop.date}`,
+  kind: 'system',
+  title: `自動停止：${stop.title}`,
+  body: stop.detail,
+  tone: 'info',
+  date: stop.date,
+});
+
 /** The calendar's between-games work for this save, the same for every way of advancing. */
 function seasonDayContext(current: RuntimeState): SeasonDayContext {
   return {
@@ -394,6 +462,19 @@ function seasonDayContext(current: RuntimeState): SeasonDayContext {
 const rosterReviewMap = (current: RuntimeState): Map<TeamKey, string> =>
   new Map(Object.entries(current.rosterReviewDates ?? {}) as Array<[TeamKey, string]>);
 
+/** The user's lineup plan and the starters it keeps while hurt (see lineupFromPlan). */
+export function userLineupPlan(current: RuntimeState): {
+  plan: Player[];
+  holds: ReturnType<typeof resolveLineupPlan>['holds'];
+} {
+  if (!current.teams || !current.playerTeam) return { plan: current.lineup, holds: [] };
+  return resolveLineupPlan(
+    current.teams[current.playerTeam],
+    current.lineupPlan ?? [],
+    current.lineup,
+  );
+}
+
 /** Play out the schedule in bulk (the "skip" buttons). `played` hands in games already
  * simulated from `current` (おまかせ進行's month-by-month season, see AutoSeasonRun). */
 export function applySkip(
@@ -404,11 +485,17 @@ export function applySkip(
     teams: Teams;
     result: SkipResult;
     allStarRecord?: AllStarRecord | null;
+    /** 8a: the All-Star games' play-by-play, to watch them. */
+    allStarPlayLogs?: GamePlayLog[];
     reviews?: Map<TeamKey, string>;
     farm?: FarmLedger;
   },
   /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
   userGameChoices?: readonly ManagerChoice[] | null,
+  /** 采配モード: how often that game stops. */
+  managerFrequency?: ManagerFrequency,
+  /** 8a: 自動で止まる条件 for a week, month or season skip (see createSkipStopCheck). */
+  stopAtDay?: SkipStopAt | null,
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
@@ -418,6 +505,8 @@ export function applySkip(
   const allStar = played ? null : allStarBreakHook(current);
   const reviews = played?.reviews ?? rosterReviewMap(current);
   const farm = played?.farm ?? copyFarmLedger(current.farm);
+  const startPlan = userLineupPlan(current);
+  const restoreInjured = current.lineupAutoRestore !== false;
   let result = played?.result;
   result ??= skipGamesWithPitcherPlan(
     current.season.schedule,
@@ -430,23 +519,36 @@ export function applySkip(
     manageUserRoster ? createEmptyPitcherPlan() : current.pitcherPlan,
     current.leagueAccumulated,
     manageUserRoster,
-    manageUserRoster ? null : current.lineup,
+    manageUserRoster ? null : startPlan.plan,
     manageUserRoster ? null : current.tactics,
     reviews,
     allStar?.hook ?? null,
     {
       ...seasonDayContext(current),
       farm,
+      userLineupHolds: startPlan.holds,
+      restoreInjured,
       ...(userGameChoices ? { userGameChoices } : {}),
+      ...(userGameChoices && managerFrequency ? { managerFrequency } : {}),
+      ...(stopAtDay && mode !== 'next' ? { stopAtDay } : {}),
     },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
-  // The lineup the day loop carried game to game, made playable for the next game; the
-  // notice lists every change the run made to it.
-  const carried = repairLineup(teams[current.playerTeam], result.userLineup ?? current.lineup);
+  const allStarPlayLogs = played ? (played.allStarPlayLogs ?? []) : (allStar?.playLogs() ?? []);
+  // The plan the day loop carried game to game, made playable for the next game; the
+  // notices list every change the run made to it.
+  const carried = advanceLineupPlan(
+    teams[current.playerTeam],
+    result.userLineup ?? startPlan.plan,
+    result.userLineup ? result.lineupHolds : startPlan.holds,
+    { restoreInjured },
+  );
   const repaired = {
     lineup: carried.lineup,
+    plan: carried.plan,
+    holds: carried.holds,
     substitutions: [...result.lineupSubstitutions, ...carried.substitutions],
+    restorations: [...result.lineupRestorations, ...carried.restorations],
   };
   const accumulated = mergeStats(current.accumulated, result.distStats);
   const leagueAccumulated = mergeStats(current.leagueAccumulated, result.leagueDistStats);
@@ -492,7 +594,10 @@ export function applySkip(
     ...detectFeatAchievements(Object.values(result.gameBoxScores), current.achievementHistory),
     ...achievements,
   ]);
-  const achievementNotices = createAchievementNotices(recorded.added);
+  const achievementNotices = createAchievementNotices(
+    recorded.added,
+    current.playerTeam ?? undefined,
+  );
   const standings = calcStandings(result.sched);
   const paceNotices = createPaceNotices(
     buildSeasonPaceWatch(current),
@@ -509,7 +614,8 @@ export function applySkip(
     result.sched,
     current.season.year,
     current.playerTeam,
-    noticeDate,
+    // 8a: dated to the last day of 交流戦.
+    lastDateOf(result.sched, (game) => Boolean(game.isInterleague)) ?? noticeDate,
   );
   // Walk-offs, shutouts, feats, milestones and records make names during the season too.
   let evolvedTeams = applyInSeasonPopularity(
@@ -521,7 +627,8 @@ export function applySkip(
 
   // Every game's box, CPU games included: the saved ones are only the user's and notable games.
   const playedBoxes = result.allGameBoxes;
-  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ) on the day they happen.
+  // Stamp career first milestones (プロ初安打・初本塁打・初勝利・初セーブ; 来日初 and 日本復帰後初
+  // for players whose career began elsewhere) on the day they happen.
   const firstMarkResult = applyFirstCareerMarksToTeams(
     evolvedTeams,
     playedBoxes,
@@ -534,7 +641,7 @@ export function applySkip(
     .map((m) => ({
       id: `firstmark:${m.playerId}:${m.mark.kind}`,
       kind: 'achievement',
-      title: `祝・${m.playerName}が${FIRST_CAREER_MARK_LABELS[m.mark.kind]}！`,
+      title: `祝・${m.playerName}が${firstCareerMarkLabel(m.mark)}！`,
       body: m.mark.detail,
       tone: 'good',
       date: m.mark.date,
@@ -594,7 +701,8 @@ export function applySkip(
       title: `祝・${r.period}月間MVP受賞：${r.playerName}`,
       body: describeMonthlyMvpBlurb(r),
       tone: 'good',
-      date: noticeDate,
+      // 8a: dated to the period's last day of games, not the day the skip ended.
+      date: mvpPeriodEndDate(result.sched, r.period) ?? noticeDate,
       playerId: r.playerId,
       teamKey: r.teamKey,
     }));
@@ -621,9 +729,12 @@ export function applySkip(
       teamKey: m.teamKey,
     }));
 
+  // The lineup's players as they now stand, after the midseason shifts and career marks.
   const finalRepaired =
     result.midSeasonShifts.length > 0 || firstMarkResult.newMarks.length > 0
-      ? repairLineup(evolvedTeams[current.playerTeam], repaired.lineup)
+      ? advanceLineupPlan(evolvedTeams[current.playerTeam], repaired.plan, repaired.holds, {
+          restoreInjured,
+        })
       : repaired;
 
   // The season ends on the season screen (its final standings card); the postseason opens
@@ -663,9 +774,14 @@ export function applySkip(
     allStarHistory: allStarRecord
       ? [...(current.allStarHistory ?? []), allStarRecord]
       : current.allStarHistory,
-    recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
+    recentPlayLogs: withPlayLogs(current.recentPlayLogs, {
+      ...result.playLogs,
+      ...Object.fromEntries(allStarPlayLogs.map((log) => [log.gameId, log])),
+    }),
+    matchups: withMatchups(current.matchups, current.season.year, Object.values(result.playLogs)),
     lastGame: null,
     lineup: finalRepaired.lineup,
+    lineupPlan: finalRepaired.plan,
     announcedPace: withAnnouncedPace(current.announcedPace, current.season.year, paceNotices),
     // Race milestones lead; a skip's game results fold into one digest at the end.
     notices: mergeNotices(
@@ -673,15 +789,22 @@ export function applySkip(
       orderAdvanceNotices({
         playerTeam: current.playerTeam,
         favorites: current.favorites,
+        stop: result.stop ? skipStopNotice(result.stop, current.season.year) : null,
         race: createRaceNotices(
           leagueRace(current.season.schedule, current.playerTeam)[current.playerTeam],
           leagueRace(result.sched, current.playerTeam)[current.playerTeam],
           current.playerTeam,
           current.season.year,
           noticeDate,
+          result.sched,
         ),
         lineupRepair: createLineupRepairNotice(
           repaired.substitutions,
+          current.playerTeam,
+          noticeDate,
+        ),
+        lineupRestore: createLineupRestoreNotice(
+          repaired.restorations,
           current.playerTeam,
           noticeDate,
         ),
@@ -725,6 +848,7 @@ export function applySkip(
         ),
       }),
     ),
+    lastSkipStop: result.stop ?? null,
     autosaveSeq: nextAutosaveSeq(),
   };
   return next;
@@ -747,24 +871,30 @@ function managerEvaluation(
   const finalRank = current.standings[team].rank ?? 6;
   const postseason = postseasonReach(current, team, champion, runnerUp, finalRank);
   const difficulty = current.manager.difficulty;
-  const graded = evaluateSeason(current.manager, expectation, finalRank, postseason);
   // The three-year plan: met this season, missed at its last, or still running. Its end
   // moves trust (and a plan met, the budget) on top of the season's grade.
   const plan = current.manager.midTerm?.teamKey === team ? current.manager.midTerm : undefined;
   const planResult = plan
     ? settleMidTermGoal(
         plan,
-        { year: graded.year, finalRank, champion: postseason === 'champion' },
+        { year: expectation.year, finalRank, champion: postseason === 'champion' },
         current.teams[team],
         current.leagueAccumulated,
       )
     : null;
   const planTrust = planResult ? midTermTrustChange(planResult, difficulty) : 0;
-  const trustAfter = Math.max(0, Math.min(100, graded.trustAfter + planTrust));
+  // 7b: a payroll that ran past the budget and reserve costs trust too.
+  const payroll = teamPayroll(current.teams[team]);
+  const available = payrollAllowance(current.teams[team]);
+  const overspend = overspendTrust(payroll, available);
+  const graded = evaluateSeason(current.manager, expectation, finalRank, postseason, {
+    plan: planTrust,
+    overspend,
+  });
+  const trustAfter = graded.trustAfter;
   const dismissed = isDismissal(trustAfter, difficulty);
   const season: ManagerSeason = {
     ...graded,
-    trustAfter,
     budgetChange:
       planResult === 'achieved'
         ? Math.round((graded.budgetChange + MID_TERM_BALANCE.achievedBudget) * 1000) / 1000
@@ -804,12 +934,29 @@ function managerEvaluation(
           },
         ]
       : [];
+  // A raise the budget's ceiling holds back goes to the reserve instead (7b).
+  const decision = ownerBudgetDecision(
+    current.teams[team],
+    season.budgetChange,
+    userFinanceRules(difficulty).budgetCeilingShare,
+  );
+  const granted = decision.reserveGrant;
+  const budgetMoved =
+    (decision.team.finance?.budget ?? 0) - (financeOf(current.teams[team]).budget ?? 0);
   const budgetText =
     season.budgetChange > 0
-      ? `来季の予算は${Math.round(season.budgetChange * 100)}%増額。`
+      ? granted > 0
+        ? budgetMoved > 0
+          ? `来季の予算は上限まで増額し、残りの${formatManYen(granted)}を補強資金（内部留保）に回す。`
+          : `予算は上限に達しているため、増額分の${formatManYen(granted)}を補強資金（内部留保）に回す。`
+        : `来季の予算は${Math.round(season.budgetChange * 100)}%増額。`
       : season.budgetChange < 0
         ? `来季の予算は${Math.round(-season.budgetChange * 100)}%削減。`
         : '';
+  const overspendText = overspend
+    ? ` 年俸総額が予算と内部留保を${formatManYen(Math.max(0, payroll - available))}上回り、信頼度${overspend}。`
+    : '';
+  const steps = trustStepsText(season);
   const tenures = managerTenures(current.manager, team, expectation.year);
   const ranks = Object.fromEntries(
     (Object.keys(current.standings) as TeamKey[]).map((key) => [key, current.standings[key].rank]),
@@ -825,7 +972,7 @@ function managerEvaluation(
     id: `manager:${season.year}:${team}`,
     kind: 'race',
     title: `監督評価 ${season.grade}（${GRADE_LABEL[season.grade]}）`,
-    body: `目標「${season.targetLabel}」に対して${season.finalRank}位。オーナー「${season.comment}」 信頼度 ${season.trustBefore}→${season.trustAfter}。${budgetText}${riskText}`,
+    body: `目標「${season.targetLabel}」に対して${season.finalRank}位。オーナー「${season.comment}」 信頼度 ${season.trustBefore}→${season.trustAfter}${steps ? `（${steps}）` : ''}。${budgetText}${overspendText}${riskText}`,
     tone: season.grade === 'C' || season.grade === 'D' || riskText ? 'warn' : 'good',
     date: `${season.year}年オフ`,
     teamKey: team,
@@ -835,7 +982,7 @@ function managerEvaluation(
         {
           id: `manager:dismissed:${season.year}:${team}`,
           kind: 'race',
-          title: `${current.teams[team].ab}の監督を解任`,
+          title: `${TINFO[team].press}の監督を解任`,
           body: `信頼度が${season.trustAfter}まで落ち、オーナーは今季限りでの退任を通告した。${dismissal.offers.length}球団から監督就任の打診が届いている。`,
           tone: 'warn',
           date: `${season.year}年オフ`,
@@ -847,7 +994,10 @@ function managerEvaluation(
     manager: {
       ...current.manager,
       trust: season.trustAfter,
-      history: [...current.manager.history, season],
+      history: [
+        ...current.manager.history,
+        granted ? { ...season, reserveGrant: granted } : season,
+      ],
       tenures: dismissal
         ? tenures.map((tenure, index) =>
             index === tenures.length - 1
@@ -863,7 +1013,7 @@ function managerEvaluation(
           }
         : {}),
     },
-    teams: { ...current.teams, [team]: applyOwnerBudget(current.teams[team], season.budgetChange) },
+    teams: { ...current.teams, [team]: decision.team },
     notices: mergeNotices(current.notices, [evaluationNotice, ...planNotice, ...dismissalNotice]),
   };
 }
@@ -910,6 +1060,7 @@ export function takeNewJob(current: RuntimeState, teamKey: TeamKey): RuntimeStat
     playerTeam: teamKey,
     viewTeam: teamKey,
     lineup: recommendedLineup(club),
+    lineupPlan: [],
     pitcherPlan: createEmptyPitcherPlan(),
     tactics: { ...DEFAULT_TEAM_TACTICS },
     coachingStaff: {},
@@ -922,7 +1073,7 @@ export function takeNewJob(current: RuntimeState, teamKey: TeamKey): RuntimeStat
       {
         id: `manager:hired:${dismissal.year}:${teamKey}`,
         kind: 'race',
-        title: `${club.ab}の監督に就任`,
+        title: `${TINFO[teamKey].press}の監督に就任`,
         body: `${club.n}の新監督として再出発する。オーナーの信頼度は${REHIRE_TRUST}から。来季の目標はオフの終わりに示される。`,
         tone: 'good',
         date: `${dismissal.year}年オフ`,
@@ -1014,14 +1165,33 @@ export function applyChampionship(
   );
   const seriesHonors = selectPostseasonHonors(year, Object.values(boxScores), champion, runnerUp);
   const noticesBefore = evaluation?.notices ?? current.notices;
+  const championHistory = [
+    ...current.championHistory.filter((entry) => entry.year !== current.season.year),
+    record,
+  ];
+  // 8b: the season over, the winter's Hall of Fame vote is counted.
+  const hallOfFameNotices = current.playerTeam
+    ? createHallOfFameVoteNotices(
+        {
+          teams: current.teams,
+          retiredPlayers: current.retiredPlayers,
+          overseasPlayers: current.overseasPlayers,
+          leagueCareerAccumulated: current.leagueCareerAccumulated,
+          yearlyStats: current.yearlyStats,
+          championHistory,
+          awardHistory: current.awardHistory,
+          honorHistory: current.honorHistory,
+          narrativeEvents: current.narrativeEvents,
+        },
+        year,
+        current.playerTeam,
+      )
+    : [];
   const next: RuntimeState = {
     ...current,
     ...(evaluation ?? {}),
     ...withNarrativeEvents(current, events),
-    championHistory: [
-      ...current.championHistory.filter((entry) => entry.year !== current.season.year),
-      record,
-    ],
+    championHistory,
     achievementHistory: recorded.history,
     honorHistory: seriesHonors.length
       ? [
@@ -1034,7 +1204,8 @@ export function applyChampionship(
     notices: current.playerTeam
       ? mergeNotices(noticesBefore, [
           ...createPostseasonHonorNotices(seriesHonors, current.playerTeam, year),
-          ...createAchievementNotices(recorded.added),
+          ...createAchievementNotices(recorded.added, current.playerTeam),
+          ...hallOfFameNotices,
         ])
       : noticesBefore,
     gameBoxScores: { ...current.gameBoxScores, ...boxScores },
@@ -1055,6 +1226,9 @@ export function applyOffseasonCompletion(
   events: NarrativeEvent[] = [],
   retired: Player[] = [],
   overseas: Player[] = current.overseasPlayers,
+  /** おまかせ with the front office in charge: the user's club invests in its facilities
+   * as the CPU clubs do. */
+  frontOffice = false,
 ): RuntimeState {
   // Every club, the user's included, opens the season with a fresh 一軍 registration.
   // A 練習方針 stays with the user's club; players who left it this winter train balanced.
@@ -1073,6 +1247,7 @@ export function applyOffseasonCompletion(
       [...team.pitchers, ...team.fielders].map((player) => player.id),
     ),
   );
+  const abroadIds = new Set(overseas.map((player) => player.id));
   const seasonRecords = current.teams
     ? createPlayerSeasonRecords(completedYear, current.teams, current.leagueAccumulated)
     : [];
@@ -1093,6 +1268,7 @@ export function applyOffseasonCompletion(
         current.leagueAccumulated,
         current.standings,
         completeGamesByPitcher(Object.values(current.gameBoxScores), completedYear),
+        current.yearlyStats,
       )
     : [];
   // The series MVPs were chosen when the postseason ended; only the regular season's
@@ -1125,18 +1301,28 @@ export function applyOffseasonCompletion(
   const cpuFacResult = cpuAutoUpgradeFacilities(
     upkeep.teams,
     upkeep.facilitiesMap,
-    current.playerTeam,
+    frontOffice ? null : current.playerTeam,
     completedYear,
     current.worldId,
   );
+  const frontOfficeNotice = frontOffice
+    ? facilityInvestmentNotice(
+        upkeep.facilitiesMap[current.playerTeam],
+        cpuFacResult.facilitiesMap[current.playerTeam],
+        current.playerTeam,
+        completedYear,
+      )
+    : null;
   const nextTeams = cpuFacResult.teams;
   const nextFacilities = cpuFacResult.facilitiesMap;
   const year = completedYear + 1;
+  // 7b: the goal leans on where the club finished the season just played too.
   const nextExpectation = seasonExpectation(
     nextTeams,
     current.playerTeam,
     year,
     current.manager.difficulty,
+    current.standings[current.playerTeam]?.rank,
   );
   // A new three-year plan when none runs for the club: the first winter of a save from
   // before plans, after one ends, or at a new club.
@@ -1166,10 +1352,12 @@ export function applyOffseasonCompletion(
       ),
       ...breakthroughEvents(completedYear, seasonTitles, current.awardHistory),
     ]),
-    // A player back on a roster (returning from MLB) is no longer a departed one.
+    // A player back on a roster (returning from MLB) is no longer a departed one, and one
+    // playing in MLB has not retired (7d: such a player was filed with the winter's exits,
+    // and shown as 引退, until coming home).
     retiredPlayers: [
       ...new Map([...current.retiredPlayers, ...retired].map((p) => [p.id, p])).values(),
-    ].filter((player) => !activeIds.has(player.id)),
+    ].filter((player) => !activeIds.has(player.id) && !abroadIds.has(player.id)),
     overseasPlayers: overseas.map(withBalancedTraining),
     screen: 'season',
     // The year's postseason is in the record books now, and the winter is over.
@@ -1178,6 +1366,7 @@ export function applyOffseasonCompletion(
     season: { year, schedule },
     rotN: createEmptyRotations(),
     lineup: recommendedLineup(nextTeams[current.playerTeam]),
+    lineupPlan: [],
     // A new season starts from the AI's staff; last year's plan names departed pitchers.
     pitcherPlan: createEmptyPitcherPlan(),
     standings: calcStandings(schedule),
@@ -1185,6 +1374,7 @@ export function applyOffseasonCompletion(
     leagueAccumulated: {},
     farm: null,
     streaks: null,
+    matchups: null,
     yearlyStats: {
       ...current.yearlyStats,
       [String(completedYear)]: seasonRecords,
@@ -1211,6 +1401,7 @@ export function applyOffseasonCompletion(
       ...createPopularityNotices(popularity.changes, current.playerTeam, completedYear),
       ...developmentNotices,
       ...(upkeepNotice ? [upkeepNotice] : []),
+      ...(frontOfficeNotice ? [frontOfficeNotice] : []),
       {
         id: `active-roster:${year}:${current.playerTeam}`,
         kind: 'system',
@@ -1230,6 +1421,29 @@ export function applyOffseasonCompletion(
 }
 
 /** What the user's club paid to keep its facilities running, and what it let slip. */
+/** The front office's facility investment for the user's club under おまかせ. */
+export function facilityInvestmentNotice(
+  before: ClubFacilities | undefined,
+  after: ClubFacilities | undefined,
+  teamKey: TeamKey,
+  year: number,
+): Notice | null {
+  if (!before || !after) return null;
+  const raised = FACILITY_DEPARTMENTS.filter((dept) => after[dept] > before[dept]);
+  if (!raised.length) return null;
+  return {
+    id: `facility-front-office:${year}:${teamKey}`,
+    kind: 'system',
+    title: 'フロントが球団施設を強化',
+    body: `${raised
+      .map((dept) => `${DEPARTMENT_SHORT_LABELS[dept]} Lv${before[dept]}→Lv${after[dept]}`)
+      .join('、')}に強化しました（費用は内部留保から）。`,
+    tone: 'good',
+    date: `${year}年オフ`,
+    teamKey,
+  };
+}
+
 export function facilityUpkeepNotice(
   record: FacilityUpkeepRecord | undefined,
   year: number,
@@ -1296,7 +1510,7 @@ export function expectationNotice(
     id: `manager:goal:${expectation.year}:${playerTeam}`,
     kind: 'race',
     title: `${expectation.year}年の目標は「${expectation.label}」`,
-    body: `戦力はリーグ${expectation.strengthRank}番手。オーナーは${expectation.targetRank === 1 ? '優勝' : `${expectation.targetRank}位以内`}を求めています（信頼度 ${trust}・${trustLabel(trust)}）。`,
+    body: `戦力はリーグ${expectation.strengthRank}番手${expectation.previousRank ? `、昨季は${expectation.previousRank}位` : ''}。オーナーは${expectation.targetRank === 1 ? '優勝' : `${expectation.targetRank}位以内`}を求めています（信頼度 ${trust}・${trustLabel(trust)}）。`,
     tone: 'info',
     date: `${expectation.year}年開幕`,
     teamKey: playerTeam,
@@ -1382,10 +1596,12 @@ export function advanceYearPhase(current: RuntimeState, phase: AutoAdvancePhase)
  * season as it stands before it (the start plus every part played), and the results are
  * put together and applied once at the end, as one skip's would be.
  *
- * A part is a week (5 of the user's games) or, for おまかせ's season, a month (25): a skip
- * of n of the user's games stops at the end of the day of its n-th game, so parts of 5 or 25
- * end where the whole would pass through, and the last part, like the whole, plays out the
- * season when it reaches the user's last game.
+ * A part is a week (5 of the user's games, no more than the run has left) or, for おまかせ's
+ * season, to the end of a month: a skip of n of the user's games stops at the end of the day
+ * of its n-th game, so every part ends at a day the whole would pass through, and the last
+ * part, like the whole, plays out the season when it reaches the user's last game. 8a: a
+ * run's stop conditions are asked at each day boundary of each part, the first included, so
+ * the parts stop where the whole would.
  */
 export interface SkipRun {
   start: RuntimeState;
@@ -1406,6 +1622,8 @@ export interface SkipRun {
   result: SkipResult;
   /** This year's All-Star game, played inside the part that crosses the break (once). */
   allStar: { break: NonNullable<ReturnType<typeof allStarBreakHook>>; played: boolean } | null;
+  /** 8a: 自動で止まる条件; a part that meets one ends the run there (result.stop). */
+  stopAtDay: SkipStopAt | null;
 }
 
 const userGamesLeft = (schedule: readonly ScheduleGame[], team: TeamKey): number =>
@@ -1417,16 +1635,20 @@ export function startSkipRun(
   mode: 'month' | 'season',
   manageUserRoster = false,
   part: 'week' | 'month' = 'week',
+  stopAtDay: SkipStopAt | null = null,
 ): SkipRun {
   const allStar = allStarBreakHook(current);
-  const left = userGamesLeft(current.season.schedule, current.playerTeam as TeamKey);
+  const team = current.playerTeam as TeamKey;
+  const left = userGamesLeft(current.season.schedule, team);
+  const month = monthSkipTarget(current.season.schedule, team);
   return {
     start: current,
     mode,
     // A month is played in weeks: a month-sized part could run past its end.
     part: mode === 'month' ? 'week' : part,
     manageUserRoster,
-    target: mode === 'month' && left > 25 ? 25 : null,
+    target: mode === 'month' && left > month ? month : null,
+    stopAtDay,
     teams: { ...(current.teams as Teams) },
     reviews: rosterReviewMap(current),
     farm: copyFarmLedger(current.farm),
@@ -1443,16 +1665,19 @@ export function startSkipRun(
       narrativeEvents: [],
       playLogs: {},
       midSeasonShifts: [],
-      // A manual skip carries the saved lineup from part to part, as from game to game.
-      userLineup: manageUserRoster ? null : current.lineup,
+      // A manual skip carries the user's plan from part to part, as from game to game.
+      userLineup: manageUserRoster ? null : userLineupPlan(current).plan,
+      lineupHolds: userLineupPlan(current).holds,
       lineupSubstitutions: [],
+      lineupRestorations: [],
+      stop: null,
     },
   };
 }
 
 export function skipRunDone(run: SkipRun): boolean {
   const { sched } = run.result;
-  if (sched.every((game) => game.played)) return true;
+  if (run.result.stop || sched.every((game) => game.played)) return true;
   if (run.target === null) return false;
   const team = run.start.playerTeam as TeamKey;
   const played = userGamesLeft(run.start.season.schedule, team) - userGamesLeft(sched, team);
@@ -1469,6 +1694,8 @@ export interface SkipProgress {
   played: number;
   total: number;
   date: string | null;
+  /** The games are played; the autosave is being written before the screen is free. */
+  saving?: boolean;
 }
 
 export function skipRunProgress(run: SkipRun): SkipProgress {
@@ -1511,7 +1738,16 @@ export function playSkipPart(run: SkipRun): SkipRun {
     manageUserRoster ? null : start.tactics,
     run.reviews,
     allStarHook,
-    { ...seasonDayContext(start), farm: run.farm },
+    {
+      ...seasonDayContext(start),
+      farm: run.farm,
+      userLineupHolds: result.lineupHolds,
+      restoreInjured: start.lineupAutoRestore !== false,
+      // A part plays no more of the user's games than the run has left, so it ends where
+      // the run would; and asks the run's stop conditions at each of its days.
+      ...(run.target !== null ? { userGameLimit: run.target - skipRunProgress(run).played } : {}),
+      ...(run.stopAtDay ? { stopAtDay: run.stopAtDay } : {}),
+    },
   );
   return {
     ...run,
@@ -1528,7 +1764,10 @@ export function playSkipPart(run: SkipRun): SkipRun {
       playLogs: { ...result.playLogs, ...part.playLogs },
       midSeasonShifts: [...result.midSeasonShifts, ...part.midSeasonShifts],
       userLineup: manageUserRoster ? null : part.userLineup,
+      lineupHolds: part.lineupHolds,
       lineupSubstitutions: [...result.lineupSubstitutions, ...part.lineupSubstitutions],
+      lineupRestorations: [...result.lineupRestorations, ...part.lineupRestorations],
+      stop: part.stop,
     },
   };
 }
@@ -1539,6 +1778,7 @@ export function finishSkipRun(run: SkipRun): RuntimeState {
     teams: run.teams,
     result: run.result,
     allStarRecord: run.allStar?.break.record() ?? null,
+    allStarPlayLogs: run.allStar?.break.playLogs() ?? [],
     reviews: run.reviews,
     farm: run.farm,
   });
@@ -1557,6 +1797,8 @@ export const skipRunStillApplies = (current: RuntimeState, run: SkipRun): boolea
     // A manual skip plays the saved lineup, 作戦方針 and staff plan.
     (run.manageUserRoster ||
       (current.lineup === start.lineup &&
+        current.lineupPlan === start.lineupPlan &&
+        current.lineupAutoRestore === start.lineupAutoRestore &&
         current.tactics === start.tactics &&
         current.pitcherPlan === start.pitcherPlan))
   );
@@ -1605,11 +1847,16 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
   const year = state.season.year;
   const teams = state.teams as Teams;
   const events: NarrativeEvent[] = [];
+  const frontOffice = state.autoFrontOffice !== false;
   const winter = {
     year,
     seasonStats: state.leagueAccumulated,
     playerTeam,
-    coachingStaff: state.coachingStaff,
+    // With the front office in charge, an empty coaching post is filled by the club's own
+    // staff coach for the winter, as at every CPU club; appointed coaches stay.
+    coachingStaff: frontOffice
+      ? { ...standardCoachingStaff(teams[playerTeam], year), ...state.coachingStaff }
+      : state.coachingStaff,
     clubFacilities: state.clubFacilities,
     // おまかせ runs the user's 師弟自主トレ and skill lab as a CPU club runs its own.
     autoCamps: true,
@@ -1641,6 +1888,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
       userTeam: playerTeam,
       outcome: seasonOutcome(state),
       overseas: state.overseasPlayers,
+      clubFinanceRules: { teamKey: playerTeam, ...userFinanceRules(state.manager.difficulty) },
       develop: (opened) => {
         developed.value = applyWinterDevelopment(opened, winter);
         return developed.value.teams;
@@ -1669,6 +1917,18 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     ...winterNotices.camps,
     ...createForeignLifecycleNotices(offseason.foreignReview.events, playerTeam, year),
     ...createFreeAgencyNotices(events, playerTeam, year),
+    ...offseason.postingRefusals
+      .filter((request) => request.teamKey === playerTeam)
+      .map((request): Notice => ({
+        id: `posting-refused:${year}:${request.player.id}`,
+        kind: 'system',
+        title: `${request.player.name}のポスティング申請を認めませんでした`,
+        body: 'おまかせ進行中のため、球団は移籍を認めず残留させました。本人は不満を抱えたまま、来季を調子が上がらない状態で迎えます。',
+        tone: 'warn',
+        date: `${year}年オフ`,
+        playerId: request.player.id,
+        teamKey: playerTeam,
+      })),
     clubPlanNotice(state.teams?.[playerTeam], seasonOutcome(state), year),
   ].filter((notice): notice is Notice => notice !== null);
   return applyOffseasonCompletion(
@@ -1676,8 +1936,9 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     offseason.teams,
     developmentNotices,
     events,
-    offseason.exits.map((exit) => exit.player),
+    [...offseason.exits.map((exit) => exit.player), ...offseason.retiredAbroad],
     offseason.overseas,
+    frontOffice,
   );
 }
 
@@ -1690,4 +1951,6 @@ export interface AdvanceProgress {
   phase?: AutoAdvancePhase;
   /** The month the regular season has reached. */
   month?: number;
+  /** The years are played; the autosave is being written before the screen is free. */
+  saving?: boolean;
 }

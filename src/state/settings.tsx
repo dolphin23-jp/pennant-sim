@@ -1,6 +1,20 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { sound } from '../audio/sound';
+import type { ManagerFrequency } from '../engine/managerMode';
+import {
+  ADVANCE_STOP_KINDS,
+  DEFAULT_ADVANCE_STOPS,
+  type AdvanceStopKind,
+  type AdvanceStopSettings,
+} from './advanceStops';
+import { readJsonPreference, readPreference, writePreference } from './preferenceStore';
+import {
+  DEFAULT_SKIP_STOPS,
+  SKIP_STOP_KINDS,
+  type SkipStopKind,
+  type SkipStopSettings,
+} from './skipStops';
 import type { Notice } from './storage';
 
 export type Theme = 'dark' | 'light';
@@ -14,6 +28,10 @@ const VOLUME_KEY = 'pennant-sim:volume';
 const REDUCE_EFFECTS_KEY = 'pennant-sim:reduceEffects';
 const AUTO_LIVE_WATCH_KEY = 'pennant-sim:autoLiveWatch';
 const MANAGER_MODE_KEY = 'pennant-sim:managerMode';
+const MANAGER_FREQUENCY_KEY = 'pennant-sim:managerFrequency';
+const MANAGER_FREQUENCIES: readonly ManagerFrequency[] = ['many', 'normal', 'few'];
+const SKIP_STOPS_KEY = 'pennant-sim:skipStops';
+const ADVANCE_STOPS_KEY = 'pennant-sim:advanceStops';
 
 export const NOTICE_KIND_ORDER: NoticeKind[] = [
   'race',
@@ -32,53 +50,103 @@ export const NOTICE_KIND_LABEL: Record<NoticeKind, string> = {
   system: 'チーム情報',
 };
 
-function initialTheme(): Theme {
-  if (typeof window === 'undefined') return 'dark';
-  const saved = window.localStorage.getItem(THEME_KEY);
-  if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
+const isTheme = (value: string | null): value is Theme => value === 'dark' || value === 'light';
 
-function initialSkipConfirmations(): boolean {
+/** The system's wish, while the user has not chosen (a choice is stored, the default is not,
+ * so a later change of the system's setting still shows on the next visit). */
+function systemPrefers(query: string): boolean {
   if (typeof window === 'undefined') return false;
-  return window.localStorage.getItem(SKIP_CONFIRMATIONS_KEY) === '1';
+  try {
+    return Boolean(window.matchMedia?.(query).matches);
+  } catch {
+    return false;
+  }
 }
 
-function initialFlag(key: string, fallback = false): boolean {
-  if (typeof window === 'undefined') return fallback;
-  const saved = window.localStorage.getItem(key);
-  return saved === null ? fallback : saved === '1';
+const LIGHT_QUERY = '(prefers-color-scheme: light)';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function storedTheme(): Theme | null {
+  const saved = readPreference(THEME_KEY);
+  return isTheme(saved) ? saved : null;
+}
+
+function storedFlag(key: string): boolean | null {
+  const saved = readPreference(key);
+  return saved === null ? null : saved === '1';
+}
+
+function initialManagerFrequency(): ManagerFrequency {
+  const saved = readPreference(MANAGER_FREQUENCY_KEY);
+  return MANAGER_FREQUENCIES.find((frequency) => frequency === saved) ?? 'normal';
+}
+
+/** 8a: the stop conditions as last chosen; a kind not stored yet (one added later) is on. */
+function initialSkipStops(): SkipStopSettings {
+  const parsed = readJsonPreference(SKIP_STOPS_KEY);
+  const stored = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  return Object.fromEntries(
+    SKIP_STOP_KINDS.map((kind) => [
+      kind,
+      typeof stored[kind] === 'boolean' ? stored[kind] : DEFAULT_SKIP_STOPS[kind],
+    ]),
+  ) as SkipStopSettings;
+}
+
+/** 8b: おまかせ進行's stop conditions as last chosen; one not stored yet is on. */
+function initialAdvanceStops(): AdvanceStopSettings {
+  const parsed = readJsonPreference(ADVANCE_STOPS_KEY);
+  const stored = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  return Object.fromEntries(
+    ADVANCE_STOP_KINDS.map((kind) => [
+      kind,
+      typeof stored[kind] === 'boolean' ? stored[kind] : DEFAULT_ADVANCE_STOPS[kind],
+    ]),
+  ) as AdvanceStopSettings;
 }
 
 function initialVolume(): number {
-  if (typeof window === 'undefined') return 0.6;
-  const saved = Number(window.localStorage.getItem(VOLUME_KEY));
-  return window.localStorage.getItem(VOLUME_KEY) !== null && Number.isFinite(saved)
-    ? Math.max(0, Math.min(1, saved))
-    : 0.6;
-}
-
-/** Fewer effects by default for people who asked their system for reduced motion. */
-function initialReduceEffects(): boolean {
-  const prefersReduced =
-    typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-  return initialFlag(REDUCE_EFFECTS_KEY, prefersReduced);
+  const saved = readPreference(VOLUME_KEY);
+  const value = Number(saved);
+  return saved !== null && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.6;
 }
 
 function initialHiddenNoticeKinds(): Set<NoticeKind> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = window.localStorage.getItem(HIDDEN_NOTICE_KINDS_KEY);
-    if (!raw) return new Set();
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(
-      parsed.filter((kind): kind is NoticeKind => NOTICE_KIND_ORDER.includes(kind as NoticeKind)),
-    );
-  } catch {
-    return new Set();
-  }
+  const parsed = readJsonPreference(HIDDEN_NOTICE_KINDS_KEY);
+  if (!Array.isArray(parsed)) return new Set();
+  return new Set(
+    parsed.filter((kind): kind is NoticeKind => NOTICE_KIND_ORDER.includes(kind as NoticeKind)),
+  );
+}
+
+/** A flag the user sets: stored when set, read back on the next visit. */
+function useFlag(key: string, fallback: boolean): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState<boolean>(() => storedFlag(key) ?? fallback);
+  const set = useCallback(
+    (next: boolean) => {
+      setValue(next);
+      writePreference(key, next ? '1' : '0');
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+/** Follows a system setting (dark mode, reduced motion) while `follow` holds. */
+function useSystemSetting(query: string, follow: boolean, apply: (matches: boolean) => void) {
+  useEffect(() => {
+    if (!follow || typeof window === 'undefined') return;
+    let list: MediaQueryList | undefined;
+    try {
+      list = window.matchMedia?.(query);
+    } catch {
+      return;
+    }
+    if (!list) return;
+    const listener = (event: MediaQueryListEvent) => apply(event.matches);
+    list.addEventListener?.('change', listener);
+    return () => list?.removeEventListener?.('change', listener);
+  }, [query, follow, apply]);
 }
 
 interface SettingsContextValue {
@@ -105,6 +173,15 @@ interface SettingsContextValue {
   /** 采配モード: a watched game of the user's stops at its 勝負所 for the user's call. */
   managerMode: boolean;
   setManagerMode(value: boolean): void;
+  /** How often a managed game stops for a call: 多め／ふつう／少なめ. */
+  managerFrequency: ManagerFrequency;
+  setManagerFrequency(value: ManagerFrequency): void;
+  /** 8a: 自動で止まる条件 of the week, month and season skips. */
+  skipStops: SkipStopSettings;
+  setSkipStop(kind: SkipStopKind, value: boolean): void;
+  /** 8b: what stops おまかせ進行 once a year closes. */
+  advanceStops: AdvanceStopSettings;
+  setAdvanceStop(kind: AdvanceStopKind, value: boolean): void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -115,60 +192,91 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
  * regardless of whether the user ever opens the settings sheet.
  */
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [skipConfirmations, setSkipConfirmations] = useState<boolean>(initialSkipConfirmations);
+  // The theme and 演出を控えめに follow the system until the user picks one.
+  const [chosenTheme, setChosenTheme] = useState<Theme | null>(storedTheme);
+  const [systemTheme, setSystemTheme] = useState<Theme>(() =>
+    systemPrefers(LIGHT_QUERY) ? 'light' : 'dark',
+  );
+  const followSystemTheme = useCallback(
+    (light: boolean) => setSystemTheme(light ? 'light' : 'dark'),
+    [],
+  );
+  useSystemSetting(LIGHT_QUERY, chosenTheme === null, followSystemTheme);
+  const theme = chosenTheme ?? systemTheme;
+  const setTheme = useCallback((next: Theme) => {
+    setChosenTheme(next);
+    writePreference(THEME_KEY, next);
+  }, []);
+
+  const [chosenReduce, setChosenReduce] = useState<boolean | null>(() =>
+    storedFlag(REDUCE_EFFECTS_KEY),
+  );
+  const [systemReduce, setSystemReduce] = useState<boolean>(() =>
+    systemPrefers(REDUCED_MOTION_QUERY),
+  );
+  useSystemSetting(REDUCED_MOTION_QUERY, chosenReduce === null, setSystemReduce);
+  const reduceEffects = chosenReduce ?? systemReduce;
+  const setReduceEffects = useCallback((next: boolean) => {
+    setChosenReduce(next);
+    writePreference(REDUCE_EFFECTS_KEY, next ? '1' : '0');
+  }, []);
+
+  const [skipConfirmations, setSkipConfirmations] = useFlag(SKIP_CONFIRMATIONS_KEY, false);
+  const [soundEnabled, setSoundEnabledFlag] = useFlag(SOUND_ENABLED_KEY, false);
+  const [volume, setVolumeValue] = useState<number>(initialVolume);
+  const [autoLiveWatch, setAutoLiveWatch] = useFlag(AUTO_LIVE_WATCH_KEY, false);
+  const [managerMode, setManagerMode] = useFlag(MANAGER_MODE_KEY, true);
+  const [managerFrequency, setManagerFrequencyValue] =
+    useState<ManagerFrequency>(initialManagerFrequency);
   const [hiddenNoticeKinds, setHiddenNoticeKinds] =
     useState<Set<NoticeKind>>(initialHiddenNoticeKinds);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => initialFlag(SOUND_ENABLED_KEY));
-  const [volume, setVolume] = useState<number>(initialVolume);
-  const [reduceEffects, setReduceEffects] = useState<boolean>(initialReduceEffects);
-  const [autoLiveWatch, setAutoLiveWatch] = useState<boolean>(() =>
-    initialFlag(AUTO_LIVE_WATCH_KEY),
-  );
+  const [skipStops, setSkipStops] = useState<SkipStopSettings>(initialSkipStops);
+  const setSkipStop = useCallback((kind: SkipStopKind, value: boolean) => {
+    setSkipStops((current) => {
+      const next = { ...current, [kind]: value };
+      writePreference(SKIP_STOPS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  const [advanceStops, setAdvanceStops] = useState<AdvanceStopSettings>(initialAdvanceStops);
+  const setAdvanceStop = useCallback((kind: AdvanceStopKind, value: boolean) => {
+    setAdvanceStops((current) => {
+      const next = { ...current, [kind]: value };
+      writePreference(ADVANCE_STOPS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const setSoundEnabled = setSoundEnabledFlag;
+  const setVolume = useCallback((next: number) => {
+    setVolumeValue(next);
+    writePreference(VOLUME_KEY, String(next));
+  }, []);
+  const setManagerFrequency = useCallback((next: ManagerFrequency) => {
+    setManagerFrequencyValue(next);
+    writePreference(MANAGER_FREQUENCY_KEY, next);
+  }, []);
 
   useEffect(() => {
     sound.configure(soundEnabled, volume);
-    window.localStorage.setItem(SOUND_ENABLED_KEY, soundEnabled ? '1' : '0');
-    window.localStorage.setItem(VOLUME_KEY, String(volume));
   }, [soundEnabled, volume]);
 
   useEffect(() => {
     // On the document so every stylesheet can calm its own animations (title art,
     // newspaper, result flash, hover lifts), not just the live viewer that reads the flag.
     document.documentElement.dataset.effects = reduceEffects ? 'reduced' : 'full';
-    window.localStorage.setItem(REDUCE_EFFECTS_KEY, reduceEffects ? '1' : '0');
   }, [reduceEffects]);
-
-  const [managerMode, setManagerMode] = useState<boolean>(() =>
-    initialFlag(MANAGER_MODE_KEY, true),
-  );
-
-  useEffect(() => {
-    window.localStorage.setItem(AUTO_LIVE_WATCH_KEY, autoLiveWatch ? '1' : '0');
-  }, [autoLiveWatch]);
-
-  useEffect(() => {
-    window.localStorage.setItem(MANAGER_MODE_KEY, managerMode ? '1' : '0');
-  }, [managerMode]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
-
-  useEffect(() => {
-    window.localStorage.setItem(SKIP_CONFIRMATIONS_KEY, skipConfirmations ? '1' : '0');
-  }, [skipConfirmations]);
-
-  useEffect(() => {
-    window.localStorage.setItem(HIDDEN_NOTICE_KINDS_KEY, JSON.stringify([...hiddenNoticeKinds]));
-  }, [hiddenNoticeKinds]);
 
   const toggleNoticeKind = (kind: NoticeKind) => {
     setHiddenNoticeKinds((current) => {
       const next = new Set(current);
       if (next.has(kind)) next.delete(kind);
       else next.add(kind);
+      writePreference(HIDDEN_NOTICE_KINDS_KEY, JSON.stringify([...next]));
       return next;
     });
   };
@@ -192,6 +300,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setAutoLiveWatch,
         managerMode,
         setManagerMode,
+        managerFrequency,
+        setManagerFrequency,
+        skipStops,
+        setSkipStop,
+        advanceStops,
+        setAdvanceStop,
       }}
     >
       {children}

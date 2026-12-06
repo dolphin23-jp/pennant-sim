@@ -116,12 +116,14 @@ test("'balanced' growth is bit-identical to the growth before training policies 
         stam: 65,
         nobi: 55,
         fld: 42,
+        // Since 7a each pitch's 制球 moves with the overall 制球 (44 -> 58), and the 総合力
+        // reads it (one year's delta 3 -> 4). Every other rating is as before.
         pitches: [
-          { type: '直球', shr: 75, brk: 0, ctl: 50 },
-          { type: 'スライダー', shr: 58, brk: 61, ctl: 44 },
+          { type: '直球', shr: 75, brk: 0, ctl: 64 },
+          { type: 'スライダー', shr: 58, brk: 61, ctl: 58 },
         ],
       },
-      deltas: [3, 2, 3, 3, 2],
+      deltas: [3, 2, 3, 4, 2],
     },
     'golden-veteran': {
       p: { cf: 73, cb: 70, pw: 72, dc: 69, sp: 48, df: 56, arm: 56, stam: 52, bnt: 40 },

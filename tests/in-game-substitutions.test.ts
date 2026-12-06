@@ -9,6 +9,7 @@ import {
   configureRandom,
   fielderBattingMultiplier,
   fielderInjuryMultiplier,
+  fielderLoadMultiplier,
   formLevel,
   formOf,
   generateSchedule,
@@ -281,19 +282,29 @@ test('a position player tires by the position played and recovers by the day', (
     ]),
     '2024-04-01',
   );
-  assert.equal(after.fielders[0]!.fatigue, FIELDER_FATIGUE_BALANCE.load.捕手);
+  // 7a: the position's load times the player's own (less スタミナ and past thirty: more).
+  const tenth = (value: number) => Math.round(value * 10) / 10;
+  assert.equal(
+    after.fielders[0]!.fatigue,
+    tenth(FIELDER_FATIGUE_BALANCE.load.捕手 * fielderLoadMultiplier(catcher)),
+  );
   assert.equal(
     after.fielders[1]!.fatigue,
-    FIELDER_FATIGUE_BALANCE.load.一塁手 * FIELDER_FATIGUE_BALANCE.substituteShare,
+    tenth(
+      FIELDER_FATIGUE_BALANCE.load.一塁手 *
+        FIELDER_FATIGUE_BALANCE.substituteShare *
+        fielderLoadMultiplier(first),
+    ),
   );
-  // An everyday catcher comes into a game near 70; a day off takes some off.
+  // An everyday catcher comes into a game near 75 (7a raised a catcher's load from 9 to 9.5,
+  // from near 70); a day off takes some off.
   let player: Player = { ...fresh(catcher), fatigue: 0, fatigueUpdatedOn: '2024-05-01' };
   for (let day = 0; day < 60; day += 1) {
     player = recoverFielderForGame({ ...player, fatigueUpdatedOn: '2024-05-01' }, '2024-05-02');
     player = { ...player, fatigue: (player.fatigue ?? 0) + FIELDER_FATIGUE_BALANCE.load.捕手 };
   }
   player = recoverFielderForGame({ ...player, fatigueUpdatedOn: '2024-05-01' }, '2024-05-02');
-  assert.ok((player.fatigue ?? 0) > 65 && (player.fatigue ?? 0) < 75, `${player.fatigue}`);
+  assert.ok((player.fatigue ?? 0) > 70 && (player.fatigue ?? 0) < 80, `${player.fatigue}`);
   const rested = recoverFielderForGame(player, '2024-05-04');
   assert.ok((rested.fatigue ?? 0) < (player.fatigue ?? 0) - 10);
   // Tired players hit a little worse and get hurt a little more; rested ones are unaffected.

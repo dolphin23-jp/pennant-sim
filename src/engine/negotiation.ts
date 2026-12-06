@@ -274,7 +274,19 @@ function choiceShares(
   return weights.map((weight) => weight / total);
 }
 
-/** Who else is bidding, and the chance the player takes this offer. */
+function outlookShares(
+  teams: Teams,
+  userTeam: TeamKey,
+  player: Player,
+  offer: SigningOffer,
+  context: NegotiationContext,
+): { rivals: ClubOffer[]; shares: number[] } {
+  const rivals = rivalOffers(teams, userTeam, player, context);
+  return { rivals, shares: choiceShares(teams, userTeam, player, offer, rivals, context) };
+}
+
+/** Who else is bidding, and the chance the player takes this offer: the very numbers
+ * resolveNegotiation decides by. */
 export function negotiationOutlook(
   teams: Teams,
   userTeam: TeamKey,
@@ -282,10 +294,15 @@ export function negotiationOutlook(
   offer: SigningOffer,
   context: NegotiationContext,
 ): NegotiationOutlook {
-  const rivals = rivalOffers(teams, userTeam, player, context);
-  const [chance = 0] = choiceShares(teams, userTeam, player, offer, rivals, context);
-  return { rivals, chance };
+  const { rivals, shares } = outlookShares(teams, userTeam, player, offer, context);
+  return { rivals, chance: shares[0] ?? 0 };
 }
+
+/** The player's leaning this winter (0-1), fixed for the year and the player: he takes the
+ * user's offer when it falls below the chance shown for it, so the same terms always get
+ * the same answer, and only better terms (a higher chance) can change it. */
+export const negotiationRoll = (player: Player, context: NegotiationContext): number =>
+  hashedUniform(`choice:${context.year}:${player.id}`);
 
 /** The player's answer to the offer. The same offer always gets the same answer. */
 export function resolveNegotiation(
@@ -295,9 +312,8 @@ export function resolveNegotiation(
   offer: SigningOffer,
   context: NegotiationContext,
 ): NegotiationResult {
-  const rivals = rivalOffers(teams, userTeam, player, context);
-  const shares = choiceShares(teams, userTeam, player, offer, rivals, context);
-  const roll = hashedUniform(`choice:${context.year}:${player.id}`);
+  const { rivals, shares } = outlookShares(teams, userTeam, player, offer, context);
+  const roll = negotiationRoll(player, context);
   let cumulative = 0;
   let chosen = shares.length - 1;
   for (let index = 0; index < shares.length; index += 1) {

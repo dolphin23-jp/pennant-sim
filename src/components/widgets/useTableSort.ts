@@ -24,6 +24,20 @@ export function nextSort<K extends string>(
     : { key, direction: firstDirection(key) };
 }
 
+export const SORT_DIRECTION_LABEL: Record<SortDirection, string> = { asc: '昇順', desc: '降順' };
+
+/** 8c: what pressing a column's header will do, as its label reads it: the direction
+ * `nextSort` will take (another column starts its own way, most of them 降順). */
+export function sortButtonLabel<K extends string>(
+  label: string,
+  current: SortState<K>,
+  key: K,
+  firstDirection: (key: K) => SortDirection,
+): string {
+  const next = nextSort(current, key, firstDirection).direction;
+  return `${label}で${SORT_DIRECTION_LABEL[next]}に並べ替え`;
+}
+
 /** Two cells of the sorted column: text in Japanese order, numbers by size, and an empty cell
  * after every filled one whichever way the column runs. */
 export function compareSortValues(
@@ -74,8 +88,8 @@ export function useTableSort<K extends string>({
   const sort = shown(stored);
   return {
     sort,
-    /** A column header. */
-    toggle: (key: K) => setStored((current) => nextSort(current, key, firstDirection)),
+    /** A column header: from the sort shown, as its label reads (sortButtonLabel). */
+    toggle: (key: K) => setStored((current) => nextSort(shown(current), key, firstDirection)),
     /** The phone's 並び順 select. */
     choose: (key: K) => setStored({ key, direction: firstDirection(key) }),
     /** The phone's 昇順/降順 button: the sort shown turns around. */

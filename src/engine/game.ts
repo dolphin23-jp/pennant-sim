@@ -1,4 +1,4 @@
-import { AT_BAT_BALANCE, MANAGER_MODE_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
+import { AT_BAT_BALANCE, PITCHER_USAGE_BALANCE } from '../data';
 import {
   lineupHitterValue,
   sacrificeBuntDecision,
@@ -40,8 +40,10 @@ import {
   choiceFor,
   isBattingMoment,
   isFieldingMoment,
+  managerRule,
   MANAGER_REASON,
   type GameManager,
+  type ManagerFrequency,
 } from './managerMode';
 import {
   chooseDefensiveMoves,
@@ -121,11 +123,19 @@ function normalizeDesignatedHitter(lineup: Player[]): Player[] {
   );
 }
 
-function resolveLineup(team: Team, supplied?: Player[] | null, allowCatcherRest = false): Player[] {
+function resolveLineup(
+  team: Team,
+  supplied?: Player[] | null,
+  allowCatcherRest = false,
+  restDay = false,
+): Player[] {
   if (supplied === null || supplied === undefined)
-    return normalizeDesignatedHitter(strategicBestLineup(team).lineup);
-  // The manager's order, with anyone hurt, sent down or gone replaced one for one.
-  return normalizeDesignatedHitter(repairLineup(team, supplied, { allowCatcherRest }).lineup);
+    return normalizeDesignatedHitter(strategicBestLineup(team, undefined, { restDay }).lineup);
+  // The manager's order, with anyone hurt, sent down or gone replaced one for one (and a
+  // tired regular given the day off, as the CPU does).
+  return normalizeDesignatedHitter(
+    repairLineup(team, supplied, { allowCatcherRest, restDay }).lineup,
+  );
 }
 interface HalfInningManagement {
   battingStrategy: TeamStrategy;
@@ -163,6 +173,27 @@ function orderByPriority(
 }
 
 /** Start a new outing record for a pitcher taking the mound. */
+/**
+ * How much of the pitcher's stamina is left after `pitches` in this game, 20-100 (%): what
+ * the at-bat model reads, and the live viewer's at-bat card shows.
+ */
+export function staminaLeft(pitcher: Player, pitches: number): number {
+  return clamp(
+    100 -
+      (pitches /
+        Math.max(
+          1,
+          // 疲れにくい stretches how many pitches a given stamina rating is worth.
+          pitcher.p.stam *
+            1.5 *
+            (1 + specialLevel(pitcher, 'tough') * AT_BAT_BALANCE.specials.toughPerLevel),
+        )) *
+        100,
+    20,
+    100,
+  );
+}
+
 export function openAppearance(
   gameState: GameState,
   side: Side,
@@ -316,6 +347,18 @@ export function simHalf(
               (random() * pitchBalance.relieverVariation - pitchBalance.relieverVariation / 2),
           );
     const reliefPitchBuffer = isStartingPitcher ? 0 : isCloser ? 3 : 4;
+    // A lopsided game is a long man's: a reliever keeps the ball for a few innings instead of
+    // the bullpen being emptied one inning at a time.
+    const scoreNow = {
+      home: gameState.score.home + (battingSide === 'home' ? runs : 0),
+      away: gameState.score.away + (battingSide === 'away' ? runs : 0),
+    };
+    const blowoutLead =
+      fieldingSide === 'home' ? scoreNow.home - scoreNow.away : scoreNow.away - scoreNow.home;
+    const blowoutStretch =
+      !isStartingPitcher && Math.abs(blowoutLead) >= pitchBalance.blowoutMargin
+        ? pitchBalance.blowoutReliefStretch
+        : 0;
     const runsOffStarter = isStartingPitcher
       ? (openAppearanceFor(gameState, currentPitcher.id)?.runsCharged ?? 0)
       : 0;
@@ -337,7 +380,8 @@ export function simHalf(
         5,
         Math.round(
           baseMaximumPitchCount +
-            reliefPitchBuffer -
+            reliefPitchBuffer +
+            blowoutStretch -
             earlyHookPitches -
             (fieldingStrategy.bullpenAggression - 1) * 16 +
             (noHitBid ? pitchBalance.noHitBid.extraPitches : 0) +
@@ -433,10 +477,13 @@ export function simHalf(
     let reason: string;
     if (lateClose) {
       nextPitcher = todaysCloser as Player;
+      // What the fans are told: the score that called for the closer, not the rule.
       reason =
         closerRank(currentPitcher) < closerRank(todaysCloser)
-          ? '抑えの球数が限界に達したため2人目の抑えを投入'
-          : '9回以降の同点または3点差以内のリードでクローザーを投入';
+          ? '抑えの球数が限界に達し、2人目の抑えへ'
+          : fieldingLead > 0
+            ? `${fieldingLead}点リードで抑えを投入`
+            : '同点で抑えを投入';
     } else if (relievers.length) {
       const lowLeverage = inning < 6 || Math.abs(fieldingLead) >= 4;
       const ordered = orderByPriority(
@@ -445,12 +492,14 @@ export function simHalf(
         strategicScores,
       );
       nextPitcher = ordered[lowLeverage ? Math.min(2, ordered.length - 1) : 0] as Player;
-      reason = lowLeverage
-        ? '低レバレッジのため主力以外の救援を選択'
-        : '接戦のため戦略評価最上位の救援を選択';
+      reason = !lowLeverage
+        ? '接戦のため、ブルペンで最も信頼できる救援へ'
+        : Math.abs(fieldingLead) >= 4
+          ? `${Math.abs(fieldingLead)}点差のため、勝ちパターン以外の救援へ`
+          : '序盤・中盤のため、勝ちパターン以外の救援へ';
     } else {
       nextPitcher = orderByPriority(available, bullpenPriority, strategicScores)[0] as Player;
-      reason = '登板可能な救援から戦略評価順に選択';
+      reason = '救援が手薄のため、投げられる投手を送る';
     }
     // The user's setting made the call: the standard rules would have left the pitcher in,
     // or would have brought the closer into a tie.
@@ -624,14 +673,17 @@ export function simHalf(
     let intentionalWalk = false;
     if (
       manager?.side === fieldingSide &&
-      momentsThisHalf() < MANAGER_MODE_BALANCE.perHalfInning &&
-      isFieldingMoment({
-        inning,
-        lead: -battingLead(),
-        outs,
-        bases,
-        aiChange: Boolean(pitchingPlan),
-      })
+      momentsThisHalf() < managerRule(manager.frequency).perHalfInning &&
+      isFieldingMoment(
+        {
+          inning,
+          lead: -battingLead(),
+          outs,
+          bases,
+          aiChange: Boolean(pitchingPlan),
+        },
+        manager.frequency,
+      )
     ) {
       const relievers = relieverChoices();
       const choice = recordMoment('fielding', {
@@ -654,8 +706,8 @@ export function simHalf(
     let battingChoice: ManagerChoice = AUTO_CHOICE;
     if (
       manager?.side === battingSide &&
-      momentsThisHalf() < MANAGER_MODE_BALANCE.perHalfInning &&
-      isBattingMoment({ inning, lead: battingLead(), outs, bases })
+      momentsThisHalf() < managerRule(manager.frequency).perHalfInning &&
+      isBattingMoment({ inning, lead: battingLead(), outs, bases }, manager.frequency)
     ) {
       const lineupNow = gameState.lineups[battingSide];
       const slotNow = gameState.batIdx[battingSide] % lineupNow.length;
@@ -993,20 +1045,7 @@ export function simHalf(
       );
     const batter = lineup[slot] as Player;
     gameState.batIdx[battingSide] += 1;
-    const staminaPercentage = clamp(
-        100 -
-          (gameState.pc[fieldingSide] /
-            Math.max(
-              1,
-              // 疲れにくい stretches how many pitches a given stamina rating is worth.
-              pitcher.p.stam *
-                1.5 *
-                (1 + specialLevel(pitcher, 'tough') * AT_BAT_BALANCE.specials.toughPerLevel),
-            )) *
-            100,
-        20,
-        100,
-      ),
+    const staminaPercentage = staminaLeft(pitcher, gameState.pc[fieldingSide]),
       // A pinch is a runner in scoring position — second or third — regardless of outs.
       isPinch = Boolean(bases[1] || bases[2]),
       isLead = outs === 0 && !bases[0] && !bases[1] && !bases[2],
@@ -1140,6 +1179,7 @@ export function simHalf(
           fieldingLineup: gameState.lineups[fieldingSide],
           highLeverage:
             gameState.stage === 'postseason' || (inning >= 6 && Math.abs(scoreDifference) <= 1),
+          ...(gameState.year === undefined ? {} : { year: gameState.year }),
         },
         catcherGameCalling,
         pitcherMastery,
@@ -1595,8 +1635,16 @@ export interface SimulateGameOptions {
   awayTactics?: TeamTactics | null;
   /** When skipping multiple games (week/month/season), allow backup catchers to spell tired starters. */
   allowCatcherRest?: boolean;
+  /** 休養日 (7a): the regular season's day off for a tired regular, every club and every
+   * way of advancing (FIELDER_FATIGUE_BALANCE.restFrom). Left out, it is on for a regular-
+   * season game played on a date (fatigue is kept by the date) and off otherwise. */
+  restDays?: boolean;
   /** 采配モード: the club the user manages in this game and the calls made at its 勝負所. */
-  manager?: { teamKey: TeamKey; choices: readonly ManagerChoice[] } | null;
+  manager?: {
+    teamKey: TeamKey;
+    choices: readonly ManagerChoice[];
+    frequency?: ManagerFrequency;
+  } | null;
 }
 
 export function simulateGame(
@@ -1623,7 +1671,13 @@ export function simulateGame(
         ? 'away'
         : null;
   const manager: GameManager | null =
-    managedSide && options.manager ? { side: managedSide, choices: options.manager.choices } : null;
+    managedSide && options.manager
+      ? {
+          side: managedSide,
+          choices: options.manager.choices,
+          ...(options.manager.frequency ? { frequency: options.manager.frequency } : {}),
+        }
+      : null;
   const homeTeam = prepareTeamPitchersForGame(teams[homeKey], gameDate),
     awayTeam = prepareTeamPitchersForGame(teams[awayKey], gameDate),
     homeStrategy = strategyForTeam(homeTeam),
@@ -1632,12 +1686,24 @@ export function simulateGame(
       homePitcherPlan ?? strategicPitcherPlan(homeTeam, homeStrategy, accumulatedStats),
     resolvedAwayPitcherPlan =
       awayPitcherPlan ?? strategicPitcherPlan(awayTeam, awayStrategy, accumulatedStats),
-    resolvedHomeLineup = resolveLineup(homeTeam, homeLineup, Boolean(options.allowCatcherRest)),
-    resolvedAwayLineup = resolveLineup(awayTeam, awayLineup, Boolean(options.allowCatcherRest)),
+    restDays = options.restDays ?? (stage === 'regular' && Boolean(gameDate)),
+    resolvedHomeLineup = resolveLineup(
+      homeTeam,
+      homeLineup,
+      Boolean(options.allowCatcherRest),
+      restDays,
+    ),
+    resolvedAwayLineup = resolveLineup(
+      awayTeam,
+      awayLineup,
+      Boolean(options.allowCatcherRest),
+      restDays,
+    ),
     homeStarter = pickStarter(homeTeam, resolvedHomePitcherPlan.rotationOrder, homeStarterIndex),
     awayStarter = pickStarter(awayTeam, resolvedAwayPitcherPlan.rotationOrder, awayStarterIndex);
   const gameState: GameState = {
     stage,
+    ...(gameDate ? { year: Number(gameDate.slice(0, 4)) } : {}),
     teams: { home: homeTeam, away: awayTeam },
     lineups: { home: resolvedHomeLineup, away: resolvedAwayLineup },
     startingLineups: { home: [...resolvedHomeLineup], away: [...resolvedAwayLineup] },

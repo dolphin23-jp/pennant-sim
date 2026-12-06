@@ -241,12 +241,56 @@ const FIRST_MARK_MEMORIAL_TEMPLATES: Record<FirstCareerMark['kind'], readonly st
   ],
 };
 
+/** A foreign player's first in NPB (来日初): his first steps in a new league. */
+const FOREIGN_FIRST_MARK_TEMPLATES: Record<FirstCareerMark['kind'], readonly string[]> = {
+  firstHit: [
+    '{detail}。日本の投手の攻め方を見極め、新天地で最初のHランプを灯した記念の一打。',
+    '{detail}。一塁ベース上で通訳と笑顔を交わし、記念球がベンチへ届けられた来日初H。',
+  ],
+  firstHr: [
+    '{detail}。来日後の初アーチがスタンドへ消え、ベンチ前で恒例のパフォーマンスが披露された。',
+    '{detail}。助っ人に期待される長打がようやく生まれ、ファンに名前を覚えさせた記念弾。',
+  ],
+  firstWin: [
+    '{detail}。日本のマウンドと公式球に適応し、新天地で挙げた記念すべき初白星。',
+    '{detail}。ウイニングボールを手に家族へ報告したいと笑った、来日初勝利の1日。',
+  ],
+  firstSave: [
+    '{detail}。最終回を任されて試合を締め、日本で守護神を務める第一歩を刻んだ。',
+    '{detail}。捕手と抱き合って喜んだ、新天地での初めてのセーブ。',
+  ],
+};
+
+/** A player back from MLB (日本復帰後初): the first of his second NPB career. */
+const RETURN_FIRST_MARK_TEMPLATES: Record<FirstCareerMark['kind'], readonly string[]> = {
+  firstHit: [
+    '{detail}。海を渡って戻った打席で快音を響かせ、スタンドがお帰りの拍手で迎えた一打。',
+    '{detail}。メジャーで磨いた打撃で日本球界復帰後のHランプを灯した記念の打席。',
+  ],
+  firstHr: [
+    '{detail}。日本球界に戻って最初の一発がスタンドへ吸い込まれ、健在ぶりを示した。',
+    '{detail}。メジャー帰りの長打力を見せつけた、日本復帰後の第1号。',
+  ],
+  firstWin: [
+    '{detail}。メジャーで積んだ経験を日本のマウンドで生かし、復帰後最初の白星を手にした。',
+    '{detail}。懐かしいマウンドで試合をつくり、日本球界復帰を勝利で飾った1日。',
+  ],
+  firstSave: [
+    '{detail}。メジャーで鍛えた投球で最終回を締め、日本復帰後初のセーブを挙げた。',
+    '{detail}。日本で再び9回を任され、経験に裏打ちされた投球で試合を締めくくった。',
+  ],
+};
+
 export function describeFirstMarkMemorial(playerId: string, mark: FirstCareerMark): string {
-  return pickTemplate(
-    `first-mark:${playerId}:${mark.kind}:${mark.date}`,
-    FIRST_MARK_MEMORIAL_TEMPLATES[mark.kind],
-    { detail: mark.detail },
-  );
+  const templates =
+    mark.scope === 'npb'
+      ? FOREIGN_FIRST_MARK_TEMPLATES
+      : mark.scope === 'return'
+        ? RETURN_FIRST_MARK_TEMPLATES
+        : FIRST_MARK_MEMORIAL_TEMPLATES;
+  return pickTemplate(`first-mark:${playerId}:${mark.kind}:${mark.date}`, templates[mark.kind], {
+    detail: mark.detail,
+  });
 }
 
 const CAREER_HIGH_BREAKOUT_TEMPLATES = [
@@ -327,6 +371,10 @@ export function describePeerRivalrySummary(
 
 // ── #8 おまかせ進行中の「有望株・推し選手成長トラッカー」寸評 ──────────────────────
 
+// 8b: the line is chosen from what the year's numbers say, so a player who never reached the
+// first team is not said to have 爪痕 there, and a WAR below zero is not called 上々.
+
+/** Grew a lot (+3 or more) and produced (WAR 1.0 or more). */
 const AUTO_TRACK_SURGE_TEMPLATES = [
   'OVR {before}→{after}（+{delta}）と大きく飛躍！ {line}を記録し、充実の1年を過ごした。',
   '1年間でOVR +{delta}（{before}→{after}）の急成長。実戦でも{line}と確かな爪痕を残した。',
@@ -334,12 +382,84 @@ const AUTO_TRACK_SURGE_TEMPLATES = [
   'たくましさを増した1年でOVR {before}→{after}（+{delta}）へジャンプアップ。成績も{line}と上々の内容だ。',
 ] as const;
 
+/** Grew a lot, but the first-team numbers have not followed yet. */
+const AUTO_TRACK_SURGE_QUIET_TEMPLATES = [
+  'OVR {before}→{after}（+{delta}）と力を伸ばした1年。一軍では{line}と、結果が数字に表れるのはこれからだ。',
+  '能力はOVR +{delta}（{before}→{after}）と大きく伸びた。成績は{line}にとどまり、一軍の壁も味わった。',
+  'OVR {before}→{after}（+{delta}）の成長を遂げた。{line}と一軍の数字はまだ物足りないが、伸びしろは示した。',
+] as const;
+
+/** Grew a lot without a first-team game. */
+const AUTO_TRACK_SURGE_FARM_TEMPLATES = [
+  '一軍出場はなかったが、二軍でじっくり鍛えてOVR {before}→{after}（+{delta}）。一軍デビューへの準備は着々と進んでいる。',
+  '二軍で力を蓄え、OVR +{delta}（{before}→{after}）と大きく伸びた。一軍の舞台はまだ先だが、確かな成長の跡が見える。',
+  '{age}歳シーズンは二軍で汗を流し、OVR {before}→{after}（+{delta}）。一軍から声がかかる日も近い。',
+] as const;
+
+/** About the same, and produced. */
 const AUTO_TRACK_STEADY_TEMPLATES = [
   'OVR {before}→{after}。{line}と着実にシーズンを戦い抜き、さらなる成長の糧を得た。',
   '{age}歳シーズンを{line}で完走（OVR {before}→{after}）。来季のさらなる飛躍に期待がかかる。',
-  '地道に力を蓄えた1年（OVR {before}→{after}／{line}）。一軍での実戦経験を次のステップへつなげる。',
   'OVR {before}→{after}と堅実に推移し、シーズン成績は{line}。持ち味を発揮しながらキャリアを積み重ねた。',
 ] as const;
+
+/** About the same, a first-team year with modest numbers (WAR 0 to 1). */
+const AUTO_TRACK_STEADY_QUIET_TEMPLATES = [
+  'OVR {before}→{after}。{line}と一軍で経験を積み、次の一歩への足場を固めた。',
+  '{age}歳シーズンは{line}（OVR {before}→{after}）。一軍で目立つ数字を残すのは来季以降の課題だ。',
+  '一軍では{line}。OVR {before}→{after}と大きな変化はなく、存在感を示すにはもう一押し欲しい。',
+] as const;
+
+/** A first-team year below the replacement level (WAR under 0). */
+const AUTO_TRACK_STRUGGLE_TEMPLATES = [
+  'OVR {before}→{after}。一軍では{line}と苦しみ、課題の残る1年となった。',
+  '{age}歳シーズンは{line}と結果を残せず（OVR {before}→{after}）。来季は殻を破れるか。',
+  '一軍の壁に跳ね返された1年。成績は{line}で、OVR {before}→{after}と足踏みが続く。',
+] as const;
+
+/** No first-team game, and little change. */
+const AUTO_TRACK_FARM_TEMPLATES = [
+  '一軍出場はなく、二軍で鍛錬を積んだ1年（OVR {before}→{after}）。',
+  'OVR {before}→{after}。一軍の出番はなく、二軍で次のチャンスを待った。',
+  '{age}歳シーズンは二軍で過ごした（OVR {before}→{after}）。一軍定着へ、まずは昇格の機会をつかみたい。',
+] as const;
+
+/** Lost ground (−2 or more) but still produced (WAR 2.0 or more). */
+const AUTO_TRACK_DECLINE_PRODUCTIVE_TEMPLATES = [
+  'OVR {before}→{after}（{delta}）と衰えの兆しは見えたが、{line}と結果は残した。',
+  '能力面ではOVR {before}→{after}（{delta}）と後退したものの、{line}と経験でカバーした。',
+] as const;
+
+/** Lost ground. */
+const AUTO_TRACK_DECLINE_TEMPLATES = [
+  'OVR {before}→{after}（{delta}）と力を落とした1年。成績は{line}だった。',
+  '能力面ではOVR {before}→{after}（{delta}）と後退。{line}と、立て直しが求められる。',
+] as const;
+
+/** Lost ground without a first-team game. */
+const AUTO_TRACK_DECLINE_FARM_TEMPLATES = [
+  'OVR {before}→{after}（{delta}）と力を落とし、一軍の出番もなかった。',
+  '一軍出場はなく、OVR {before}→{after}（{delta}）と苦しい1年を過ごした。',
+] as const;
+
+/** Which templates fit the year's numbers. */
+function autoTrackTemplates(delta: number, played: boolean, war: number): readonly string[] {
+  if (delta >= 3)
+    return !played
+      ? AUTO_TRACK_SURGE_FARM_TEMPLATES
+      : war >= 1
+        ? AUTO_TRACK_SURGE_TEMPLATES
+        : AUTO_TRACK_SURGE_QUIET_TEMPLATES;
+  if (delta <= -2)
+    return !played
+      ? AUTO_TRACK_DECLINE_FARM_TEMPLATES
+      : war >= 2
+        ? AUTO_TRACK_DECLINE_PRODUCTIVE_TEMPLATES
+        : AUTO_TRACK_DECLINE_TEMPLATES;
+  if (!played) return AUTO_TRACK_FARM_TEMPLATES;
+  if (war < 0) return AUTO_TRACK_STRUGGLE_TEMPLATES;
+  return war >= 1 ? AUTO_TRACK_STEADY_TEMPLATES : AUTO_TRACK_STEADY_QUIET_TEMPLATES;
+}
 
 export function describeAutoAdvanceProspectArc(input: {
   playerId: string;
@@ -348,8 +468,14 @@ export function describeAutoAdvanceProspectArc(input: {
   ovrBefore: number;
   ovrAfter: number;
   seasonLine: string;
+  /** Appeared for the first team (else the line says so). Defaults from the line. */
+  played?: boolean;
+  /** The season's WAR (0 when unknown). */
+  war?: number;
 }): string {
   const delta = input.ovrAfter - input.ovrBefore;
+  const played = input.played ?? !input.seasonLine.includes('一軍出場なし');
+  const war = input.war ?? 0;
   const key = `auto-track:${input.year}:${input.playerId}:${delta}`;
   const values = {
     age: input.age,
@@ -358,11 +484,7 @@ export function describeAutoAdvanceProspectArc(input: {
     delta,
     line: input.seasonLine,
   };
-  return pickTemplate(
-    key,
-    delta >= 3 ? AUTO_TRACK_SURGE_TEMPLATES : AUTO_TRACK_STEADY_TEMPLATES,
-    values,
-  );
+  return pickTemplate(key, autoTrackTemplates(delta, played, war), values);
 }
 
 // ── #9 背番号継承会見 ＆ 永久欠番レリーフ碑文 ──────────────────────────────────────

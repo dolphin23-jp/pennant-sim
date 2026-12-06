@@ -14,6 +14,7 @@ import {
   dueMidSeasonCheckpoints,
   generateSchedule,
   initAllClubFacilities,
+  monthSkipTarget,
   initTeams,
   recommendedLineup,
   resetRandom,
@@ -118,6 +119,9 @@ function assertSameSeason(stepwise: RuntimeState, skipped: RuntimeState, label: 
   assert.deepEqual(stepwise.streaks, skipped.streaks, `${label}: streaks`);
   assert.ok(Object.keys(skipped.streaks?.hitting ?? {}).length > 0, `${label}: streaks recorded`);
   assert.deepEqual(stepwise.mvpPeriodStats, skipped.mvpPeriodStats, `${label}: MVP totals`);
+  // The at-bat card's batter-by-pitcher ledger counts the user's games, however reached.
+  assert.deepEqual(stepwise.matchups, skipped.matchups, `${label}: matchups`);
+  assert.ok(Object.keys(skipped.matchups?.pairs ?? {}).length > 0, `${label}: matchups recorded`);
 }
 
 test('five single games and a week skip play the same week', () => {
@@ -144,7 +148,10 @@ test('a month crossing the end of 交流戦 plays the same, game by game or at o
     }
     return state;
   });
-  const stepwise = withSeed(7312, () => oneGameAtATime(base, 25));
+  // 8a: a month skip plays the user's games to the end of the month of the next one.
+  const stepwise = withSeed(7312, () =>
+    oneGameAtATime(base, monthSkipTarget(base.season.schedule, 'giants')),
+  );
   const skipped = withSeed(7312, () => applySkip(base, 'month'));
   assertSameSeason(stepwise, skipped, 'month across 交流戦明け');
 

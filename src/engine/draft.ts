@@ -1,6 +1,12 @@
 import type { NarrativeEventContext } from '../narrative/types';
-import { CENTRAL, FIELD_POSITIONS, PACIFIC, PLAYER_DEVELOPMENT_BALANCE } from '../data';
-import { generateBatter, generatePitcher } from './players';
+import {
+  CENTRAL,
+  CLUB_PLAN_BALANCE,
+  FIELD_POSITIONS,
+  PACIFIC,
+  PLAYER_DEVELOPMENT_BALANCE,
+} from '../data';
+import { generateBatter, generatePitcher, type PlayerGenerationOptions } from './players';
 import { clamp, gaussian, hashSeed, random, randomChoice, randomInt } from './random';
 import { bestLineup, calcOVR, effectiveOVR, topStarters } from './ratings';
 import { buildDraftProspectSnapshotMap, type DraftProspectSnapshot } from './draftEvaluation';
@@ -10,6 +16,7 @@ import { relativeDraftNeedScores, type AnalysisSlotId } from './teamAnalysis';
 import type {
   DraftOrigin,
   FieldPosition,
+  PitcherRole,
   Player,
   StandingRecord,
   Team,
@@ -40,8 +47,10 @@ function prospectFutureBonus(player: Player): number {
   );
 }
 
-function applyGenerationalTalent(player: Player, quality: number): Player {
-  if (quality < 88) return player;
+/** A 規格外素材 for a prospect of 88 or more: wide, elite potential and one standout
+ * ability. `force` true makes one at any quality, false none. */
+function applyGenerationalTalent(player: Player, quality: number, force?: boolean): Player {
+  if (force === false || (quality < 88 && force !== true)) return player;
   const developmentParameters = player.isP
     ? (['vel', 'ctrl', 'stam', 'nobi', 'fld'] as const)
     : ([
@@ -163,46 +172,97 @@ export function teamStrengthRaw(team: Team): number {
   return batting * 0.45 + starting * 0.3 + relief * 0.25;
 }
 
+/** 1位候補 from 先発 down: the draft's mix of pitcher roles. */
+export const DRAFT_PITCHER_ROLES = [
+  '先発',
+  '先発',
+  '先発',
+  '先発',
+  'リリーフ',
+  'リリーフ',
+  'リリーフ',
+  'クローザー',
+] as const satisfies readonly PitcherRole[];
+
+/** Where a prospect comes from: 高卒 46%, 大卒 36%, 社会人 18%. */
+export function drawDraftOrigin(): DraftOrigin {
+  const originRoll = random();
+  return originRoll < 0.46 ? '高卒' : originRoll < 0.82 ? '大卒' : '社会人';
+}
+
+/** A prospect's age on draft day, by where they come from. */
+export const DRAFT_AGE_RANGE: Record<DraftOrigin, readonly [number, number]> = {
+  高卒: [18, 19],
+  大卒: [21, 22],
+  社会人: [23, 25],
+};
+
+export function drawDraftAge(origin: DraftOrigin): number {
+  const [low, high] = DRAFT_AGE_RANGE[origin];
+  return randomInt(low, high);
+}
+
+/**
+ * How good the prospect really is (the 素材の格 behind the label): most come from the broad
+ * pool (mean 58), some are ready for the 一軍 (mean 78) and a few are once-in-a-generation
+ * talents (mean 102); older routes bring more of both.
+ */
+export function drawDraftQuality(origin: DraftOrigin): number {
+  const immediateChance = origin === '高卒' ? 0.07 : origin === '大卒' ? 0.13 : 0.16,
+    monsterChance = origin === '高卒' ? 0.012 : origin === '大卒' ? 0.023 : 0.03;
+  let quality = Math.max(32, Math.min(96, gaussian(58, 14)));
+  if (random() < immediateChance) quality = Math.max(60, Math.min(104, gaussian(78, 8)));
+  if (random() < monsterChance) quality = Math.max(88, Math.min(124, gaussian(102, 8)));
+  return quality;
+}
+
+/** The label scouts give a prospect of this quality and age. */
+export type ProspectLabel = '怪物候補' | '即戦力候補' | '素材型' | '有望株';
+export function prospectLabelOf(quality: number, age: number): ProspectLabel {
+  return quality >= 90
+    ? '怪物候補'
+    : quality >= 75
+      ? '即戦力候補'
+      : age <= 19
+        ? '素材型'
+        : '有望株';
+}
+
+/** What a caller may fix about a prospect (the debug 新人として作り直す); the rest is drawn
+ * as the draft draws it. `generationalTalent` true makes one of any quality, false none. */
+export interface DraftProspectOptions extends PlayerGenerationOptions {
+  generationalTalent?: boolean;
+}
+
+/** One prospect, made exactly as the draft makes them. */
+export function buildDraftProspect(
+  position: FieldPosition | PitcherRole,
+  draftOrigin: DraftOrigin,
+  age: number,
+  quality: number,
+  options: DraftProspectOptions = {},
+): Player {
+  const { generationalTalent, ...generation } = options;
+  const generated =
+    position === '先発' || position === 'リリーフ' || position === 'クローザー'
+      ? generatePitcher('draft', age, quality, position, generation)
+      : generateBatter('draft', age, position, quality, generation);
+  return {
+    ...applyGenerationalTalent(calibrateDraftBatter(generated), quality, generationalTalent),
+    draftOrigin,
+    note: `${draftOrigin}・${prospectLabelOf(quality, age)}`,
+  };
+}
+
 export function generateDraftProspects(): Player[] {
   const pool: Player[] = [];
-  const pitcherRoles = [
-    '先発',
-    '先発',
-    '先発',
-    '先発',
-    'リリーフ',
-    'リリーフ',
-    'リリーフ',
-    'クローザー',
-  ] as const;
   for (let index = 0; index < 96; index += 1) {
-    const position: FieldPosition | (typeof pitcherRoles)[number] =
-        index < 40 ? randomChoice([...pitcherRoles]) : randomChoice(FIELD_POSITIONS),
-      originRoll = random(),
-      draftOrigin: DraftOrigin = originRoll < 0.46 ? '高卒' : originRoll < 0.82 ? '大卒' : '社会人',
-      age =
-        draftOrigin === '高卒'
-          ? randomInt(18, 19)
-          : draftOrigin === '大卒'
-            ? randomInt(21, 22)
-            : randomInt(23, 25),
-      immediateChance = draftOrigin === '高卒' ? 0.07 : draftOrigin === '大卒' ? 0.13 : 0.16,
-      monsterChance = draftOrigin === '高卒' ? 0.012 : draftOrigin === '大卒' ? 0.023 : 0.03;
-    let quality = Math.max(32, Math.min(96, gaussian(58, 14)));
-    if (random() < immediateChance) quality = Math.max(60, Math.min(104, gaussian(78, 8)));
-    if (random() < monsterChance) quality = Math.max(88, Math.min(124, gaussian(102, 8)));
-    const generated =
-      position === '先発' || position === 'リリーフ' || position === 'クローザー'
-        ? generatePitcher('draft', age, quality, position)
-        : generateBatter('draft', age, position, quality);
-    const prospectLabel =
-      quality >= 90 ? '怪物候補' : quality >= 75 ? '即戦力候補' : age <= 19 ? '素材型' : '有望株';
-    const player: Player = {
-      ...applyGenerationalTalent(calibrateDraftBatter(generated), quality),
-      draftOrigin,
-      note: `${draftOrigin}・${prospectLabel}`,
-    };
-    pool.push(player);
+    const position: FieldPosition | PitcherRole =
+        index < 40 ? randomChoice([...DRAFT_PITCHER_ROLES]) : randomChoice(FIELD_POSITIONS),
+      draftOrigin = drawDraftOrigin(),
+      age = drawDraftAge(draftOrigin);
+    const quality = drawDraftQuality(draftOrigin);
+    pool.push(buildDraftProspect(position, draftOrigin, age, quality));
   }
   return pool.sort(
     (first, second) =>
@@ -331,7 +391,22 @@ function clubDraftPolicyFit(team: Team, prospect: Player): number {
     (prospect.draftOrigin === '高卒' ? 1 : prospect.draftOrigin === '社会人' ? -0.6 : -0.2) *
     (pol.dev - 6.25) *
     0.7;
-  return pitBias + pwrBias + devBias;
+  return pitBias + pwrBias + devBias + youthPolicyDraftFit(team, prospect);
+}
+
+/** 7b: a club on the 若手・育成重視 policy (the user's choice, when おまかせ drafts for it)
+ * drafts for the years ahead: the high-school players and those with the most room to grow
+ * over the ready-made ones. */
+export function youthPolicyDraftFit(team: Team, prospect: Player): number {
+  if (team.rosterPolicy !== 'youth') return 0;
+  const balance = CLUB_PLAN_BALANCE.youthPolicyDraft;
+  const origin =
+    prospect.draftOrigin === '高卒'
+      ? balance.highSchool
+      : prospect.draftOrigin === '社会人'
+        ? balance.industrial
+        : 0;
+  return origin + (prospect.potentialClass === 'elite' ? balance.elite : 0);
 }
 
 /** Deterministic per-club scout opinion (-4.2 to +4.2), consuming zero main-stream RNG draws. */
@@ -354,6 +429,14 @@ function cachedProspectBasePlusFuture(prospect: Player): number {
   prospectBaseScoreCache.set(prospect, total);
   return total;
 }
+
+/** Fielders at one primary position a club carries before another weighs against a pick
+ * (about 35 fielders over 8 positions; catchers, who rest and warm up the bullpen, more).
+ * Only a crowd is held back: a tighter limit (4) spread the positions further but gave
+ * every lineup more depth, and the bullpen's busiest arm about 9 more innings a season. */
+const fielderDepthAt = (position: string | undefined) => (position === '捕手' ? 7 : 6);
+/** What each one beyond that takes off a prospect's draft score. */
+const FIELDER_CROWD_PENALTY = 6;
 
 export function cpuDraftPick(
   team: Team,
@@ -388,6 +471,16 @@ export function cpuDraftPick(
         : ((prospect.pos ?? '一塁手') as AnalysisSlotId);
       const needBonus = clamp((relativeNeeds[slot] ?? 0) * 1.1, -8, 14);
       let depthGuard = 0;
+      if (!prospect.isP && round >= 2) {
+        // The need above is the starter's, which a draftee seldom fills at once: with
+        // nothing checking depth, a club drafted the same position year after year (14 of
+        // 19 farm fielders 中堅手). A position already deep weighs against another (8a).
+        // Not in the first round, which takes the best talent wherever he plays (the
+        // league's sluggers come from there: weighing it too left a third fewer 30-homer
+        // seasons).
+        const crowd = team.fielders.filter((f) => f.pos === prospect.pos).length;
+        depthGuard -= Math.max(0, crowd - fielderDepthAt(prospect.pos)) * FIELDER_CROWD_PENALTY;
+      }
       if (round >= 2) {
         if (prospect.isP) {
           if (prospect.role === '先発' && starterCount < 10) depthGuard = (10 - starterCount) * 4;

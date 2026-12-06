@@ -5,6 +5,7 @@ import { NO_ROSTER_FILTERS, rosterFiltersReducer } from '../src/components/widge
 import {
   compareSortValues,
   nextSort,
+  sortButtonLabel,
   sortComparator,
   type SortDirection,
 } from '../src/components/widgets/useTableSort';
@@ -24,6 +25,24 @@ test('a header turns its column around and starts another in its own direction',
     key: 'age',
     direction: 'desc',
   });
+});
+
+test('a header’s label names the direction pressing it sorts (8c)', () => {
+  // Another column starts its own way: WAR highest first, so 降順, not 昇順.
+  assert.equal(
+    sortButtonLabel('WAR', { key: 'name', direction: 'asc' }, 'war', firstDirection),
+    'WARで降順に並べ替え',
+  );
+  assert.equal(
+    sortButtonLabel('名前', { key: 'war', direction: 'desc' }, 'name', firstDirection),
+    '名前で昇順に並べ替え',
+  );
+  // The sorted column turns around.
+  for (const direction of ['asc', 'desc'] as const) {
+    const label = sortButtonLabel('WAR', { key: 'war', direction }, 'war', firstDirection);
+    const next = nextSort({ key: 'war', direction }, 'war', firstDirection).direction;
+    assert.equal(label, `WARで${next === 'asc' ? '昇順' : '降順'}に並べ替え`);
+  }
 });
 
 test('cells compare as Japanese text or numbers, with empty cells last either way', () => {

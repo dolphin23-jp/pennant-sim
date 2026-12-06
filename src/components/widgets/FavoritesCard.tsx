@@ -1,5 +1,11 @@
 import { TINFO } from '../../data';
-import { popularityLabel, popularityOf, type Player, type TeamKey } from '../../engine';
+import {
+  MLB_CHALLENGE_LABEL,
+  popularityLabel,
+  popularityOf,
+  type Player,
+  type TeamKey,
+} from '../../engine';
 import { buildFavoritePlayerTicker } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { Card, SectionTitle, teamTextColor } from '../ui';
@@ -16,7 +22,7 @@ export function FavoritesCard() {
       const player = [...team.fielders, ...team.pitchers].find((candidate) => candidate.id === id);
       if (player) return [{ player, teamKey: teamKey as TeamKey | null }];
     }
-    const departed = [...game.retiredPlayers, ...game.overseasPlayers].find(
+    const departed = [...game.overseasPlayers, ...game.retiredPlayers].find(
       (candidate) => candidate.id === id,
     );
     return departed ? [{ player: departed, teamKey: null }] : [];
@@ -55,9 +61,9 @@ export function FavoritesCard() {
                   >
                     {teamKey
                       ? TINFO[teamKey].ab
-                      : game.retiredPlayers.some((p) => p.id === player.id)
-                        ? '引退'
-                        : '海外'}
+                      : game.overseasPlayers.some((p) => p.id === player.id)
+                        ? MLB_CHALLENGE_LABEL
+                        : '引退'}
                   </span>
                   <span className="favorites-list__line">
                     {teamKey ? (

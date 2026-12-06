@@ -17,6 +17,13 @@ export type WriteAccess = 'pending' | 'held' | 'elsewhere' | 'lost' | 'unsupport
 export const canWrite = (access: WriteAccess): boolean =>
   access === 'held' || access === 'unsupported';
 
+/** Another tab writes the saves: this one only looks. Games, skips, おまかせ進行, the
+ * postseason and the end of the winter do not go ahead here (what was played would be lost
+ * at the takeover's reload, or never saved). While the lock is still being asked for, they
+ * do: it settles in a moment, and a first tab should not wait for it. */
+export const isReadOnly = (access: WriteAccess): boolean =>
+  access === 'elsewhere' || access === 'lost';
+
 const LOCK_NAME = 'pennant-sim:save-writer';
 
 /** The part of the Web Locks API this uses (navigator.locks). */

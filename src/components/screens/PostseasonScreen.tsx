@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { CENTRAL, TINFO } from '../../data';
 import {
@@ -18,6 +18,8 @@ import {
   seriesWonBy,
 } from '../../state/postseasonFlow';
 import { championLead, nextDayLead, ownPostseasonProgress } from '../../state/postseasonView';
+import { buildSeasonRecap, clubOctober } from '../../state/seasonRecap';
+import type { SeasonOctober } from '../../presentation/prose';
 import { useLiveGameId } from '../live/liveViewerContext';
 import { AutoAdvancePanel } from '../widgets/AutoAdvancePanel';
 import { Card, PageShell, SectionTitle } from '../ui';
@@ -27,6 +29,8 @@ import { PostseasonControlBar } from './postseason/PostseasonControlBar';
 import { PostseasonHeader } from './postseason/PostseasonHeader';
 import { SeasonTitlesPanel } from './postseason/SeasonTitlesPanel';
 import { SeriesCelebration } from './postseason/SeriesCelebration';
+import { SeriesFarewell } from './postseason/SeriesFarewell';
+import { SeasonRecapPanel } from '../widgets/SeasonRecapPanel';
 import { OpenGameContext } from './postseason/openGameContext';
 
 /** The latest series the club has won since the last render, to celebrate once. */
@@ -51,6 +55,22 @@ function useSeriesWins(state: PostseasonState | null, team: TeamKey | null) {
   }, [key, stillGoing]);
   const close = useCallback(() => setCelebrating(null), []);
   return { celebrating, close };
+}
+
+const LOST: readonly SeasonOctober[] = ['firstStage', 'final', 'japanSeries'];
+
+/** 8a: the moment October ends for the club in defeat, seen in this visit (not on the first
+ * look after a reload), to show once. */
+function useClubExit(october: SeasonOctober) {
+  const [exited, setExited] = useState(false);
+  const previous = useRef<SeasonOctober | undefined>(undefined);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = october;
+    if (before !== undefined && before !== october && LOST.includes(october)) setExited(true);
+  }, [october]);
+  const close = useCallback(() => setExited(false), []);
+  return { exited, close };
 }
 
 /**
@@ -80,6 +100,56 @@ export function PostseasonScreen() {
   );
   const ownTeam = game.playerTeam;
   const { celebrating, close } = useSeriesWins(visible, ownTeam);
+  // 8a: how far October has taken the club, as far as the screen shows it (a game being
+  // replayed is not over yet), and the season's summary once it is decided.
+  const ownRank = ownTeam ? (game.standings[ownTeam]?.rank ?? 6) : 6;
+  const october = ownTeam
+    ? clubOctober(
+        { postseason: visible, championHistory: game.championHistory },
+        game.season.year,
+        ownTeam,
+        ownRank,
+      )
+    : null;
+  const exit = useClubExit(october);
+  const {
+    playerTeam,
+    manager,
+    leagueAccumulated,
+    achievementHistory,
+    monthlyMvpHistory,
+    championHistory,
+  } = game;
+  const recap = useMemo(
+    () =>
+      october
+        ? buildSeasonRecap({
+            season,
+            playerTeam,
+            standings,
+            manager,
+            teams,
+            leagueAccumulated,
+            postseason,
+            championHistory,
+            achievementHistory,
+            monthlyMvpHistory,
+          })
+        : null,
+    [
+      october,
+      season,
+      playerTeam,
+      standings,
+      manager,
+      teams,
+      leagueAccumulated,
+      postseason,
+      championHistory,
+      achievementHistory,
+      monthlyMvpHistory,
+    ],
+  );
   if (!teams) return null;
 
   const year = game.season.year;
@@ -104,6 +174,7 @@ export function PostseasonScreen() {
       game.leagueAccumulated,
       game.standings,
       completeGamesByPitcher(Object.values(game.gameBoxScores), year),
+      game.yearlyStats,
     ),
     ...game.honorHistory.filter(
       (record) => record.year === year && POSTSEASON_HONOR_IDS.includes(record.honorId),
@@ -127,6 +198,15 @@ export function PostseasonScreen() {
     if (player) game.selectPlayer(player);
   };
   const celebrated = celebrating ? visible.series[celebrating] : undefined;
+  const lostSeries =
+    ownTeam && LOST.includes(october)
+      ? Object.values(visible.series).find(
+          (series) =>
+            series?.finished &&
+            series.winner !== ownTeam &&
+            (series.first === ownTeam || series.second === ownTeam),
+        )
+      : undefined;
 
   const stageOutlook = !recordedOnly ? describePostseasonStageOutlook(visible, ownTeam) : null;
 
@@ -144,6 +224,16 @@ export function PostseasonScreen() {
         {results && <ChampionBanner results={results} />}
 
         <div className="postseason-body">
+          {recap && recap.october !== 'none' && !recordedOnly && (
+            <Card ariaLabel="今季の総括" className="season-recap-card">
+              <SectionTitle>
+                {recap.year}年の総括：{recap.octoberLabel}
+              </SectionTitle>
+              <div style={{ '--team-color': TINFO[recap.team].c } as CSSProperties}>
+                <SeasonRecapPanel recap={recap} onSelectPlayer={selectPlayerById} />
+              </div>
+            </Card>
+          )}
           {stageOutlook && (
             <div className="prose-postseason-outlook" aria-label="短期決戦展望コラム">
               <span className="prose-postseason-outlook__tag">{stageOutlook.tag}</span>
@@ -180,6 +270,15 @@ export function PostseasonScreen() {
           onFinish={() => game.setScreen('offseason')}
         />
       </PageShell>
+      {exit.exited && lostSeries && recap && ownTeam && !celebrated && (
+        <SeriesFarewell
+          series={lostSeries}
+          team={ownTeam}
+          recap={recap}
+          suspended={Boolean(game.selectedGameId || game.selectedPlayer)}
+          onClose={exit.close}
+        />
+      )}
       {celebrated && ownTeam && (
         <SeriesCelebration
           series={celebrated}

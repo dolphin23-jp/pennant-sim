@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 
 import { useGameState } from '../../state/gameState';
+import { guideActions } from '../../state/onboarding';
 import { useConfirm } from '../ConfirmDialog';
 import { PageShell } from '../ui';
 import { GameControlBar } from '../widgets/GameControlBar';
@@ -97,6 +98,11 @@ export function SeasonScreen() {
   const game = useGameState();
   const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<SeasonTab>('dashboard');
+  // 8a: opening a screen the guide points to ticks its step, as its button would.
+  useEffect(() => {
+    if (activeTab === 'lineup' || activeTab === 'squad' || activeTab === 'news')
+      guideActions.complete(activeTab);
+  }, [activeTab]);
   /** The tab last open in each group, so returning to a group lands where the user left it. */
   const [lastInGroup, setLastInGroup] = useState<Partial<Record<TabGroup, SeasonTab>>>({});
   const [lineupDirty, setLineupDirty] = useState(false);
@@ -134,6 +140,22 @@ export function SeasonScreen() {
   };
 
   const openTab = (tab: SeasonTab) => void requestTabChange(tab);
+
+  /** Before a game is played from the bar: the games play the saved lineup and staff, so an
+   * editor with unsaved changes asks first. */
+  const confirmUnsavedBeforeGame = async (): Promise<boolean> => {
+    const editorDirty =
+      activeTab === 'lineup' ? lineupDirty : activeTab === 'rotation' ? rotationDirty : false;
+    if (!editorDirty) return true;
+    const editorLabel = activeTab === 'rotation' ? '投手編成' : 'オーダー';
+    return confirm({
+      title: `${editorLabel}に未保存の変更があります`,
+      message: `試合は保存済みの${editorLabel}で行います。今の変更は反映されません。保存せずに試合を進めますか？`,
+      confirmLabel: '保存せずに進める',
+      cancelLabel: '編集に戻る',
+      danger: true,
+    });
+  };
 
   // On a phone the back button returns to the home tab before it leaves the game.
   useBackButton(activeTab !== 'dashboard', () => requestTabChange('dashboard'));
@@ -247,7 +269,7 @@ export function SeasonScreen() {
         {activeTab === 'trade' && <SeasonTradeTab />}
         {activeTab === 'history' && <HistoryTab />}
       </section>
-      <GameControlBar />
+      <GameControlBar beforeAdvance={confirmUnsavedBeforeGame} />
     </PageShell>
   );
 }

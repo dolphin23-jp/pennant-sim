@@ -258,13 +258,30 @@ export function pickSpecialAbilities(
   }
   return levels;
 }
+/**
+ * What a caller can fix instead of leaving it to the draw (the debug 新人として作り直す).
+ * Anything left out is drawn exactly as before, in the same order, so the draft and the CPU
+ * clubs make the same players they always did. `identity` keeps an existing player's id and
+ * name: no id is handed out and no name is drawn or claimed, so the main stream's id count
+ * and the name pool stay where they were.
+ */
+export interface PlayerGenerationOptions {
+  maturity?: Maturity;
+  potentialClass?: PotentialClass;
+  identity?: { id: string; name: string };
+  /** A batter's build away from the even one: points added to the means of contact (both
+   * kinds), power and speed (FOREIGN_PLAYER_BALANCE.sluggerProfile). */
+  ratingShift?: { contact: number; power: number; speed: number };
+}
+
 export function generatePitcher(
   teamKey: PlayerTeamKey,
   age: number,
   quality: number,
   roleHint?: PitcherRole,
+  options: PlayerGenerationOptions = {},
 ): Player {
-  const maturity = weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
+  const maturity = options.maturity ?? weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
     effectiveQuality = quality * maturityModifier(age, maturity),
     role = roleHint ?? (random() < 0.5 ? '先発' : random() < 0.45 ? 'リリーフ' : 'クローザー');
   const latentQuality =
@@ -307,7 +324,8 @@ export function generatePitcher(
     pitches,
   };
   const specialLevels = pickSpecialAbilities([...PS, ...CS2], quality, params),
-    potentialClass: PotentialClass = random() < 0.025 ? 'elite' : 'standard';
+    potentialClass: PotentialClass =
+      options.potentialClass ?? (random() < 0.025 ? 'elite' : 'standard');
   const potential = {
     vel: generatePotential(velocity, undefined, potentialClass, latentQuality * 0.93),
     ctrl: generatePotential(control, 18, potentialClass, latentQuality * 0.91),
@@ -321,8 +339,10 @@ export function generatePitcher(
     fld: generatePotential(fielding, 15, potentialClass, latentQuality * 0.75),
   };
   return syncSpecialsFromLevels({
-    id: uid(),
-    name: generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
+    id: options.identity?.id ?? uid(),
+    name:
+      options.identity?.name ??
+      generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
     age,
     tk: teamKey,
     isP: true,
@@ -344,8 +364,9 @@ export function generateBatter(
   age: number,
   position: FieldPosition,
   quality: number,
+  options: PlayerGenerationOptions = {},
 ): Player {
-  const maturity = weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
+  const maturity = options.maturity ?? weightedRandom(MATURITY_TYPES, MATURITY_WEIGHTS),
     effectiveQuality = quality * maturityModifier(age, maturity);
   const positionAdjustment: Record<FieldPosition, number> = {
     捕手: 0.83,
@@ -361,25 +382,28 @@ export function generateBatter(
     latentQuality =
       Math.max(0, quality - effectiveQuality) *
       PLAYER_DEVELOPMENT_BALANCE.careerCurve.latentDevelopmentShare,
-    bias = gaussian(0, 13);
+    bias = gaussian(0, 13),
+    shift = options.ratingShift ?? { contact: 0, power: 0, speed: 0 };
   const contactFastball = clamp(
-      Math.round(gaussian(effectiveQuality * adjustment * 0.92 + bias * 0.3, 11)),
+      Math.round(gaussian(effectiveQuality * adjustment * 0.92 + bias * 0.3 + shift.contact, 11)),
       18,
       115,
     ),
     contactBreaking = clamp(
-      Math.round(gaussian(effectiveQuality * adjustment * 0.9 + bias * 0.3, 11)),
+      Math.round(gaussian(effectiveQuality * adjustment * 0.9 + bias * 0.3 + shift.contact, 11)),
       18,
       115,
     ),
     power = clamp(
-      Math.round(gaussian(effectiveQuality * adjustment * 0.88 + bias * 0.5, 14)),
+      Math.round(gaussian(effectiveQuality * adjustment * 0.88 + bias * 0.5 + shift.power, 14)),
       15,
       120,
     ),
     discipline = clamp(Math.round(gaussian(effectiveQuality * 0.85, 10)), 18, 112),
     speed = clamp(
-      Math.round(gaussian(effectiveQuality * 0.87 - (age > 30 ? (age - 30) * 1.5 : 0), 12)),
+      Math.round(
+        gaussian(effectiveQuality * 0.87 - (age > 30 ? (age - 30) * 1.5 : 0) + shift.speed, 12),
+      ),
       18,
       112,
     ),
@@ -414,7 +438,8 @@ export function generateBatter(
       quality,
       params,
     ),
-    potentialClass: PotentialClass = random() < 0.025 ? 'elite' : 'standard';
+    potentialClass: PotentialClass =
+      options.potentialClass ?? (random() < 0.025 ? 'elite' : 'standard');
   const potential = {
     cf: generatePotential(
       contactFastball,
@@ -444,8 +469,10 @@ export function generateBatter(
       : {}),
   };
   return syncSpecialsFromLevels({
-    id: uid(),
-    name: generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
+    id: options.identity?.id ?? uid(),
+    name:
+      options.identity?.name ??
+      generatedName(teamKey === 'foreign' || teamKey === '外' ? foreignName : japaneseName),
     age,
     tk: teamKey,
     pos: position,

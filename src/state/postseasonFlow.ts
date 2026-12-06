@@ -9,11 +9,12 @@ import {
   postseasonNarrativeEvents,
   postseasonResults,
   postseasonRunnerUp,
-  repairLineup,
+  advanceLineupPlan,
   settleSeries,
   type GameBoxScore,
   type GamePlayLog,
   type ManagerChoice,
+  type ManagerFrequency,
   type PlayedPostseasonGame,
   type PostseasonSeries,
   type PostseasonSeriesId,
@@ -21,7 +22,13 @@ import {
   type SeriesGame,
   type TeamKey,
 } from '../engine';
-import { applyChampionship, nextAutosaveSeq, withPlayLogs, type RuntimeState } from './runtime';
+import {
+  applyChampionship,
+  nextAutosaveSeq,
+  userLineupPlan,
+  withPlayLogs,
+  type RuntimeState,
+} from './runtime';
 
 /**
  * 'nextGame' plays up to and including the user's next game, 'series' until the user's
@@ -110,6 +117,46 @@ export function nextClubGame(state: PostseasonState, team: TeamKey): NextClubGam
   return { seriesId, opponent: leader, game: null };
 }
 
+/** A postseason game with the series it was played in. */
+export interface PostseasonGameEntry {
+  seriesId: PostseasonSeriesId;
+  game: SeriesGame;
+}
+
+/** Every postseason game played so far, each with its series. */
+export function postseasonGameEntries(state: PostseasonState): PostseasonGameEntry[] {
+  return (Object.keys(state.series) as PostseasonSeriesId[]).flatMap((seriesId) =>
+    (state.series[seriesId]?.games ?? []).map((game) => ({ seriesId, game })),
+  );
+}
+
+const ROUND_WEIGHT: Record<PostseasonSeriesId, number> = {
+  japanSeries: 3,
+  centralFinal: 2,
+  pacificFinal: 2,
+  centralFirst: 1,
+  pacificFirst: 1,
+};
+
+/**
+ * 8a: other clubs' games, as a spectator sees them: the one to watch first is the later
+ * round (the Japan Series, then a Final Stage), and the user's own league before the
+ * other; then by date.
+ */
+export function spectatorOrder(
+  entries: readonly PostseasonGameEntry[],
+  team: TeamKey | null,
+): PostseasonGameEntry[] {
+  const ownLeague = team ? (CENTRAL.includes(team) ? 'central' : 'pacific') : null;
+  const leagueRank = (id: PostseasonSeriesId) => (ownLeague && id.startsWith(ownLeague) ? 0 : 1);
+  return [...entries].sort(
+    (first, second) =>
+      ROUND_WEIGHT[second.seriesId] - ROUND_WEIGHT[first.seriesId] ||
+      leagueRank(first.seriesId) - leagueRank(second.seriesId) ||
+      first.game.date.localeCompare(second.game.date),
+  );
+}
+
 const involves = (played: PlayedPostseasonGame, team: TeamKey) =>
   played.game.home === team || played.game.away === team;
 
@@ -123,6 +170,8 @@ export function applyPostseasonStep(
   step: PostseasonStep,
   /** 采配モード: the user's calls at the 勝負所 of the user's next game. */
   userGameChoices?: readonly ManagerChoice[] | null,
+  /** 采配モード: how often that game stops. */
+  managerFrequency?: ManagerFrequency,
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const team = current.playerTeam;
@@ -132,14 +181,17 @@ export function applyPostseasonStep(
   const mode = target ? step : step === 'all' ? 'all' : 'day';
   const teams = { ...current.teams };
   const plan = current.pitcherPlan;
+  // Each game repairs the plan for itself, so a starter fit again plays the day they are.
+  const lineupPlan = userLineupPlan(current);
   const options = {
     accumulated: current.leagueAccumulated,
     manager: {
       team,
-      lineup: current.lineup.length ? current.lineup : null,
+      lineup: lineupPlan.plan.length ? lineupPlan.plan : null,
       pitcherPlan: plan.rotationOrder.length || plan.closerPriority.length ? plan : null,
       tactics: current.tactics,
       choices: userGameChoices ?? null,
+      ...(managerFrequency ? { frequency: managerFrequency } : {}),
     },
   };
   const played: PlayedPostseasonGame[] = [];
@@ -153,17 +205,24 @@ export function applyPostseasonStep(
     if (mode === 'nextGame' && day.played.some((game) => involves(game, team))) break;
     if (mode === 'series' && target && state.series[target]?.finished) break;
   }
+  // A single day keeps every game's play-by-play (two at most), so the other clubs' games
+  // can be watched as well (8a); a longer step keeps only the user's, which the other
+  // games of the same days would otherwise push out of the few logs kept.
+  const kept = mode === 'day' ? played : played.filter((game) => involves(game, team));
   const ownLogs: Record<string, GamePlayLog> = Object.fromEntries(
-    played.filter((game) => involves(game, team)).map((game) => [game.game.id, game.playLog]),
+    kept.map((game) => [game.game.id, game.playLog]),
   );
+  // The next game's lineup loses anyone hurt in October, as after a regular-season day.
+  const nextLineup = lineupPlan.plan.length
+    ? advanceLineupPlan(teams[team], lineupPlan.plan, lineupPlan.holds, {
+        restoreInjured: current.lineupAutoRestore !== false,
+      })
+    : null;
   return withChampionship({
     ...current,
     teams,
     postseason: state,
-    // The saved lineup loses anyone hurt in October, as it does after a regular-season day.
-    lineup: current.lineup.length
-      ? repairLineup(teams[team], current.lineup).lineup
-      : current.lineup,
+    ...(nextLineup ? { lineup: nextLineup.lineup, lineupPlan: nextLineup.plan } : {}),
     recentPlayLogs: withPlayLogs(current.recentPlayLogs, ownLogs),
     autosaveSeq: nextAutosaveSeq(),
   });

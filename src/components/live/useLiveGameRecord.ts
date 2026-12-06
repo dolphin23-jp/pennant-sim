@@ -1,10 +1,26 @@
 import { useMemo } from 'react';
 
-import type { GameBoxScore, GamePlayLog, ScheduleGame, TeamKey } from '../../engine';
+import type {
+  FormLevel,
+  GameBoxScore,
+  GamePlayLog,
+  Player,
+  ScheduleGame,
+  TeamKey,
+} from '../../engine';
+import { calendarDaysBetween } from '../../engine/pitcherUsage';
 import { useGameState } from '../../state/gameState';
+import { matchupBefore, type MatchupLine } from '../../state/matchups';
 import { recordedBoxScore } from '../../state/postseasonFlow';
+import { recentOutingsBefore, type RecentOuting } from './decisionLines';
 import { endSummary, type EndSummary } from './liveEndSummary';
-import { lineupsFor, seasonBeforeGame, type Lineups, type SeasonBefore } from './liveLineups';
+import {
+  lineupsFor,
+  POSITION_SHORT,
+  seasonBeforeGame,
+  type Lineups,
+  type SeasonBefore,
+} from './liveLineups';
 import type { LiveGame, TeamTally } from './liveTimeline';
 
 export interface LiveGameRecord {
@@ -17,8 +33,17 @@ export interface LiveGameRecord {
   finalTotals: { hits: TeamTally; errors: TeamTally } | null;
   /** 試合詳細 can open this game. */
   hasDetail: boolean;
-  /** The user's next game, when the one replayed is his latest. */
+  /** The user's next game, when the one replayed is the latest. */
   nextGame: ScheduleGame | null;
+  /** The form each player brought into the game, when not 普通 (from the box score). */
+  forms: Readonly<Record<string, FormLevel>>;
+  /** Batting order and position by player: the box score's, else the lineups'. */
+  slots: ReadonlyMap<string, { order: number; position: string | null }>;
+  /** This season's meetings of a batter and a pitcher before this game; null when not
+   * known (a game the ledger does not cover). */
+  matchup(batterId: string, pitcherId: string): MatchupLine | null;
+  /** A pitcher's outings in the three days before this game (for the 勝負所 panel). */
+  recentOutings(pitcherId: string): readonly RecentOuting[];
 }
 
 const involves = (game: ScheduleGame, team: TeamKey) =>
@@ -32,31 +57,93 @@ export function useLiveGameRecord(
   log: GamePlayLog,
   game: LiveGame,
   ownTeam: TeamKey | null,
+  players?: ReadonlyMap<string, Player>,
 ): LiveGameRecord {
   const state = useGameState();
-  const { gameBoxScores, gameSummaries, leagueAccumulated } = state;
+  const { gameBoxScores, gameSummaries, leagueAccumulated, recentPlayLogs, matchups, postseason } =
+    state;
   const { schedule, year } = state.season;
   // A postseason game still in play keeps its box score in the bracket.
   const box: GameBoxScore | null = recordedBoxScore(state, log.gameId);
   const summary = box ?? gameSummaries[log.gameId] ?? null;
 
-  const season = useMemo((): SeasonBefore | null => {
+  /** This game and the user's later ones, from the schedule: their box scores and play
+   * logs come off the season's totals. `complete` when every one of them has its log. */
+  const later = useMemo(() => {
     const index = schedule.findIndex((scheduled) => scheduled.id === log.gameId);
-    if (index >= 0) {
-      // The season so far, less this game and the later ones: the lines as they stood.
-      const played = schedule
-        .slice(index)
-        .flatMap((scheduled) =>
-          gameBoxScores[scheduled.id] ? [gameBoxScores[scheduled.id]!] : [],
-        );
-      return seasonBeforeGame(leagueAccumulated, played);
-    }
+    if (index < 0) return null;
+    const games = schedule.slice(index).filter((scheduled) => scheduled.played);
+    const own = games.filter(
+      (scheduled) => scheduled.id === log.gameId || (ownTeam && involves(scheduled, ownTeam)),
+    );
+    const logs = own.flatMap((scheduled) =>
+      recentPlayLogs[scheduled.id] ? [recentPlayLogs[scheduled.id]!] : [],
+    );
+    const boxes = games.flatMap((scheduled) =>
+      gameBoxScores[scheduled.id] ? [gameBoxScores[scheduled.id]!] : [],
+    );
+    return { boxes, logs, complete: logs.length === own.length };
+  }, [schedule, log.gameId, ownTeam, recentPlayLogs, gameBoxScores]);
+
+  const season = useMemo((): SeasonBefore | null => {
+    const handOf = (id: string) => players?.get(id)?.hand ?? null;
+    // The season so far, less this game and the later ones: the lines as they stood.
+    if (later)
+      return seasonBeforeGame(leagueAccumulated, later.boxes, { logs: later.logs, handOf });
     // A postseason game: the regular season as it finished.
     if (Number(log.date.slice(0, 4)) === year) return seasonBeforeGame(leagueAccumulated, []);
     return null;
-  }, [log.gameId, log.date, schedule, gameBoxScores, leagueAccumulated, year]);
+  }, [later, log.date, leagueAccumulated, year, players]);
+
+  const matchup = useMemo(() => {
+    // The ledger counts the user's regular-season games: a regular-season game takes off
+    // itself and the later ones (all of which must still have their logs), a postseason
+    // game takes off nothing.
+    const regular = later !== null;
+    const usable = Number(log.date.slice(0, 4)) === year && (!regular || later.complete);
+    return (batterId: string, pitcherId: string): MatchupLine | null =>
+      usable ? matchupBefore(matchups, year, batterId, pitcherId, regular ? later.logs : []) : null;
+  }, [later, log.date, year, matchups]);
+
+  const recentOutings = useMemo(() => {
+    // The season's games, and the bracket's while the postseason is being played.
+    const bracket = postseason
+      ? Object.values(postseason.series).flatMap((series) =>
+          (series?.games ?? []).map((played) => played.box),
+        )
+      : [];
+    const found = recentOutingsBefore(
+      [...Object.values(gameBoxScores), ...bracket],
+      log.gameId,
+      log.date,
+      calendarDaysBetween,
+    );
+    const none: readonly RecentOuting[] = [];
+    return (pitcherId: string): readonly RecentOuting[] => found.get(pitcherId) ?? none;
+  }, [gameBoxScores, postseason, log.gameId, log.date]);
+
+  const forms = useMemo(() => {
+    const found: Record<string, FormLevel> = {};
+    for (const line of [...(box?.batterLines ?? []), ...(box?.pitcherLines ?? [])])
+      if (line.form && line.form !== 'even') found[line.playerId] = line.form;
+    return found;
+  }, [box]);
 
   const lineups = useMemo(() => lineupsFor(log, box, season), [log, box, season]);
+
+  const slots = useMemo(() => {
+    const found = new Map<string, { order: number; position: string | null }>();
+    for (const side of [lineups.away, lineups.home])
+      for (const batter of side.batters)
+        found.set(batter.playerId, { order: batter.order, position: batter.position });
+    // Substitutes take the slot they came into, at the position they played.
+    for (const line of box?.batterLines ?? [])
+      found.set(line.playerId, {
+        order: line.battingOrder,
+        position: line.position ? POSITION_SHORT[line.position] : null,
+      });
+    return found;
+  }, [lineups, box]);
 
   const end = useMemo(
     () => endSummary({ game, box, summary, schedule, ownTeam }),
@@ -84,5 +171,16 @@ export function useLiveGameRecord(
     return own.find((scheduled) => !scheduled.played) ?? null;
   }, [schedule, ownTeam, log.gameId]);
 
-  return { lineups, season, end, finalTotals, hasDetail: Boolean(summary), nextGame };
+  return {
+    lineups,
+    season,
+    end,
+    finalTotals,
+    hasDetail: Boolean(summary),
+    nextGame,
+    forms,
+    slots,
+    matchup,
+    recentOutings,
+  };
 }

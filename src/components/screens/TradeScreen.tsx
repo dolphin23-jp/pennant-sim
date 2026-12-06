@@ -1,10 +1,9 @@
 import { useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import { CLUB_PLAN_LABEL, formatManYen, salaryOf } from '../../engine';
+import { CLUB_PLAN_LABEL, displayPotentialOVR, formatManYen, salaryOf } from '../../engine';
 import { buildIncomingOfferPitch } from '../../presentation/prose';
-import type { Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
-import { potentialOverall } from '../../state/draftBoard';
+import type { AccumulatedStats, Player, SeasonOutcome, Team, TeamKey, Teams } from '../../engine';
 import type { TradeOffer } from '../../state/offseason';
 import {
   contractStatus,
@@ -19,7 +18,7 @@ import {
 import { TRADE_BALANCE } from '../../state/tradeValue';
 import { Button, Card, EmptyState, PageIntro, SectionTitle, SegmentedControl } from '../ui';
 import { TradeProposalBuilder, type TradeInquiryAccess } from '../widgets/TradeProposalBuilder';
-import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
+import { BudgetSummary, type BudgetAdvanceControl, type Finances } from './offseason/BudgetSummary';
 
 /** Up to this age a player's ceiling (潜在) is part of his trade value. */
 const YOUNG_AGE = TRADE_BALANCE.upsideRates[TRADE_BALANCE.upsideRates.length - 1]!.maximumAge;
@@ -54,7 +53,9 @@ function TradeSidePanel({
               <span>{player.age}歳</span>
               <span>OVR {uiPlayerOverall(player)}</span>
               {/* Clubs weigh a young player's room to grow, so show his ceiling too. */}
-              {player.age <= YOUNG_AGE && <span>潜在 {potentialOverall(player)}</span>}
+              {player.age <= YOUNG_AGE && displayPotentialOVR(player) != null && (
+                <span>潜在 {displayPotentialOVR(player)}</span>
+              )}
             </div>
             <div className="trade-side__salary">
               <span>年俸{formatManYen(salaryOf(player))}</span>
@@ -158,27 +159,57 @@ function TradeOfferCard({
   );
 }
 
-/** A trade made this winter, in one line: 「中日と成立：A・B ↔ C」. */
-function AcceptedTrades({ trades }: { trades: TradeOffer[] }) {
+/** A trade made this winter, in one line: 「中日と成立：A・B ↔ C」, with (8b) 取り消す while
+ * the trade step lasts. */
+function AcceptedTrades({
+  trades,
+  undoBlockers,
+  onUndo,
+}: {
+  trades: TradeOffer[];
+  undoBlockers: Readonly<Record<string, string | null>>;
+  onUndo?(offer: TradeOffer): void;
+}) {
   if (!trades.length) return null;
   return (
     <Card ariaLabel="成立したトレード">
       <SectionTitle>成立したトレード</SectionTitle>
+      {onUndo && (
+        <p className="offseason-step__note">
+          トレードの段階を終えるまでは取り消せます。選手は元の球団へ戻り、動いた金銭も戻ります。
+        </p>
+      )}
       <ul className="trade-done">
-        {trades.map((trade) => (
-          <li key={trade.id} className="trade-done__item">
-            <span
-              className="trade-offer__from"
-              style={{ '--team-color': TINFO[trade.fromTeam].c } as CSSProperties}
-            >
-              {TINFO[trade.fromTeam].ab}
-            </span>
-            <span>
-              {trade.receive.map((player) => player.name).join('・')}を放出、
-              {trade.give.map((player) => player.name).join('・')}を獲得
-            </span>
-          </li>
-        ))}
+        {trades.map((trade) => {
+          const blocker = undoBlockers[trade.id] ?? null;
+          return (
+            <li key={trade.id} className="trade-done__item">
+              <span
+                className="trade-offer__from"
+                style={{ '--team-color': TINFO[trade.fromTeam].c } as CSSProperties}
+              >
+                {TINFO[trade.fromTeam].ab}
+              </span>
+              <span>
+                {trade.receive.map((player) => player.name).join('・')}を放出、
+                {trade.give.map((player) => player.name).join('・')}を獲得
+              </span>
+              {onUndo && (
+                <span className="trade-done__undo">
+                  <Button
+                    color="var(--color-surface-muted)"
+                    disabled={blocker !== null}
+                    onClick={() => onUndo(trade)}
+                    ariaLabel={`${TINFO[trade.fromTeam].ab}とのトレードを取り消す`}
+                  >
+                    取り消す
+                  </Button>
+                  {blocker && <span className="trade-done__blocker">{blocker}</span>}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );
@@ -191,12 +222,17 @@ export function TradeScreen({
   team,
   teams,
   outcome,
+  seasonStats,
   tradesUsedThisYear = 0,
   playerTeam,
   finances,
+  budgetAdvance,
   inquiry,
   onAccept,
+  undoBlockers = {},
+  onUndo,
   onSkip,
+  onRevisit,
   onSelectPlayer,
 }: {
   /** The offers still open. */
@@ -210,13 +246,24 @@ export function TradeScreen({
   /** All 12 clubs, enabling user-initiated trade proposals. */
   teams?: Teams;
   outcome?: SeasonOutcome;
+  /** The season just played: a player's numbers move his trade value. */
+  seasonStats?: AccumulatedStats;
   tradesUsedThisYear?: number;
   playerTeam: TeamKey;
   finances: Finances;
+  /** 8b: the 前借り from next winter's budget. */
+  budgetAdvance?: BudgetAdvanceControl;
   /** 打診 for the user's own proposals (the winter's calls). */
   inquiry?: TradeInquiryAccess;
   onAccept(offer: TradeOffer): void;
+  /** 8b: why each trade made this winter can no longer be taken back (null when it can). */
+  undoBlockers?: Readonly<Record<string, string | null>>;
+  /** 8b: take back a trade made this winter. */
+  onUndo?(offer: TradeOffer): void;
   onSkip(): void;
+  /** 8b: back to the FA or foreign market for what is left on it (no new CPU bidding),
+   * e.g. to sign a player with the money a trade freed. */
+  onRevisit?(market: 'fa' | 'foreign'): void;
   onSelectPlayer(player: Player): void;
 }) {
   const [tab, setTab] = useState<'offers' | 'propose'>('offers');
@@ -235,20 +282,40 @@ export function TradeScreen({
           </>
         }
         actions={
-          <Button
-            onClick={onSkip}
-            color="var(--color-surface-muted)"
-            ariaLabel={
-              accepted.length
-                ? 'トレードを終えてドラフトへ進む'
-                : 'トレードを見送ってドラフトへ進む'
-            }
-          >
-            {accepted.length ? '次へ（ドラフト）' : '見送ってドラフトへ'}
-          </Button>
+          <>
+            {onRevisit && (
+              <>
+                <Button
+                  onClick={() => onRevisit('fa')}
+                  color="var(--color-surface-muted)"
+                  ariaLabel="FA市場に戻って、残っている選手と交渉する"
+                >
+                  戻る：FA
+                </Button>
+                <Button
+                  onClick={() => onRevisit('foreign')}
+                  color="var(--color-surface-muted)"
+                  ariaLabel="外国人市場に戻って、残っている選手と交渉する"
+                >
+                  戻る：外国人
+                </Button>
+              </>
+            )}
+            <Button
+              onClick={onSkip}
+              color="var(--color-surface-muted)"
+              ariaLabel={
+                accepted.length
+                  ? 'トレードを終えて次へ：ドラフト'
+                  : 'トレードを見送って次へ：ドラフト'
+              }
+            >
+              次へ：ドラフト
+            </Button>
+          </>
         }
       >
-        <BudgetSummary finances={finances} />
+        <BudgetSummary finances={finances} advance={budgetAdvance} />
       </PageIntro>
 
       {teams && (
@@ -273,7 +340,7 @@ export function TradeScreen({
         </Card>
       )}
 
-      <AcceptedTrades trades={accepted} />
+      <AcceptedTrades trades={accepted} undoBlockers={undoBlockers} onUndo={onUndo} />
       {withdrawn.length > 0 && (
         <p className="trade-withdrawn" role="status">
           {withdrawn.map((offer) => TINFO[offer.fromTeam].ab).join('・')}
@@ -290,6 +357,7 @@ export function TradeScreen({
           inquiry={inquiry}
           onExecuteTrade={onAccept}
           onSelectPlayer={onSelectPlayer}
+          seasonStats={seasonStats}
         />
       ) : !offers.length ? (
         <Card>

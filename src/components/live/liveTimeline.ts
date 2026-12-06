@@ -1,4 +1,11 @@
-import type { AtBatResult, GamePlayLog, PlayLogPlay, TeamKey } from '../../engine';
+import { TINFO } from '../../data';
+import type {
+  AtBatResult,
+  GamePlayLog,
+  PlayLogPlay,
+  PlayLogTeamLabel,
+  TeamKey,
+} from '../../engine';
 
 /**
  * A recorded game turned into frames for the live viewer: one frame per play, with the
@@ -78,9 +85,13 @@ export interface LiveFrame {
   reached: TeamTally;
   /** Pitches the pitcher had thrown before this play, or null when the log lacks them. */
   pitcherPitchesBefore: number | null;
+  /** The pitcher charged with each run that scored on the play, when the log kept it. */
+  charged?: string[];
   ball: LiveBall | null;
   /** Pulled, up the middle or the other way, when the log kept it. */
   spray?: 'pull' | 'center' | 'oppo';
+  /** Who fielded the ball (一塁手, 左翼手), when the log kept it. */
+  fieldingSlot?: string;
   cue: LiveCue;
   moments: LiveMoment[];
   /** Manager moves just before this play: pitching changes, bunts and steals tried. */
@@ -91,6 +102,8 @@ export interface LiveGame {
   gameId: string;
   awayKey: TeamKey;
   homeKey: TeamKey;
+  /** 8a: the All-Star teams' names and colours (see GamePlayLog.teamLabels). */
+  teamLabels?: GamePlayLog['teamLabels'];
   innings: number;
   frames: LiveFrame[];
   final: { away: number; home: number };
@@ -361,8 +374,10 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         errors: { ...errors },
         reached: { ...reached },
         pitcherPitchesBefore,
+        ...(play.charged ? { charged: [...play.charged] } : {}),
         ball: ballFor(play),
         ...(play.spray ? { spray: play.spray } : {}),
+        ...(play.fieldingSlot ? { fieldingSlot: play.fieldingSlot } : {}),
         cue: cueFor(play.result),
         moments,
         notes,
@@ -382,11 +397,18 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
     gameId: log.gameId,
     awayKey: log.awayKey,
     homeKey: log.homeKey,
+    ...(log.teamLabels ? { teamLabels: log.teamLabels } : {}),
     innings,
     frames,
     final: { away, home },
   };
 }
+
+/** A side's name, short name and colour: the club's, or the All-Star team's (8a). */
+export const liveTeam = (
+  game: Pick<LiveGame, 'teamLabels'> | null | undefined,
+  key: TeamKey,
+): PlayLogTeamLabel => game?.teamLabels?.[key] ?? TINFO[key];
 
 /** The line score shown before the first pitch and at the end: 'X' for a bottom half
  * that was not needed. */

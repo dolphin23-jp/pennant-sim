@@ -6,7 +6,7 @@ export type { OffseasonPhase };
 
 const OFFSEASON_STEPS: Array<{ id: OffseasonPhase; label: string }> = [
   { id: 'growth', label: '成長' },
-  { id: 'retire', label: '引退' },
+  { id: 'retire', label: '契約・引退' },
   { id: 'fa', label: 'FA' },
   { id: 'foreign', label: '外国人' },
   { id: 'trade', label: 'トレード' },
@@ -66,7 +66,7 @@ export function OffseasonHero({
         <div>
           <h1 className="offseason-hero__title">{year}年オフシーズン</h1>
           <p className="offseason-hero__lead">
-            成長・引退・FA・外国人・トレード・ドラフトの順に進めます。
+            成長・契約と引退・FA・外国人・トレード・ドラフトの順に進めます。
           </p>
         </div>
         <HeaderMenu>

@@ -18,6 +18,7 @@ import type {
   Teams,
   TrainPolicyId,
 } from '../../engine/types';
+import { applicable, type FactTemplate } from './gameFacts';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /** #21: Rival GM direct trade negotiation dialogue for user proposals. */
@@ -462,42 +463,69 @@ function rankSituationDetail(
     ],
   };
 
-  const rankLeadPool: Record<number, readonly string[]> = {
+  // 8c: a line that states a fact (射程圏, 借金, 白星先行) is kept only when the record holds it.
+  const gbLeader = Number(values.gbLeader ?? 0);
+  const hasThird = values.gbThirdGames !== undefined;
+  const gbThird = Number(values.gbThirdGames ?? Number.POSITIVE_INFINITY);
+  const w = Number(values.w ?? 0);
+  const l = Number(values.l ?? 0);
+  const close = gbLeader <= 3;
+  const rankLeadPool: Record<number, readonly FactTemplate[]> = {
     1: [
       '堂々の首位に立ちペナントレースを牽引中！追う球団からの包囲網をはね返している。',
       '投打の歯車がガッチリと噛み合いリーグトップを快走！安定した試合運びが光る。',
       '現在リーグ1位の座をキープ！追撃を受ける立場だが、受け身に回らず攻め続けたい。',
       '勝ちパターンが確立され首位を走る充実ぶり。連敗しない粘り強さが最大の強みだ。',
-      '首位の景色を守りながら白星を先行させている。驕りなく目の前のカード勝ち越しを狙う。',
+      ['首位の景色を守りながら白星を先行させている。驕りなく目の前のカード勝ち越しを狙う。', w > l],
       '先発とクリーンアップがしっかり機能しトップを疾走中！周囲のマークも厳しさを増している。',
     ],
     2: [
-      '首位・{leaderAb}の背中を{gb}差でピタリと捉える2位！射程圏内で虎視眈々と逆転を狙う。',
-      '好位置の2位につけ、トップ{leaderAb}（{gb}差）へプレッシャーをかけ続けている。',
-      'Aクラス2位から首位奪取を窺う展開！直接対決を制すれば一気に景色が変わる位置だ。',
-      '安定した戦いぶりで2位を確保（首位と{gb}差）。もう一段の連勝で頂点の座を引きずり下ろしたい。',
-      'トップ{leaderAb}を追走する2番手！下位からの突き上げもかわしつつ上だけを見て戦える好位置。',
-      '首位まで{gb}差の2位と視界良好。勝負所での取りこぼしをなくせば自然と首位が見えてくる。',
+      [
+        '首位・{leaderAb}の背中を{gb}差でピタリと捉える2位！射程圏内で虎視眈々と逆転を狙う。',
+        close,
+      ],
+      '2位につけ、トップ{leaderAb}（{gb}差）を追う。直接対決で差を詰めたい。',
+      ['Aクラス2位から首位奪取を窺う展開！直接対決を制すれば一気に景色が変わる位置だ。', close],
+      '2位を確保（首位と{gb}差）。もう一段の連勝で首位との差を縮めたい。',
+      'トップ{leaderAb}を追走する2番手！下位からの突き上げもかわしつつ上だけを見て戦える位置。',
+      [
+        '首位まで{gb}差の2位と視界良好。勝負所での取りこぼしをなくせば自然と首位が見えてくる。',
+        close,
+      ],
     ],
     3: [
       'CS進出ラインのAクラス3位（首位と{gb}差）で奮闘中！上下どちらにも動ける重要な分岐点だ。',
       '現在3位でAクラス圏内をキープ！4位以下の追撃を振り切りつつ上位2球団の背中を追いたい。',
       'しぶとく3位の座を守る展開（首位{leaderAb}と{gb}差）。ここからの大型連勝で上位争いへ割って入りたい。',
-      'AクラスとBクラスの境界線・3位で踏ん張りを見せる。カード頭を取って貯金体質へ持ち込みたい。',
+      [
+        'AクラスとBクラスの境界線・3位で踏ん張りを見せる。カード頭を取って貯金体質へ持ち込みたい。',
+        w <= l,
+      ],
       '現在リーグ3位。背後の足音を感じながらも、攻めの姿勢で2位浮上を狙えるポジションだ。',
       '混戦の3位ラインを走行中！接戦での勝率を引き上げれば一気に上位を脅かせる。',
     ],
     4: [
-      'Aクラス3位背中を追う4位（首位と{gb}差）！連勝ひとつでCS圏内へ浮上できる射程圏だ。',
-      '現在4位と食らいつく展開。まずは勝率5割復帰と3位奪還を当面のターゲットに据えたい。',
+      // The gap that matters to the 4th club is to 3rd, the last CS place.
+      [
+        'Aクラスの3位・{thirdAb}を{gbThird}差で追う4位！連勝ひとつでCS圏内へ浮上できる射程圏だ。',
+        hasThird && gbThird <= 1.5,
+      ],
+      [
+        'Aクラスの3位・{thirdAb}まで{gbThird}差の4位。カード勝ち越しを重ねてCS圏を取り戻したい。',
+        hasThird && gbThird > 1.5,
+      ],
+      ['現在4位と食らいつく展開。まずは勝率5割復帰と3位奪還を当面のターゲットに据えたい。', w < l],
       'Bクラス4位ながら上位陣との差はまだ詰められる！投打の噛み合いを取り戻すきっかけが欲しい。',
-      'あと一歩でAクラスに届く4位の位置。接戦での取りこぼしを減らせば一気に浮上の目が出る。',
+      [
+        'あと一歩でAクラスに届く4位の位置。接戦での取りこぼしを減らせば一気に浮上の目が出る。',
+        gbThird <= 3,
+      ],
       '中位4位でもどかしい星勘定が続くが、主力の一振りで空気は一変するはずだ。',
       '現在4位。上位カードで勝ち越せれば一気にAクラス争いの主役へ躍り出られる。',
     ],
     5: [
       '現在5位（首位と{gb}差）と苦しい星勘定だが、巻き返しの余地は十分に残されている。',
-      '投打の歯車がやや噛み合わず5位に沈む展開。まずは連敗を止めて借金を一つずつ返したい。',
+      ['投打の歯車がやや噛み合わず5位に沈む展開。まずは借金を一つずつ返したい。', w < l],
       '下位5位からの反撃を期す局面。打線の組み替えや先発再編でチームの空気を一新したい。',
       '苦戦が続き現在5位。それでも好調な選手を軸に据え直せば、中位・Aクラスへの道は開ける。',
       '我慢の戦いが続く5位。接戦を拾う粘りを取り戻し、反転攻勢の狼煙を上げたい。',
@@ -513,7 +541,7 @@ function rankSituationDetail(
     ],
   };
 
-  const leads = rankLeadPool[Math.min(6, Math.max(1, rank))] ?? rankLeadPool[3]!;
+  const leads = applicable(rankLeadPool[Math.min(6, Math.max(1, rank))] ?? rankLeadPool[3]!);
   return pickCombo2(seedKey, leads, phaseTailPool[phase], values, '');
 }
 
@@ -523,6 +551,8 @@ export function buildPennantRaceNarration(input: {
   standings: Record<TeamKey, StandingRecord>;
   schedule: readonly ScheduleGame[];
   year: number;
+  /** The club's last 日本一, null if it has none on record; left out when not known. */
+  lastTitleYear?: number | null;
 }): { tag: string; headline: string; detail: string } {
   const { playerTeam, standings, schedule, year } = input;
   const club = TINFO[playerTeam].n;
@@ -550,14 +580,23 @@ export function buildPennantRaceNarration(input: {
       tag: `${year}年 球春到来`,
       headline: pickTemplate(
         `${seedKey}:openH`,
-        [
+        applicable([
           `いよいよ開幕！{club}の143試合の戦いが始まる`,
-          `球春到来！{club}が悲願の頂点を目指す新シーズン開幕`,
+          // 悲願 only for a club without a title in a decade; the champions defend theirs.
+          [
+            `球春到来！{club}が悲願の頂点を目指す新シーズン開幕`,
+            input.lastTitleYear !== undefined &&
+              (input.lastTitleYear === null || year - input.lastTitleYear >= 10),
+          ],
+          [
+            `球春到来！前年日本一の{club}が連覇へ挑む新シーズン開幕`,
+            input.lastTitleYear === year - 1,
+          ],
           `準備万端！{club}の新たなペナント航海がいま幕を開ける`,
           `スタンド満員の熱気！{year}年{club}の挑戦がいよいよプレイボール`,
           `新戦力と主力が融合！{club}、{leagueLabel}制覇への号砲`,
           `長いペナントの幕開け！{club}が開幕カードから全力発進`,
-        ],
+        ]),
         { club, year, leagueLabel },
       ),
       detail: pickTemplate(
@@ -669,7 +708,24 @@ export function buildPennantRaceNarration(input: {
     };
   }
 
-  const values = { club, clubAb, leagueLabel, playedCount, rank, w: st.w, l: st.l, gb, leaderAb };
+  // The club in 3rd, the last CS place, and how far the club is behind it.
+  const thirdKey = leagueKeys.find((key) => standings[key]?.rank === 3);
+  const third = thirdKey ? standings[thirdKey] : null;
+  const gbThirdGames = third ? Math.max(0, (third.w - st.w + (st.l - third.l)) / 2) : null;
+  const values = {
+    club,
+    clubAb,
+    leagueLabel,
+    playedCount,
+    rank,
+    w: st.w,
+    l: st.l,
+    gb,
+    leaderAb,
+    gbLeader: st.gb && st.gb !== '-' ? Number(st.gb) : 0,
+    thirdAb: thirdKey ? TINFO[thirdKey].press : '',
+    ...(gbThirdGames === null ? {} : { gbThirdGames, gbThird: `${gbThirdGames.toFixed(1)}ゲーム` }),
+  };
 
   // Opening burst (first ~12 games): emphasize early sample size rather than overreacting
   if (playedCount <= 12) {
@@ -1167,19 +1223,62 @@ export function describeMidSeasonShiftReason(shift: {
   );
 }
 
-/** #34: Coach training-policy commentary in offseason development notices & training UI (every line starts with 'コーチ評'). */
-export function describeCoachTrainingComment(policy: TrainPolicyId, deltaOvr: number): string {
-  const key = `train:${policy}:${deltaOvr}`;
-  if (policy === 'balanced') {
-    return deltaOvr >= 3
-      ? pickVariant(`${key}:balHi`, [
-          'コーチ評「基礎体力から実戦技術までバランス良く底上げできた充実のキャンプだった。」',
-          'コーチ評「走攻守・投球全体の出力がひと回り大きくなった。今季の飛躍が楽しみだぞ。」',
+/** #34: Coach training-policy commentary in offseason development notices & training UI
+ * (every line starts with 'コーチ評'). 8b: the words follow the change: a fall is not praised
+ * as building a base, +3 is not 大きく成長 (that is +5 and over), the training's own lines
+ * are for a real gain (+2 and over), and a pitcher is not told about 走攻守. */
+export function describeCoachTrainingComment(
+  policy: TrainPolicyId,
+  deltaOvr: number,
+  isPitcher = false,
+): string {
+  const tier = deltaOvr >= 5 ? 'big' : deltaOvr >= 2 ? 'up' : deltaOvr <= -2 ? 'down' : 'flat';
+  const key = `train:${policy}:${deltaOvr}:${isPitcher ? 'p' : 'b'}`;
+  if (tier === 'down') {
+    return isPitcher
+      ? pickVariant(`${key}:down`, [
+          'コーチ評「球威の落ち込みは隠せない。投げ方と調整の仕方を見直して、もう一度立て直そう。」',
+          'コーチ評「数字は正直に落ちた。登板間隔や役割も含めて、今の体に合ったやり方を一緒に探したい。」',
         ])
-      : pickVariant(`${key}:balStd`, [
-          'コーチ評「大きな偏りなく全体メニューを消化し、シーズンを戦う土台を整えている。」',
+      : pickVariant(`${key}:down`, [
+          'コーチ評「体のキレが落ちてきているのは確かだ。役割と調整法を見直して来季に備えたい。」',
+          'コーチ評「数字は正直に落ちた。年齢と向き合いながら、今の体でできることを突き詰めよう。」',
+        ]);
+  }
+  if (policy === 'balanced') {
+    if (tier === 'big') {
+      return isPitcher
+        ? 'コーチ評「投球全体の出力がひと回り大きくなった。今季の飛躍が楽しみだぞ。」'
+        : 'コーチ評「走攻守の出力がひと回り大きくなった。今季の飛躍が楽しみだぞ。」';
+    }
+    return tier === 'up'
+      ? pickVariant(`${key}:balUp`, [
+          'コーチ評「基礎体力から実戦技術まで、バランス良く底上げできた充実のキャンプだった。」',
+          'コーチ評「全体メニューを地道にこなした分が、そのまま数字に表れてきた。」',
+        ])
+      : pickVariant(`${key}:balFlat`, [
+          'コーチ評「大きな偏りなく全体メニューを消化し、今の力をしっかり保っている。」',
           'コーチ評「怪我なく総合練習を完走できた。実戦の中でさらに感覚を研ぎ澄ませていきたい。」',
         ]);
+  }
+  if (tier === 'flat') {
+    const focus: Record<Exclude<TrainPolicyId, 'balanced'>, string> = {
+      power: 'パワー',
+      contact: 'ミート',
+      speed: '走塁',
+      defense: '守備',
+      velocity: '球速',
+      control: '制球',
+      stamina_t: 'スタミナ',
+    };
+    return pickTemplate(
+      `${key}:flat`,
+      [
+        'コーチ評「{focus}強化の手応えはあるが、数字にはまだ表れていない。続けることが大事だ。」',
+        'コーチ評「{focus}のメニューは消化できた。形になるのはこれからだ。」',
+      ],
+      { focus: focus[policy] },
+    );
   }
   const map: Record<Exclude<TrainPolicyId, 'balanced'>, readonly string[]> = {
     power: [
@@ -1234,7 +1333,7 @@ export function describeInjuryContext(injury: InjuryEvent): string {
     }
     if (injury.severity === 'mid') {
       return pickVariant(`${key}:pM`, [
-        'ブルペン調整中に違和感を覚え、大事を取って登録抹消・ノースロー調整に入る。',
+        'ブルペン調整中に違和感を覚え、大事を取って戦列を離れ、ノースロー調整に入る。',
         '登板翌日に患部の張りが引かず一時離脱。二軍施設で段階的にキャッチボール再開を目指す。',
       ]);
     }
@@ -1254,7 +1353,7 @@ export function describeInjuryContext(injury: InjuryEvent): string {
   if (injury.severity === 'mid') {
     return pickVariant(`${key}:bM`, [
       '守備・走塁中に違和感を訴えて途中交代。数週間の別メニュー調整で回復を待つ。',
-      '打席でのスイング時に張りを覚え登録抹消。完治を優先して実戦復帰の時期を見極める。',
+      '打席でのスイング時に張りを覚えて戦列を離れる。完治を優先して実戦復帰の時期を見極める。',
     ]);
   }
   return pickVariant(`${key}:bL`, [
@@ -1367,6 +1466,11 @@ export function buildDraftClassVerdictParagraph(input: {
   return `【${input.clubName} ${input.year}年組・編成総括】${gradeComment}${starText}${sleeperText}`;
 }
 
+/** A career WAR for one club that makes the best at a slot a club legend (8c). */
+export const DREAM_NINE_LEGEND_WAR = 25;
+/** A career WAR that makes them one of the club's best at the slot (8c). */
+export const DREAM_NINE_SOLID_WAR = 8;
+
 /** #39: Franchise All-Time Dream Nine selection reason caption (always includes formatted WAR). */
 export function buildDreamNineCaption(
   member: {
@@ -1389,22 +1493,31 @@ export function buildDreamNineCaption(
       : `${member.firstYear}〜${member.lastYear}年（計${member.seasons}季）`;
   const activeTag = member.isActiveOnClub ? '現在も現役で記録を更新し続ける、' : '';
   const warStr = formatWar(member.war);
-  return pickTemplate(
-    `dream9:${teamName}:${member.slotLabel}:${member.playerName}`,
-    [
-      `{span}に在籍し通算WAR {war}（{subLabel} {subVal}）を積み上げた、{activeTag}{teamName}歴代最強の{slot}。`,
-      `通算WAR {war}・{subLabel} {subVal}という圧倒的実績を{span}で刻んだ、{activeTag}{teamName}史に燦然と輝くベスト{slot}。`,
-    ],
-    {
-      span,
-      war: warStr,
-      subLabel: member.subMetricLabel,
-      subVal: member.subMetricValue,
-      activeTag,
-      teamName,
-      slot: member.slotLabel,
-    },
-  );
+  // 8c: the praise follows the record. The best at a slot is a legend only with a legend's
+  // total; early in a world (or at a thin slot) the top of the list is just that.
+  const templates =
+    member.war >= DREAM_NINE_LEGEND_WAR
+      ? [
+          `{span}に在籍し通算WAR {war}（{subLabel} {subVal}）を積み上げた、{activeTag}{teamName}歴代最強の{slot}。`,
+          `通算WAR {war}・{subLabel} {subVal}という圧倒的実績を{span}で刻んだ、{activeTag}{teamName}史に燦然と輝くベスト{slot}。`,
+        ]
+      : member.war >= DREAM_NINE_SOLID_WAR
+        ? [
+            `{span}に在籍し通算WAR {war}（{subLabel} {subVal}）を積み上げた、{activeTag}{teamName}歴代屈指の{slot}。`,
+            `通算WAR {war}・{subLabel} {subVal}を{span}で残した、{activeTag}{teamName}の{slot}部門の筆頭。`,
+          ]
+        : [
+            `通算WAR {war}（{subLabel} {subVal}、{span}）で、{teamName}の{slot}部門の現時点の首位。${member.isActiveOnClub ? '現役で、これからの積み上げで評価が固まっていく。' : ''}`,
+          ];
+  return pickTemplate(`dream9:${teamName}:${member.slotLabel}:${member.playerName}`, templates, {
+    span,
+    war: warStr,
+    subLabel: member.subMetricLabel,
+    subVal: member.subMetricValue,
+    activeTag,
+    teamName,
+    slot: member.slotLabel,
+  });
 }
 
 /** #41: Favorite Player ("推し選手") dedicated spotlight feed lines. */
@@ -1522,4 +1635,95 @@ export function buildAutoAdvanceEraChronicle(
     title: `球団年代記：一進一退のペナント攻防（${span}）`,
     body: `${span}はAクラス${aClassCount}回（平均${avgRank.toFixed(1)}位）。あと一歩で頂点に手が届く土台は整っており、勝負どころの補強と采配が次なる飛躍の鍵を握る。`,
   };
+}
+
+/** 8a: how far October took the club: 'none' (no CS), the round it lost in, 'champion', or
+ * null while it is still to play or under way. */
+export type SeasonOctober = 'none' | 'firstStage' | 'final' | 'japanSeries' | 'champion' | null;
+
+const OCTOBER_LOSS_LABEL: Record<'firstStage' | 'final' | 'japanSeries', string> = {
+  firstStage: 'CSファーストステージ',
+  final: 'CSファイナルステージ',
+  japanSeries: '日本シリーズ',
+};
+
+/**
+ * 8a: the owner's word at the end of the season, before the season's grade is decided
+ * (buildOwnerVerdictQuote gives it after the Japan Series): it answers whether the goal was
+ * met and how far October went, not the goal as if the season were still to play.
+ */
+export function buildSeasonEndOwnerQuote(input: {
+  year: number;
+  teamKey: TeamKey;
+  rank: number;
+  goal: { label: string; met: boolean } | null;
+  october: SeasonOctober;
+  trust: number;
+}): string {
+  const { year, teamKey, rank, goal, october, trust } = input;
+  const key = `owner-season-end:${year}:${teamKey}:${october ?? 'ahead'}:${goal?.met ?? 'none'}`;
+  const lost = october === 'firstStage' || october === 'final' || october === 'japanSeries';
+  const stage = lost ? OCTOBER_LOSS_LABEL[october] : '';
+  const shaky = trust <= 35;
+  if (october === 'champion')
+    return `オーナー「日本一、本当によくやってくれた！今季の戦いは${TINFO[teamKey].n}の誇りだ。」`;
+  if (!goal)
+    return october === null
+      ? 'オーナー「長いシーズン、ご苦労だった。短期決戦も悔いのないように戦ってくれ。」'
+      : `オーナー「${rank}位で今季を終えた。来季に向けて、編成の話をじっくりしよう。」`;
+  if (goal.met) {
+    if (october === null)
+      return pickVariant(key, [
+        `オーナー「目標の${goal.label}を果たしてくれた。短期決戦は勢いだ、存分に暴れてきてくれ。」`,
+        `オーナー「${goal.label}、見事だった。ここからはおまけではない、頂点を狙ってくれ。」`,
+      ]);
+    if (october === 'none')
+      return `オーナー「目標の${goal.label}は果たしてくれた。来季はCSの舞台に立つ姿を見たい。」`;
+    if (october === 'japanSeries')
+      return 'オーナー「日本シリーズまで勝ち進んでくれた。あと一歩の悔しさは、来季に晴らそう。」';
+    return pickVariant(key, [
+      `オーナー「目標は果たした。${stage}で敗れたのは悔しいが、来季につながる戦いだった。」`,
+      `オーナー「${goal.label}は見事だった。${stage}の悔しさを、来季の糧にしてほしい。」`,
+    ]);
+  }
+  if (october === null)
+    return 'オーナー「目標には届かなかったが、まだ短期決戦が残っている。ここで意地を見せてくれ。」';
+  if (lost)
+    return shaky
+      ? `オーナー「目標に届かず、${stage}で終わった。来季は結果で応えてもらわないと困る。」`
+      : `オーナー「目標には届かなかったが、${stage}まで戦い抜いた。来季は結果で応えてほしい。」`;
+  return shaky
+    ? `オーナー「${rank}位、目標の${goal.label}には遠く及ばなかった。このままでは、私もかばいきれない。」`
+    : pickVariant(key, [
+        `オーナー「${rank}位、目標の${goal.label}には届かなかった。オフの編成で立て直しを頼む。」`,
+        `オーナー「今季は${rank}位に終わった。何が足りなかったのか、一緒に洗い出そう。」`,
+      ]);
+}
+
+/** 8a: the season summary's line to next season. */
+export function buildNextSeasonLine(input: {
+  year: number;
+  teamKey: TeamKey;
+  goalMet: boolean | null;
+  october: SeasonOctober;
+  rising: { name: string; age: number } | null;
+}): string {
+  const { year, teamKey, goalMet, october, rising } = input;
+  const key = `next-season:${year}:${teamKey}:${october ?? 'ahead'}:${goalMet ?? 'none'}`;
+  const aim =
+    october === 'champion'
+      ? '来季は連覇への挑戦が始まります。'
+      : october === 'japanSeries'
+        ? '来季は、日本一まであと一歩の壁を越えに行きます。'
+        : goalMet
+          ? pickVariant(key, [
+              '来季は今季を上回る順位を目指します。',
+              '来季は一段上の目標が待っています。',
+            ])
+          : pickVariant(key, [
+              '来季こそ巻き返しを。オフの補強とドラフトが最初の一手になります。',
+              '来季へ向けて、足りなかったところを冬のうちに埋めましょう。',
+            ]);
+  const young = rising ? `${rising.name}（${rising.age}歳）の伸びしろも楽しみです。` : '';
+  return `${year + 1}年へ：${aim}${young}`;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { type Player } from '../../engine';
+import { type ClubProspectScoutView, type Player } from '../../engine';
 import { buildProspectScoutReport } from '../../presentation/prose';
 import { loadNarrativeConnection } from '../../narrative/connection';
 import { buildDraftNarrativeProfile } from '../../narrative/draftProfile';
@@ -15,10 +15,13 @@ export function DraftNarrativeProfile({
   player,
   prospects,
   year,
+  scouting,
 }: {
   player: Player;
   prospects: readonly Player[];
   year: number;
+  /** The club's scouting view: the report's numbers are its estimates. */
+  scouting?: ClubProspectScoutView | null;
 }) {
   const game = useGameState();
   const [connection] = useState(loadNarrativeConnection);
@@ -44,7 +47,10 @@ export function DraftNarrativeProfile({
       }),
     [player, prospects, year],
   );
-  const scoutReport = useMemo(() => buildProspectScoutReport(player), [player]);
+  const scoutReport = useMemo(
+    () => buildProspectScoutReport(player, scouting ?? undefined),
+    [player, scouting],
+  );
   const stored = useMemo(
     () => (profile ? (game.narrativeArticles[String(profile.article.year)] ?? []) : []),
     [profile, game.narrativeArticles],

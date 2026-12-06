@@ -1,23 +1,32 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { sound } from '../../audio/sound';
-import { ballparkFor, TINFO } from '../../data';
-import { type GamePlayLog, type ManagerChoice, type Player, type TeamKey } from '../../engine';
+import { ballparkFor } from '../../data';
+import {
+  managerRule,
+  type GamePlayLog,
+  type ManagerChoice,
+  type Player,
+  type TeamKey,
+} from '../../engine';
 import {
   describeAtBatLeadIn,
   describeBallparkFlavor,
-  describeLivePlay,
+  describeLivePlays,
   describeNinthInningDrama,
   describeOpeningDayIntro,
 } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { ModalShell } from '../widgets/ModalShell';
+import { atBatCard, versusText } from './atBatCard';
 import { ballparkImageSrc } from './ballparkImages';
+import { LiveAtBatCard } from './LiveAtBatCard';
 import { LiveDecisionPanel } from './LiveDecisionPanel';
 import { LiveEndPanel } from './LiveEndPanel';
 import { matchupText } from './liveEndSummary';
 import { readSkipLineups, storeSkipLineups } from './liveLineups';
+import { readManagerGuideSeen, storeManagerGuideSeen } from './livePreferences';
 import { LiveLineupCard } from './LiveLineupCard';
 import { boardAt, noHitCaption, noHitWatch, pitchCountAt, type LiveBoard } from './liveScoreboard';
 import { LiveScoreboard } from './LiveScoreboard';
@@ -28,6 +37,7 @@ import {
   buildLiveGame,
   finalLine,
   isRunningPlay,
+  liveTeam,
   type LiveFrame,
 } from './liveTimeline';
 import { useLiveNextGame } from './liveViewerContext';
@@ -79,10 +89,15 @@ export function LiveGameViewer({
   onClose(): void;
 }) {
   const game = useMemo(() => buildLiveGame(log), [log]);
-  const record = useLiveGameRecord(log, game, ownTeam);
+  const record = useLiveGameRecord(log, game, ownTeam, players);
   const state = useGameState();
   const { selectGame } = state;
-  const { reduceEffects, autoLiveWatch } = useSettings();
+  const { reduceEffects, autoLiveWatch, managerFrequency } = useSettings();
+  // 采配モード's first game: say when it will stop for a call (once; it is not shown again).
+  const [guide, setGuide] = useState(() => managed && !readManagerGuideSeen());
+  useEffect(() => {
+    if (guide) storeManagerGuideSeen();
+  }, [guide]);
   const playNextGame = useLiveNextGame();
   const hasLineups = record.lineups.away.batters.length + record.lineups.home.batters.length > 0;
   const [skipLineups, setSkipLineups] = useState(readSkipLineups);
@@ -145,6 +160,53 @@ export function LiveGameViewer({
           strikes: Math.min(2, lastShown?.strikes ?? 0),
         };
   const zoneActive = Boolean(shownFrame && atBat && !fieldView);
+
+  // 打席カード: the at-bat in view (during a steal, the batter at the plate: the next play of
+  // the half). Hidden before the first pitch, at a 勝負所 (the panel has its own) and once
+  // the game is over.
+  const card = useMemo(() => {
+    if (!shownFrame || awaiting || endOpen) return null;
+    let index = shownFrame.index;
+    let resolved = stage.resolved;
+    let shown = shownCount;
+    if (isRunningPlay(shownFrame.result)) {
+      const next = game.frames[index + 1];
+      if (next && next.inning === shownFrame.inning && next.isBot === shownFrame.isBot) {
+        index = next.index;
+        resolved = false;
+        shown = 0;
+      } else {
+        const previous = game.frames[index - 1];
+        if (!previous || isRunningPlay(previous.result)) return null;
+        index = previous.index;
+        resolved = true;
+        shown = previous.pitches;
+      }
+    }
+    const atFrame = game.frames[index]!;
+    return atBatCard({
+      game,
+      frameIndex: index,
+      resolved,
+      shownPitches: shown,
+      players,
+      season: record.season,
+      matchup: atFrame.pitcherId ? record.matchup(atFrame.batterId, atFrame.pitcherId) : null,
+      slots: record.slots,
+      forms: record.forms,
+      pitchCount: pitchCountAt(atFrame, shown, resolved),
+    });
+  }, [shownFrame, awaiting, endOpen, stage.resolved, shownCount, game, players, record]);
+
+  // What a screen reader hears: who steps in (with today's line), then the play, once each;
+  // never pitch by pitch.
+  const announcement = !shownFrame
+    ? ''
+    : awaiting
+      ? ''
+      : stage.resolved
+        ? shownFrame.desc
+        : (card?.announcement ?? '');
   const banner =
     shownFrame && stage.resolved && (fieldView || !onField(shownFrame))
       ? bannerFor(shownFrame)
@@ -242,6 +304,49 @@ export function LiveGameViewer({
     isOpeningGame,
   ]);
 
+  // Every play's call in order, so a call does not repeat the lines just before it.
+  const liveCalls = useMemo(
+    () =>
+      describeLivePlays(
+        game.frames.map((frame) => {
+          const batter = players?.get(frame.batterId) ?? null;
+          const pitcher = frame.pitcherId ? (players?.get(frame.pitcherId) ?? null) : null;
+          const fielding = frame.battingTeam === game.homeKey ? game.awayKey : game.homeKey;
+          return {
+            play: {
+              batter: frame.batter,
+              pitcher: frame.pitcher,
+              result: frame.result,
+              rbi: frame.rbi,
+              desc: frame.desc,
+              battedBall: frame.ball?.kind,
+              spray: frame.spray,
+              fieldingSlot: frame.fieldingSlot,
+              outsBefore: frame.outsBefore,
+              basesBefore: frame.basesBefore,
+              away: frame.away,
+              home: frame.home,
+            },
+            ctx: {
+              gameId: game.gameId,
+              inning: frame.inning,
+              isBot: frame.isBot,
+              playIndex: frame.index,
+              homeKey: game.homeKey,
+              batter,
+              pitcher,
+              isWalkoff: frame.moments.includes('walkoff'),
+              formerClubRevenge: Boolean(
+                (batter?.faFrom && batter.faFrom === fielding) ||
+                state.yearlyStats[frame.batterId]?.some((rec) => rec.teamKey === fielding),
+              ),
+            },
+          };
+        }),
+      ),
+    [game, players, state.yearlyStats],
+  );
+
   const liveProse = useMemo(() => {
     if (!shownFrame) return null;
     const batterObj = players?.get(shownFrame.batterId) ?? null;
@@ -273,33 +378,10 @@ export function LiveGameViewer({
       formerClubRevenge,
       atBatIndex: shownFrame.index,
     });
-    const resolvedCall = describeLivePlay(
-      {
-        batter: shownFrame.batter,
-        pitcher: shownFrame.pitcher,
-        result: shownFrame.result,
-        rbi: shownFrame.rbi,
-        battedBall: shownFrame.ball?.kind,
-        spray: shownFrame.spray,
-        outsBefore: shownFrame.outsBefore,
-        basesBefore: shownFrame.basesBefore,
-        away: shownFrame.away,
-        home: shownFrame.home,
-      },
-      {
-        gameId: game.gameId,
-        inning: shownFrame.inning,
-        isBot: shownFrame.isBot,
-        playIndex: shownFrame.index,
-        homeKey: game.homeKey,
-        batter: batterObj,
-        pitcher: pitcherObj,
-        isWalkoff: shownFrame.moments.includes('walkoff'),
-        formerClubRevenge,
-      },
-    );
+    const resolvedCall = liveCalls[shownFrame.index] ?? '';
     return { ninthDrama, leadIn, resolvedCall };
   }, [
+    liveCalls,
     shownFrame,
     players,
     fieldingKey,
@@ -320,14 +402,16 @@ export function LiveGameViewer({
         `live--park-${park.archetype}`,
         reduceEffects && 'live--calm',
         endOpen && 'live--ended',
+        awaiting && !lineupsOpen && 'live--awaiting',
+        lineupsOpen && 'live--lineups',
       ]
         .filter(Boolean)
         .join(' ')}
-      label={`${TINFO[game.awayKey].ab}対${TINFO[game.homeKey].ab} ライブ観戦`}
+      label={`${liveTeam(game, game.awayKey).ab}対${liveTeam(game, game.homeKey).ab} ライブ観戦`}
       style={
         {
-          '--live-bat': TINFO[battingKey].c,
-          '--live-field': TINFO[fieldingKey].c,
+          '--live-bat': liveTeam(game, battingKey).c,
+          '--live-field': liveTeam(game, fieldingKey).c,
           '--park-grass': park.grassColor,
           '--park-dirt': park.dirtColor,
           '--park-dirt-stroke': park.dirtStroke,
@@ -545,12 +629,15 @@ export function LiveGameViewer({
             moment={awaiting}
             players={players}
             season={record.season}
+            versus={versusText(record.matchup(awaiting.batterId, awaiting.pitcherId))}
+            recentOutings={record.recentOutings}
             onDecide={decide}
           />
         )}
         {lineupsOpen && (
           <LiveLineupCard
             lineups={record.lineups}
+            teamLabels={game.teamLabels}
             pregame={stage.frame < 0}
             skip={skipLineups}
             onSkipChange={(skip) => {
@@ -562,7 +649,24 @@ export function LiveGameViewer({
         )}
       </div>
 
-      <div className="live__telop" aria-live="polite">
+      {card && <LiveAtBatCard card={card} />}
+
+      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      <div className="live__telop">
+        {guide && (
+          <div className="live__guide" role="note">
+            <span>
+              <strong>采配モード</strong>：{managerRule(managerFrequency).fromInning}
+              回以降の接戦（得点圏や継投の判断どころ）で試合が止まり、采配を求めます。頻度は設定で変えられます。
+            </span>
+            <button type="button" className="live__button" onClick={() => setGuide(false)}>
+              わかった
+            </button>
+          </div>
+        )}
         <div className="live__telop-meta">
           <span className="live__half">{halfLabel(shownFrame)}</span>
           <span className="live__park-tag">
@@ -595,7 +699,7 @@ export function LiveGameViewer({
           {awaiting
             ? `勝負所 ${momentSituation(awaiting)}。采配を選んでください`
             : !shownFrame
-              ? `${TINFO[game.awayKey].n} 対 ${TINFO[game.homeKey].n}、まもなくプレイボール`
+              ? `${liveTeam(game, game.awayKey).n} 対 ${liveTeam(game, game.homeKey).n}、まもなくプレイボール`
               : stage.resolved
                 ? shownFrame.desc
                 : isRunningPlay(shownFrame.result)
@@ -613,8 +717,8 @@ export function LiveGameViewer({
         </div>
         {finished && (
           <div className="live__final">
-            試合終了 {TINFO[game.awayKey].ab} {game.final.away} - {game.final.home}{' '}
-            {TINFO[game.homeKey].ab}
+            試合終了 {liveTeam(game, game.awayKey).ab} {game.final.away} - {game.final.home}{' '}
+            {liveTeam(game, game.homeKey).ab}
           </div>
         )}
       </div>
@@ -623,18 +727,20 @@ export function LiveGameViewer({
         <button
           type="button"
           className="live__button live__button--primary"
+          // At a 勝負所 the call is made on the panel (おまかせ is there): this button, where the
+          // finger or the Space key that kept the replay going was, waits until it is made.
+          disabled={Boolean(awaiting) && !lineupsOpen}
           onClick={() => {
             sound.unlock();
             if (finished) replay();
             else if (lineupsOpen) startFromLineups();
-            else if (awaiting) decide({ kind: 'auto' });
-            else togglePlaying();
+            else if (!awaiting) togglePlaying();
           }}
         >
           {finished
             ? 'もう一度'
             : awaiting && !lineupsOpen
-              ? 'おまかせ'
+              ? '采配待ち'
               : lineupsOpen
                 ? stage.frame < 0
                   ? 'プレイボール'

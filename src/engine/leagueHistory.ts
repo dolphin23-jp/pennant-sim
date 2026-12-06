@@ -1,4 +1,4 @@
-import { AT_BAT_BALANCE, CENTRAL, MATURITY_PEAK_AGE, PACIFIC } from '../data';
+import { AT_BAT_BALANCE, CENTRAL, MATURITY_PEAK_AGE, MLB_BALANCE, PACIFIC } from '../data';
 import { numberFeats, type AchievementEvent, type FeatOccasion } from './achievements';
 import type { GameFeat } from './feats';
 import { teamStrategyFor } from './aiStrategy';
@@ -7,6 +7,8 @@ import {
   kneeSoftRatingDelta,
   softRatingDelta,
 } from './atBat';
+import { countsAsServiceSeason, domesticFreeAgencyYears } from './contracts';
+import { isForeignPlayer } from './foreign';
 import { closerRating } from './pitcherPlan';
 import { calcOVR } from './ratings';
 import { hasGold, specialLevel } from './specials';
@@ -14,6 +16,7 @@ import { createBatterStats, createPitcherStats } from './stats';
 import type {
   AccumulatedStats,
   BatterStats,
+  MlbSeasonRecord,
   PitcherStats,
   Player,
   PlayerParams,
@@ -181,6 +184,12 @@ export const LEAGUE_HISTORY_BALANCE = {
       talentSpread: 0.0056,
     },
     strikeout: { base: 0.2327, perContact: -0.00056, talentSpread: 0.0087 },
+    /** The live curve's home runs (expectedHomeRunRatePerPlateAppearance) at this share. 7d:
+     * the curve turned steeper above 70 power, and the history's veterans, drawn at the
+     * better form of their younger years, hit 30 or more 7.1 times a season against live
+     * play's 5.4 (and 40 or more 2.5 times against 1.4), which set the record books out of
+     * live play's reach. */
+    homeRunScale: 0.9,
     hitByPitchRate: 0.0092,
     groundIntoDoublePlayRate: 0.0136,
     sacrificeFliesPerGame: 0.0119,
@@ -278,15 +287,21 @@ export const LEAGUE_HISTORY_BALANCE = {
     setupGamesSpread: 9,
     inningsPerGame: 0.98,
     inningsPerGameSpread: 0.12,
-    /** Saves of the club's closer: base + per appearance − per point of ERA. */
-    saves: { base: 24.5859, perGame: 0.1155, perEra: -2.3557, spread: 6.4 },
+    /** Saves of the club's closer: base + per appearance − per point of ERA. 7c: the base
+     * was 24.59; refit so the club's top saves in the history's full-roster years match the
+     * played seasons (26.7), as the bullpen is used since 7a. */
+    saves: { base: 27.2, perGame: 0.1155, perEra: -2.3557, spread: 6.4 },
     closerHoldsPerGame: 0.058,
     closerBlownSavesPerGame: 0.033,
     blownSaveSpread: 1.2,
-    /** Holds per appearance of the bullpen's second arm, falling by this ratio a place. */
-    setupHoldsPerGame: 0.21,
+    /** Holds per appearance of the bullpen's second arm, falling by this ratio a place. 7c:
+     * 0.21 and 0.04 before, when the history's top setup man held 12-14 a season against
+     * 17.9 in the played seasons, and a played season set a new league record for holds in
+     * a quarter of the seasons (docs/improvement-proposals-2.md 2.3.6). Now the history's
+     * yearly leader holds about what the played seasons' does (26-27). */
+    setupHoldsPerGame: 0.32,
     holdsDecayPerRank: 0.87,
-    minimumHoldsPerGame: 0.04,
+    minimumHoldsPerGame: 0.06,
     setupBlownSavesPerGame: 0.025,
     closerWinsPerGame: 0.052,
     closerLossesPerGame: 0.076,
@@ -468,17 +483,22 @@ function drawPitcherNoise(player: Player, random: () => number): PitcherNoise {
 }
 
 /** A season before it is filled in: who, where, when, how good, and its draws. */
-interface PendingRecord {
+/** What a season's line is drawn from: the player, the form and the draws, and the park. */
+interface SeasonDraw {
   player: Player;
-  teamKey: TeamKey;
-  team: Team;
-  year: number;
-  age: number;
   /** Ratings this season as a share of the player's listed ratings. */
   form: number;
   /** calcOVR at that form, unrounded (it orders the club's players). */
   overall: number;
   noise: BatterNoise | PitcherNoise;
+  park: Team['park'] | undefined;
+}
+
+interface PendingRecord extends SeasonDraw {
+  teamKey: TeamKey;
+  team: Team;
+  year: number;
+  age: number;
 }
 
 /** His place on the club that year. */
@@ -507,6 +527,7 @@ function pendingRecord(
     form,
     overall: calcOVR(player) * form,
     noise: player.isP ? drawPitcherNoise(player, random) : drawBatterNoise(random),
+    park: team.park,
   };
 }
 
@@ -667,7 +688,7 @@ function clubTendencies(teamKeys: readonly TeamKey[]): Map<TeamKey, ClubTendenci
 }
 
 function generateBatterStats(
-  record: PendingRecord,
+  record: SeasonDraw,
   slot: SeasonSlot,
   club: ClubTendencies,
 ): BatterStats {
@@ -680,8 +701,8 @@ function generateBatterStats(
   const speed = (player.p.sp ?? 50) * form;
   const discipline = (player.p.dc ?? 50) * form;
   // Half of a club's games are at home.
-  const homeRunPark = (1 + (record.team.park?.homeRun ?? 1)) / 2;
-  const hitPark = (1 + (record.team.park?.hit ?? 1)) / 2;
+  const homeRunPark = (1 + (record.park?.homeRun ?? 1)) / 2;
+  const hitPark = (1 + (record.park?.hit ?? 1)) / 2;
 
   const games = slot.regular
     ? clamp(
@@ -769,6 +790,7 @@ function generateBatterStats(
   // Home runs follow the live at-bat model's own curve for this power (expectedHomeRunRate…).
   const homeRunMean =
     pa *
+    config.homeRunScale *
     homeRunPark *
     expectedHomeRunRatePerPlateAppearance(power, {
       slugger: hasGold(player, 'slugger_gold'),
@@ -902,7 +924,7 @@ function bestBreakingBall(params: PlayerParams): number {
     .reduce((best, pitch) => Math.max(best, pitch.shr), 50);
 }
 
-function generatePitcherStats(record: PendingRecord, slot: SeasonSlot): PitcherStats {
+function generatePitcherStats(record: SeasonDraw, slot: SeasonSlot): PitcherStats {
   const { player, form } = record;
   const noise = record.noise as PitcherNoise;
   const role = player.role ?? 'リリーフ';
@@ -1128,6 +1150,54 @@ function generatePitcherStats(record: PendingRecord, slot: SeasonSlot): PitcherS
   };
 }
 
+/**
+ * 7d: a season in MLB for a player who left for it (freeAgency.ts advanceOverseasPlayers),
+ * drawn from the books' own generators (MLB_BALANCE): the player's ratings at MLB's discount, the
+ * place from the OVR against MLB's with a draw on it, and a neutral park. A player who falls
+ * short of a part-time place spends the season in the minors, with no line.
+ */
+export function generateMlbSeason(
+  player: Player,
+  year: number,
+  random: () => number,
+): MlbSeasonRecord {
+  const balance = MLB_BALANCE;
+  const overall = calcOVR(player);
+  const standing = overall + gaussian(random) * balance.standingSpread;
+  const base = { year, age: player.age };
+  if (standing < balance.benchOvr) return { ...base, level: 'minors', regular: false };
+  const regular = standing >= balance.regularOvr;
+  // A regular's place in the order or the rotation, higher the further the player stands above
+  // MLB's regulars.
+  const place = (lastPlace: number) =>
+    clamp(Math.round(1 + (balance.regularOvr + 15 - standing) / 3), 1, lastPlace);
+  const role = player.role ?? 'リリーフ';
+  const slot: SeasonSlot = !player.isP
+    ? { rank: regular ? place(9) : 10, regular }
+    : role === '先発'
+      ? { rank: regular ? place(5) : LEAGUE_HISTORY_BALANCE.rotation.slots + 1, regular }
+      : // A reliever's regular place is the closer's job only for a closer; others set up.
+        {
+          rank: regular ? (role === 'クローザー' ? 1 : 2) : 5,
+          regular: regular && role === 'クローザー',
+        };
+  const draw: SeasonDraw = {
+    player,
+    form: balance.ratingShare,
+    overall: overall * balance.ratingShare,
+    noise: player.isP ? drawPitcherNoise(player, random) : drawBatterNoise(random),
+    park: undefined,
+  };
+  return {
+    ...base,
+    level: 'majors',
+    regular,
+    stats: player.isP
+      ? generatePitcherStats(draw, slot)
+      : generateBatterStats(draw, slot, balance.clubTendencies),
+  };
+}
+
 function scaledParams(params: PlayerParams, form: number): PlayerParams {
   const output = structuredClone(params);
   for (const [key, value] of Object.entries(output)) {
@@ -1180,6 +1250,36 @@ function addRecord(
   const key = String(record.year);
   (yearlyStats[key] ??= []).push(record);
   careerStats[record.playerId] = mergeStats(careerStats[record.playerId], record.stats);
+}
+
+/**
+ * Service time (在籍年数, the count FA rights follow) as the records show it: the seasons
+ * in the books that count as a season with the top team (countsAsServiceSeason), so the
+ * player card agrees with the year-by-year list. A player who has used his FA rights keeps
+ * the seasons he has served since; one whose records would not have given him the rights
+ * never used them. Foreign players keep their NPB seasons from the profile.
+ */
+function withRecordedServiceTime(
+  entries: ReadonlyArray<[TeamKey, Team]>,
+  yearlyStats: YearlyPlayerRecords,
+): void {
+  const served = new Map<string, number>();
+  for (const records of Object.values(yearlyStats))
+    for (const record of records)
+      if (countsAsServiceSeason(record.stats))
+        served.set(record.playerId, (served.get(record.playerId) ?? 0) + 1);
+  for (const [, team] of entries)
+    for (const player of [...team.fielders, ...team.pitchers]) {
+      if (isForeignPlayer(player)) continue;
+      const before = player.serviceYears ?? 0;
+      const serviceYears = served.get(player.id) ?? 0;
+      player.serviceYears = serviceYears;
+      if (player.faExercisedAt == null) continue;
+      const since = Math.max(0, before - player.faExercisedAt);
+      const exercisedAt = serviceYears - since;
+      if (exercisedAt >= domesticFreeAgencyYears(player)) player.faExercisedAt = exercisedAt;
+      else delete player.faExercisedAt;
+    }
 }
 
 /** Foreign players have played only their NPB seasons here. */
@@ -1438,6 +1538,9 @@ export function createFictionalLeagueHistory(
         possibleYears === 0 ? 0 : clamp(possibleYears - randomInt(random, 0, 3), 1, possibleYears),
       );
       player.proYears = proYears;
+      // He was on a roster no later than his first season in the books (the 新人王's limits).
+      if (!isForeignPlayer(player))
+        player.registeredYear = Math.min(player.registeredYear ?? Infinity, endYear + 1 - proYears);
       const firstYear = endYear - proYears + 1;
       for (let year = Math.max(startYear, firstYear); year <= endYear; year += 1) {
         const age = player.age - (endYear + 1 - year);
@@ -1492,13 +1595,21 @@ export function createFictionalLeagueHistory(
       careerStats,
       finishedRecord(record, slots.get(record)!, clubs.get(record.teamKey)!),
     );
+  withRecordedServiceTime(entries, yearlyStats);
 
   const championHistory: GeneratedChampionRecord[] = [];
   const teamKeys = entries.map(([teamKey]) => teamKey);
   for (let year = startYear; year <= endYear; year += 1) {
     const champion = teamKeys[randomInt(random, 0, teamKeys.length - 1)];
-    let runnerUp = champion;
-    while (runnerUp === champion) runnerUp = teamKeys[randomInt(random, 0, teamKeys.length - 1)];
+    // The Japan Series is played by the two leagues' champions: the runner-up comes from the
+    // other league (before, from any other club, so two Pacific clubs met in it).
+    const otherLeague = teamKeys.filter(
+      (teamKey) => CENTRAL.includes(teamKey) !== CENTRAL.includes(champion),
+    );
+    const rivals = otherLeague.length
+      ? otherLeague
+      : teamKeys.filter((teamKey) => teamKey !== champion);
+    const runnerUp = rivals[randomInt(random, 0, rivals.length - 1)];
     const championTeam = teams[champion];
     championHistory.push({
       year,

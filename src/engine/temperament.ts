@@ -1,4 +1,4 @@
-import { popularityOf } from './popularity';
+import { popularityOf, seasonOpeningPopularity } from './popularity';
 import type { Player, Temperament } from './types';
 
 /**
@@ -39,11 +39,15 @@ export function temperamentOf(player: Player): Temperament {
   return roll < 20 ? 'bigStage' : roll < 85 ? 'steady' : 'pressure';
 }
 
-/** How much the spotlight lifts (above 1) or weighs on (below 1) a player right now. */
-export function spotlightMultiplier(player: Player, highLeverage = false): number {
+/** How much the spotlight lifts (above 1) or weighs on (below 1) a player right now. In a
+ * season's game (`year`), the name is the one the player brought into the season, so the
+ * game plays the same however the season is advanced (seasonOpeningPopularity). */
+export function spotlightMultiplier(player: Player, highLeverage = false, year?: number): number {
   const temperament = temperamentOf(player);
   if (temperament === 'steady') return 1;
-  const exposure = Math.max(0, Math.min(1, (popularityOf(player) - 50) / 50));
+  const popularity =
+    year === undefined ? popularityOf(player) : seasonOpeningPopularity(player, year);
+  const exposure = Math.max(0, Math.min(1, (popularity - 50) / 50));
   const effect = exposure * SPOTLIGHT_EFFECT * (highLeverage ? 2 : 1);
   return temperament === 'bigStage' ? 1 + effect : 1 - effect;
 }

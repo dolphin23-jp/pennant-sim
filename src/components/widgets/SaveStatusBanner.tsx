@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { prepareForReload, useGameActions, useGameSelector } from '../../state/gameState';
 import type { SaveFailureKind } from '../../state/storage';
 import type { WriteAccess } from '../../state/tabLock';
+import { useConfirm } from '../ConfirmDialog';
 import { Button } from '../ui';
 
 const FAILURE_TEXT = {
@@ -18,6 +19,8 @@ const FAILURE_TEXT = {
 const selectInGame = (game: { teams: unknown; playerTeam: unknown }) =>
   Boolean(game.teams && game.playerTeam);
 const selectWriteAccess = (game: { writeAccess: WriteAccess }) => game.writeAccess;
+// Something in this tab that is not in the saves (a takeover reloads from them).
+const selectAtRisk = (game: { progressAtRisk: string | null }) => game.progressAtRisk !== null;
 const selectSaveFailure = (game: {
   saveFailure: { kind: SaveFailureKind; message: string } | null;
 }) => game.saveFailure;
@@ -30,7 +33,9 @@ export function SaveStatusBanner() {
   const inGame = useGameSelector(selectInGame);
   const writeAccess = useGameSelector(selectWriteAccess);
   const saveFailure = useGameSelector(selectSaveFailure);
+  const atRisk = useGameSelector(selectAtRisk);
   const game = useGameActions();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   if (!inGame) return null;
@@ -49,12 +54,31 @@ export function SaveStatusBanner() {
       <div className="save-status-banner save-status-banner--readonly" role="alert">
         <p className="save-status-banner__text">
           {writeAccess === 'elsewhere'
-            ? 'このゲームは別のタブでも開かれています。このタブでの進行は保存されません。'
-            : '別のタブがこのゲームの保存を引き継ぎました。このタブでの進行は保存されません。'}
+            ? 'このゲームは別のタブでも開かれています。このタブでは見ることだけができ、試合やオフシーズンは進められません。'
+            : '別のタブがこのゲームの保存を引き継ぎました。このタブでは見ることだけができます。続けるには再読み込みしてください。'}
         </p>
         <div className="save-status-banner__actions">
           {writeAccess === 'elsewhere' ? (
-            <Button onClick={game.takeOverSaving} ariaLabel="このタブで保存を引き継いで続ける">
+            <Button
+              onClick={() => {
+                void (async () => {
+                  // The takeover starts again from the saves: say what that drops here.
+                  if (
+                    atRisk &&
+                    !(await confirm({
+                      title: 'このタブで続けますか？',
+                      message:
+                        '保存されている最新の進行を読み込み直して、このタブで続けます。このタブで行った変更（打順や編成など）は保存されていないため、なくなります。',
+                      confirmLabel: 'このタブで続ける',
+                      danger: true,
+                    }))
+                  )
+                    return;
+                  game.takeOverSaving();
+                })();
+              }}
+              ariaLabel="このタブで保存を引き継いで続ける"
+            >
               このタブで続ける
             </Button>
           ) : (

@@ -1,10 +1,22 @@
-import { ACTIVE_ROSTER_BALANCE, FIELD_POSITIONS, PITCHER_USAGE_BALANCE } from '../data';
+import {
+  ACTIVE_ROSTER_BALANCE,
+  FIELD_POSITIONS,
+  FOREIGN_PLAYER_BALANCE,
+  PITCHER_USAGE_BALANCE,
+} from '../data';
 import { strategicBestLineup } from './aiStrategy';
 import { farmFormBonus, type FarmStats } from './farmLeague';
+import { isForeignPlayer } from './foreign';
 import { bestLineup, calcOVR, effectiveOVR, hasPositionAptitude } from './ratings';
 import type { Player, Team, TeamKey, Teams } from './types';
 
 const healthy = (player: Player) => (player.injuryDays ?? 0) <= 0;
+/** A knock (a light injury of a few games): an active player keeps his place, day-to-day. */
+const dayToDay = (player: Player) =>
+  player.activeRoster !== false &&
+  player.injurySeverity === 'light' &&
+  (player.injuryDays ?? 0) <= ACTIVE_ROSTER_BALANCE.dayToDayGames;
+const keepsPlace = (player: Player) => healthy(player) || dayToDay(player);
 
 const daysBetween = (from: string, to: string) =>
   (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
@@ -79,34 +91,115 @@ function policyBonus(player: Player, team: Team): number {
  * their object, so unchanged saves stay unchanged.
  */
 export function assignActiveRoster(team: Team, options: RosterMoveOptions = {}): Team {
+  // The foreign players over NPB's 一軍 limit are left out one at a time, the least needed
+  // first, and the 31 picked again without them.
+  const excluded = new Set<string>();
+  let picked = pickActiveRoster(team, options, excluded);
+  for (let guard = 0; guard < 12; guard += 1) {
+    const drop = foreignOverflow(team, picked);
+    if (!drop) break;
+    excluded.add(drop);
+    picked = pickActiveRoster(team, options, excluded);
+  }
+  const { chosen } = picked;
+  const flag = (player: Player): Player => {
+    const active = chosen.has(player.id);
+    return player.activeRoster === active ? player : withRegistration(player, active, options.date);
+  };
+  return { ...team, pitchers: team.pitchers.map(flag), fielders: team.fielders.map(flag) };
+}
+
+/** Why each registered player was picked: the rotation, closers and lineup are the core;
+ * the bullpen and the bench are depth. */
+type PickedFor = 'core' | 'depth';
+
+/** Whether the foreign players among `active` (ids) fit NPB's 一軍 limit. */
+function foreignSides(team: Team, active: (player: Player) => boolean) {
+  return {
+    pitchers: team.pitchers.filter((player) => active(player) && isForeignPlayer(player)),
+    fielders: team.fielders.filter((player) => active(player) && isForeignPlayer(player)),
+  };
+}
+
+/** The foreign player to leave out of a pick over the 一軍 limit (null when it fits): from
+ * the side over three, else from both, depth before core, then the weakest. */
+function foreignOverflow(
+  team: Team,
+  picked: { chosen: Set<string>; pickedFor: Map<string, PickedFor> },
+): string | null {
+  const { pitchers, fielders } = foreignSides(team, (player) => picked.chosen.has(player.id));
+  const balance = FOREIGN_PLAYER_BALANCE;
+  const candidates =
+    pitchers.length > balance.activeSideLimit
+      ? pitchers
+      : fielders.length > balance.activeSideLimit
+        ? fielders
+        : pitchers.length + fielders.length > balance.activeLimit
+          ? [...pitchers, ...fielders]
+          : [];
+  if (!candidates.length) return null;
+  const weight = (player: Player) => (picked.pickedFor.get(player.id) === 'core' ? 1000 : 0);
+  return [...candidates].sort((a, b) => weight(a) + calcOVR(a) - (weight(b) + calcOVR(b)))[0]!.id;
+}
+
+/**
+ * Whether calling `player` up (sending `demotedId` down in a swap) would take the 一軍 past
+ * NPB's foreign limit: four foreign players, three of one side.
+ */
+export function foreignRegistrationBlocked(
+  team: Team,
+  player: Player,
+  demotedId: string | null = null,
+): boolean {
+  if (!isForeignPlayer(player)) return false;
+  const active = (entry: Player) =>
+    entry.id === player.id || (entry.activeRoster !== false && entry.id !== demotedId);
+  const { pitchers, fielders } = foreignSides(team, active);
+  const side = player.isP ? pitchers : fielders;
+  return (
+    side.length > FOREIGN_PLAYER_BALANCE.activeSideLimit ||
+    pitchers.length + fielders.length > FOREIGN_PLAYER_BALANCE.activeLimit
+  );
+}
+
+function pickActiveRoster(
+  team: Team,
+  options: RosterMoveOptions,
+  excluded: ReadonlySet<string>,
+): { chosen: Set<string>; pickedFor: Map<string, PickedFor> } {
   const balance = ACTIVE_ROSTER_BALANCE;
   const { date, farm } = options;
   const formBonus = (player: Player) =>
     farm && player.activeRoster === false ? farmFormBonus(farm[player.id]) : 0;
   // Rehab is played in the farm games: without them (a bare probe) nobody waits on it.
   const available = (player: Player) =>
-    healthy(player) &&
+    !excluded.has(player.id) &&
+    keepsPlace(player) &&
     (player.activeRoster !== false ||
       ((!farm || (player.rehabGames ?? 0) <= 0) && canRegisterOn(player, date)));
   const pitcherRank = (player: Player) =>
     calcOVR(player) + policyBonus(player, team) + formBonus(player);
   const pitchers = team.pitchers.filter(available).sort((a, b) => pitcherRank(b) - pitcherRank(a));
   const chosen = new Set<string>();
-  const take = (players: Player[], count: number) => {
+  const pickedFor = new Map<string, PickedFor>();
+  const take = (players: Player[], count: number, why: PickedFor = 'depth') => {
     for (const player of players) {
       if (count <= 0) break;
       if (chosen.has(player.id)) continue;
       chosen.add(player.id);
+      pickedFor.set(player.id, why);
       count -= 1;
     }
   };
   take(
     pitchers.filter((player) => player.role === '先発'),
     balance.starters,
+    'core',
   );
   take(
     pitchers.filter((player) => player.role === 'クローザー'),
     balance.closers,
+    'core',
   );
   const pitcherSlots = () =>
     balance.pitchers - team.pitchers.filter((player) => chosen.has(player.id)).length;
@@ -122,7 +215,8 @@ export function assignActiveRoster(team: Team, options: RosterMoveOptions = {}):
   const fielders = team.fielders.filter(
     (player) =>
       available(player) ||
-      (healthy(player) &&
+      (!excluded.has(player.id) &&
+        healthy(player) &&
         hasPositionAptitude(player, '捕手') &&
         !team.fielders.some((other) => available(other) && hasPositionAptitude(other, '捕手'))),
   );
@@ -130,7 +224,11 @@ export function assignActiveRoster(team: Team, options: RosterMoveOptions = {}):
     ...team,
     fielders: fielders.map((player) => ({ ...player, activeRoster: true })),
   };
-  take(team.rosterPolicy ? strategicBestLineup(allActive).lineup : bestLineup(allActive), 9);
+  take(
+    team.rosterPolicy ? strategicBestLineup(allActive).lineup : bestLineup(allActive),
+    9,
+    'core',
+  );
   take(
     fielders
       .filter((player) => hasPositionAptitude(player, '捕手'))
@@ -159,12 +257,7 @@ export function assignActiveRoster(team: Team, options: RosterMoveOptions = {}):
     [...fielders].sort((a, b) => benchRank(b) - benchRank(a)),
     fielderSlots - fielders.filter((player) => chosen.has(player.id)).length,
   );
-
-  const flag = (player: Player): Player => {
-    const active = chosen.has(player.id);
-    return player.activeRoster === active ? player : withRegistration(player, active, date);
-  };
-  return { ...team, pitchers: team.pitchers.map(flag), fielders: team.fielders.map(flag) };
+  return { chosen, pickedFor };
 }
 
 export function activeRosterCount(team: Team): { pitchers: number; fielders: number } {
@@ -204,7 +297,7 @@ export function manageActiveRosters(
       !last ||
       daysBetween(last, date) >= ACTIVE_ROSTER_BALANCE.reviewDays ||
       [...team.pitchers, ...team.fielders].some(
-        (player) => player.activeRoster !== false && !healthy(player),
+        (player) => player.activeRoster !== false && !keepsPlace(player),
       ) ||
       [...team.pitchers, ...team.fielders].every((player) => player.activeRoster === undefined) ||
       team.pitchers.filter(
@@ -221,7 +314,10 @@ export function manageActiveRosters(
 
 /** Why the user cannot make a registration move (null when it can be made). */
 export type RosterMoveBlock =
-  { kind: 'full' } | { kind: 'injured' } | { kind: 'reregistration'; opensOn: string };
+  | { kind: 'full' }
+  | { kind: 'injured' }
+  | { kind: 'reregistration'; opensOn: string }
+  | { kind: 'foreign' };
 
 /** Whether a player in the farm can be called up on `date`, and why not. */
 export function promotionBlock(player: Player, date: string | null): RosterMoveBlock | null {
@@ -257,6 +353,7 @@ export function toggleActiveRoster(
       (entry) => entry.activeRoster !== false,
     ).length;
     if (activeTotal >= ACTIVE_ROSTER_BALANCE.limit) return { block: { kind: 'full' } };
+    if (foreignRegistrationBlocked(team, player)) return { block: { kind: 'foreign' } };
   }
   return {
     team: replacePlayers(team, (entry) => {
@@ -284,6 +381,7 @@ export function swapActiveRoster(
     return { team };
   const block = promotionBlock(promoted, date);
   if (block) return { block };
+  if (foreignRegistrationBlocked(team, promoted, demotedId)) return { block: { kind: 'foreign' } };
   return {
     team: replacePlayers(team, (entry) => {
       if (entry.id === demotedId) return withRegistration(entry, false, date);

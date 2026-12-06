@@ -2,6 +2,8 @@ import { emitRosterExits, emitTrade } from '../engine/narrativeEvents';
 import { CENTRAL, FINANCE_BALANCE, PACIFIC, TINFO } from '../data';
 import {
   calcOVR,
+  canAffordSalary,
+  canRegisterForeignPlayer,
   effectiveBudget,
   financeOf,
   isForeignPlayer,
@@ -11,6 +13,7 @@ import {
   tradeRespectsForeignLimit,
 } from '../engine';
 import type {
+  AccumulatedStats,
   ClubPlanMode,
   Player,
   RosterExit,
@@ -22,6 +25,7 @@ import type {
 import type { NarrativeEventContext } from '../narrative/types';
 import { playerOverall, roleLabel } from './offseasonView';
 import {
+  clubCoreIds,
   judgeTrade,
   outlookChange,
   swapPlayers,
@@ -49,11 +53,17 @@ export interface TradeOffer {
   plan?: ClubPlanMode;
   /** Why the club wants the deal, in a short phrase for the offer card. */
   reason?: string;
+  /** 8b: on a trade made this winter, the cash that actually moved (万円; positive, to the
+   * user's club). A club pays only what its reserve holds, so it can be less than `cash`;
+   * taking the trade back returns this much. */
+  paid?: number;
 }
 
 export interface TradeOfferOptions {
   /** The season just played: it sets each club's plan for the winter. */
   outcome?: SeasonOutcome;
+  /** That season's numbers: a player's season moves his trade value. */
+  seasonStats?: AccumulatedStats;
 }
 
 interface Deal {
@@ -83,16 +93,16 @@ function hasReasonForUser(view: TradeClubView, user: ClubTradeJudgement): boolea
 }
 
 /** The players a club would move: everyone but its core and fringe, by trade value. */
-function playersToOffer(view: TradeClubView, value: (player: Player) => number): Player[] {
+function playersToOffer(
+  view: TradeClubView,
+  value: (player: Player) => number,
+  stats: AccumulatedStats | undefined,
+): Player[] {
   const balance = TRADE_BALANCE;
   const byValue = [...rosterOf(view.team)].sort(
     (first, second) => value(second) - value(first) || first.id.localeCompare(second.id),
   );
-  const coreCandidates =
-    view.plan.mode === 'rebuild'
-      ? byValue.filter((player) => player.age <= balance.rebuildCoreMaximumAge)
-      : byValue;
-  const core = new Set(coreCandidates.slice(0, balance.coreSize).map((player) => player.id));
+  const core = clubCoreIds(view.team, view.plan.mode, value, stats);
   return byValue
     .filter((player) => !core.has(player.id) && tradeable(player))
     .slice(0, balance.giveCandidates);
@@ -134,20 +144,24 @@ const enoughPlayers = (team: Team) =>
  * within the foreign-player limit, and giving the user a reason to say yes. Tries one for
  * one first, then evens out a lopsided pair with a second player from the lighter side.
  */
-function bestDealFor(view: TradeClubView, user: TradeClubView): Deal | null {
+function bestDealFor(
+  view: TradeClubView,
+  user: TradeClubView,
+  stats: AccumulatedStats | undefined,
+): Deal | null {
   const balance = TRADE_BALANCE;
   const values = new Map<string, number>();
   const value = (player: Player) => {
     let cached = values.get(player.id);
     if (cached == null) {
-      cached = tradeValue(player);
+      cached = tradeValue(player, stats);
       values.set(player.id, cached);
     }
     return cached;
   };
   const sum = (players: readonly Player[]) =>
     players.reduce((total, player) => total + value(player), 0);
-  const gives = playersToOffer(view, value);
+  const gives = playersToOffer(view, value, stats);
   const asks = playersToAskFor(view, rosterOf(user.team));
   if (!gives.length || !asks.length) return null;
 
@@ -264,7 +278,7 @@ export function generateTradeOffers(
     .filter((teamKey) => teamKey !== playerTeam)
     .map((teamKey) => {
       const view = tradeClubView(teams[teamKey], options.outcome);
-      const deal = bestDealFor(view, user);
+      const deal = bestDealFor(view, user, options.seasonStats);
       return deal ? { teamKey, view, deal } : null;
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
@@ -442,6 +456,66 @@ export function applyTrade(
   return next;
 }
 
+/** The same trade the other way: the players go back and the cash returns. */
+function reversed(offer: TradeOffer): TradeOffer {
+  return { ...offer, give: offer.receive, receive: offer.give, cash: -(offer.paid ?? 0) };
+}
+
+/**
+ * 8b: why a trade made this winter can no longer be taken back, or null when it can. The
+ * players must still be where the trade put them, the cash must still be there to return,
+ * and neither club may end up over its budget or its foreign registrations.
+ */
+export function tradeUndoBlocker(
+  teams: Teams,
+  playerTeam: TeamKey,
+  offer: TradeOffer,
+): string | null {
+  const user = teams[playerTeam];
+  const club = teams[offer.fromTeam];
+  const userById = new Map(rosterOf(user).map((player) => [player.id, player]));
+  const clubById = new Map(rosterOf(club).map((player) => [player.id, player]));
+  if (
+    !offer.give.every((player) => userById.has(player.id)) ||
+    !offer.receive.every((player) => clubById.has(player.id))
+  )
+    return '移籍した選手が、もう両球団にそろっていません。';
+  const paid = offer.paid ?? 0;
+  if (paid > 0 && (financeOf(user).reserve ?? 0) < paid)
+    return '受け取った金銭が、もう手元に残っていません。';
+  if (paid < 0 && (financeOf(club).reserve ?? 0) < -paid)
+    return '支払った金銭を、相手球団がもう使っています。';
+  const back = offer.receive.reduce(
+    (total, player) => total + salaryOf(clubById.get(player.id) ?? player),
+    0,
+  );
+  const away = offer.give.reduce(
+    (total, player) => total + salaryOf(userById.get(player.id) ?? player),
+    0,
+  );
+  if (!canTakeOn(user, back - away) || !canTakeOn(club, away - back))
+    return '取り消すと、年俸総額が予算の上限を超えます。';
+  if (!respectsForeignLimits(teams, playerTeam, reversed(offer)))
+    return '取り消すと、外国人登録の上限を超えます。';
+  return null;
+}
+
+/**
+ * 8b: take back a trade made this winter (see tradeUndoBlocker): the players return as
+ * they are now, and the cash that moved goes back. The rosters are handed back unchanged
+ * when it can no longer be taken back.
+ */
+export function undoTrade(teams: Teams, playerTeam: TeamKey, offer: TradeOffer): Teams {
+  if (tradeUndoBlocker(teams, playerTeam, offer)) return teams;
+  const paid = offer.paid ?? 0;
+  const after = tradedRosters(teams, playerTeam, reversed(offer));
+  return {
+    ...teams,
+    [playerTeam]: withReserveChange(after.user, -paid),
+    [offer.fromTeam]: withReserveChange(after.opponent, paid),
+  };
+}
+
 /** The club with `amount` added to (or, negative, taken from) its reserve. */
 function withReserveChange(team: Team, amount: number): Team {
   if (!amount) return team;
@@ -550,5 +624,85 @@ export function releaseForeignPlayer(
       },
     },
     released: player,
+  };
+}
+
+/**
+ * 8b: why a foreign player the user's club let go this winter (自由契約) cannot be called
+ * back, or null when he can: nobody else has signed him, there is a registration free, and
+ * his salary fits as a signing's would.
+ */
+export function foreignRecallBlocker(
+  teams: Teams,
+  teamKey: TeamKey,
+  player: Player,
+): string | null {
+  if (Object.values(teams).some((team) => rosterOf(team).some((entry) => entry.id === player.id)))
+    return 'すでに他球団と契約しています。';
+  if (!canRegisterForeignPlayer(teams[teamKey])) return '外国人登録が上限です。';
+  if (!canAffordSalary(teams[teamKey], salaryOf(player))) return '予算が足りません。';
+  return null;
+}
+
+/** 8b: call back a foreign player let go this winter, on the contract he had. */
+export function recallForeignPlayer(
+  teams: Teams,
+  teamKey: TeamKey,
+  player: Player,
+): { teams: Teams; recalled: Player | null } {
+  if (!isForeignPlayer(player) || foreignRecallBlocker(teams, teamKey, player))
+    return { teams, recalled: null };
+  const team = teams[teamKey];
+  const recalled: Player = { ...player, tk: teamKey };
+  return {
+    teams: {
+      ...teams,
+      [teamKey]: recalled.isP
+        ? { ...team, pitchers: [...team.pitchers, recalled] }
+        : { ...team, fielders: [...team.fielders, recalled] },
+    },
+    recalled,
+  };
+}
+
+/** How long a foreign player the club keeps after all signs for. */
+const RESIGNED_YEARS = 1;
+
+/**
+ * 8b 契約デスク: the user's club keeps a foreign player the staff let go when the winter
+ * opened (the review's renewal: the season counted, his adaptation updated), on a
+ * one-year deal at his salary, as a renewal would. Nothing changes when he is already on a
+ * roster, is not a foreign player, or the club's foreign registrations are full.
+ */
+export function resignForeignPlayer(
+  teams: Teams,
+  teamKey: TeamKey,
+  player: Player,
+): { teams: Teams; signed: Player | null } {
+  const onRoster = Object.values(teams).some((team) =>
+    rosterOf(team).some((candidate) => candidate.id === player.id),
+  );
+  const team = teams[teamKey];
+  if (onRoster || !isForeignPlayer(player) || !canRegisterForeignPlayer(team))
+    return { teams, signed: null };
+  const profile = player.foreignProfile;
+  const signed: Player = {
+    ...player,
+    tk: teamKey,
+    ...(profile
+      ? {
+          foreignProfile: { ...profile, contractYearsRemaining: RESIGNED_YEARS },
+          note: `${profile.origin}・再契約 ${RESIGNED_YEARS}年`,
+        }
+      : {}),
+  };
+  return {
+    teams: {
+      ...teams,
+      [teamKey]: signed.isP
+        ? { ...team, pitchers: [...team.pitchers, signed] }
+        : { ...team, fielders: [...team.fielders, signed] },
+    },
+    signed,
   };
 }

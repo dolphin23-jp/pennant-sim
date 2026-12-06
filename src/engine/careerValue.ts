@@ -100,6 +100,19 @@ export function seasonEnvironment(lines: Iterable<PlayerStats>): SeasonEnvironme
   };
 }
 
+/** One season's runs over a replacement-level player, measured against that season's
+ * league: the runs behind seasonWinsAboveReplacement. */
+export function seasonRunsAboveReplacement(
+  stats: PlayerStats,
+  environment: Readonly<SeasonEnvironment>,
+  position?: FieldPosition | null,
+): number {
+  return stats.type === 'bat'
+    ? batterRunsAboveAverage(stats, position, environment, BATTING_WEIGHT) +
+        stats.pa * REPLACEMENT_RUNS_PER_PA
+    : pitcherRunsAboveAverage(stats, environment) + (stats.ip3 / 3) * REPLACEMENT_RUNS_PER_INNING;
+}
+
 /**
  * One season's worth in wins over a replacement-level player, measured against that
  * season's league. A regular who is merely average is worth about two wins; a player who
@@ -110,10 +123,5 @@ export function seasonWinsAboveReplacement(
   environment: Readonly<SeasonEnvironment>,
   position?: FieldPosition | null,
 ): number {
-  const runs =
-    stats.type === 'bat'
-      ? batterRunsAboveAverage(stats, position, environment, BATTING_WEIGHT) +
-        stats.pa * REPLACEMENT_RUNS_PER_PA
-      : pitcherRunsAboveAverage(stats, environment) + (stats.ip3 / 3) * REPLACEMENT_RUNS_PER_INNING;
-  return runs / RUNS_PER_WIN;
+  return seasonRunsAboveReplacement(stats, environment, position) / RUNS_PER_WIN;
 }

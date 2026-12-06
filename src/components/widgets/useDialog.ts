@@ -7,37 +7,29 @@ import {
   type RefObject,
 } from 'react';
 
+import { canTakeFocus, focusIsLost, focusScreenStart } from '../focusFallback';
+import { createBackLayers, type BackLayer, type BackLayers } from './backLayers';
 import { bodyScrollLock, modalStack } from './modalStack';
 import { useFocusTrap } from './useFocusTrap';
 
 // The browser's back button closes the top layer (a dialog, or a screen opened over the home
-// tab) instead of leaving the game. Each open layer owns one history entry: opening pushes it,
-// the back button pops it and closes the layer, and a layer closed any other way takes its
-// entry back with history.back(), whose popstate is then skipped.
+// tab) instead of leaving the game: the rules are in backLayers.ts.
 
-interface BackLayer {
-  /** Closes the layer; false (or a promise of false) keeps it open, and its entry is restored. */
-  close(): boolean | void | Promise<boolean | void>;
-}
+let backLayers: BackLayers | null = null;
 
-const layers: BackLayer[] = [];
-let skippedPops = 0;
-let listening = false;
-
-const pushEntry = () => window.history.pushState({ pennantLayer: layers.length }, '');
-
-function handlePopState() {
-  if (skippedPops > 0) {
-    skippedPops -= 1;
-    return;
-  }
-  const top = layers.pop();
-  if (!top) return;
-  void Promise.resolve(top.close()).then((closed) => {
-    if (closed !== false) return;
-    layers.push(top);
-    pushEntry();
+function windowBackLayers(): BackLayers {
+  if (backLayers) return backLayers;
+  const layers = createBackLayers({
+    push: () => window.history.pushState({ pennantLayer: true }, ''),
+    back: (count) => window.history.go(-count),
+    soon: (run) => queueMicrotask(run),
+    after: (ms, run) => {
+      window.setTimeout(run, ms);
+    },
   });
+  window.addEventListener('popstate', () => layers.popped());
+  backLayers = layers;
+  return layers;
 }
 
 /** While `open`, the browser's back button calls `onClose` instead of leaving the page. A layer
@@ -52,23 +44,12 @@ export function useBackButton(
   });
   useEffect(() => {
     if (!open || typeof window === 'undefined' || !window.history?.pushState) return;
-    if (!listening) {
-      window.addEventListener('popstate', handlePopState);
-      listening = true;
-    }
+    const layers = windowBackLayers();
     const layer: BackLayer = {
       close: () => (closeRef.current ? closeRef.current() : false),
     };
-    layers.push(layer);
-    pushEntry();
-    return () => {
-      const index = layers.indexOf(layer);
-      // Closed by the back button: its entry is already gone.
-      if (index < 0) return;
-      layers.splice(index, 1);
-      skippedPops += 1;
-      window.history.back();
-    };
+    layers.open(layer);
+    return () => layers.release(layer);
   }, [open]);
 }
 
@@ -87,23 +68,47 @@ if (typeof document !== 'undefined') {
   );
 }
 
-/** Gives focus back to whatever opened the dialog once it closes (or unmounts). */
+/** Frames to wait for a disabled opener (観戦する while the game is filed) to come back. */
+const OPENER_WAIT_FRAMES = 90;
+
+/**
+ * Gives focus back to whatever opened the dialog once it closes (or unmounts). An opener
+ * still disabled (the game bar's button while the watched game is filed) is waited for a
+ * moment; one that is gone, or stays disabled, hands focus to the screen's heading
+ * (focusScreenStart) rather than leaving it at the top of the page.
+ */
 export function useReturnFocus(containerRef: RefObject<HTMLElement | null>, open: boolean): void {
   useLayoutEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const focused = document.activeElement;
+    // A button disabled while it worked (観戦する while the game is played) drops focus to the
+    // page before the dialog opens: the opener is then the last element that had it.
     const opener =
-      focused instanceof HTMLElement && !containerRef.current?.contains(focused)
+      focused instanceof HTMLElement &&
+      focused !== document.body &&
+      !containerRef.current?.contains(focused)
         ? focused
-        : previousFocus;
+        : focused === document.body && currentFocus && !containerRef.current?.contains(currentFocus)
+          ? currentFocus
+          : previousFocus;
     return () => {
-      if (!opener || opener === document.body) return;
-      window.requestAnimationFrame(() => {
-        const now = document.activeElement;
+      if (!opener || opener === document.body) {
+        // Nothing to go back to: the screen's start, if focus is left nowhere.
+        window.requestAnimationFrame(() => {
+          if (focusIsLost()) focusScreenStart();
+        });
+        return;
+      }
+      let frames = 0;
+      const attempt = () => {
         // Leave focus alone if something else (another dialog) has taken it.
-        const lost = !now || now === document.body || !now.isConnected;
-        if (lost && opener.isConnected) opener.focus({ preventScroll: true });
-      });
+        if (!focusIsLost()) return;
+        if (canTakeFocus(opener)) opener.focus({ preventScroll: true });
+        else if (opener.isConnected && frames++ < OPENER_WAIT_FRAMES)
+          window.requestAnimationFrame(attempt);
+        else focusScreenStart();
+      };
+      window.requestAnimationFrame(attempt);
     };
   }, [open, containerRef]);
 }

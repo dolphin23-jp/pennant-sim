@@ -7,6 +7,7 @@ import {
   type GlossaryEntry,
 } from '../../data/glossary';
 import { Button } from '../ui';
+import { guideActions } from '../../state/onboarding';
 import { ModalShell } from './ModalShell';
 
 const CATEGORIES = Object.keys(GLOSSARY_CATEGORY_LABEL) as GlossaryCategory[];
@@ -27,6 +28,8 @@ export function GlossarySheet({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
+  // 8a: opening the glossary is the guide's last step, however it was opened.
+  useEffect(() => guideActions.complete('glossary'), []);
   const entries = useMemo(() => searchGlossary(query), [query]);
 
   useEffect(() => {
@@ -37,8 +40,13 @@ export function GlossarySheet({
       if (target) {
         target.scrollIntoView?.({ block: 'center' });
         target.focus({ preventScroll: true });
-      } else {
+      } else if (window.matchMedia?.('(pointer: fine)').matches) {
+        // With a mouse and keyboard, straight to the search box.
         dialogRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+      } else {
+        // On a touch screen the search box would open the keyboard over half the list: the
+        // title takes focus, and a tap on the box searches.
+        dialogRef.current?.querySelector<HTMLElement>('#glossary-sheet-title')?.focus();
       }
     });
   }, [initialTermId]);
@@ -47,7 +55,7 @@ export function GlossarySheet({
     entries.filter((entry) => entry.category === category);
 
   return (
-    // Focus goes to the term it was opened at, or to the search box.
+    // Focus goes to the term it was opened at, or to the search box (the title on a phone).
     <ModalShell
       onClose={onClose}
       backdropClassName="player-modal-backdrop glossary-sheet-backdrop"
@@ -58,7 +66,7 @@ export function GlossarySheet({
     >
       <header className="player-modal__header">
         <div>
-          <h1 className="player-modal__title" id="glossary-sheet-title">
+          <h1 className="player-modal__title" id="glossary-sheet-title" tabIndex={-1}>
             用語集
           </h1>
           <p className="glossary-sheet__lead">画面に出てくる指標や制度の意味です。</p>

@@ -545,7 +545,7 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
                       ? event.isBreakthrough
                         ? '限界突破'
                         : '覚醒'
-                      : `OVR ${event.ovrBefore} → ${event.ovrAfter}`}
+                      : `OVR ${event.ovrBefore} → ${event.ovrAfter}${event.newSpecial ? `・「${event.newSpecial}」習得` : ''}`}
                   </span>
                 </li>
               ))}

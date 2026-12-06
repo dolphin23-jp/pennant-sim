@@ -1,5 +1,6 @@
 import { BALLPARKS, TINFO } from '../data';
 import type { GameBoxScore } from './boxScore';
+import { isForeignPlayer } from './foreign';
 import { calcOVR } from './ratings';
 import { monthDayJa, pitchingLineJa } from './statsFormat';
 import {
@@ -12,6 +13,7 @@ import type {
   AccumulatedStats,
   FirstCareerMark,
   FirstCareerMarkKind,
+  FirstCareerMarkScope,
   Player,
   PlayerSeasonRecord,
   TeamKey,
@@ -19,16 +21,34 @@ import type {
   YearlyPlayerRecords,
 } from './types';
 
-export const FIRST_CAREER_MARK_LABELS: Record<FirstCareerMarkKind, string> = {
-  firstHit: 'プロ初安打',
-  firstHr: 'プロ初本塁打',
-  firstWin: 'プロ初勝利',
-  firstSave: 'プロ初セーブ',
+const FIRST_MARK_PREFIX: Record<FirstCareerMarkScope, string> = {
+  pro: 'プロ',
+  npb: '来日',
+  return: '日本復帰後',
 };
+const FIRST_MARK_SUFFIX: Record<FirstCareerMarkKind, string> = {
+  firstHit: '初安打',
+  firstHr: '初本塁打',
+  firstWin: '初勝利',
+  firstSave: '初セーブ',
+};
+
+/** The mark's name: プロ初安打, 来日初本塁打 (a foreign player), 日本復帰後初勝利 (back from MLB). */
+export const firstCareerMarkLabel = (mark: Pick<FirstCareerMark, 'kind' | 'scope'>): string =>
+  `${FIRST_MARK_PREFIX[mark.scope ?? 'pro']}${FIRST_MARK_SUFFIX[mark.kind]}`;
+
+/** A foreign player's first in NPB is 来日初; a player back from MLB whose earlier NPB
+ * seasons are not in the books gets 日本復帰後初; everyone else's is a career first. */
+export function firstCareerMarkScope(player: Player): FirstCareerMarkScope {
+  if (isForeignPlayer(player)) return 'npb';
+  if (player.mlbSeasons != null || player.note === 'メジャー帰り') return 'return';
+  return 'pro';
+}
 
 /**
  * Scans newly played GameBoxScores in chronological order and records career firsts
- * (`プロ初安打`, `プロ初本塁打`, `プロ初勝利`, `プロ初セーブ`) onto players (#6).
+ * (`プロ初安打`, `プロ初本塁打`, `プロ初勝利`, `プロ初セーブ`; 来日初 and 日本復帰後初 for
+ * players whose career began elsewhere, firstCareerMarkScope) onto players (#6).
  */
 export function applyFirstCareerMarksToTeams(
   teams: Teams,
@@ -110,27 +130,31 @@ export function applyFirstCareerMarksToTeams(
       );
       const prevH = runningHits.get(line.playerId) ?? 0;
       const prevHr = runningHrs.get(line.playerId) ?? 0;
+      const scope = firstCareerMarkScope(playerLookup.get(line.playerId)!);
+      const prefix = FIRST_MARK_PREFIX[scope];
 
       if (prevH === 0 && line.h > 0) {
         pushMark(line.playerId, line.name, line.teamKey, {
           kind: 'firstHit',
+          scope,
           year: box.seasonYear,
           date: box.date,
           opponentKey,
           venueKey: box.homeKey,
           counterpartName: oppStarter?.name,
-          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で${oppStarter ? `、先発${oppStarter.name}らの投手陣から` : ''}放ったプロ初安打`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で${oppStarter ? `、先発${oppStarter.name}らの投手陣から` : ''}放った${prefix}初安打`,
         });
       }
       if (prevHr === 0 && line.hr > 0) {
         pushMark(line.playerId, line.name, line.teamKey, {
           kind: 'firstHr',
+          scope,
           year: box.seasonYear,
           date: box.date,
           opponentKey,
           venueKey: box.homeKey,
           counterpartName: oppStarter?.name,
-          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で記念すべきプロ第1号アーチ`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で記念すべき${prefix}第1号アーチ`,
         });
       }
       runningHits.set(line.playerId, prevH + line.h);
@@ -142,27 +166,31 @@ export function applyFirstCareerMarksToTeams(
       const opponentKey = line.teamKey === box.homeKey ? box.awayKey : box.homeKey;
       const prevW = runningWins.get(line.playerId) ?? 0;
       const prevSv = runningSaves.get(line.playerId) ?? 0;
+      const scope = firstCareerMarkScope(playerLookup.get(line.playerId)!);
+      const prefix = FIRST_MARK_PREFIX[scope];
       const won = line.decision === 'W' ? 1 : 0;
       const saved = line.decision === 'S' ? 1 : 0;
 
       if (prevW === 0 && won > 0) {
         pushMark(line.playerId, line.name, line.teamKey, {
           kind: 'firstWin',
+          scope,
           year: box.seasonYear,
           date: box.date,
           opponentKey,
           venueKey: box.homeKey,
-          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）、${pitchingLineJa(line.ip3, line.r)}${line.k > 0 ? `・${line.k}奪三振` : ''}に抑えてプロ初白星`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）、${pitchingLineJa(line.ip3, line.r)}${line.k > 0 ? `・${line.k}奪三振` : ''}に抑えて${prefix}初白星`,
         });
       }
       if (prevSv === 0 && saved > 0) {
         pushMark(line.playerId, line.name, line.teamKey, {
           kind: 'firstSave',
+          scope,
           year: box.seasonYear,
           date: box.date,
           opponentKey,
           venueKey: box.homeKey,
-          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で最終回を締めてプロ初セーブ`,
+          detail: `${monthDayJa(box.date)}の${TINFO[opponentKey].press}戦（${parkName}）で最終回を締めて${prefix}初セーブ`,
         });
       }
       runningWins.set(line.playerId, prevW + won);

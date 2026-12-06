@@ -1,6 +1,13 @@
 import { TINFO } from '../data';
-import { draftRoundOrder } from '../engine';
-import type { DraftOrigin, DraftPick, FirstRoundWaveResult, Player, TeamKey } from '../engine';
+import { draftRoundOrder, hashSeed, SCOUT_VISIT_BALANCE, seededRandom } from '../engine';
+import type {
+  ClubProspectScoutView,
+  DraftOrigin,
+  DraftPick,
+  FirstRoundWaveResult,
+  Player,
+  TeamKey,
+} from '../engine';
 import { playerOverall, positionGroupOf, type PositionGroup } from './offseasonView';
 
 // ---------------------------------------------------------------------------------------
@@ -9,7 +16,17 @@ import { playerOverall, positionGroupOf, type PositionGroup } from './offseasonV
 export type ProspectSort = 'overall' | 'potential' | 'age';
 export type OriginFilter = 'all' | DraftOrigin;
 
-/** OVR with every ability at its potential ceiling: how good he could become. */
+/** The club's read of a prospect's 潜在 as every draft screen shows it: the estimate when
+ * the band is narrow, else the band. */
+export function scoutedPotentialText(
+  view: Pick<ClubProspectScoutView, 'estimatedPotOvr' | 'potRange'>,
+): string {
+  const [lo, hi] = view.potRange;
+  return hi - lo <= 2 ? `${view.estimatedPotOvr}` : `${lo}〜${hi}`;
+}
+
+/** OVR with every ability at its potential ceiling, on the trade and auto-draft valuation's
+ * scale (playerOverall). Screens show displayPotentialOVR instead. */
 export function potentialOverall(player: Player): number {
   const ceiling: Player['p'] = { ...player.p };
   const ratings = ceiling as unknown as Record<string, unknown>;
@@ -87,6 +104,76 @@ export interface LotteryOutcome {
   bidders?: TeamKey[];
   winner?: TeamKey;
   playerTeam?: TeamKey;
+  /** 8b: the lottery box as it was drawn (the user's envelope decides the user's lot). */
+  draw?: LotteryDraw;
+}
+
+/**
+ * 8b 抽選箱: one envelope per club bidding, one of them the winning lot, sealed before
+ * anyone draws. The user draws `chosen`; the other clubs take the rest in a fixed order.
+ * The envelope the user chooses decides the user's lot (1 in the number of clubs, as an
+ * equal draw is).
+ */
+export interface LotteryDraw {
+  /** Which club drew each envelope. */
+  envelopes: TeamKey[];
+  winningEnvelope: number;
+  chosen: number;
+  winner: TeamKey;
+}
+
+export function drawLotteryEnvelope(
+  bidders: readonly TeamKey[],
+  playerTeam: TeamKey,
+  chosen: number,
+  key: string,
+): LotteryDraw {
+  const count = Math.max(1, bidders.length);
+  const draw = seededRandom(hashSeed(`lottery-box:${key}`));
+  const winningEnvelope = Math.floor(draw() * count);
+  const others = bidders.filter((teamKey) => teamKey !== playerTeam);
+  for (let index = others.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(draw() * (index + 1));
+    [others[index], others[swap]] = [others[swap]!, others[index]!];
+  }
+  const own = Math.min(Math.max(0, Math.floor(chosen)), count - 1);
+  const envelopes: TeamKey[] = [];
+  for (let index = 0, next = 0; index < count; index += 1)
+    envelopes.push(index === own ? playerTeam : (others[next++] ?? playerTeam));
+  return { envelopes, winningEnvelope, chosen: own, winner: envelopes[winningEnvelope]! };
+}
+
+/** The envelope drawn for the user when the ceremony is skipped (演出を減らす): a fixed
+ * one, so the result is the same however often the draft is opened. */
+export function automaticEnvelope(bidders: readonly TeamKey[], key: string): number {
+  return Math.floor(seededRandom(hashSeed(`lottery-pick:${key}`))() * Math.max(1, bidders.length));
+}
+
+/** The key a lottery box is sealed with: the draft year, the wave and the prospect. */
+export const lotteryKey = (year: number, wave: number, prospectId: string): string =>
+  `${year}:${wave}:${prospectId}`;
+
+/**
+ * The wave's result with `winner` holding the prospect's lot in place of the club the
+ * engine drew: the club that lost it bids again in the next wave, in the winner's place.
+ */
+export function withLotteryWinner(
+  result: FirstRoundWaveResult,
+  prospectId: string,
+  winner: TeamKey,
+): FirstRoundWaveResult {
+  const bidders = result.bids[prospectId] ?? [];
+  const drawn = result.picks.find((pick) => pick.id === prospectId);
+  if (!drawn || !bidders.includes(winner) || drawn.teamKey === winner) return result;
+  return {
+    ...result,
+    picks: result.picks.map((pick) =>
+      pick.id === prospectId ? { ...pick, teamKey: winner } : pick,
+    ),
+    unresolvedTeams: result.unresolvedTeams.map((teamKey) =>
+      teamKey === winner ? drawn.teamKey : teamKey,
+    ),
+  };
 }
 
 /** What happened to the user's nomination in one wave. */
@@ -132,6 +219,36 @@ export function userLotteryOutcome(
       ? `抽選の結果、${TINFO[playerTeam].press}が交渉権を獲得しました。`
       : `抽選の結果、交渉権は${TINFO[own.winner].press}に。外れ1位を選んでください。`,
   };
+}
+
+// ---------------------------------------------------------------------------------------
+// 8b スカウト派遣
+
+/** Visits the user's scouts can still make this draft. */
+export function scoutVisitsLeft(visits: Readonly<Record<string, number>>): number {
+  const used = Object.values(visits).reduce((sum, count) => sum + count, 0);
+  return Math.max(0, SCOUT_VISIT_BALANCE.perDraft - used);
+}
+
+/** Why the scouts cannot be sent to this prospect, or null when they can. */
+export function scoutVisitBlocker(
+  visits: Readonly<Record<string, number>>,
+  prospectId: string,
+): string | null {
+  if ((visits[prospectId] ?? 0) >= SCOUT_VISIT_BALANCE.perProspect)
+    return `同じ選手への派遣は${SCOUT_VISIT_BALANCE.perProspect}回までです。`;
+  if (scoutVisitsLeft(visits) <= 0)
+    return `派遣は1回のドラフトで${SCOUT_VISIT_BALANCE.perDraft}回までです（今年はすべて使いました）。`;
+  return null;
+}
+
+/** The visits with one more to `prospectId` (unchanged when it cannot be made). */
+export function withScoutVisit(
+  visits: Readonly<Record<string, number>>,
+  prospectId: string,
+): Record<string, number> {
+  if (scoutVisitBlocker(visits, prospectId)) return { ...visits };
+  return { ...visits, [prospectId]: (visits[prospectId] ?? 0) + 1 };
 }
 
 // ---------------------------------------------------------------------------------------

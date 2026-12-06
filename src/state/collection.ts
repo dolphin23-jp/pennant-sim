@@ -141,14 +141,15 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
     for (const ev of events) {
       if (ev.type === 'seasonReview' && managed(ev.teamKey, yr)) {
         if (ev.rank === 1) pennantYears.push(yr);
-        if (ev.wins >= 90 && (!ninetyWinYear || ev.wins > ninetyWinYear.w)) {
+        // The first 90-win season unlocks it (not the best one).
+        if (ev.wins >= 90 && (!ninetyWinYear || yr < ninetyWinYear.year)) {
           ninetyWinYear = { year: yr, w: ev.wins };
         }
       }
     }
   }
   for (const c of ownChampions) {
-    if (c.record && c.record.w >= 90 && !ninetyWinYear) {
+    if (c.record && c.record.w >= 90 && (!ninetyWinYear || c.year < ninetyWinYear.year)) {
       ninetyWinYear = { year: c.year, w: c.record.w };
     }
   }
@@ -290,7 +291,8 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
   const hallEntries = buildHallOfFame(historySource).filter((h) =>
     managed(h.teamKey, h.retiredYear ?? 0),
   );
-  const firstHall = hallEntries[0];
+  // 8b: the first of them the writers elected (the Hall lists the latest first).
+  const firstHall = hallEntries.at(-1);
 
   const achievements: CollectionBadge[] = [
     // Team (6)
@@ -545,7 +547,7 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
       title: '野球殿堂への刻印',
       condition: '就任以降に引退した自球団選手から殿堂入り選手を輩出',
       unlocked: Boolean(firstHall),
-      unlockedYear: firstHall?.retiredYear ?? undefined,
+      unlockedYear: firstHall?.vote?.year ?? firstHall?.retiredYear ?? undefined,
       unlockedBy: firstHall?.playerName,
     },
   ];

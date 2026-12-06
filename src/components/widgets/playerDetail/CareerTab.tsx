@@ -1,7 +1,11 @@
 import {
   deriveCareerHighSummary,
   fieldingContextFromPlayer,
-  FIRST_CAREER_MARK_LABELS,
+  firstCareerMarkLabel,
+  mlbCareerStats,
+  mlbYearlyRows,
+  nichibeiCareerStats,
+  paramLabel,
   playerMonthlyMvpRecords,
   playerReachedMilestoneBadges,
   SEASON_HONOR_LABEL,
@@ -64,7 +68,17 @@ export function CareerTab({
     .filter((event) => event.kind === 'feat' && event.playerId === player.id)
     .sort((first, second) => second.date.localeCompare(first.date));
   const monthlyMvps = playerMonthlyMvpRecords(monthlyMvpHistory, player.id);
-  const milestoneBadges = playerReachedMilestoneBadges(career);
+  // 7d: a player who played in MLB keeps those seasons; the player's milestones count both
+  // (日米通算), as 名球会 does, while the NPB totals stay NPB's own.
+  const mlbRows = mlbYearlyRows(player);
+  const mlbCareer = mlbCareerStats(player);
+  const nichibei = mlbCareer ? nichibeiCareerStats(career, player) : undefined;
+  const minorSeasons = (player.mlbStats ?? []).filter((season) => season.level === 'minors');
+  const milestoneBadges = nichibei
+    ? playerReachedMilestoneBadges(nichibei).map((badge) =>
+        badge.startsWith('通算') ? `日米${badge}` : `日米通算${badge}`,
+      )
+    : playerReachedMilestoneBadges(career);
   return (
     <div className="detail-grid">
       <CareerDualChart player={player} records={playerRecords} />
@@ -100,7 +114,7 @@ export function CareerTab({
               {(player.firstCareerMarks ?? []).map((mark) => (
                 <div key={`${mark.kind}:${mark.date}`} className="first-mark-plaque">
                   <span className="first-mark-plaque__tag">
-                    記念球・{FIRST_CAREER_MARK_LABELS[mark.kind]}
+                    記念球・{firstCareerMarkLabel(mark)}
                   </span>
                   <p>{describeFirstMarkMemorial(player.id, mark)}</p>
                 </div>
@@ -173,9 +187,49 @@ export function CareerTab({
         ) : null}
       </Card>
       <Card className="detail-card detail-card--wide" ariaLabel="通算成績">
-        <SectionTitle>通算成績</SectionTitle>
+        <SectionTitle>{mlbCareer ? 'NPB通算成績' : '通算成績'}</SectionTitle>
         <StatGrid stats={career} context={fieldingContextFromPlayer(player)} />
       </Card>
+      {(player.mlbStats?.length ?? 0) > 0 && (
+        <Card className="detail-card detail-card--wide" ariaLabel="MLB成績">
+          <SectionTitle>MLB成績</SectionTitle>
+          {mlbRows.length ? (
+            <YearByYearTable
+              rows={mlbRows}
+              isPitcher={player.isP}
+              fallbackContext={fieldingContextFromPlayer(player)}
+              totalLabel="MLB通算"
+              ariaLabel="MLB年度別成績の表"
+            />
+          ) : (
+            <EmptyState>メジャーの試合にはまだ出場していません。</EmptyState>
+          )}
+          {minorSeasons.length > 0 && (
+            <p className="detail-note">
+              マイナー（3A以下）で過ごしたシーズン：
+              {minorSeasons.map((season) => `${season.year}年`).join('・')}
+            </p>
+          )}
+          {player.mlbReturn && (
+            <p className="detail-note">
+              {player.mlbReturn.year}年オフにNPB復帰。メジャー経験による変化：
+              {[
+                ...player.mlbReturn.changes.map(
+                  (change) =>
+                    `${paramLabel(change.param)}${change.diff > 0 ? '+' : ''}${change.diff}`,
+                ),
+                ...(player.mlbReturn.newSpecial ? [`「${player.mlbReturn.newSpecial}」`] : []),
+              ].join('・') || 'なし'}
+            </p>
+          )}
+        </Card>
+      )}
+      {nichibei && (
+        <Card className="detail-card detail-card--wide" ariaLabel="日米通算成績">
+          <SectionTitle>日米通算成績</SectionTitle>
+          <StatGrid stats={nichibei} context={fieldingContextFromPlayer(player)} />
+        </Card>
+      )}
       <Card className="detail-card detail-card--wide" ariaLabel="年度別成績">
         <SectionTitle>年度別成績</SectionTitle>
         {history.length ? (

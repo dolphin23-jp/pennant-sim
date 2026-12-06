@@ -12,7 +12,7 @@ const STEPS: Record<
 > = {
   game: {
     title: '次の試合を進める',
-    text: '上の試合カードから、ライブで観戦するか結果だけ見るかを選べます。画面下のバーでは1日・1週間・1か月単位でまとめて進められます。',
+    text: '画面下のバーの「観戦する」で次の試合を1打席ずつ観戦し、「結果だけ」ですぐに結果を見ます。「1週」「○月末まで」「全試合」でまとめて進めることもできます（主力の故障などが起きると自動で止まります。止まる条件は設定で選べます）。',
   },
   lineup: {
     title: 'オーダーを決める',
@@ -43,7 +43,8 @@ const STEPS: Record<
 /**
  * はじめてのガイド: five steps on the home tab for a first season — play a game, set the
  * order, move players between the 一軍 and the farm, read the news, look up a word. Each
- * step opens its screen; a played game ticks the first. Closed for good with ×.
+ * step opens its screen, and doing it ticks it too (a played game, opening the screen or the
+ * glossary). Its progress is kept per save. Closed for good with ×.
  */
 export function OnboardingGuide({
   userHasPlayed,

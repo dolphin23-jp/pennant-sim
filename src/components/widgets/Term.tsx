@@ -3,6 +3,15 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { glossaryEntry } from '../../data/glossary';
 import { useOpenGlossary } from '../glossaryContext';
 
+/** The bubble's place under its word, kept inside the screen. */
+function placeBelow(rect: DOMRect): { top: number; left: number } {
+  const width = Math.min(280, window.innerWidth - 16);
+  return {
+    top: rect.bottom + 6,
+    left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+  };
+}
+
 /**
  * A word the 用語集 explains: tapped (or focused and Enter), it shows the one-line summary
  * beside it, with a link to the full entry. Works the same with a mouse, a finger or a
@@ -32,7 +41,13 @@ export function Term({ id, children }: { id: string; children?: ReactNode }) {
         buttonRef.current?.focus();
       }
     };
-    const onMove = () => setOpen(false);
+    // A scroll carries the bubble along with its word (it is fixed to the screen); it closes
+    // only once the word has left the screen, not at the first nudge of a finger.
+    const onMove = () => {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) setOpen(false);
+      else setPosition(placeBelow(rect));
+    };
     document.addEventListener('pointerdown', close, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', onMove, true);
@@ -53,13 +68,7 @@ export function Term({ id, children }: { id: string; children?: ReactNode }) {
       return;
     }
     const rect = buttonRef.current?.getBoundingClientRect();
-    if (rect) {
-      const width = Math.min(280, window.innerWidth - 16);
-      setPosition({
-        top: rect.bottom + 6,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-      });
-    }
+    if (rect) setPosition(placeBelow(rect));
     setOpen(true);
   };
 
@@ -83,7 +92,9 @@ export function Term({ id, children }: { id: string; children?: ReactNode }) {
         <span
           ref={tipRef}
           id={tipId}
-          role="tooltip"
+          // It holds a button, so it is a group the word opens (a disclosure), not a tooltip.
+          role="group"
+          aria-label={`${entry.term}の説明`}
           className="term-tip"
           style={{ top: position.top, left: position.left }}
         >

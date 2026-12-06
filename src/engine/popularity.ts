@@ -52,6 +52,19 @@ export function basePopularity(player: Player): number {
 export const popularityOf = (player: Player): number =>
   typeof player.popularity === 'number' ? player.popularity : basePopularity(player);
 
+/**
+ * The popularity a player brought into `year`'s season: what its walk-offs, shutouts and
+ * milestones have added since opening day taken back out. The games of the season read this
+ * one (the spotlight of an at-bat, the All-Star fan vote): the moments are added once an
+ * advance has played its games, so the popularity as it stands would depend on whether the
+ * season was played a game at a time or a month at once (tests/advance-parity.test.ts). The
+ * moments still count in full where the season's end takes popularity up.
+ */
+export function seasonOpeningPopularity(player: Player, year: number): number {
+  const gained = player.popularityGain?.year === year ? player.popularityGain.value : 0;
+  return Math.max(0, popularityOf(player) - gained);
+}
+
 export function popularityLabel(popularity: number): string {
   if (popularity >= 85) return 'スター';
   if (popularity >= 70) return '全国区';
@@ -243,10 +256,13 @@ export function applyInSeasonPopularity(
     const gained = player.popularityGain?.year === year ? player.popularityGain.value : 0;
     const allowed = Math.max(0, Math.min(gain, IN_SEASON_POPULARITY_CAP - gained));
     if (!allowed) return player;
+    const before = popularityOf(player);
+    const after = Math.round(clamp(before + allowed));
+    // What was actually added (none past 100), so seasonOpeningPopularity can take it back out.
     return {
       ...player,
-      popularity: Math.round(clamp(popularityOf(player) + allowed)),
-      popularityGain: { year, value: gained + allowed },
+      popularity: after,
+      popularityGain: { year, value: gained + after - before },
     };
   };
   const next = { ...teams };

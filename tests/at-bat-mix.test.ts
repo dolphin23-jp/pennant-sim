@@ -20,13 +20,16 @@ test('soft rating delta keeps the strikeout softness as its default', () => {
 });
 
 test('power keeps paying off at the top of the scale instead of saturating', () => {
-  const { powerDeltaSoftness } = AT_BAT_BALANCE.homeRunOnFly;
+  const { powerKnee, powerDeltaSoftness } = AT_BAT_BALANCE.homeRunOnFly;
   const marginal = (softness: number, low: number, high: number) =>
     softRatingDelta(high, softness) - softRatingDelta(low, softness);
   // With the shared strikeout softness a power point near 125 is worth under a fifth of one
-  // near 55; power's own softness keeps it well above a third.
+  // near 55; power's own curve keeps it well above a third. 7d: power's curve is linear up
+  // to its knee (120) and tapers above it (kneeSoftRatingDelta), in place of a softness
+  // from 50, so that 30-homer seasons reach NPB's level; the same bound holds for it.
   assert.ok(marginal(45, 120, 130) / marginal(45, 50, 60) < 0.2);
-  assert.ok(marginal(powerDeltaSoftness, 120, 130) / marginal(powerDeltaSoftness, 50, 60) > 0.4);
+  const powerCurve = (power: number) => kneeSoftRatingDelta(power, powerKnee, powerDeltaSoftness);
+  assert.ok((powerCurve(130) - powerCurve(120)) / (powerCurve(60) - powerCurve(50)) > 0.4);
 
   let previous = 0;
   for (let power = 20; power <= 135; power += 5) {

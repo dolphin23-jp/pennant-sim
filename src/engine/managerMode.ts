@@ -1,4 +1,4 @@
-import { MANAGER_MODE_BALANCE } from '../data';
+import { MANAGER_MODE_FREQUENCY } from '../data';
 import type { BaseState, ManagerChoice, ManagerMoment, Side } from './types';
 
 /**
@@ -13,6 +13,33 @@ import type { BaseState, ManagerChoice, ManagerMoment, Side } from './types';
 export interface GameManager {
   side: Side;
   choices: readonly ManagerChoice[];
+  /** How often the game stops (the user's setting; ふつう when left out). */
+  frequency?: ManagerFrequency;
+}
+
+/** 多め / ふつう / 少なめ. */
+export type ManagerFrequency = keyof typeof MANAGER_MODE_FREQUENCY;
+
+export const MANAGER_FREQUENCY_LABEL: Record<ManagerFrequency, string> = {
+  many: '多め',
+  normal: 'ふつう',
+  few: '少なめ',
+};
+
+/** The rule for when the game stops, at this frequency. */
+export const managerRule = (frequency: ManagerFrequency = 'normal') =>
+  MANAGER_MODE_FREQUENCY[frequency];
+
+const leadText = (lead: number): string =>
+  lead === 0 ? '同点' : lead > 0 ? `${lead}点リード` : `${-lead}点ビハインド`;
+
+/** When a managed game stops at this frequency, for the settings and the first-time guide:
+ * 「7回以降、同点〜2点ビハインドの攻撃と同点〜3点リードの守備（各回2度まで）」. */
+export function describeManagerFrequency(frequency: ManagerFrequency = 'normal'): string {
+  const rule = managerRule(frequency);
+  const batting = `${leadText(rule.batting.maximumLead)}〜${leadText(rule.batting.minimumLead)}`;
+  const fielding = `${leadText(rule.fielding.minimumLead)}〜${leadText(rule.fielding.maximumLead)}`;
+  return `${rule.fromInning}回以降、${batting}の攻撃と${fielding}の守備（各回${rule.perHalfInning}度まで）`;
 }
 
 export const AUTO_CHOICE: ManagerChoice = { kind: 'auto' };
@@ -32,13 +59,16 @@ const scoringPosition = (bases: BaseState): boolean => Boolean(bases[1] || bases
 
 /** Whether the user's club at bat has reached a 勝負所: late, tied or a little behind, a
  * runner in scoring position or on first with nobody out. `inning` counts from 0. */
-export function isBattingMoment(situation: {
-  inning: number;
-  lead: number;
-  outs: number;
-  bases: BaseState;
-}): boolean {
-  const rule = MANAGER_MODE_BALANCE;
+export function isBattingMoment(
+  situation: {
+    inning: number;
+    lead: number;
+    outs: number;
+    bases: BaseState;
+  },
+  frequency: ManagerFrequency = 'normal',
+): boolean {
+  const rule = managerRule(frequency);
   return (
     situation.inning + 1 >= rule.fromInning &&
     situation.lead >= rule.batting.minimumLead &&
@@ -50,14 +80,17 @@ export function isBattingMoment(situation: {
 /** Whether the user's club in the field has reached a 勝負所: late, tied or a little
  * ahead, and the AI would change pitchers or a runner is in scoring position with fewer
  * than two out. */
-export function isFieldingMoment(situation: {
-  inning: number;
-  lead: number;
-  outs: number;
-  bases: BaseState;
-  aiChange: boolean;
-}): boolean {
-  const rule = MANAGER_MODE_BALANCE;
+export function isFieldingMoment(
+  situation: {
+    inning: number;
+    lead: number;
+    outs: number;
+    bases: BaseState;
+    aiChange: boolean;
+  },
+  frequency: ManagerFrequency = 'normal',
+): boolean {
+  const rule = managerRule(frequency);
   return (
     situation.inning + 1 >= rule.fromInning &&
     situation.lead >= rule.fielding.minimumLead &&

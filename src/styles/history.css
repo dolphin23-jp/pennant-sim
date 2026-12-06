@@ -249,6 +249,75 @@
   color: var(--color-leader);
 }
 
+/* 8b: the writers' vote */
+.history-hall__ballot,
+.history-hall__waiting {
+  margin-bottom: var(--space-2);
+}
+
+.history-hall__votes,
+.history-hall__pending {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-hall__vote {
+  display: grid;
+  grid-template-columns: minmax(6rem, 9rem) minmax(4rem, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--space-2);
+}
+
+.history-hall__vote-name {
+  font-weight: 700;
+}
+
+/* The share filled in, with the 75% line marked. */
+.history-hall__vote-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--color-gold) 0 var(--vote-share),
+    var(--color-surface-muted) var(--vote-share) 100%
+  );
+  border: 1px solid var(--color-border);
+}
+
+.history-hall__vote-bar::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 75%;
+  width: 2px;
+  background: var(--color-text-muted);
+}
+
+.history-hall__vote-share {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.history-hall__vote-note {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.history-hall__pending li {
+  display: grid;
+  gap: 2px;
+}
+
+.history-hall__dropped {
+  margin-top: var(--space-2);
+}
+
 /* Record watch view */
 .history-watch__team {
   font-size: var(--text-xs);

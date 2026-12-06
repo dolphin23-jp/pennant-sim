@@ -489,27 +489,6 @@
   gap: 14px;
 }
 
-.news-tab__ai-body {
-  display: grid;
-  gap: 8px;
-  max-width: 640px;
-  padding: 12px 0 4px;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.news-tab__ai-body p {
-  margin: 0;
-  line-height: 1.6;
-}
-
-.news-tab__ai-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
 .news-tab__filters {
   display: flex;
   flex-wrap: wrap;

@@ -8,9 +8,11 @@ import type {
   RetiredJerseyRecord,
   SeasonTitleRecord,
   TeamKey,
+  YearlyPlayerRecords,
 } from '../../../engine';
 import {
   averageText,
+  careerPath,
   COACH_ROLE_LABELS,
   earnedRunAverage,
   evaluateRetiredNumberEligibility,
@@ -134,11 +136,14 @@ export function RetirementStep({
   accumulated,
   careerAccumulated = {},
   awardHistory = [],
+  yearlyStats = {},
   year = 2026,
   playerTeam,
   coachingStaff = {},
+  coachOffers = [],
   retiredNumbers = [],
   onAppointCoach,
+  onWithdrawCoachOffer,
   onRetireJersey,
   selectedIds,
   onToggle,
@@ -157,11 +162,17 @@ export function RetirementStep({
   accumulated: AccumulatedStats;
   careerAccumulated?: AccumulatedStats;
   awardHistory?: readonly SeasonTitleRecord[];
+  /** The year-by-year books: the clubs each player played for, for the farewell. */
+  yearlyStats?: YearlyPlayerRecords;
   year?: number;
   playerTeam?: TeamKey;
   coachingStaff?: ClubCoachingStaff;
+  /** Coaching posts offered to players on the list: they take them up when they retire. */
+  coachOffers?: ReadonlyArray<{ role: CoachRole; playerId: string }>;
   retiredNumbers?: readonly RetiredJerseyRecord[];
   onAppointCoach?(role: CoachRole, player: Player): void;
+  /** 8b: take back a coaching post offered on this list (nothing is final until 次へ). */
+  onWithdrawCoachOffer?(playerId: string): void;
   onRetireJersey?(record: RetiredJerseyRecord): void;
   selectedIds: readonly string[];
   onToggle(playerId: string): void;
@@ -200,14 +211,15 @@ export function RetirementStep({
     : 0;
   const totalAfter = pitchersAfter + fieldersAfter;
 
+  // 8b: every step's buttons read 「次へ：…」 / 「戻る：…」; this one says what it settles.
   const confirmLabel =
     count && releaseCount
-      ? `${count}人引退・${releaseCount}人戦力外でFA市場へ`
+      ? `${count}人引退・${releaseCount}人戦力外で次へ：FA`
       : count
-        ? `${count}人を引退させてFA市場へ`
+        ? `${count}人を引退させて次へ：FA`
         : releaseCount
-          ? `${releaseCount}人を戦力外にしてFA市場へ`
-          : '引退者なしでFA市場へ';
+          ? `${releaseCount}人を戦力外にして次へ：FA`
+          : '次へ：FA';
 
   return (
     <div className="offseason-step">
@@ -256,20 +268,24 @@ export function RetirementStep({
           <div className="prose-retire-speeches" aria-label="引退予定選手の惜別コメントと処遇">
             {selectedRetire.map((player) => {
               const tk = typeof player.tk === 'string' ? (player.tk as TeamKey) : null;
-              const seasons = Math.max(1, player.serviceYears ?? Math.max(1, player.age - 20));
+              const path = careerPath(player, yearlyStats[player.id]);
+              const seasons = path.seasons;
               const playerTitles = awardHistory.filter((a) => a.playerId === player.id);
               const speech = buildRetirementSpeech({
                 playerId: player.id,
                 playerName: player.name,
                 isPitcher: player.isP,
                 seasons,
-                clubs: tk ? [tk] : [],
+                clubs: path.clubs,
                 honorsCount: playerTitles.length,
+                entry: path.entry,
+                mlbSeasons: path.mlbSeasons,
               });
               const primaryCoachRole: CoachRole = player.isP ? 'pitching' : 'batting';
-              const alreadyCoach = Object.values(coachingStaff).some(
-                (c) => c?.playerId === player.id,
-              );
+              const offered = coachOffers.find((offer) => offer.playerId === player.id);
+              const alreadyCoach =
+                Boolean(offered) ||
+                Object.values(coachingStaff).some((c) => c?.playerId === player.id);
               const jerseyNum = player.jerseyNumber ?? 18;
               const alreadyRetiredNum =
                 playerTeam != null &&
@@ -347,8 +363,23 @@ export function RetirementStep({
                       )}
                       {alreadyCoach && (
                         <span className="exp-gauge-chip exp-gauge-chip--cleared">
-                          ✓ コーチ就任内定済
+                          {offered
+                            ? `✓ ${COACH_ROLE_LABELS[offered.role]}に内定（引退の確定で就任${
+                                coachingStaff[offered.role]
+                                  ? `。現任の${coachingStaff[offered.role]!.name}は退任`
+                                  : ''
+                              }）`
+                            : '✓ コーチ就任内定済'}
                         </span>
+                      )}
+                      {offered && onWithdrawCoachOffer && (
+                        <Button
+                          color="var(--color-surface-muted)"
+                          onClick={() => onWithdrawCoachOffer(player.id)}
+                          ariaLabel={`${player.name}への${COACH_ROLE_LABELS[offered.role]}の内定を取り消す`}
+                        >
+                          内定を取り消す
+                        </Button>
                       )}
                       {onRetireJersey &&
                         playerTeam &&
@@ -446,7 +477,7 @@ export function RetirementStep({
 
       <div className="offseason-step__nav offseason-step__nav--split">
         <Button onClick={onBack} color="var(--color-surface-muted)">
-          戻る
+          戻る：成長
         </Button>
         <Button onClick={onConfirm} color={accent}>
           {confirmLabel}

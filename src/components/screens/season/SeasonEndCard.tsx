@@ -13,10 +13,11 @@ import {
   type StandingRecord,
   type TeamKey,
 } from '../../../engine';
-import { buildOwnerVerdictQuote } from '../../../presentation/prose';
 import { useGameState } from '../../../state/gameState';
 import { seasonEndAction, seasonEndSummary } from '../../../state/seasonEnd';
+import { buildSeasonRecap } from '../../../state/seasonRecap';
 import { Button, Card, SectionTitle } from '../../ui';
+import { SeasonRecapPanel } from '../../widgets/SeasonRecapPanel';
 
 const percentage = (record: StandingRecord) => {
   const decided = record.w + record.l;
@@ -91,7 +92,8 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
   const game = useGameState();
   const summary = seasonEndSummary(game);
   const action = seasonEndAction(game);
-  const { teams, leagueAccumulated, standings, season, gameBoxScores, honorHistory } = game;
+  const { teams, leagueAccumulated, standings, season, gameBoxScores, honorHistory, yearlyStats } =
+    game;
   const titles = useMemo(
     () =>
       teams
@@ -114,14 +116,57 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
       leagueAccumulated,
       standings,
       completeGamesByPitcher(Object.values(gameBoxScores), season.year),
+      yearlyStats,
     );
     const post = honorHistory.filter(
       (record) => record.year === season.year && POSTSEASON_HONOR_IDS.includes(record.honorId),
     );
     return [...regular, ...post];
-  }, [teams, season.year, leagueAccumulated, standings, gameBoxScores, honorHistory]);
+  }, [teams, season.year, leagueAccumulated, standings, gameBoxScores, honorHistory, yearlyStats]);
+  const {
+    playerTeam,
+    manager,
+    postseason,
+    championHistory,
+    achievementHistory,
+    monthlyMvpHistory,
+  } = game;
+  const recap = useMemo(
+    () =>
+      buildSeasonRecap({
+        season,
+        playerTeam,
+        standings,
+        manager,
+        teams,
+        leagueAccumulated,
+        postseason,
+        championHistory,
+        achievementHistory,
+        monthlyMvpHistory,
+      }),
+    [
+      season,
+      playerTeam,
+      standings,
+      manager,
+      teams,
+      leagueAccumulated,
+      postseason,
+      championHistory,
+      achievementHistory,
+      monthlyMvpHistory,
+    ],
+  );
   if (!summary) return null;
   const info = TINFO[summary.team];
+  const selectPlayer = (playerId: string) => {
+    const player = [
+      ...(teams?.[summary.team]?.fielders ?? []),
+      ...(teams?.[summary.team]?.pitchers ?? []),
+    ].find((each) => each.id === playerId);
+    if (player) game.selectPlayer(player);
+  };
   const ownTitles = titles.filter((title) => title.teamKey === summary.team);
   const ownHonors = honors.filter((honor) => honor.teamKey === summary.team);
   const { record, evaluation, goal } = summary;
@@ -170,9 +215,16 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
           </>
         ) : null}
       </p>
-      <blockquote className="prose-owner-quote">
-        {buildOwnerVerdictQuote(evaluation, game.manager.trust, summary.team)}
-      </blockquote>
+      {recap && (
+        <>
+          <blockquote className="prose-owner-quote">{recap.ownerQuote}</blockquote>
+          {recap.octoberLabel && recap.october !== 'none' && (
+            <p className="season-end__owner">
+              ポストシーズン：<strong>{recap.octoberLabel}</strong>
+            </p>
+          )}
+        </>
+      )}
 
       <div className="season-end__titles">
         <span className="season-end__titles-label">自球団の表彰・タイトル</span>
@@ -200,6 +252,12 @@ export function SeasonEndCard({ onSelectTeam }: { onSelectTeam?(teamKey: TeamKey
           <span className="season-end__none">なし</span>
         )}
       </div>
+
+      {recap && (
+        <div style={{ '--team-color': info.c } as CSSProperties}>
+          <SeasonRecapPanel recap={recap} onSelectPlayer={selectPlayer} showOwner={false} />
+        </div>
+      )}
 
       <div className="season-end__leagues">
         <FinalStandings

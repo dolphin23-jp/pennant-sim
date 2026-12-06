@@ -27,6 +27,24 @@ import { uiPlayerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
 
+type LabFilter = 'all' | 'pitcher' | 'fielder' | 'young' | 'first';
+
+const LAB_FILTERS: ReadonlyArray<{ id: LabFilter; label: string }> = [
+  { id: 'all', label: 'すべて' },
+  { id: 'pitcher', label: '投手' },
+  { id: 'fielder', label: '野手' },
+  { id: 'young', label: '25歳以下' },
+  { id: 'first', label: '一軍' },
+];
+
+function labFilterMatches(player: Player, filter: LabFilter): boolean {
+  if (filter === 'pitcher') return player.isP;
+  if (filter === 'fielder') return !player.isP;
+  if (filter === 'young') return player.age <= 25;
+  if (filter === 'first') return player.activeRoster !== false;
+  return true;
+}
+
 function NoticeList({
   notices,
   players,
@@ -53,7 +71,7 @@ function NoticeList({
         const delta = ovrNow !== null && ovrBefore !== null ? ovrNow - ovrBefore : null;
         const coachComment =
           variant !== 'awakening' && player
-            ? describeCoachTrainingComment(player.trainPolicy ?? 'balanced', delta ?? 0)
+            ? describeCoachTrainingComment(player.trainPolicy ?? 'balanced', delta ?? 0, player.isP)
             : null;
         const renewalPresser =
           variant !== 'awakening' && player && before?.salary && player.salary
@@ -191,14 +209,21 @@ export function GrowthStep({
     () => new Set(skillLabLogs.map((l) => l.playerId)),
     [skillLabLogs],
   );
+  // 8b: the whole squad (up to about 60) was one long list; it can be narrowed.
+  const [labFilter, setLabFilter] = useState<LabFilter>('all');
   const labCandidates = useMemo(
     () =>
       team
         ? [...team.fielders, ...team.pitchers]
-            .filter((p) => !usedSkillLabIds.has(p.id) && !skillLabBlock(p, year))
+            .filter(
+              (p) =>
+                !usedSkillLabIds.has(p.id) &&
+                !skillLabBlock(p, year) &&
+                labFilterMatches(p, labFilter),
+            )
             .sort((a, b) => uiPlayerOverall(b) - uiPlayerOverall(a))
         : [],
-    [team, usedSkillLabIds, year],
+    [team, usedSkillLabIds, year, labFilter],
   );
   const [selectedLabPlayerId, setSelectedLabPlayerId] = useState<string>('');
   const activeLabPlayer = useMemo(
@@ -370,6 +395,26 @@ export function GrowthStep({
             {SKILL_LAB_LIMITS.potentialExpansionMaxAge + 1}
             歳以上は潜在能力を広げられず、潜在の範囲内で伸びます。
           </p>
+          {skillLabLogs.length < MAX_SKILL_LAB_USES_PER_OFFSEASON && (
+            <label className="ui-field offseason-lab-filter">
+              絞り込み
+              <select
+                aria-label="特別改造の対象選手を絞り込む"
+                className="ui-select"
+                value={labFilter}
+                onChange={(e) => setLabFilter(e.target.value as LabFilter)}
+              >
+                {LAB_FILTERS.map((filter) => (
+                  <option key={filter.id} value={filter.id}>
+                    {filter.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {skillLabLogs.length < MAX_SKILL_LAB_USES_PER_OFFSEASON && !labCandidates.length && (
+            <EmptyState>この条件で改造できる選手はいません。</EmptyState>
+          )}
           {skillLabLogs.length < MAX_SKILL_LAB_USES_PER_OFFSEASON &&
           activeLabPlayer &&
           activeLabOption ? (
@@ -473,7 +518,7 @@ export function GrowthStep({
 
       <div className="offseason-step__nav">
         <Button onClick={onNext} color={accent}>
-          引退管理へ
+          次へ：契約・引退
         </Button>
       </div>
     </div>

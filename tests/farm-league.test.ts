@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ACTIVE_ROSTER_BALANCE, FARM_BALANCE } from '../src/data';
+import { ACTIVE_ROSTER_BALANCE, FARM_BALANCE, PLAYER_DEVELOPMENT_BALANCE } from '../src/data';
 import {
   applyPostGamePlayerEvents,
   assignActiveRoster,
@@ -357,7 +357,10 @@ test('the farm line: 昇格スコア for the CPU, the line on the screens, growt
     line: line({ pa: Math.round(450 * pivot) }),
   });
   assert.ok(Math.abs(typical - 1) < 0.005);
-  const firstTeamRegular = { ...createBatterStats(batter.name), pa: 450 };
+  const firstTeamRegular = {
+    ...createBatterStats(batter.name),
+    pa: PLAYER_DEVELOPMENT_BALANCE.playingTimeBonus.fullPlateAppearances,
+  };
   assert.equal(
     playingTimeGrowthMultiplier(batter, firstTeamRegular, { line: undefined }),
     playingTimeGrowthMultiplier(batter, firstTeamRegular),

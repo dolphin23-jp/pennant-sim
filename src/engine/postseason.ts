@@ -6,6 +6,7 @@ import { narrativeEventsFromPostGame } from './narrativeEvents';
 import type { PitcherPlanInput } from './pitcherPlan';
 import { buildPlayLog, type GamePlayLog } from './playLog';
 import { addDays, postseasonSeriesDates } from './season';
+import type { ManagerFrequency } from './managerMode';
 import type { TeamTactics } from './tactics';
 import type {
   AccumulatedStats,
@@ -283,6 +284,8 @@ export interface PostseasonManager {
   tactics?: TeamTactics | null;
   /** 采配モード: the user's calls at the 勝負所 of the club's next game (that game only). */
   choices?: readonly ManagerChoice[] | null;
+  /** 采配モード: how often that game stops (the user's setting). */
+  frequency?: ManagerFrequency;
 }
 
 export interface PostseasonDayOptions {
@@ -331,7 +334,13 @@ function playSeriesGame(
     {
       ...(homeTactics || awayTactics ? { homeTactics, awayTactics } : {}),
       ...(manager?.choices && (manager.team === home || manager.team === away)
-        ? { manager: { teamKey: manager.team, choices: manager.choices } }
+        ? {
+            manager: {
+              teamKey: manager.team,
+              choices: manager.choices,
+              ...(manager.frequency ? { frequency: manager.frequency } : {}),
+            },
+          }
         : {}),
     },
   );

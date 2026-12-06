@@ -13,11 +13,21 @@ import {
   type Difficulty,
 } from '../../engine/difficulty';
 import { Button, SectionTitle, SegmentedControl, Switch } from '../ui';
+import {
+  MANAGER_FREQUENCY_LABEL,
+  describeManagerFrequency,
+  type ManagerFrequency,
+} from '../../engine/managerMode';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { storageUsage } from '../../state/storage';
+import { SKIP_STOP_KINDS, SKIP_STOP_LABEL } from '../../state/skipStops';
+import { AiArticleSettings } from './AiArticleSettings';
 import { SaveSlotControls } from './SaveSlotControls';
+import { useConfirm } from '../ConfirmDialog';
 import { useOpenGlossary } from '../glossaryContext';
 import { ModalShell } from './ModalShell';
+
+const MANAGER_FREQUENCIES: readonly ManagerFrequency[] = ['many', 'normal', 'few'];
 
 const THEME_OPTIONS = [
   { id: 'dark' as Theme, label: 'ダーク' },
@@ -86,14 +96,55 @@ function SettingRow({
   );
 }
 
+/**
+ * 難易度. 7.3: a change in the middle of a season says what it costs (that season counts for
+ * no difficulty) and when each rule switches, and asks first. Shown only with a game going,
+ * inside the app's confirmation provider.
+ */
+function DifficultySetting({
+  difficulty,
+  onChange,
+  describeChange,
+  skipConfirmations,
+}: {
+  difficulty: Difficulty;
+  onChange(difficulty: Difficulty): void;
+  describeChange?(next: Difficulty): { title: string; message: string } | null;
+  skipConfirmations: boolean;
+}) {
+  const confirm = useConfirm();
+  const change = async (next: Difficulty) => {
+    const cost = describeChange?.(next) ?? null;
+    if (
+      cost &&
+      !skipConfirmations &&
+      !(await confirm({ ...cost, confirmLabel: '変更する', cancelLabel: '変えない' }))
+    )
+      return;
+    onChange(next);
+  };
+  return (
+    <SettingRow label="難易度" description={DIFFICULTY_RULES[difficulty].summary}>
+      <SegmentedControl
+        options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
+        value={difficulty}
+        onChange={(next) => void change(next)}
+        ariaLabel="難易度"
+      />
+    </SettingRow>
+  );
+}
+
 export function SettingsSheet({
   debugMode,
   onToggleDebugMode,
   hasActiveGame,
   difficulty,
   onChangeDifficulty,
+  describeDifficultyChange,
   worldSeed,
   onSaveCurrent,
+  unsavedProgress = null,
   onActiveSlotCleared,
   onClose,
 }: {
@@ -103,9 +154,14 @@ export function SettingsSheet({
   /** The career's 難易度; shown with a game going. */
   difficulty?: Difficulty;
   onChangeDifficulty?(difficulty: Difficulty): void;
+  /** What a change to `next` costs now (in the middle of a season), asked before it is
+   * made; null when it costs nothing (difficultyChangeConfirmation). */
+  describeDifficultyChange?(next: Difficulty): { title: string; message: string } | null;
   /** The world's 乱数シード, shown with a game going (null on a save from before it). */
   worldSeed?: number | null;
   onSaveCurrent?: () => Promise<boolean>;
+  /** What the game has not saved yet (progressAtRisk), or null when all is saved. */
+  unsavedProgress?: string | null;
   onActiveSlotCleared(): void;
   onClose(): void;
 }) {
@@ -127,6 +183,10 @@ export function SettingsSheet({
     setAutoLiveWatch,
     managerMode,
     setManagerMode,
+    managerFrequency,
+    setManagerFrequency,
+    skipStops,
+    setSkipStop,
   } = useSettings();
 
   return (
@@ -179,17 +239,12 @@ export function SettingsSheet({
         {hasActiveGame && onChangeDifficulty && (
           <section className="settings-sheet__section">
             <SectionTitle>ゲーム</SectionTitle>
-            <SettingRow
-              label="難易度"
-              description={DIFFICULTY_RULES[difficulty ?? DEFAULT_DIFFICULTY].summary}
-            >
-              <SegmentedControl
-                options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
-                value={difficulty ?? DEFAULT_DIFFICULTY}
-                onChange={onChangeDifficulty}
-                ariaLabel="難易度"
-              />
-            </SettingRow>
+            <DifficultySetting
+              difficulty={difficulty ?? DEFAULT_DIFFICULTY}
+              onChange={onChangeDifficulty}
+              describeChange={describeDifficultyChange}
+              skipConfirmations={skipConfirmations}
+            />
             {worldSeed != null && (
               <SettingRow
                 label="乱数シード"
@@ -271,7 +326,7 @@ export function SettingsSheet({
           </SettingRow>
           <SettingRow
             label="勝負所で采配する"
-            description="観戦中、7回以降の競った場面（得点圏や継投の判断どころ）で試合が止まり、代打・盗塁・バント・継投・申告敬遠を自分で指示できます。指示しなければ従来どおりAIの采配で進みます。"
+            description="観戦中、終盤の競った場面（得点圏や継投の判断どころ）で試合が止まり、代打・盗塁・バント・継投・申告敬遠を自分で指示できます。指示しなければ従来どおりAIの采配で進みます。"
           >
             <Switch
               checked={managerMode}
@@ -279,6 +334,22 @@ export function SettingsSheet({
               ariaLabel="観戦中の勝負所で采配する"
             />
           </SettingRow>
+          {managerMode && (
+            <SettingRow
+              label="采配の頻度"
+              description={`${describeManagerFrequency(managerFrequency)}で止まります。次に観戦する試合から反映されます。`}
+            >
+              <SegmentedControl
+                options={MANAGER_FREQUENCIES.map((id) => ({
+                  id,
+                  label: MANAGER_FREQUENCY_LABEL[id],
+                }))}
+                value={managerFrequency}
+                onChange={setManagerFrequency}
+                ariaLabel="采配の頻度"
+              />
+            </SettingRow>
+          )}
         </section>
 
         <section className="settings-sheet__section">
@@ -293,18 +364,32 @@ export function SettingsSheet({
               ariaLabel="確認ダイアログを省略する"
             />
           </SettingRow>
-          <SettingRow
-            label="デバッグモード"
-            description="選手エディット機能（デバッグ用）の表示切替です。試合結果には影響しません。"
-          >
-            <Switch checked={debugMode} onChange={onToggleDebugMode} ariaLabel="デバッグモード" />
-          </SettingRow>
+        </section>
+
+        <section className="settings-sheet__section">
+          <SectionTitle>スキップの自動停止</SectionTitle>
+          <div className="settings-sheet__description settings-sheet__lead">
+            「1週」「月末まで」「全試合」で進めている途中に、選んだ出来事が起きた日の試合を終えたところで止まります。
+          </div>
+          <div className="settings-sheet__checks">
+            {SKIP_STOP_KINDS.map((kind) => (
+              <label key={kind} className="ui-check">
+                <input
+                  type="checkbox"
+                  checked={skipStops[kind]}
+                  onChange={(event) => setSkipStop(kind, event.target.checked)}
+                  aria-label={`${SKIP_STOP_LABEL[kind]}で止める`}
+                />
+                {SKIP_STOP_LABEL[kind]}
+              </label>
+            ))}
+          </div>
         </section>
 
         <section className="settings-sheet__section">
           <SectionTitle>お知らせの表示</SectionTitle>
           <div className="settings-sheet__description settings-sheet__lead">
-            チーム通知センターに表示する種類を選べます。
+            お知らせに表示する種類を選べます。
           </div>
           <div className="settings-sheet__checks">
             {NOTICE_KIND_ORDER.map((kind) => (
@@ -321,12 +406,31 @@ export function SettingsSheet({
           </div>
         </section>
 
+        {/* 8a: what most players never need (the debug editor, a service of one's own for
+            AI articles), folded away at the end. */}
+        <section className="settings-sheet__section">
+          <details className="disclosure settings-sheet__advanced">
+            <summary>詳細設定（上級者向け）</summary>
+            <SettingRow
+              label="デバッグモード"
+              description="選手エディット機能（デバッグ用）の表示切替です。試合結果には影響しません。"
+            >
+              <Switch checked={debugMode} onChange={onToggleDebugMode} ariaLabel="デバッグモード" />
+            </SettingRow>
+            <div className="settings-sheet__row settings-sheet__row--stacked">
+              <div className="settings-sheet__label">AI記事</div>
+              <AiArticleSettings />
+            </div>
+          </details>
+        </section>
+
         {hasActiveGame && (
           <section className="settings-sheet__section">
             <SectionTitle>セーブデータ管理</SectionTitle>
             <SaveSlotControls
               beforeExport={onSaveCurrent}
               warnBeforeSwitch
+              unsavedProgress={unsavedProgress}
               allowClear
               onActiveSlotCleared={onActiveSlotCleared}
             />

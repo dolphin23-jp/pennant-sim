@@ -66,3 +66,24 @@
   color: var(--color-text-muted, inherit);
   font-size: var(--text-sm, 0.9rem);
 }
+
+/* ReadOnlyFence: in a tab that does not hold the saves, the steps that move the game on. */
+.read-only-fence {
+  display: contents;
+}
+
+.read-only-fence--on > * {
+  opacity: 0.55;
+  filter: saturate(0.6);
+}
+
+.read-only-fence__note {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 55%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-warning) 14%, var(--color-surface));
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}

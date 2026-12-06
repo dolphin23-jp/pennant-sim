@@ -1,4 +1,4 @@
-import { ratingToGrade, velocityToKmh } from '../../engine';
+import { outPitchOf, ratingToGrade, velocityToKmh } from '../../engine';
 import type { AbilityGrade, Player } from '../../engine';
 
 /**
@@ -59,7 +59,7 @@ export function describePitchArsenal(player: Player): PitchArsenal {
   const throwsLeft = player.hand.th === '左';
   const pitches = player.p.pitches ?? [];
   const breaking = pitches.filter((pitch) => pitch.type !== '直球');
-  const outPitch = [...breaking].sort((a, b) => b.shr - a.shr)[0];
+  const outPitch = outPitchOf(breaking);
   const entries = pitches.map((pitch): PitchArsenalEntry => {
     const isFastball = pitch.type === '直球';
     const rightHandedAngle = BREAK_ANGLE[pitch.type] ?? FALLBACK_ANGLE;

@@ -464,8 +464,11 @@ input:focus-visible,
   font-size: 1.15rem;
 }
 
+/* In the page's top-right corner, where the headers below leave it room: it scrolls away
+   with the page rather than sitting over whatever passes under it (a fixed button covered
+   the draft's filters and the postseason's and winter's panels). */
 .settings-button {
-  position: fixed;
+  position: absolute;
   top: 12px;
   right: 12px;
   z-index: 90;
@@ -482,7 +485,7 @@ input:focus-visible,
   cursor: pointer;
 }
 
-/* Outside the season screen the settings button is fixed over the top-right corner.
+/* Outside the season screen the settings button sits in the page's top-right corner.
    Headers that start there leave room for it: --settings-fab-reserve is the width the
    button covers past a header's right edge (0 once the centered page leaves a margin). */
 :root {
@@ -543,6 +546,37 @@ input:focus-visible,
 
 .settings-sheet__lead {
   margin-bottom: 8px;
+}
+
+/* 8a: 詳細設定, folded at the end of the sheet; its rows sit below the summary. */
+.settings-sheet__advanced > .settings-sheet__row:first-of-type {
+  margin-top: 12px;
+}
+
+.settings-sheet__row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 6px;
+}
+
+/* AI記事の設定 (AiArticleSettings), inside 詳細設定. */
+.ai-settings {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.ai-settings p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.ai-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .save-slot-controls {
@@ -670,9 +704,11 @@ input:focus-visible,
   gap: 6px;
 }
 
+/* 8c: 24px, the smallest touch target WCAG 2.5.8 allows (the trade list's boxes stand alone,
+   without a label row around them). */
 input[type='checkbox'] {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   flex: none;
   accent-color: var(--color-accent);
   cursor: pointer;
@@ -716,7 +752,7 @@ input[type='checkbox'] {
   left: 50%;
   z-index: 150;
   width: max-content;
-  max-width: 260px;
+  max-width: min(260px, calc(100vw - 16px));
   padding: 8px 10px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
@@ -728,17 +764,31 @@ input[type='checkbox'] {
   line-height: 1.5;
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, 4px);
+  /* --term-shift slides it back inside the screen (TermTooltip measures it as it opens). */
+  transform: translate(calc(-50% + var(--term-shift, 0px)), 4px);
+  /* Hidden, it is not read with the page: the word reads it as its description. */
+  visibility: hidden;
   transition:
     opacity 120ms ease,
-    transform 120ms ease;
+    transform 120ms ease,
+    visibility 0s linear 120ms;
 }
 
 .term-tooltip:hover .term-tooltip__bubble,
 .term-tooltip:focus .term-tooltip__bubble,
 .term-tooltip:focus-within .term-tooltip__bubble {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translate(calc(-50% + var(--term-shift, 0px)), 0);
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+/* Escape: hidden until the pointer or focus leaves. */
+.term-tooltip--dismissed:hover .term-tooltip__bubble,
+.term-tooltip--dismissed:focus .term-tooltip__bubble,
+.term-tooltip--dismissed:focus-within .term-tooltip__bubble {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .player-modal-backdrop {
@@ -826,6 +876,7 @@ input[type='checkbox'] {
 }
 
 .player-modal__tabs {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
@@ -1022,33 +1073,6 @@ input[type='checkbox'] {
   gap: 8px;
 }
 
-.debug-field-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
-.debug-field {
-  display: grid;
-  gap: 4px;
-}
-
-.debug-field label {
-  color: var(--color-text-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.debug-field input,
-.debug-field select {
-  padding: 7px 9px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: var(--color-surface-raised);
-  width: 100%;
-}
-
 .debug-special-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1064,16 +1088,6 @@ input[type='checkbox'] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.debug-special-row__level button {
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: var(--color-surface-muted);
-  cursor: pointer;
 }
 
 .debug-banner {
@@ -1281,6 +1295,7 @@ input[type='checkbox'] {
 
 .roster-table-wrap,
 .table-scroll {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -1366,6 +1381,16 @@ input[type='checkbox'] {
   background: transparent;
   font-weight: 900;
   cursor: pointer;
+}
+
+/* 8c: a player's name is a touch target one line (16px) tall; on a touch screen its hit area
+   reaches 24px without moving the rows (the padding is taken back by the margin). */
+@media (pointer: coarse) {
+  .roster-player-button {
+    min-height: 24px;
+    margin-block: -4px;
+    padding-block: 4px;
+  }
 }
 
 /* Linescore: a real stadium scoreboard readout, so — like .lamp-figure — it
@@ -1591,6 +1616,56 @@ input[type='checkbox'] {
   scroll-behavior: auto !important;
 }
 
+/* 8c: 先頭へ, at the top right (its top follows the bars stuck to the top; BackToTop.tsx). */
+.back-to-top {
+  position: fixed;
+  top: 8px;
+  right: var(--space-3);
+  z-index: 70;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-bg) 80%, transparent);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* A phone keeps the corner small: the arrow alone (the name stays in its label). */
+@media (max-width: 640px) {
+  .back-to-top {
+    padding: 8px;
+  }
+
+  .back-to-top__label {
+    display: none;
+  }
+}
+
+/* 8c: the first Tab's link to the game bar; shown only while it has focus. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 400;
+  padding: 10px 14px;
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  font-weight: 800;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: none;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1635,20 +1710,6 @@ input[type='checkbox'] {
   gap: 10px;
 }
 
-.debug-field__hint {
-  color: var(--color-text-faint);
-  font-size: var(--text-2xs);
-}
-
-.debug-field-pair {
-  display: grid;
-  gap: 6px;
-}
-
-.debug-special-grid {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-
 .debug-special-row__gold {
   margin-left: 6px;
 }
@@ -1656,25 +1717,6 @@ input[type='checkbox'] {
 .debug-special-row__value {
   min-width: 14px;
   text-align: center;
-}
-
-.debug-pitch-list {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.debug-pitch-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 1.4fr) repeat(3, minmax(80px, 1fr)) auto;
-  gap: 8px;
-  align-items: start;
-}
-
-@media (max-width: 640px) {
-  .debug-pitch-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .debug-actions {

@@ -3,7 +3,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { TINFO } from '../../data';
 import type { TeamKey } from '../../engine';
 import type { EndRecord, EndSummary, GameOutcome } from './liveEndSummary';
-import type { LiveGame } from './liveTimeline';
+import { liveTeam, type LiveGame } from './liveTimeline';
 
 const OUTCOME_TEXT: Record<GameOutcome, string> = { win: '勝利', loss: '敗戦', tie: '引き分け' };
 
@@ -80,9 +80,9 @@ export function LiveEndPanel({
               )}
               <span
                 className="live-end__team"
-                style={{ '--team': TINFO[team.key].c } as CSSProperties}
+                style={{ '--team': liveTeam(game, team.key).c } as CSSProperties}
               >
-                {TINFO[team.key].ab}
+                {liveTeam(game, team.key).ab}
               </span>
               <b className="live-end__runs">{team.runs}</b>
             </span>

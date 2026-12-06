@@ -971,6 +971,10 @@
   font-size: var(--text-sm);
 }
 
+.manager-card__line--sub {
+  font-size: var(--text-sm);
+}
+
 .manager-card__line--warn {
   color: var(--color-danger);
   font-weight: 700;

@@ -9,15 +9,19 @@ import type {
 } from '../../../engine';
 import { migrateNarrativeEventsLenient } from '../../../narrative/ledger';
 import type { NarrativeEvent } from '../../../narrative/types';
+import type { LotteryOutcome } from '../../draftBoard';
 import type { TradeOffer } from '../../offseason';
 import {
   OFFSEASON_PHASES,
+  type DraftPendingDrawSnapshot,
   type DraftProgressSnapshot,
   type OffseasonOpening,
   type OffseasonProgress,
+  type RetirementChoices,
 } from '../../offseasonProgress';
 import { teamKeys, type GameSaveData } from '../types';
 import { migrateTeamsSpecialSchema } from './club';
+import { migrateRetiredNumbers } from './history';
 import { migrateNotices } from './season';
 import {
   isRecord,
@@ -120,13 +124,16 @@ function migrateTradeOffers(value: unknown): TradeOffer[] {
     const give = migratePlayerArray(offer.give);
     const receive = migratePlayerArray(offer.receive);
     if (give.length !== offer.give.length || receive.length !== offer.receive.length) return [];
+    const { paid, ...rest } = offer;
     return [
       {
-        ...offer,
+        ...rest,
         give,
         receive,
         cash: typeof offer.cash === 'number' ? offer.cash : 0,
         summary: typeof offer.summary === 'string' ? offer.summary : '',
+        // 8b: the cash a trade made this winter moved, to return it on 取り消す.
+        ...(typeof paid === 'number' && Number.isFinite(paid) ? { paid } : {}),
       } as TradeOffer,
     ];
   });
@@ -167,6 +174,34 @@ function migrateDraftSnapshot(value: unknown): DraftProgressSnapshot | null {
     isRecord(value.lottery) && typeof value.lottery.headline === 'string'
       ? (value.lottery as unknown as DraftProgressSnapshot['lottery'])
       : null;
+  const savedOutcome =
+    isRecord(value.ceremony) &&
+    isRecord(value.ceremony.outcome) &&
+    typeof value.ceremony.outcome.headline === 'string'
+      ? (value.ceremony.outcome as unknown as LotteryOutcome)
+      : null;
+  const pendingDraw = isRecord(value.ceremony)
+    ? migratePendingDraw(value.ceremony.pendingDraw, initialProspects)
+    : null;
+  const ceremony =
+    isRecord(value.ceremony) &&
+    // A lottery drawn, or one waiting on the user's envelope (not both, not neither).
+    (savedOutcome ? !pendingDraw : pendingDraw) &&
+    typeof value.ceremony.pickCount === 'number' &&
+    typeof value.ceremony.bidCount === 'number' &&
+    typeof value.ceremony.round === 'number'
+      ? {
+          outcome: savedOutcome,
+          prospectId:
+            typeof value.ceremony.prospectId === 'string' ? value.ceremony.prospectId : null,
+          pickCount: value.ceremony.pickCount,
+          bidCount: value.ceremony.bidCount,
+          prospectIds: stringIds(value.ceremony.prospectIds),
+          round: value.ceremony.round,
+          ...(pendingDraw ? { pendingDraw } : {}),
+        }
+      : null;
+  const scoutVisits = migrateScoutVisits(value.scoutVisits);
   const order = Array.isArray(value.order) ? value.order.filter(isValidTeamKey) : [];
   const validOrder =
     order.length === teamKeys.length && new Set(order).size === teamKeys.length ? order : undefined;
@@ -183,7 +218,47 @@ function migrateDraftSnapshot(value: unknown): DraftProgressSnapshot | null {
     waves: value.waves,
     lottery,
     finished: Array.isArray(value.finished) ? migrateDraftPicks(value.finished) : null,
+    ...(ceremony ? { ceremony } : {}),
+    ...(scoutVisits ? { scoutVisits } : {}),
   };
+}
+
+/** 8b 抽選箱: the wave waiting on the user's envelope. Its picks must name prospects of the
+ * class; anything else drops the wait (the lottery is then not shown again). */
+function migratePendingDraw(
+  value: unknown,
+  initialProspects: readonly { id: string }[],
+): DraftPendingDrawSnapshot | null {
+  if (!isRecord(value) || typeof value.wave !== 'number' || !Array.isArray(value.picks))
+    return null;
+  const known = new Set(initialProspects.map((player) => player.id));
+  const picks = value.picks.filter(
+    (pick: unknown): pick is { id: string; teamKey: TeamKey } =>
+      isRecord(pick) && typeof pick.id === 'string' && isValidTeamKey(pick.teamKey),
+  );
+  if (picks.length !== value.picks.length || picks.some((pick) => !known.has(pick.id))) return null;
+  const bids: Record<string, TeamKey[]> = {};
+  if (isRecord(value.bids))
+    for (const [id, bidders] of Object.entries(value.bids))
+      if (Array.isArray(bidders)) bids[id] = bidders.filter(isValidTeamKey);
+  return {
+    wave: value.wave,
+    picks: picks.map((pick) => ({ id: pick.id, teamKey: pick.teamKey })),
+    unresolvedTeams: Array.isArray(value.unresolvedTeams)
+      ? value.unresolvedTeams.filter(isValidTeamKey)
+      : [],
+    bids,
+  };
+}
+
+/** 8b スカウト派遣: visits per prospect, whole numbers from 1 up. */
+function migrateScoutVisits(value: unknown): Record<string, number> | null {
+  if (!isRecord(value)) return null;
+  const visits: Record<string, number> = {};
+  for (const [id, count] of Object.entries(value))
+    if (typeof count === 'number' && Number.isFinite(count) && count >= 1)
+      visits[id] = Math.floor(count);
+  return Object.keys(visits).length ? visits : null;
 }
 
 /** The offseason's saved progress; anything unreadable reopens the winter instead. */
@@ -202,6 +277,18 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
     developmentNotices: migrateNotices(opening.developmentNotices),
     eventCount: Math.max(0, Math.min(events.length, opening.eventCount)),
     exits: migratePlayerArray(opening.exits),
+    ...(isRecord(opening.rosters)
+      ? {
+          rosters: Object.fromEntries(
+            Object.entries(opening.rosters).flatMap(([teamKey, ids]) =>
+              isValidTeamKey(teamKey) ? [[teamKey, stringIds(ids)]] : [],
+            ),
+          ),
+        }
+      : {}),
+    ...(Array.isArray(opening.foreignReleases)
+      ? { foreignReleases: migratePlayerArray(opening.foreignReleases) }
+      : {}),
   };
   return {
     year: value.year,
@@ -267,6 +354,13 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
           ),
         }
       : {}),
+    ...(isRecord(value.retirement)
+      ? { retirement: migrateRetirementChoices(value.retirement) }
+      : {}),
+    ...(Array.isArray(value.resignedForeign)
+      ? { resignedForeign: stringIds(value.resignedForeign) }
+      : {}),
+    ...(value.marketRevisit === true ? { marketRevisit: true } : {}),
     pendingCompensations: Array.isArray(value.pendingCompensations)
       ? value.pendingCompensations.flatMap((pending: unknown) =>
           isRecord(pending) &&
@@ -283,6 +377,33 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
             : [],
         )
       : [],
+  };
+}
+
+const stringIds = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+
+const COACH_ROLES = new Set(['batting', 'pitching', 'farm']);
+
+function migrateRetirementChoices(value: Record<string, unknown>): RetirementChoices {
+  return {
+    retireIds: stringIds(value.retireIds),
+    releaseIds: stringIds(value.releaseIds),
+    coachOffers: Array.isArray(value.coachOffers)
+      ? value.coachOffers.flatMap((offer: unknown) =>
+          isRecord(offer) &&
+          typeof offer.playerId === 'string' &&
+          COACH_ROLES.has(String(offer.role))
+            ? [
+                {
+                  role: offer.role as RetirementChoices['coachOffers'][number]['role'],
+                  playerId: offer.playerId,
+                },
+              ]
+            : [],
+        )
+      : [],
+    jerseys: migrateRetiredNumbers(value.jerseys) ?? [],
   };
 }
 

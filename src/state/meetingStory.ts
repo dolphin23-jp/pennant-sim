@@ -36,13 +36,22 @@ export function formerClubIndex(yearlyStats: YearlyPlayerRecords): FormerClubInd
  * not kept, so its meetings carry last October's series only. */
 export function meetingRivalries(
   source: MeetingSource,
-  meeting: { homeKey: TeamKey; awayKey: TeamKey; date: string; year: number; gameId?: string },
+  meeting: {
+    homeKey: TeamKey;
+    awayKey: TeamKey;
+    date: string;
+    year: number;
+    gameId?: string;
+    /** A recap of the game: the season series counts the game itself. */
+    played?: boolean;
+  },
 ): Rivalry[] {
   if (meeting.gameId && isPostseasonGameId(meeting.gameId)) return [];
   return detectRivalries({
     homeKey: meeting.homeKey,
     awayKey: meeting.awayKey,
     date: meeting.date,
+    ...(meeting.gameId ? { game: { id: meeting.gameId, through: Boolean(meeting.played) } } : {}),
     schedule: meeting.year === source.season.year ? source.season.schedule : [],
     lastPostseason:
       source.championHistory.find((record) => record.year === meeting.year - 1)?.series ?? null,
@@ -56,7 +65,8 @@ export function deckStoryFor(
 ): DeckStory {
   const current = box.seasonYear === source.season.year && !isPostseasonGameId(box.gameId);
   return {
-    rivalries: meetingRivalries(source, { ...box, year: box.seasonYear }),
+    // A recap: the season series as it stands after this game, as the 星取表 shows it.
+    rivalries: meetingRivalries(source, { ...box, year: box.seasonYear, played: true }),
     formerClubs: formerClubIndex(source.yearlyStats),
     // The record through the game's day: today's standings would misstate an older game.
     recordAfter: (teamKey) => {

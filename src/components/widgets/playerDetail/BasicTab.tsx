@@ -7,7 +7,8 @@ import {
   computeExperienceGauge,
   formatManYen,
   isForeignPlayer,
-  playerCeilingOVR,
+  displayPotentialOVR,
+  MLB_CHALLENGE_LABEL,
   velocityKmhText,
   yearsUntilFreeAgency,
 } from '../../../engine';
@@ -17,6 +18,7 @@ import {
   describeMentorshipStory,
   describeSkillLabStory,
 } from '../../../presentation/prose';
+import { scoutedPotentialText } from '../../../state/draftBoard';
 import { Card, EmptyState, SectionTitle, TermTooltip } from '../../ui';
 import { OVR_DESCRIPTIONS, ovrKindClass } from '../../ovrLabels';
 import { AbilityRadarChart, type AbilityRadarItem } from '../AbilityRadarChart';
@@ -192,8 +194,18 @@ export function BasicTab({
             <div>
               <dt>所属</dt>
               <dd>
-                MLB（{player.abroadSince}年オフに
-                {player.homeTeam ? `${TINFO[player.homeTeam].ab}から` : ''}移籍）
+                {MLB_CHALLENGE_LABEL}（{player.abroadSince}年オフに
+                {player.homeTeam ? `${TINFO[player.homeTeam].ab}から` : ''}MLBへ移籍
+                {player.mlbStats?.length ? `・${player.mlbStats.length}年目を終えて` : ''}）
+              </dd>
+            </div>
+          )}
+          {player.mlbRetiredYear != null && (
+            <div>
+              <dt>所属</dt>
+              <dd>
+                {player.mlbRetiredYear}年にMLBで現役引退
+                {player.homeTeam ? `（元${TINFO[player.homeTeam].ab}）` : ''}
               </dd>
             </div>
           )}
@@ -274,8 +286,8 @@ export function BasicTab({
             </dt>
             <dd className={ovrKindClass('potential')}>
               {scouting
-                ? `推定 ${scouting.potRange[0]}〜${scouting.potRange[1]}`
-                : playerCeilingOVR(player)}
+                ? `推定 ${scoutedPotentialText(scouting)}`
+                : (displayPotentialOVR(player) ?? '―（成長期を過ぎています）')}
             </dd>
           </div>
         </dl>

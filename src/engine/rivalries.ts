@@ -98,30 +98,44 @@ export interface HeadToHead {
   lastMeeting: string | null;
 }
 
-/** The season series between two clubs, from the games played before `before`. */
+/**
+ * The season series between two clubs, from the games played before `before`. Given a game,
+ * the games before it in the schedule are counted instead (a doubleheader's first game comes
+ * before its second), and with `through` the game itself too: what a recap of that game says
+ * the series stands at. `lastMeeting` is always the latest meeting before the day.
+ */
 export function headToHead(
   schedule: readonly ScheduleGame[],
   first: TeamKey,
   second: TeamKey,
   before: string,
+  game?: { id: string; through?: boolean },
 ): HeadToHead {
   const record: HeadToHead = { games: 0, firstWins: 0, secondWins: 0, draws: 0, lastMeeting: null };
-  for (const game of schedule) {
-    if (!game.played || game.date >= before || game.hs === null || game.as === null) continue;
+  const at = game ? schedule.findIndex((entry) => entry.id === game.id) : -1;
+  schedule.forEach((entry, index) => {
+    if (!entry.played || entry.hs === null || entry.as === null) return;
     const pair =
-      (game.homeKey === first && game.awayKey === second) ||
-      (game.homeKey === second && game.awayKey === first);
-    if (!pair) continue;
+      (entry.homeKey === first && entry.awayKey === second) ||
+      (entry.homeKey === second && entry.awayKey === first);
+    if (!pair) return;
+    if (entry.date < before && (!record.lastMeeting || entry.date > record.lastMeeting))
+      record.lastMeeting = entry.date;
+    const counted =
+      at < 0
+        ? entry.date < before
+        : entry.date < before ||
+          (entry.date === before && (index < at || (index === at && Boolean(game?.through))));
+    if (!counted) return;
     record.games += 1;
-    if (!record.lastMeeting || game.date > record.lastMeeting) record.lastMeeting = game.date;
-    if (game.hs === game.as) {
+    if (entry.hs === entry.as) {
       record.draws += 1;
-      continue;
+      return;
     }
-    const winner = game.hs > game.as ? game.homeKey : game.awayKey;
+    const winner = entry.hs > entry.as ? entry.homeKey : entry.awayKey;
     if (winner === first) record.firstWins += 1;
     else record.secondWins += 1;
-  }
+  });
   return record;
 }
 
@@ -139,6 +153,9 @@ export interface RivalryInput {
   schedule: readonly ScheduleGame[];
   /** Last season's postseason, if it is on record. */
   lastPostseason?: readonly PostseasonSeriesOutcome[] | null;
+  /** The game itself: a doubleheader's earlier game counts, and with `through` (a recap of
+   * the game) so does this one. */
+  game?: { id: string; through?: boolean };
 }
 
 /**
@@ -149,7 +166,7 @@ export interface RivalryInput {
  */
 export function detectRivalries(input: RivalryInput): Rivalry[] {
   const { homeKey, awayKey, date } = input;
-  const series = headToHead(input.schedule, homeKey, awayKey, date);
+  const series = headToHead(input.schedule, homeKey, awayKey, date, input.game);
   const firstOfSet =
     !series.lastMeeting || daysBetween(series.lastMeeting, date) > RIVALRY_BALANCE.setGapDays;
   const rivalries: Rivalry[] = [];

@@ -394,6 +394,12 @@
   background: color-mix(in srgb, var(--color-gold) 18%, transparent);
 }
 
+.draft-tag--hall-candidate {
+  color: var(--color-gold);
+  border: 1px dashed color-mix(in srgb, var(--color-gold) 60%, transparent);
+  background: transparent;
+}
+
 .draft-tag--star {
   color: var(--color-success);
   background: color-mix(in srgb, var(--color-success) 16%, transparent);

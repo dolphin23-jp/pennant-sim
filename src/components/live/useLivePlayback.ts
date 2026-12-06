@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { sound } from '../../audio/sound';
 import type { GamePlayLog, ManagerChoice, ManagerMoment, Player, TeamKey } from '../../engine';
 import { isRunningPlay, type LiveFrame, type LiveGame, type LiveMoment } from './liveTimeline';
+import { readLiveSpeed, storeLiveSpeed } from './livePreferences';
 import { replayAtBat, type ReplayPitch } from './pitchReplay';
 
 export type Speed = 1 | 2 | 4;
@@ -158,7 +159,12 @@ export function useLivePlayback({
   );
   const [stage, setStage] = useState<Stage>({ frame: -1, pitch: 0, resolved: false });
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState<Speed>(1);
+  // The speed last chosen carries over to the next game.
+  const [speed, setSpeedState] = useState<Speed>(readLiveSpeed);
+  const setSpeed = useCallback((next: Speed) => {
+    setSpeedState(next);
+    storeLiveSpeed(next);
+  }, []);
   const [lineupsOpen, setLineupsOpen] = useState(lineupsAtStart);
   const [endOpen, setEndOpen] = useState(false);
   const jumpedToEnd = useRef(false);

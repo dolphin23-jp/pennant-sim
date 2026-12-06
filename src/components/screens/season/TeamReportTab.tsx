@@ -4,6 +4,7 @@ import { CENTRAL, TINFO } from '../../../data';
 import {
   aggregateTeamStats,
   bestLineup,
+  budgetCeiling,
   CLOSER_SLOT_COUNT,
   CLUB_PLAN_LABEL,
   clubPlanFor,
@@ -20,9 +21,12 @@ import {
   salaryOf,
   teamPayroll,
   teamStrategyFor,
+  userFinanceRules,
   yearsUntilFreeAgency,
 } from '../../../engine';
+import type { NarrativeEvent } from '../../../narrative/types';
 import { describeClubFinanceNarrative } from '../../../presentation/prose';
+import { clubMoves } from '../../../state/autoAdvanceReport';
 import type {
   Player,
   ScheduleGame,
@@ -92,6 +96,13 @@ function PlayerChips({
   );
 }
 
+/** 8b: the club's FA and foreign signings of a winter (its own FA re-signed do not count). */
+function winterSigningsOf(events: readonly NarrativeEvent[], teamKey: TeamKey): number {
+  return clubMoves(events, teamKey)
+    .filter((move) => move.label === 'FA加入' || move.label === '新外国人')
+    .reduce((sum, move) => sum + move.names.length, 0);
+}
+
 /** Budget and payroll, the club's biggest contracts, and who may test free agency. */
 function ClubFinances({
   team,
@@ -100,6 +111,8 @@ function ClubFinances({
   year,
   onSelect,
   isOwnTeam,
+  ceiling,
+  winterSignings,
 }: {
   team: Team;
   standings: Record<TeamKey, StandingRecord>;
@@ -108,6 +121,10 @@ function ClubFinances({
   onSelect(player: Player): void;
   /** The user's club gets contract-extension offers on its FA watch list. */
   isOwnTeam: boolean;
+  /** The club's budget ceiling (万円): the league's, or the user's at the difficulty. */
+  ceiling: number;
+  /** 8b: FA and foreign signings the club made in the latest winter. */
+  winterSignings: number;
 }) {
   const homeGames = schedule.filter((game) => game.played && game.homeKey === team.key);
   const attendance = homeGames.length
@@ -133,6 +150,7 @@ function ClubFinances({
     popularity: pop,
     attendance,
     year,
+    winterSignings,
   });
   const roster = [...team.pitchers, ...team.fielders];
   const topSalaries = [...roster].sort((a, b) => salaryOf(b) - salaryOf(a)).slice(0, 5);
@@ -166,6 +184,27 @@ function ClubFinances({
         {finance.merchandiseRevenue != null && (
           <StatChip label="グッズ・スポンサー" value={formatManYen(finance.merchandiseRevenue)} />
         )}
+        {(finance.overspendLevy ?? 0) > 0 && (
+          <StatChip
+            label="予算超過の課徴金"
+            value={`-${formatManYen(finance.overspendLevy ?? 0)}`}
+            tone="var(--color-warning)"
+          />
+        )}
+        {(finance.budgetAdvance ?? 0) > 0 && (
+          <StatChip
+            label="来季予算からの前借り"
+            value={formatManYen(finance.budgetAdvance ?? 0)}
+            tone="var(--color-warning)"
+          />
+        )}
+        {(finance.advanceRepaid ?? 0) > 0 && (
+          <StatChip
+            label="前借りの返済"
+            value={`-${formatManYen(finance.advanceRepaid ?? 0)}`}
+            tone="var(--color-warning)"
+          />
+        )}
         <StatChip label="ファン人気" value={String(pop)} />
         {attendance !== null && (
           <StatChip label="観客動員（平均）" value={`${attendance.toLocaleString('ja-JP')}人`} />
@@ -198,7 +237,9 @@ function ClubFinances({
         <div className="club-empty">該当する選手はいません</div>
       )}
       <p className="club-note">
-        予算は市場規模・成績・人気選手のグッズ収入で決まり、前年の予算余剰の50%は繰越留保（最大基本予算の35%）として翌年の実質予算に加算されます。
+        予算は市場規模・成績・グッズ収入（半分はリーグで均等に分配）で決まります。予算の上限は
+        {formatManYen(ceiling)}
+        です（どの球団も同じ額で、自球団の上限だけ難易度で変わります）。前年の予算余剰の50%は繰越留保（最大基本予算の35%）として翌年の実質予算に加算されます。年俸総額が実質予算を超えたままシーズンを終えると、超過分の25%が課徴金として翌年の予算から引かれます。
       </p>
     </Card>
   );
@@ -215,7 +256,10 @@ export function TeamReportTab() {
   const isOwnTeam = viewedKey === game.playerTeam;
   const record = game.standings[viewedKey];
   const form = deriveTeamForm(game.season.schedule, viewedKey);
-  const pctText = record.pct === undefined ? '.---' : record.pct.toFixed(3).replace(/^0/, '');
+  // Before the club's first game there is no rank, percentage or gap to show.
+  const opened = record.w + record.l + record.d > 0;
+  const pctText =
+    !opened || record.pct === undefined ? '.---' : record.pct.toFixed(3).replace(/^0/, '');
   const streakTone = form.streak.includes('連勝')
     ? 'var(--color-success)'
     : form.streak.includes('連敗')
@@ -299,14 +343,18 @@ export function TeamReportTab() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
               <LampFigure
                 label={TINFO[viewedKey].ab}
-                value={record.rank ? `${record.rank}位` : '-'}
-                elite={Boolean(record.rank && record.rank <= 3)}
-                ariaLabel={`${TINFO[viewedKey].n} 現在${record.rank ?? '-'}位`}
+                value={!opened ? '開幕前' : record.rank ? `${record.rank}位` : '-'}
+                elite={Boolean(opened && record.rank && record.rank <= 3)}
+                ariaLabel={
+                  opened
+                    ? `${TINFO[viewedKey].n} 現在${record.rank ?? '-'}位`
+                    : `${TINFO[viewedKey].n} 開幕前`
+                }
               />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <StatChip label="勝敗分" value={`${record.w}-${record.l}-${record.d}`} />
                 <StatChip label="勝率" value={pctText} />
-                <StatChip label="差" value={record.gb ?? '-'} />
+                <StatChip label="差" value={opened ? (record.gb ?? '-') : '―'} />
                 <StatChip
                   label="直近10"
                   value={`${form.last10.w}-${form.last10.l}-${form.last10.d}`}
@@ -334,6 +382,15 @@ export function TeamReportTab() {
             year={game.season.year}
             onSelect={game.selectPlayer}
             isOwnTeam={isOwnTeam}
+            ceiling={budgetCeiling(
+              isOwnTeam ? userFinanceRules(game.manager.difficulty).budgetCeilingShare : undefined,
+            )}
+            winterSignings={winterSigningsOf(
+              game.narrativeEvents[
+                String(game.offseason ? game.season.year : game.season.year - 1)
+              ] ?? [],
+              viewedKey,
+            )}
           />
 
           <ClubFacilitiesCard team={viewedTeam} teamKey={viewedKey} isOwnTeam={isOwnTeam} />

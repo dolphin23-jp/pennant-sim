@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { FINANCE_BALANCE } from '../src/data';
 import {
   INITIAL_TRUST,
   applyOwnerBudget,
   assignAllActiveRosters,
   baseBudget,
+  budgetCeiling,
   configureRandom,
   evaluateSeason,
   gradeSeason,
@@ -54,7 +54,9 @@ test('trust moves with the grade and stays within 0 to 100', () => {
   const expectation = { year: 2026, targetRank: 3, label: 'CS進出', strengthRank: 3 };
   const good = evaluateSeason({ trust: 95, expectation, history: [] }, expectation, 1, 'champion');
   assert.equal(good.grade, 'S');
-  assert.equal(good.trustAfter, 100);
+  // 7b: held at 100, then eased back toward the middle (TRUST_EASING): 100 - 40 * 0.15.
+  assert.equal(good.trustAfter, 94);
+  assert.deepEqual(good.trustSteps, { grade: 15, overspend: 0, bound: -10, eased: -6 });
   const bad = evaluateSeason(
     { trust: INITIAL_TRUST, expectation, history: [] },
     expectation,
@@ -70,11 +72,12 @@ test('the owner budget change stays inside the league budget range', () => {
   const teams = assignAllActiveRosters(initTeams());
   const team = teams.giants;
   const base = baseBudget('giants');
+  // 7b: the ceiling is the league's (budgetCeiling), the same for every club.
   const raised = applyOwnerBudget(
-    { ...team, finance: { budget: base * FINANCE_BALANCE.maximumBudgetShare, revenue: base } },
+    { ...team, finance: { budget: budgetCeiling(), revenue: base } },
     0.04,
   );
-  assert.ok(raised.finance!.budget <= Math.round(base * FINANCE_BALANCE.maximumBudgetShare));
+  assert.ok(raised.finance!.budget <= budgetCeiling());
   const cut = applyOwnerBudget({ ...team, finance: { budget: base, revenue: base } }, -0.04);
   assert.equal(cut.finance!.budget, Math.round(base * 0.96));
 });

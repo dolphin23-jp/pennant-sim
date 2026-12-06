@@ -2,8 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from './App';
+import { registerOfflineWorker } from './pwa/register';
 import './styles.css';
 import './styles/confirm-dialog.css';
+import './styles/debug-edit.css';
 import './styles/dashboard.css';
 import './styles/draft.css';
 import './styles/game-detail.css';
@@ -14,6 +16,7 @@ import './styles/offseason.css';
 import './styles/market.css';
 import './styles/history.css';
 import './styles/live.css';
+import './styles/live-card.css';
 import './styles/play-by-play.css';
 import './styles/player-development.css';
 import './styles/player-tables.css';
@@ -47,6 +50,8 @@ import './styles/presentation.css';
 import './styles/pitch-arsenal.css';
 import './styles/save-status.css';
 import './styles/help.css';
+// Last: the rules for screens with little height override the layouts above.
+import './styles/short-screen.css';
 
 const root = document.getElementById('root');
 
@@ -59,3 +64,5 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 );
+
+registerOfflineWorker();

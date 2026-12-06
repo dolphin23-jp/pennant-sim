@@ -35,6 +35,7 @@ import type {
 import type { TeamTactics } from '../../engine/tactics';
 import type { ArticleArchive } from '../../narrative/protocol';
 import type { NarrativeEventLedger } from '../../narrative/types';
+import type { MatchupLedger } from '../matchups';
 import type { OffseasonProgress } from '../offseasonProgress';
 import type { TradeInquiryLog } from '../tradeProposal';
 import { WORLD_STORAGE_VERSION } from '../worldArchive';
@@ -126,6 +127,13 @@ export interface GameSaveData {
   season: SeasonState;
   rotN: Record<TeamKey, number>;
   lineup: Player[];
+  /** The lineup the user chose, when a starter who is hurt is kept to return (see
+   * lineupFromPlan). Missing on saves before it: the lineup is the plan. */
+  lineupPlan?: Player[];
+  /** Whether a starter back from injury takes their slot back. Missing: yes. */
+  lineupAutoRestore?: boolean;
+  /** おまかせ進行 runs the club's facilities and coaching staff too. Missing: yes. */
+  autoFrontOffice?: boolean;
   pitcherPlan: PitcherPlan;
   /** 作戦方針 for the user's club. Missing on saves before it: the standard setting. */
   tactics?: TeamTactics;
@@ -179,6 +187,9 @@ export interface GameSaveData {
   rng?: RandomState;
   /** Missing on saves before it; rebuilt from the season's pace notices still listed. */
   announcedPace?: AnnouncedPace;
+  /** This season's batter-by-pitcher plate appearances in the user's games. Missing on saves
+   * before it: the at-bat card then counts from the next game on. */
+  matchups?: MatchupLedger;
   narrativeEvents?: NarrativeEventLedger;
   /** Narrative events that failed validation, kept verbatim instead of blocking the save. */
   narrativeQuarantine?: unknown[];
@@ -189,6 +200,9 @@ export interface GameSaveData {
   offseason?: OffseasonProgress;
   ts?: number;
   uiVersion?: number;
+  /** Which of the ratings changes in save/migrate/ratings.ts the save already has. Missing
+   * (0) on saves from before the first. */
+  ratingsRevision?: number;
 }
 
 export interface SaveSlotSummary {
