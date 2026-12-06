@@ -18,6 +18,7 @@ import type {
   Teams,
   TrainPolicyId,
 } from '../../engine/types';
+import { applicable, type FactTemplate } from './gameFacts';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /** #21: Rival GM direct trade negotiation dialogue for user proposals. */
@@ -462,42 +463,69 @@ function rankSituationDetail(
     ],
   };
 
-  const rankLeadPool: Record<number, readonly string[]> = {
+  // 8c: a line that states a fact (射程圏, 借金, 白星先行) is kept only when the record holds it.
+  const gbLeader = Number(values.gbLeader ?? 0);
+  const hasThird = values.gbThirdGames !== undefined;
+  const gbThird = Number(values.gbThirdGames ?? Number.POSITIVE_INFINITY);
+  const w = Number(values.w ?? 0);
+  const l = Number(values.l ?? 0);
+  const close = gbLeader <= 3;
+  const rankLeadPool: Record<number, readonly FactTemplate[]> = {
     1: [
       '堂々の首位に立ちペナントレースを牽引中！追う球団からの包囲網をはね返している。',
       '投打の歯車がガッチリと噛み合いリーグトップを快走！安定した試合運びが光る。',
       '現在リーグ1位の座をキープ！追撃を受ける立場だが、受け身に回らず攻め続けたい。',
       '勝ちパターンが確立され首位を走る充実ぶり。連敗しない粘り強さが最大の強みだ。',
-      '首位の景色を守りながら白星を先行させている。驕りなく目の前のカード勝ち越しを狙う。',
+      ['首位の景色を守りながら白星を先行させている。驕りなく目の前のカード勝ち越しを狙う。', w > l],
       '先発とクリーンアップがしっかり機能しトップを疾走中！周囲のマークも厳しさを増している。',
     ],
     2: [
-      '首位・{leaderAb}の背中を{gb}差でピタリと捉える2位！射程圏内で虎視眈々と逆転を狙う。',
-      '好位置の2位につけ、トップ{leaderAb}（{gb}差）へプレッシャーをかけ続けている。',
-      'Aクラス2位から首位奪取を窺う展開！直接対決を制すれば一気に景色が変わる位置だ。',
-      '安定した戦いぶりで2位を確保（首位と{gb}差）。もう一段の連勝で頂点の座を引きずり下ろしたい。',
-      'トップ{leaderAb}を追走する2番手！下位からの突き上げもかわしつつ上だけを見て戦える好位置。',
-      '首位まで{gb}差の2位と視界良好。勝負所での取りこぼしをなくせば自然と首位が見えてくる。',
+      [
+        '首位・{leaderAb}の背中を{gb}差でピタリと捉える2位！射程圏内で虎視眈々と逆転を狙う。',
+        close,
+      ],
+      '2位につけ、トップ{leaderAb}（{gb}差）を追う。直接対決で差を詰めたい。',
+      ['Aクラス2位から首位奪取を窺う展開！直接対決を制すれば一気に景色が変わる位置だ。', close],
+      '2位を確保（首位と{gb}差）。もう一段の連勝で首位との差を縮めたい。',
+      'トップ{leaderAb}を追走する2番手！下位からの突き上げもかわしつつ上だけを見て戦える位置。',
+      [
+        '首位まで{gb}差の2位と視界良好。勝負所での取りこぼしをなくせば自然と首位が見えてくる。',
+        close,
+      ],
     ],
     3: [
       'CS進出ラインのAクラス3位（首位と{gb}差）で奮闘中！上下どちらにも動ける重要な分岐点だ。',
       '現在3位でAクラス圏内をキープ！4位以下の追撃を振り切りつつ上位2球団の背中を追いたい。',
       'しぶとく3位の座を守る展開（首位{leaderAb}と{gb}差）。ここからの大型連勝で上位争いへ割って入りたい。',
-      'AクラスとBクラスの境界線・3位で踏ん張りを見せる。カード頭を取って貯金体質へ持ち込みたい。',
+      [
+        'AクラスとBクラスの境界線・3位で踏ん張りを見せる。カード頭を取って貯金体質へ持ち込みたい。',
+        w <= l,
+      ],
       '現在リーグ3位。背後の足音を感じながらも、攻めの姿勢で2位浮上を狙えるポジションだ。',
       '混戦の3位ラインを走行中！接戦での勝率を引き上げれば一気に上位を脅かせる。',
     ],
     4: [
-      'Aクラス3位背中を追う4位（首位と{gb}差）！連勝ひとつでCS圏内へ浮上できる射程圏だ。',
-      '現在4位と食らいつく展開。まずは勝率5割復帰と3位奪還を当面のターゲットに据えたい。',
+      // The gap that matters to the 4th club is to 3rd, the last CS place.
+      [
+        'Aクラスの3位・{thirdAb}を{gbThird}差で追う4位！連勝ひとつでCS圏内へ浮上できる射程圏だ。',
+        hasThird && gbThird <= 1.5,
+      ],
+      [
+        'Aクラスの3位・{thirdAb}まで{gbThird}差の4位。カード勝ち越しを重ねてCS圏を取り戻したい。',
+        hasThird && gbThird > 1.5,
+      ],
+      ['現在4位と食らいつく展開。まずは勝率5割復帰と3位奪還を当面のターゲットに据えたい。', w < l],
       'Bクラス4位ながら上位陣との差はまだ詰められる！投打の噛み合いを取り戻すきっかけが欲しい。',
-      'あと一歩でAクラスに届く4位の位置。接戦での取りこぼしを減らせば一気に浮上の目が出る。',
+      [
+        'あと一歩でAクラスに届く4位の位置。接戦での取りこぼしを減らせば一気に浮上の目が出る。',
+        gbThird <= 3,
+      ],
       '中位4位でもどかしい星勘定が続くが、主力の一振りで空気は一変するはずだ。',
       '現在4位。上位カードで勝ち越せれば一気にAクラス争いの主役へ躍り出られる。',
     ],
     5: [
       '現在5位（首位と{gb}差）と苦しい星勘定だが、巻き返しの余地は十分に残されている。',
-      '投打の歯車がやや噛み合わず5位に沈む展開。まずは連敗を止めて借金を一つずつ返したい。',
+      ['投打の歯車がやや噛み合わず5位に沈む展開。まずは借金を一つずつ返したい。', w < l],
       '下位5位からの反撃を期す局面。打線の組み替えや先発再編でチームの空気を一新したい。',
       '苦戦が続き現在5位。それでも好調な選手を軸に据え直せば、中位・Aクラスへの道は開ける。',
       '我慢の戦いが続く5位。接戦を拾う粘りを取り戻し、反転攻勢の狼煙を上げたい。',
@@ -513,7 +541,7 @@ function rankSituationDetail(
     ],
   };
 
-  const leads = rankLeadPool[Math.min(6, Math.max(1, rank))] ?? rankLeadPool[3]!;
+  const leads = applicable(rankLeadPool[Math.min(6, Math.max(1, rank))] ?? rankLeadPool[3]!);
   return pickCombo2(seedKey, leads, phaseTailPool[phase], values, '');
 }
 
@@ -523,6 +551,8 @@ export function buildPennantRaceNarration(input: {
   standings: Record<TeamKey, StandingRecord>;
   schedule: readonly ScheduleGame[];
   year: number;
+  /** The club's last 日本一, null if it has none on record; left out when not known. */
+  lastTitleYear?: number | null;
 }): { tag: string; headline: string; detail: string } {
   const { playerTeam, standings, schedule, year } = input;
   const club = TINFO[playerTeam].n;
@@ -550,14 +580,23 @@ export function buildPennantRaceNarration(input: {
       tag: `${year}年 球春到来`,
       headline: pickTemplate(
         `${seedKey}:openH`,
-        [
+        applicable([
           `いよいよ開幕！{club}の143試合の戦いが始まる`,
-          `球春到来！{club}が悲願の頂点を目指す新シーズン開幕`,
+          // 悲願 only for a club without a title in a decade; the champions defend theirs.
+          [
+            `球春到来！{club}が悲願の頂点を目指す新シーズン開幕`,
+            input.lastTitleYear !== undefined &&
+              (input.lastTitleYear === null || year - input.lastTitleYear >= 10),
+          ],
+          [
+            `球春到来！前年日本一の{club}が連覇へ挑む新シーズン開幕`,
+            input.lastTitleYear === year - 1,
+          ],
           `準備万端！{club}の新たなペナント航海がいま幕を開ける`,
           `スタンド満員の熱気！{year}年{club}の挑戦がいよいよプレイボール`,
           `新戦力と主力が融合！{club}、{leagueLabel}制覇への号砲`,
           `長いペナントの幕開け！{club}が開幕カードから全力発進`,
-        ],
+        ]),
         { club, year, leagueLabel },
       ),
       detail: pickTemplate(
@@ -669,7 +708,24 @@ export function buildPennantRaceNarration(input: {
     };
   }
 
-  const values = { club, clubAb, leagueLabel, playedCount, rank, w: st.w, l: st.l, gb, leaderAb };
+  // The club in 3rd, the last CS place, and how far the club is behind it.
+  const thirdKey = leagueKeys.find((key) => standings[key]?.rank === 3);
+  const third = thirdKey ? standings[thirdKey] : null;
+  const gbThirdGames = third ? Math.max(0, (third.w - st.w + (st.l - third.l)) / 2) : null;
+  const values = {
+    club,
+    clubAb,
+    leagueLabel,
+    playedCount,
+    rank,
+    w: st.w,
+    l: st.l,
+    gb,
+    leaderAb,
+    gbLeader: st.gb && st.gb !== '-' ? Number(st.gb) : 0,
+    thirdAb: thirdKey ? TINFO[thirdKey].press : '',
+    ...(gbThirdGames === null ? {} : { gbThirdGames, gbThird: `${gbThirdGames.toFixed(1)}ゲーム` }),
+  };
 
   // Opening burst (first ~12 games): emphasize early sample size rather than overreacting
   if (playedCount <= 12) {

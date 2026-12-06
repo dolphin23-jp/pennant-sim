@@ -1,6 +1,6 @@
 import { SPECIAL_INDEX, TINFO } from '../../data';
 import type { BreakthroughEventRecord } from '../../engine/awakeningBreakthrough';
-import { decisionPitcherName, type GameSummary } from '../../engine/boxScore';
+import { decisionPitcherName, type GameBoxScore, type GameSummary } from '../../engine/boxScore';
 import {
   DEPARTMENT_SHORT_LABELS,
   effectiveScoutingPower,
@@ -23,6 +23,7 @@ import type {
   Team,
   TeamKey,
 } from '../../engine/types';
+import { applicable } from './gameFacts';
 import { pickCombo2, pickTemplate, pickVariant } from './templateEngine';
 
 /**
@@ -369,7 +370,7 @@ export function describePostseasonStageOutlook(
     body: pickTemplate(
       `${key}:first:${c1?.games.length ?? 0}:${p1?.games.length ?? 0}`,
       [
-        `秋の短期決戦がいよいよ開幕！セは{c2}対{c3}、パは{p2}対{p3}による3戦制サバイバル。初戦を取った側が圧倒的優位に立つ一発勝負の空気が漂う。`,
+        `秋の短期決戦がいよいよ開幕！セは{c2}対{c3}、パは{p2}対{p3}による3戦制サバイバル。2勝先取、初戦を取った側が王手をかける。`,
         `レギュラーシーズン2位と3位が激突するCSファーストステージ（セ：{c2}×{c3} ／ パ：{p2}×{p3}）。わずか2勝先取の超短期決戦に両軍が表ローテをぶつける！`,
       ],
       { c2, c3, p2, p3 },
@@ -753,7 +754,15 @@ export function describeSpecialAbilitySynergy(player: Player): string | null {
 
 // ── #53 ダッシュボード「直近の試合」ワンポイント戦評 ────────────────────────────────
 
-export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: TeamKey): string {
+/**
+ * The dashboard's one line on the club's last game. With the box score's pitching lines it
+ * can say the winner's starter "made the game" or that a shutout was a relay; without them
+ * it says neither.
+ */
+export function describeLatestGameOneLiner(
+  summary: GameSummary & Partial<Pick<GameBoxScore, 'pitcherLines'>>,
+  playerTeam: TeamKey,
+): string {
   const isHome = summary.homeKey === playerTeam;
   const ownScore = isHome ? summary.homeScore : summary.awayScore;
   const oppScore = isHome ? summary.awayScore : summary.homeScore;
@@ -763,6 +772,26 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
   const winPit = decisionPitcherName(summary.decisions.winnerText);
   const svPit = decisionPitcherName(summary.decisions.saveText);
   const key = `latest1:${summary.gameId}:${playerTeam}`;
+  const ownPitching = summary.pitcherLines?.filter((line) => line.teamKey === playerTeam);
+  // Whether the winning pitcher started (null: the lines are not at hand).
+  const winnerStarted = ownPitching
+    ? ownPitching.some(
+        (line) => line.playerId === summary.decisions.winnerId && line.role === 'start',
+      )
+    : null;
+  const pitchersUsed = ownPitching?.length ?? null;
+  const ownRunsIn = (from: number, to: number): number =>
+    summary.innings
+      .slice(from - 1, to)
+      .reduce((sum, inning) => sum + ((isHome ? inning.home : inning.away) ?? 0), 0);
+  const scoredMiddleAndLate = ownRunsIn(4, 6) > 0 && ownRunsIn(7, 99) > 0;
+  // The innings before the last half: a walk-off from behind turns the game round, one from
+  // a tie only breaks it.
+  const walkoffFromBehind = (() => {
+    const last = summary.innings.at(-1);
+    const homeBefore = summary.homeScore - (last?.home ?? 0);
+    return homeBefore < summary.awayScore;
+  })();
 
   if (summary.tie) {
     return pickTemplate(
@@ -780,12 +809,12 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
     if (summary.walkoff) {
       return pickCombo2(
         `${key}:woW`,
-        [
+        applicable([
           `本拠地が揺れた劇的サヨナラ勝利！`,
           `最後の最後に執念が結実したサヨナラ劇！`,
-          `土壇場で試合をひっくり返す歓喜のフィナーレ！`,
+          [`土壇場で試合をひっくり返す歓喜のフィナーレ！`, walkoffFromBehind],
           `ベンチ総出で歓喜の輪が広がるサヨナラ決着！`,
-        ],
+        ]),
         [
           `{oppAb}を土壇場で振り切り、チームのムードは最高潮だ。`,
           `{oppAb}との死闘を制し、勢いに乗る大きな1勝をもぎ取った！`,
@@ -797,18 +826,28 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
     if (summary.shutoutTeam === playerTeam) {
       return pickCombo2(
         `${key}:soW`,
-        [
+        applicable([
           `{pitNote}{oppAb}打線を完璧に封じ込める零封勝利！`,
-          `スコアボードにゼロを並べ続ける会心の完封リレー！`,
-          `{pitNote}二塁すら踏ませぬ快投で{oppAb}をシャットアウト！`,
+          [`スコアボードにゼロを並べ続ける会心の完封リレー！`, (pitchersUsed ?? 0) >= 2],
+          [`スコアボードにゼロを並べ続ける会心の完封劇！`, pitchersUsed === 1],
+          `{pitNote}快投で{oppAb}をシャットアウト！`,
           `投手陣の制球と守備の集中力が冴え渡った完封勝ち！`,
-        ],
-        [
+        ]),
+        applicable([
           `投守のリズムが抜群に噛み合った理想的な白星だ。`,
           `{oppAb}に付け入る隙を一切与えず快勝を収めた。`,
-          `ブルペンの消耗も抑えつつカードの流れを引き寄せた。`,
-        ],
-        { oppAb, pitNote: winPit ? `${winPit}らの好投で` : '' },
+          [`ブルペンの消耗も抑えつつカードの流れを引き寄せた。`, pitchersUsed === 1],
+        ]),
+        {
+          oppAb,
+          pitNote: winPit
+            ? pitchersUsed === 1
+              ? `${winPit}の完封で`
+              : pitchersUsed === null
+                ? `${winPit}の好投で`
+                : `${winPit}らの好投で`
+            : '',
+        },
       );
     }
     if (margin === 1) {
@@ -851,12 +890,12 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
     }
     return pickCombo2(
       `${key}:stdW`,
-      [
+      applicable([
         `{pitNote}手堅い加点で{oppAb}に{own}―{opp}で快勝！`,
-        `先発と打線がしっかり噛み合い{own}対{opp}で白星！`,
+        [`先発と打線がしっかり噛み合い{own}対{opp}で白星！`, winnerStarted === true],
         `要所を締める落ち着いた試合運びで{oppAb}を撃破！`,
-        `効果的に中押し・ダメ押しを奪い{own}―{opp}で勝利！`,
-      ],
+        [`効果的に中押し・ダメ押しを奪い{own}―{opp}で勝利！`, scoredMiddleAndLate],
+      ]),
       [
         `良い流れのまま次の試合へ臨める充実の内容だ。`,
         `投打のバランスが取れた理想的な勝ちパターンを描けた。`,
@@ -866,7 +905,14 @@ export function describeLatestGameOneLiner(summary: GameSummary, playerTeam: Tea
         oppAb,
         own: ownScore,
         opp: oppScore,
-        pitNote: winPit ? `${winPit}が試合を作り、` : '',
+        // Only a starter "makes the game"; a reliever who got the win came in and held.
+        pitNote: winPit
+          ? winnerStarted
+            ? `${winPit}が試合を作り、`
+            : winnerStarted === false
+              ? `救援の${winPit}が流れを渡さず、`
+              : ''
+          : '',
       },
     );
   }

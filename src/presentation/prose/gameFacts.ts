@@ -21,6 +21,11 @@ export interface GameFacts {
   maxDeficitInning: number | null;
   /** The inning in which the winner went ahead for good, or null for a tie. */
   goAheadInning: number | null;
+  /** The winner was behind, not level, when that half inning began: the lead was turned
+   * round (ひっくり返した), not broken from a tie (勝ち越した). */
+  goAheadFromBehind: boolean;
+  /** The loser led at some point (the winner had a lead to come back from). */
+  loserLed: boolean;
   /** The winner's runs in innings 1-3, 4-6 and 7 on. */
   winnerRuns: { early: number; middle: number; late: number };
   /** The winner's most runs in one inning. */
@@ -64,6 +69,8 @@ export function buildGameFacts(
   let maxDeficit = 0;
   let maxDeficitInning: number | null = null as number | null;
   let goAheadInning: number | null = null as number | null;
+  let goAheadFromBehind = false;
+  let loserLed = false;
   let biggestInning = 0;
   const winnerRuns = { early: 0, middle: 0, late: 0 };
   for (let index = 0; index < box.innings.length; index += 1) {
@@ -80,8 +87,11 @@ export function buildGameFacts(
       const current = home > away ? 'home' : away > home ? 'away' : null;
       if (current !== null && lastLeader !== null && current !== lastLeader) leadChanges += 1;
       if (current !== null) lastLeader = current;
-      if (current !== null && current === winnerSide && previous !== winnerSide)
+      if (current !== null && current === winnerSide && previous !== winnerSide) {
         goAheadInning = number;
+        goAheadFromBehind = previous !== null;
+      }
+      if (current !== null && winnerSide !== null && current !== winnerSide) loserLed = true;
       previous = current;
       if (winnerSide) {
         const deficit = winnerSide === 'home' ? away - home : home - away;
@@ -107,6 +117,8 @@ export function buildGameFacts(
     maxDeficit,
     maxDeficitInning,
     goAheadInning,
+    goAheadFromBehind,
+    loserLed,
     winnerRuns,
     biggestInning,
     winnerPitchers: winnerPitching.length,

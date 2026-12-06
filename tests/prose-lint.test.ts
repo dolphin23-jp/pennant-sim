@@ -42,6 +42,7 @@ import type {
   TeamKey,
 } from '../src/engine';
 import { articleFromGameBoxScore } from '../src/narrative/generate';
+import { buildGameFacts } from '../src/presentation/prose/gameFacts';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -430,4 +431,39 @@ test('the live commentary follows the play: score, hands, fielder, direction, no
   // A handful of plays have only two or three ways to be called (a failed bunt); the rest
   // never repeat the line just before.
   assert.ok(repeats / pairs < 0.002, `${repeats} of ${pairs} calls repeat the one before`);
+});
+
+// 8c: the recap, the managers and the dashboard line state only what the box score holds.
+test('post-game prose states only what the box score holds', () => {
+  const games = [...renderSeasonSlice(80, 20260509), ...renderSeasonSlice(80, 20260510)];
+  const failures: string[] = [];
+  for (const { box } of games) {
+    if (box.tie) continue;
+    const facts = buildGameFacts(box);
+    const winnerLines = box.pitcherLines.filter((line) => line.teamKey === facts.winnerKey);
+    const winnerStarter = winnerLines.find((line) => line.role === 'start');
+    const quotes = buildManagerPostGameQuotes(box);
+    assert.ok(quotes, box.gameId);
+    const at = `${box.gameId} ${box.awayScore}-${box.homeScore}`;
+    if (quotes.loserQuote.includes('先制点を簡単に与えて') && !facts.winnerScoredFirst)
+      failures.push(
+        `${at}: the club that scored first "gave up the first run": ${quotes.loserQuote}`,
+      );
+    if (quotes.winnerQuote.includes('先発がしっかりゲームを作り') && !facts.winnerStarterQuality)
+      failures.push(`${at}: the starter "made the game": ${quotes.winnerQuote}`);
+    if (/継投|中継ぎ/.test(quotes.winnerQuote) && winnerLines.length < 2)
+      failures.push(`${at}: a relay for a complete game: ${quotes.winnerQuote}`);
+    const deck = stringsIn(buildSportsPaperDeck(box)).join(' ');
+    if (/\d+回に試合をひっくり返した/.test(deck) && !facts.goAheadFromBehind)
+      failures.push(`${at}: a go-ahead from a tie called ひっくり返した: ${deck}`);
+    for (const teamKey of [box.homeKey, box.awayKey]) {
+      const line = describeLatestGameOneLiner(box, teamKey);
+      if (teamKey !== facts.winnerKey) continue;
+      if (line.includes('が試合を作り') && box.decisions.winnerId !== winnerStarter?.playerId)
+        failures.push(`${at}: a reliever "made the game": ${line}`);
+      if (line.includes('完封リレー') && winnerLines.length < 2)
+        failures.push(`${at}: a one-man shutout called a relay: ${line}`);
+    }
+  }
+  assert.deepEqual(failures.slice(0, 10), []);
 });

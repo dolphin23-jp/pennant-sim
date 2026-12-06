@@ -117,6 +117,7 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
               awayKey: nextGame.awayKey,
               date: nextGame.date,
               year: game.season.year,
+              gameId: nextGame.id,
             },
           )
         : [],
@@ -460,6 +461,12 @@ export function DashboardTab({
     standings: spoilerFree.standings,
     schedule: spoilerFree.schedule,
     year: game.season.year,
+    lastTitleYear: game.championHistory
+      .filter((record) => record.champion === game.playerTeam && record.year < game.season.year)
+      .reduce<number | null>(
+        (latest, record) => Math.max(latest ?? record.year, record.year),
+        null,
+      ),
   });
   const titleDeadHeat = buildTitleDeadHeatAlerts({
     teams: game.teams,
