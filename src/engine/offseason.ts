@@ -14,6 +14,7 @@ import {
   performanceSignal,
   projectRenewals,
   renewContracts,
+  openingFinances,
   updateTeamFinances,
   withTeamContractDefaults,
   type ClubFinanceRules,
@@ -32,6 +33,7 @@ import {
   returnUnsignedFreeAgents,
   type MlbDeparture,
 } from './freeAgency';
+import { estimatedPlayingTime } from './burnInPlayingTime';
 import { growthPhase } from './growth';
 import { restTeamsOverWinter } from './playerEvents';
 import {
@@ -692,6 +694,9 @@ export function openOffseason(
     overseas?: readonly Player[];
     /** The user's club's budget ceiling and levy at the difficulty (7b). */
     clubFinanceRules?: ClubFinanceRules | null;
+    /** The playing time the growth works from, when no season was played (the opening
+     * world's burn-in: estimatedPlayingTime). The season's stats otherwise. */
+    growthStats?: AccumulatedStats;
   },
   context?: NarrativeEventContext,
 ) {
@@ -706,7 +711,12 @@ export function openOffseason(
     context,
   );
   const served = accrueServiceTime(foreignReview.teams, seasonStats);
-  const growth = growthPhase(served, context, seasonStats, options.farmStats ?? undefined);
+  const growth = growthPhase(
+    served,
+    context,
+    options.growthStats ?? seasonStats,
+    options.farmStats ?? undefined,
+  );
   // Last season's money first (its payroll as it was), then next season's payroll with the
   // 契約更改 to come, which every step of the winter plans on.
   const funded = projectRenewals(
@@ -808,7 +818,12 @@ export function settleFreeAgency(
 
 export function runAutomatedOffseason(
   teams: Teams,
-  options: CpuRosterOptions & { outcome?: SeasonOutcome; overseas?: readonly Player[] } = {},
+  options: CpuRosterOptions & {
+    outcome?: SeasonOutcome;
+    overseas?: readonly Player[];
+    /** See openOffseason: the burn-in's estimated playing time. */
+    growthStats?: AccumulatedStats;
+  } = {},
 ): AutomatedOffseasonResult {
   const resolved = resolvedOptions(options);
   const narrativeEvents: NarrativeEvent[] = [];
@@ -824,6 +839,7 @@ export function runAutomatedOffseason(
       seasonStats: resolved.seasonStats,
       outcome: options.outcome,
       overseas: options.overseas,
+      growthStats: options.growthStats,
     },
     context,
   );
@@ -1042,14 +1058,19 @@ export function initSettledWorld(
   let teams = withTeamContractDefaults(initTeams());
   let overseas: Player[] = [];
   for (let index = 0; index < burnInYears; index += 1) {
+    const year = firstSeason - burnInYears + index;
     const offseason = runAutomatedOffseason(teams, {
-      year: firstSeason - burnInYears + index,
+      year,
       overseas,
+      // No games are played between these winters: each player grows on the playing time
+      // that their place on the club would have given (burnInPlayingTime.ts).
+      growthStats: estimatedPlayingTime(teams, year),
     });
     teams = offseason.teams;
     overseas = offseason.overseas;
   }
-  return { teams, overseas };
+  // No season has moved the budgets either: each club opens on an ordinary season's.
+  return { teams: openingFinances(teams), overseas };
 }
 
 /** Called by the user-retirement command, before removing the explicitly selected players. */

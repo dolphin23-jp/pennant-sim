@@ -7,6 +7,7 @@ import {
   calcOVR,
   configureRandom,
   effectiveOVR,
+  estimatedPlayingTime,
   initTeams,
   resetRandom,
   runAutomatedOffseason,
@@ -226,6 +227,9 @@ function simulateDevelopmentRun(seed: number, years: number, startYear: number):
       const offseason = runAutomatedOffseason(teams, {
         year: startYear + seasonIndex,
         draftRounds: 6,
+        // As the winters that settle a new world (initSettledWorld): no games between them, so
+        // each player grows on the playing time that their place on the club would have given.
+        growthStats: estimatedPlayingTime(teams, startYear + seasonIndex),
       });
       for (const player of allPlayers(offseason.growthTeams)) {
         const before = beforeGrowth.get(player.id);

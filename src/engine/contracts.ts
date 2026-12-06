@@ -495,6 +495,48 @@ export function seasonRevenue(teamKey: TeamKey, outcome: SeasonOutcome): number 
   );
 }
 
+/**
+ * 7c: the finances a new world opens with (initSettledWorld). The twenty winters that settle
+ * the league play no seasons, so its budgets never moved off the base (no season's revenue, no
+ * merchandise income) while its salaries grew to the settled league's, and each club's reserve
+ * gathered twenty winters of posting fees and 金銭補償 with nothing to take it down: a new
+ * world opened with budgets about 14% below where its clubs' budgets then settle, and
+ * reserves about six times as large. Each club now opens on what an ordinary season (.500, no
+ * postseason) brings in, with the league's merchandise income set so that its budgets open
+ * where a played league's settle (FINANCE_BALANCE.openingMerchandiseRevenue) and each club's
+ * above or below it as its own appeal stands, and on the reserve that season left: the share
+ * of the unused budget carried over, within the usual bounds. The room it leaves over the
+ * payroll is then about the played league's (3.3億 a club against 3.1億).
+ */
+export function openingFinances(teams: Teams): Teams {
+  const balance = FINANCE_BALANCE;
+  const merchandise = merchandiseRevenues(teams, () => 0.5);
+  const keys = teamKeys().filter((teamKey) => teams[teamKey]);
+  const average =
+    keys.reduce((sum, teamKey) => sum + (merchandise[teamKey] ?? 0), 0) / Math.max(1, keys.length);
+  const next = { ...teams };
+  for (const teamKey of keys) {
+    const team = next[teamKey];
+    const base = baseBudget(teamKey);
+    const merchandiseRevenue = roundBudget(
+      clamp(
+        (merchandise[teamKey] ?? 0) + balance.openingMerchandiseRevenue - average,
+        0,
+        balance.maximumMerchandiseRevenue,
+      ),
+    );
+    const revenue = roundBudget(base * popularityRevenueFactor(team, teams) + merchandiseRevenue);
+    const budget = roundBudget(clamp(revenue, base * balance.minimumBudgetShare, budgetCeiling()));
+    // What that season left unspent, carried over as in updateTeamFinances.
+    const unused = Math.max(0, budget - teamPayroll(team));
+    const reserve = roundBudget(
+      clamp(unused * balance.surplusCarryoverRate, 0, base * balance.maximumReserveShare),
+    );
+    next[teamKey] = { ...team, finance: { budget, revenue, reserve, merchandiseRevenue } };
+  }
+  return next;
+}
+
 /** 7b: one club's money rules where they differ from the league's: the user's club at the
  * game's difficulty (difficulty.ts userFinanceRules). */
 export interface ClubFinanceRules {

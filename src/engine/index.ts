@@ -8,6 +8,7 @@ export * from './honors';
 export * from './arsenal';
 export * from './atBat';
 export * from './boxScore';
+export * from './burnInPlayingTime';
 export * from './feats';
 export * from './careerLedger';
 export * from './draft';

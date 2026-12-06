@@ -241,6 +241,14 @@ export const FINANCE_BALANCE = {
    * losing club and up to 11億 for a winning one with stars). */
   merchandiseShareKept: 0.5,
   maximumMerchandiseRevenue: 80000,
+  /** 7c: the league's average merchandise & sponsorship income per club in the season before a
+   * new world opens (contracts.ts openingFinances). Its players have played no season, so their
+   * popularity still stands on their ability alone and would earn about a third of what a
+   * played league's does. Measured over seasons 6-31 of six worlds of 30 seasons: merchandise
+   * averages 5.39億 a club, and the budgets settle 1.65億 below the season's revenue (the
+   * ceiling, the 課徴金, and a budget that closes only part of the gap each winter). At 4.5億
+   * the new world's budgets open where the played league's settle (30.8億 a club). */
+  openingMerchandiseRevenue: 45000,
   /** 7b, 課徴金: a club whose payroll ran past its budget (reserve included) loses this share
    * of the excess from the next season's budget. */
   overspendLevyRate: 0.25,
