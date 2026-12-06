@@ -90,6 +90,8 @@ export interface LiveFrame {
   ball: LiveBall | null;
   /** Pulled, up the middle or the other way, when the log kept it. */
   spray?: 'pull' | 'center' | 'oppo';
+  /** Who fielded the ball (一塁手, 左翼手), when the log kept it. */
+  fieldingSlot?: string;
   cue: LiveCue;
   moments: LiveMoment[];
   /** Manager moves just before this play: pitching changes, bunts and steals tried. */
@@ -375,6 +377,7 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
         ...(play.charged ? { charged: [...play.charged] } : {}),
         ball: ballFor(play),
         ...(play.spray ? { spray: play.spray } : {}),
+        ...(play.fieldingSlot ? { fieldingSlot: play.fieldingSlot } : {}),
         cue: cueFor(play.result),
         moments,
         notes,

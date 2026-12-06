@@ -185,6 +185,25 @@ export function buildPlayLog(gameId: string, date: string, game: GameState): Gam
  * from the score after every play as the live viewer reads it: a run that scores on an
  * error or a double play has no RBI but still changes the score.
  */
+/**
+ * The score just before each event, aligned with each half's events: what a manager's move
+ * was made at (a pitching change into a 1-run lead, or a 9-run deficit).
+ */
+export function scoreBeforeEvents(log: GamePlayLog): Array<Array<{ away: number; home: number }>> {
+  let away = 0;
+  let home = 0;
+  return log.halves.map((half) =>
+    half.events.map((event) => {
+      const before = { away, home };
+      if ('play' in event) {
+        away = event.play.away;
+        home = event.play.home;
+      }
+      return before;
+    }),
+  );
+}
+
 export function runsByEvent(log: GamePlayLog): number[][] {
   let away = 0;
   let home = 0;

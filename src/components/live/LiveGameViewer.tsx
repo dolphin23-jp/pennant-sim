@@ -12,7 +12,7 @@ import {
 import {
   describeAtBatLeadIn,
   describeBallparkFlavor,
-  describeLivePlay,
+  describeLivePlays,
   describeNinthInningDrama,
   describeOpeningDayIntro,
 } from '../../presentation/prose';
@@ -304,6 +304,49 @@ export function LiveGameViewer({
     isOpeningGame,
   ]);
 
+  // Every play's call in order, so a call does not repeat the lines just before it.
+  const liveCalls = useMemo(
+    () =>
+      describeLivePlays(
+        game.frames.map((frame) => {
+          const batter = players?.get(frame.batterId) ?? null;
+          const pitcher = frame.pitcherId ? (players?.get(frame.pitcherId) ?? null) : null;
+          const fielding = frame.battingTeam === game.homeKey ? game.awayKey : game.homeKey;
+          return {
+            play: {
+              batter: frame.batter,
+              pitcher: frame.pitcher,
+              result: frame.result,
+              rbi: frame.rbi,
+              desc: frame.desc,
+              battedBall: frame.ball?.kind,
+              spray: frame.spray,
+              fieldingSlot: frame.fieldingSlot,
+              outsBefore: frame.outsBefore,
+              basesBefore: frame.basesBefore,
+              away: frame.away,
+              home: frame.home,
+            },
+            ctx: {
+              gameId: game.gameId,
+              inning: frame.inning,
+              isBot: frame.isBot,
+              playIndex: frame.index,
+              homeKey: game.homeKey,
+              batter,
+              pitcher,
+              isWalkoff: frame.moments.includes('walkoff'),
+              formerClubRevenge: Boolean(
+                (batter?.faFrom && batter.faFrom === fielding) ||
+                state.yearlyStats[frame.batterId]?.some((rec) => rec.teamKey === fielding),
+              ),
+            },
+          };
+        }),
+      ),
+    [game, players, state.yearlyStats],
+  );
+
   const liveProse = useMemo(() => {
     if (!shownFrame) return null;
     const batterObj = players?.get(shownFrame.batterId) ?? null;
@@ -335,33 +378,10 @@ export function LiveGameViewer({
       formerClubRevenge,
       atBatIndex: shownFrame.index,
     });
-    const resolvedCall = describeLivePlay(
-      {
-        batter: shownFrame.batter,
-        pitcher: shownFrame.pitcher,
-        result: shownFrame.result,
-        rbi: shownFrame.rbi,
-        battedBall: shownFrame.ball?.kind,
-        spray: shownFrame.spray,
-        outsBefore: shownFrame.outsBefore,
-        basesBefore: shownFrame.basesBefore,
-        away: shownFrame.away,
-        home: shownFrame.home,
-      },
-      {
-        gameId: game.gameId,
-        inning: shownFrame.inning,
-        isBot: shownFrame.isBot,
-        playIndex: shownFrame.index,
-        homeKey: game.homeKey,
-        batter: batterObj,
-        pitcher: pitcherObj,
-        isWalkoff: shownFrame.moments.includes('walkoff'),
-        formerClubRevenge,
-      },
-    );
+    const resolvedCall = liveCalls[shownFrame.index] ?? '';
     return { ninthDrama, leadIn, resolvedCall };
   }, [
+    liveCalls,
     shownFrame,
     players,
     fieldingKey,

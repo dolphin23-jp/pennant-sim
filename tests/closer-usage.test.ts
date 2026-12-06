@@ -251,7 +251,9 @@ test('完封・好投中の先発は球数に余裕があれば9回も続投し�
     starterHits: 7,
   });
   assert.equal(hitHard.first, hitHard.firstCloser, '2失点の先発はセーブ機会で抑えに代わる');
-  assert.match(hitHard.reason, /クローザー/);
+  // 8c: the reason names the score that called for the closer (「2点リードで抑えを投入」),
+  // not the rule 「9回以降の…3点差以内…クローザーを投入」.
+  assert.equal(hitHard.reason, '2点リードで抑えを投入');
   // Still under his limit, but without an inning's work left he is not sent out for the
   // ninth: the closer starts it rather than relieving him halfway through.
   const shortOfAnInning = playLateHalf({

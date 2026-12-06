@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 
 import { TINFO } from '../../data';
-import { runsByEvent, outsLabelJa } from '../../engine';
+import { runsByEvent, outsLabelJa, scoreBeforeEvents } from '../../engine';
 import {
   describeBallparkFlavor,
   describeBenchDecision,
-  describeLivePlay,
+  describeLivePlays,
+  displayDecisionReason,
 } from '../../presentation/prose';
 import type { GamePlayLog, PlayLogDecision, PlayLogHalfInning, Player } from '../../engine';
 import { useOptionalGameState } from '../../state/gameState';
@@ -44,20 +45,19 @@ function HalfInning({
   half,
   log,
   runs,
-  isLastHalf,
-  playerMap,
-  yearlyStats,
+  scores,
+  calls,
 }: {
   half: PlayLogHalfInning;
   log: GamePlayLog;
   /** Runs scored on each event, aligned with half.events. */
   runs: readonly number[];
-  isLastHalf: boolean;
-  playerMap: ReadonlyMap<string, Player>;
-  yearlyStats?: Record<string, Array<{ teamKey: string }>>;
+  /** The score just before each event, aligned with half.events. */
+  scores: ReadonlyArray<{ away: number; home: number }>;
+  /** The broadcast call of each play, aligned with half.events. */
+  calls: ReadonlyArray<string | undefined>;
 }) {
   const team = TINFO[half.battingTeam];
-  const fieldingKey = half.battingTeam === log.homeKey ? log.awayKey : log.homeKey;
   return (
     <section className="pbp-half" aria-label={`${half.inning}回${half.isBot ? '裏' : '表'}`}>
       <header className="pbp-half__header">
@@ -70,32 +70,7 @@ function HalfInning({
       <ol className="pbp-events">
         {half.events.map((event, index) => {
           if ('play' in event) {
-            const batterObj = playerMap.get(event.play.batterId) ?? null;
-            const pitcherObj = event.play.pitcherId
-              ? (playerMap.get(event.play.pitcherId) ?? null)
-              : null;
-            const isWalkoff =
-              isLastHalf &&
-              half.isBot &&
-              half.inning >= 9 &&
-              index === half.events.length - 1 &&
-              (runs[index] ?? 0) > 0 &&
-              event.play.home > event.play.away;
-            const formerClubRevenge = Boolean(
-              (batterObj?.faFrom && batterObj.faFrom === fieldingKey) ||
-              yearlyStats?.[event.play.batterId]?.some((r) => r.teamKey === fieldingKey),
-            );
-            const broadcastLine = describeLivePlay(event.play, {
-              gameId: log.gameId,
-              inning: half.inning,
-              isBot: half.isBot,
-              playIndex: index,
-              homeKey: log.homeKey,
-              batter: batterObj,
-              pitcher: pitcherObj,
-              isWalkoff,
-              formerClubRevenge,
-            });
+            const broadcastLine = calls[index] ?? '';
             return (
               <li key={index} className="pbp-play">
                 <span className="pbp-play__situation">
@@ -116,7 +91,19 @@ function HalfInning({
               </li>
             );
           }
-          const benchProse = describeBenchDecision(event.decision, log.gameId, half.inning, index);
+          const before = scores[index];
+          const lead = before
+            ? event.decision.teamKey === log.homeKey
+              ? before.home - before.away
+              : before.away - before.home
+            : undefined;
+          const benchProse = describeBenchDecision(
+            event.decision,
+            log.gameId,
+            half.inning,
+            index,
+            lead === undefined ? {} : { lead },
+          );
           return (
             <li key={index} className="pbp-decision">
               <span className="pbp-decision__label">
@@ -134,7 +121,9 @@ function HalfInning({
                         : `${event.decision.playerName}`}
                 {event.decision.success === true && '（成功）'}
                 {event.decision.success === false && '（失敗）'}
-                <span className="pbp-decision__reason">{event.decision.reason}</span>
+                <span className="pbp-decision__reason">
+                  {displayDecisionReason(event.decision.reason)}
+                </span>
                 <span className="prose-pbp-commentary">{benchProse}</span>
               </span>
             </li>
@@ -155,6 +144,7 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
   const [shown, setShown] = useState(1);
   const halves = watching ? log.halves.slice(0, shown) : log.halves;
   const runs = useMemo(() => runsByEvent(log), [log]);
+  const scores = useMemo(() => scoreBeforeEvents(log), [log]);
   const finished = !watching || shown >= log.halves.length;
   const playerMap = useMemo(() => {
     const map = new Map<string, Player>();
@@ -168,6 +158,53 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
     }
     return map;
   }, [ctx?.teams, log.awayKey, log.homeKey]);
+  const yearlyStats = ctx?.yearlyStats;
+  // Every call of the game in order, so none repeats the lines just before it.
+  const calls = useMemo(() => {
+    const entries: Parameters<typeof describeLivePlays>[0][number][] = [];
+    const at: Array<[number, number]> = [];
+    log.halves.forEach((half, halfIndex) => {
+      const fieldingKey = half.battingTeam === log.homeKey ? log.awayKey : log.homeKey;
+      const isLastHalf = halfIndex === log.halves.length - 1;
+      half.events.forEach((event, index) => {
+        if (!('play' in event)) return;
+        const batter = playerMap.get(event.play.batterId) ?? null;
+        const pitcher = event.play.pitcherId ? (playerMap.get(event.play.pitcherId) ?? null) : null;
+        const isWalkoff =
+          isLastHalf &&
+          half.isBot &&
+          half.inning >= 9 &&
+          index === half.events.length - 1 &&
+          (runs[halfIndex]?.[index] ?? 0) > 0 &&
+          event.play.home > event.play.away;
+        const formerClubRevenge = Boolean(
+          (batter?.faFrom && batter.faFrom === fieldingKey) ||
+          yearlyStats?.[event.play.batterId]?.some((r) => r.teamKey === fieldingKey),
+        );
+        entries.push({
+          play: event.play,
+          ctx: {
+            gameId: log.gameId,
+            inning: half.inning,
+            isBot: half.isBot,
+            playIndex: index,
+            homeKey: log.homeKey,
+            batter,
+            pitcher,
+            isWalkoff,
+            formerClubRevenge,
+          },
+        });
+        at.push([halfIndex, index]);
+      });
+    });
+    const lines = describeLivePlays(entries);
+    const byHalf: string[][] = log.halves.map(() => []);
+    at.forEach(([halfIndex, index], order) => {
+      byHalf[halfIndex]![index] = lines[order]!;
+    });
+    return byHalf;
+  }, [log, playerMap, yearlyStats, runs]);
   const parkFlavor = useMemo(
     () => describeBallparkFlavor(log.homeKey, log.gameId),
     [log.homeKey, log.gameId],
@@ -206,9 +243,8 @@ export function PlayByPlay({ log }: { log: GamePlayLog }) {
             half={half}
             log={log}
             runs={runs[index] ?? []}
-            isLastHalf={index === log.halves.length - 1}
-            playerMap={playerMap}
-            yearlyStats={ctx?.yearlyStats}
+            scores={scores[index] ?? []}
+            calls={calls[index] ?? []}
           />
         ))}
       </div>

@@ -505,6 +505,64 @@ function homeRunRunsLabel(rbi: number): string {
   return rbi <= 1 ? 'ソロ' : `${rbi}ラン`;
 }
 
+const INFIELD_SLOTS = new Set(['投手', '捕手', '一塁手', '二塁手', '三塁手', '遊撃手']);
+
+/** The outfielder's side of the field, for 「レフト後方への大飛球」. */
+const OUTFIELD_SLOT_AREA: Record<string, string> = {
+  左翼手: 'レフト',
+  中堅手: 'センター',
+  右翼手: 'ライト',
+};
+
+/** How a double play started by each fielder is scored: 6-4-3, 4-6-3, 5-4-3. */
+const DOUBLE_PLAY_NOTATION: Record<string, string> = {
+  投手: '1-6-3',
+  捕手: '2-6-3',
+  一塁手: '3-6-3',
+  二塁手: '4-6-3',
+  三塁手: '5-4-3',
+  遊撃手: '6-4-3',
+};
+
+/**
+ * Where a hit went in scorebook terms (左, 右中, 遊撃内野), from the play when it kept the
+ * direction, else from its description (「山田、右中二塁打」「田中、遊撃内野安打」).
+ */
+function scorebookDirection(play: {
+  dir?: string | null;
+  desc?: string;
+  batter: string;
+}): string | null {
+  if (play.dir) return play.dir;
+  if (!play.desc) return null;
+  const fragment = play.desc.startsWith(`${play.batter}、`)
+    ? play.desc.slice(play.batter.length + 1)
+    : play.desc;
+  const infield = /^(投手|捕手|一塁|二塁|三塁|遊撃)内野/.exec(fragment);
+  if (infield) return `${infield[1]}内野`;
+  return /^(左中|右中|左|中|右)/.exec(fragment)?.[1] ?? null;
+}
+
+/** The gap a single through the infield found, from who went for it and where it ended. */
+function singleGap(slot: string | undefined, area: string | null): string | null {
+  if (!slot || !area) return null;
+  if (slot === '三塁手') return '三遊間';
+  if (slot === '遊撃手') return area === 'センター' ? '二遊間' : '三遊間';
+  if (slot === '二塁手') return area === 'センター' ? '二遊間' : '一二塁間';
+  if (slot === '一塁手') return '一二塁間';
+  if (slot === '投手') return '投手の足元';
+  return null;
+}
+
+/** A pitch across the plate to the inside of a batter on the other side: a left-hander to a
+ * right-handed batter, or the other way round. A switch hitter always stands opposite. */
+function isCrossfire(pitcher?: Player | null, batter?: Player | null): boolean {
+  const throws = pitcher?.hand?.th;
+  const bats = batter?.hand?.bat;
+  if (!throws || !bats) return false;
+  return bats === '両' || bats !== throws;
+}
+
 /** The breaking ball a strikeout is called on: the 決め球 (outPitchOf, the one the card
  * marks) when it is a real weapon, its 伝家の宝刀; otherwise one of the two sharpest. */
 function signatureBreakingPitch(
@@ -520,28 +578,73 @@ function signatureBreakingPitch(
   return { type: pickVariant(`${seedKey}:pitch`, sharpest.slice(0, 2)).type, signature: false };
 }
 
+type LivePlayInput = Pick<
+  PlayLogPlay,
+  | 'batter'
+  | 'pitcher'
+  | 'result'
+  | 'rbi'
+  | 'battedBall'
+  | 'spray'
+  | 'fieldingSlot'
+  | 'outsBefore'
+  | 'basesBefore'
+  | 'away'
+  | 'home'
+> & { dir?: string | null; desc?: string };
+
+/** A call's sentences with the players' names taken out: two calls that differ only in the
+ * name still read as the same line. */
+function callSentences(call: string, names: readonly string[]): string[] {
+  let plain = call;
+  for (const name of names) if (name) plain = plain.split(name).join('〇');
+  return plain
+    .split(/(?<=[！。])/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+}
+
 /**
  * #1, #2, #3, #5, #40: Rich deterministic broadcast call for a resolved play.
  * Never alters `play.desc` (which stays compact for scorebooks and tests).
+ *
+ * `recent` holds the sentences of the calls just before (from `callSentences`): a call that
+ * would repeat one of them is drawn again, a few times at most.
  */
 export function describeLivePlay(
-  play: Pick<
-    PlayLogPlay,
-    | 'batter'
-    | 'pitcher'
-    | 'result'
-    | 'rbi'
-    | 'battedBall'
-    | 'spray'
-    | 'fieldingSlot'
-    | 'outsBefore'
-    | 'basesBefore'
-    | 'away'
-    | 'home'
-  > & { dir?: string | null },
+  play: LivePlayInput,
   ctx: LivePlayContext,
+  recent?: ReadonlySet<string>,
 ): string {
-  const key = `play:${ctx.gameId}:${ctx.inning}:${ctx.isBot}:${ctx.playIndex}:${play.result}`;
+  let call = describeLivePlayOnce(play, ctx, 0);
+  if (!recent?.size) return call;
+  const names = [play.batter, play.pitcher];
+  for (let salt = 1; salt <= 6; salt += 1) {
+    if (!callSentences(call, names).some((sentence) => recent.has(sentence))) return call;
+    call = describeLivePlayOnce(play, ctx, salt);
+  }
+  return call;
+}
+
+/**
+ * Each play's call in order, none repeating a sentence used by the few calls before it (two
+ * singles in a row are not both 「コンパクトに弾き返して鮮やかなクリーンヒット！」).
+ */
+export function describeLivePlays(
+  plays: ReadonlyArray<{ play: LivePlayInput; ctx: LivePlayContext }>,
+  memory = 4,
+): string[] {
+  const window: string[][] = [];
+  return plays.map(({ play, ctx }) => {
+    const call = describeLivePlay(play, ctx, new Set(window.flat()));
+    window.push(callSentences(call, [play.batter, play.pitcher]));
+    if (window.length > memory) window.shift();
+    return call;
+  });
+}
+
+function describeLivePlayOnce(play: LivePlayInput, ctx: LivePlayContext, salt: number): string {
+  const key = `play:${ctx.gameId}:${ctx.inning}:${ctx.isBot}:${ctx.playIndex}:${play.result}${salt ? `:${salt}` : ''}`;
   const batterName = play.batter;
   const pitcherName = play.pitcher;
   const rbi = play.rbi;
@@ -619,6 +722,17 @@ export function describeLivePlay(
         { batterName },
       );
     }
+    // An infield hit is not 「抜けた」 or 「外野の間を破る」.
+    if (res === '1B' && scorebookDirection(play)?.endsWith('内野'))
+      return pickTemplate(
+        `${key}:walkoffInfieldHit`,
+        [
+          `執念の内野安打でサヨナラ！{batterName}が一塁を駆け抜け、三塁走者がホームへ滑り込んだ！`,
+          `{batterName}の全力疾走が実った！内野安打の間に三塁走者が還ってサヨナラ勝ち！`,
+          `ボテボテの当たりが決勝打に！{batterName}の足で稼いだサヨナラ内野安打に本拠地が揺れる！`,
+        ],
+        { batterName },
+      );
     return pickTemplate(
       `${key}:walkoffHit`,
       [
@@ -637,7 +751,7 @@ export function describeLivePlay(
 
   // #1 & #40: Home Run matrix (battedBall × spray × slugger × grand slam × clutch × revenge)
   if (res === 'HR') {
-    const dirText = directionPhrase(play.spray, play.dir);
+    const dirText = directionPhrase(play.spray, scorebookDirection(play));
     const isGrandSlam = rbi >= 4;
     const isSlugger = (ctx.batter?.p.pw ?? 0) >= 78 || hasSpecial(ctx.batter, 'アーチスト');
     const ballType: BattedBallType = play.battedBall ?? 'fly';
@@ -759,11 +873,13 @@ export function describeLivePlay(
         `${key}:powerK`,
         [
           `唸る{kmh}キロの剛速球！{batterName}のバットが空を切り、{pitcherName}が力でねじ伏せた！`,
-          `外角いっぱいへ{kmh}キロのストレートがズバリ！{batterName}手が出ず見逃し三振！`,
+          `外角いっぱいへ{kmh}キロのストレートがズバリ！{batterName}は手が出ず見逃し三振！`,
           `高めの釣り球、計測{kmh}キロ！ノビのある直球で{pitcherName}が圧巻の奪三振ショー！`,
           `スピードガンは{kmh}キロを表示！捕手のミットを突き破らんばかりの剛球で{batterName}を圧倒した！`,
           `分かっていても打てない{kmh}キロの火の玉ストレート！{pitcherName}が吠える渾身の奪三振！`,
-          `内角膝元へ食い込む{kmh}キロ！{batterName}の腰が引けて見逃し三振、完璧なクロスファイヤーだ！`,
+          isCrossfire(ctx.pitcher, ctx.batter)
+            ? `内角膝元へ食い込む{kmh}キロ！{batterName}の腰が引けて見逃し三振、完璧なクロスファイヤーだ！`
+            : `内角膝元へ食い込む{kmh}キロ！{batterName}の腰が引けて見逃し三振！`,
         ],
         { kmh, batterName, pitcherName },
       );
@@ -836,27 +952,66 @@ export function describeLivePlay(
   }
 
   // #3: High-defense fine-play & double-play commentary
+  const slot = play.fieldingSlot;
+  const infieldSlot = slot ? INFIELD_SLOTS.has(slot) : false;
+
   if (res === 'DP') {
-    const slot = play.fieldingSlot ?? '内野';
+    const dpSlot = slot ?? '内野';
+    const notation = slot ? DOUBLE_PLAY_NOTATION[slot] : undefined;
     return pickTemplate(
       `${key}:dp`,
       [
-        `鮮やかな6-4-3のダブルプレー！{slot}からの素早い転送でピンチの芽を一瞬で摘み取った！`,
-        `注文通りの併殺打！流れるような二遊間の連係プレーに、マウンドの{pitcherName}もグラブを叩いて感謝！`,
+        `鮮やかな${notation ? `${notation}の` : ''}ダブルプレー！{slot}からの素早い転送でピンチの芽を一瞬で摘み取った！`,
+        `注文通りの併殺打！流れるような内野の連係プレーに、マウンドの{pitcherName}もグラブを叩いて感謝！`,
         `鋭いゴロを{slot}が落ち着いて捌き二塁・一塁と転送完了！見事なゲッツーで流れを渡さない！`,
-        `これぞプロの鉄壁シフト！{slot}がバウンドを合わせて素早く二塁へトス、鮮やかな併殺で切り抜けた！`,
         `走者の足を上回る高速中継！{slot}を起点に一気に2つのアウトを奪い、{pitcherName}がガッツポーズ！`,
-        `低めに集めて打たせた理想的なゴロ！{slot}から一塁まで糸を引くような送球でダブルプレー成立！`,
+        `低めに集めて打たせた理想的なゴロ！{slot}から二塁、一塁へと糸を引くような送球でダブルプレー成立！`,
       ],
-      { slot, pitcherName },
+      { slot: dpSlot, pitcherName },
     );
   }
 
   if (res === 'GO' || res === 'FO') {
     const df = ctx.fielder?.p.df ?? 55;
     const arm = ctx.fielder?.p.arm ?? 55;
-    const slot = play.fieldingSlot ?? (res === 'GO' ? '内野手' : '外野手');
-    const fielderLabel = ctx.fielder ? `${slot}・${ctx.fielder.name}` : slot;
+    const label = slot ?? (res === 'GO' ? '内野手' : '外野手');
+    const fielderLabel = ctx.fielder ? `${label}・${ctx.fielder.name}` : label;
+    const desc = play.desc ?? '';
+
+    // A failed sacrifice: the lead runner cut down, or the bunt popped up.
+    if (desc.includes('送りバント失敗')) {
+      if (res === 'GO')
+        return pickTemplate(
+          `${key}:buntForced`,
+          [
+            `送りバントは勢いが死なずに{fielderLabel}の正面へ！素早く{base}へ送られ、先の走者が封殺。バント失敗だ。`,
+            `転がしたが打球が強すぎた！{fielderLabel}が猛然とダッシュして{base}へ送球、送りバントは失敗に終わる。`,
+          ],
+          { fielderLabel, base: desc.includes('三塁封殺') ? '三塁' : '二塁' },
+        );
+      return pickTemplate(
+        `${key}:buntPopped`,
+        [
+          `ああっと、送りバントを打ち上げてしまった！{fielderLabel}ががっちり捕球、走者は動けない。`,
+          `バントは小フライに！{fielderLabel}が前進して捕り、送りバントは失敗。{batterName}が悔しそうにベンチへ。`,
+        ],
+        { fielderLabel, batterName },
+      );
+    }
+
+    // The lead runner forced out: the batter stays on first.
+    const forcedAt = desc.includes('三塁封殺') ? '三塁' : desc.includes('二塁封殺') ? '二塁' : null;
+    if (res === 'GO' && forcedAt)
+      return pickTemplate(
+        `${key}:forced`,
+        [
+          `打球は{fielderLabel}へのゴロ。{base}へ送って先の走者を封殺、{batterName}は一塁に残る。`,
+          `{fielderLabel}が捕って{base}で先の走者を封殺！打者走者と入れ替わった。`,
+          `併殺は狙えなかったが、{fielderLabel}が{base}で先の走者を確実に封殺した。`,
+        ],
+        { fielderLabel, base: forcedAt, batterName },
+      );
+
     const isWebGem =
       df >= 76 ||
       hasSpecial(ctx.fielder, '守備職人') ||
@@ -864,6 +1019,15 @@ export function describeLivePlay(
 
     if (isWebGem) {
       if (res === 'GO') {
+        if (slot === '一塁手')
+          return pickTemplate(
+            `${key}:webgemGo1b`,
+            [
+              `一二塁間を抜けようかという打球に{fielderLabel}が横っ飛び！起き上がってベースを踏み、ヒット1本を奪った！`,
+              `一塁線の痛烈なゴロを{fielderLabel}が逆シングルで好捕！そのままベースを踏んでアウト、職人芸だ！`,
+            ],
+            { fielderLabel },
+          );
         return pickTemplate(
           `${key}:webgemGo`,
           [
@@ -876,20 +1040,50 @@ export function describeLivePlay(
           { fielderLabel, pitcherName, batterName },
         );
       }
+      if (infieldSlot)
+        return pickTemplate(
+          `${key}:webgemInfieldFo`,
+          [
+            `痛烈なライナーに{fielderLabel}が横っ飛び！グラブの先で白球をもぎ取った！`,
+            `頭上を襲う打球に{fielderLabel}がジャンプ一番！抜ければ長打の当たりを好捕した！`,
+            `ファウルゾーンへ上がった難しい飛球を、{fielderLabel}が背走しながら掴み取った！`,
+          ],
+          { fielderLabel },
+        );
       return pickTemplate(
         `${key}:webgemFo`,
         [
-          `左中間・右中間を破ろうかという大飛球に{fielderLabel}が背走ダイビングキャッチ！スタンドから大きな拍手が降り注ぐ！`,
+          `{area}後方への大飛球に{fielderLabel}が背走、最後はダイビングキャッチ！スタンドから大きな拍手が降り注ぐ！`,
           `フェンス際ジャンピングキャッチ！{fielderLabel}の超美技が長打を阻止し、{pitcherName}が帽子を取って応える！`,
           `浅い当たりに猛然と突っ込みスライディング捕球！芝生を滑りながら白球をもぎ取った{fielderLabel}のビッグプレー！`,
           `打球音と同時に完璧な一歩目！広い守備範囲を誇る{fielderLabel}が抜ければ長打のライナーを鮮やかに収めた！`,
           `フェンスに激突しながらもグラブは離さない！{fielderLabel}の魂の好捕にベンチ全員が拍手で出迎える！`,
         ],
-        { fielderLabel, pitcherName },
+        { fielderLabel, pitcherName, area: (slot && OUTFIELD_SLOT_AREA[slot]) ?? '外野' },
       );
     }
 
     if (res === 'GO') {
+      // Who fielded it decides how the out was made: a first baseman steps on the bag
+      // himself, nobody "throws to first" to him.
+      const tails =
+        slot === '一塁手'
+          ? [
+              `自らベースを踏んでアウトを積み重ねる。`,
+              `落ち着いて捕球し、そのまま一塁ベースへ駆け込んでアウト。`,
+              `ベースカバーの投手へトスして、危なげなくアウトを記録。`,
+              `しっかり捕ってベースを踏み、{pitcherName}を盛り立てる。`,
+            ]
+          : [
+              `軽快なステップで一塁へ送りアウトを積み重ねる。`,
+              `堅実なグラブ捌きから安定したスローイングで一塁アウト。`,
+              `ランニングスローで正確に一塁ミットへ届けた。`,
+              `落ち着いたハンドリングで捌き、危なげなくアウトを記録。`,
+              `きっちりと一塁へ送球し、{pitcherName}を盛り立てる。`,
+              `無駄のない握り替えから余裕を持ってアウトに仕留めた。`,
+              `お手本のような基本に忠実な守備で打者走者を封じた。`,
+              `リズミカルに処理して{pitcherName}の球数を助けるワンアウト。`,
+            ];
       return pickCombo2(
         `${key}:stdGo`,
         [
@@ -898,25 +1092,53 @@ export function describeLivePlay(
           `ボテボテのゴロに{fielderLabel}が素早く前進！`,
           `内角へ食い込む球に詰まらせた内野ゴロ。`,
           `低めの変化球に食らいついたが、打球は{fielderLabel}の守備範囲。`,
-          `痛烈なバウンドだったがポジショニングが見事に的中！`,
+          `痛烈なバウンドだったが{fielderLabel}のポジショニングが見事に的中！`,
           `外角低めを転がさせた{pitcherName}の術中通りのゴロ。`,
           `高いバウンドのゴロに対して{fielderLabel}が落ち着いて間合いを計る。`,
           `ハーフバウンドになりかけた打球を{fielderLabel}が丁寧に抑えた。`,
           `打球の勢いを殺されたゴロが{fielderLabel}の前へ転がる。`,
         ],
-        [
-          `軽快なステップで一塁へ送りアウトを積み重ねる。`,
-          `堅実なグラブ捌きから安定したスローイングで一塁アウト。`,
-          `ランニングスローで正確に一塁ミットへ届けた。`,
-          `落ち着いたハンドリングで捌き、危なげなくアウトを記録。`,
-          `きっちりと一塁へ転送し、{pitcherName}を盛り立てる。`,
-          `無駄のない握り替えから余裕を持ってアウトに仕留めた。`,
-          `お手本のような基本に忠実な守備で打者走者を封じた。`,
-          `リズミカルに処理して{pitcherName}の球数を助けるワンアウト。`,
-        ],
+        tails,
         { fielderLabel, pitcherName },
       );
     }
+
+    // A line drive caught, a pop-up in the infield, and a fly to the outfield are three
+    // different plays.
+    if (play.battedBall === 'line')
+      return pickCombo2(
+        `${key}:lineOut`,
+        [
+          `ライナー性の鋭い当たりだったが{fielderLabel}の正面を突いた！`,
+          `快音を残した痛烈なライナー！しかし打球は{fielderLabel}の守備範囲。`,
+          `芯で捉えた弾丸ライナーが{fielderLabel}のもとへ一直線。`,
+          `抜ければ長打という鋭い打球だったが、{fielderLabel}が一歩も動かずに待ち構えた。`,
+        ],
+        [
+          `{fielderLabel}ががっちり掴んでアウト。`,
+          `{batterName}は天を仰ぐ。ツキのないライナーアウトだ。`,
+          `{pitcherName}も胸をなで下ろすワンアウト。`,
+          `グラブにすっぽり収まり、打球の速さとは裏腹にあっさりアウト。`,
+        ],
+        { fielderLabel, batterName, pitcherName },
+      );
+    if (play.battedBall === 'popup' || infieldSlot)
+      return pickCombo2(
+        `${key}:popOut`,
+        [
+          `力のある球に押し込まれ、打球は内野へのフライ。`,
+          `変化球の下を擦って、高く打ち上げてしまった。`,
+          `バットの根元付近で捉えた打球がふわりと上がる。`,
+          `タイミングをわずかに外され、打ち上げた飛球が{fielderLabel}の頭上へ。`,
+        ],
+        [
+          `{fielderLabel}が落下点に入って危なげなく捕球。`,
+          `{fielderLabel}が手を上げて周囲を制し、しっかりキャッチ。`,
+          `最後は{fielderLabel}のグラブにすっぽりと収まった。`,
+          `{pitcherName}も安心した表情で見届ける内野フライ。`,
+        ],
+        { fielderLabel, pitcherName },
+      );
     return pickCombo2(
       `${key}:stdFo`,
       [
@@ -924,11 +1146,9 @@ export function describeLivePlay(
         `快音を残した角度のある打球だったが、ひと伸び欠いた。`,
         `定位置付近へのゆるやかなフライ。`,
         `力のある直球に押し込まれた飛球が外野へ上がる。`,
-        `ライナー性の鋭い当たりだったが野手の正面を突いた！`,
-        `変化球の頭を叩いたのか、下を擦って高く打ち上がる。`,
+        `変化球の下を擦った打球が{fielderLabel}の方向へ高々と上がる。`,
         `風を計算しながら{fielderLabel}が落下点へ回り込む。`,
-        `フルスイングした打球は高々と夜空へ上がったが角度がつきすぎた。`,
-        `バットの根元付近で捉えたフライがふわりと上がる。`,
+        `フルスイングした打球は高々と上がったが角度がつきすぎた。`,
         `タイミングをわずかに外された飛球が{fielderLabel}の方向へ。`,
       ],
       [
@@ -945,94 +1165,149 @@ export function describeLivePlay(
     );
   }
 
-  // Extra-base hits & clutch singles
+  // Extra-base hits & clutch singles: the scorebook's direction (左中, 右, 遊撃内野) says where
+  // the ball went, so no call names two places at once.
+  const direction = scorebookDirection(play);
+  const area = direction ? (OUTFIELD_AREA[direction] ?? null) : null;
+
   if (res === '3B') {
     return pickTemplate(
       `${key}:3b`,
       [
-        `外野の深いところを真っ二つ！俊足を飛ばす{batterName}が二塁を蹴って一気に三塁へ滑り込むスリーベース！`,
+        area
+          ? `{area}を真っ二つ！俊足を飛ばす{batterName}が二塁を蹴って一気に三塁へ滑り込むスリーベース！`
+          : `外野の深いところを真っ二つ！俊足を飛ばす{batterName}が二塁を蹴って一気に三塁へ滑り込むスリーベース！`,
         `フェンス際まで転がる打球！{batterName}が迷わず三塁を陥れる激走でスタジアムを沸かせた！`,
         `クッションボールが跳ねる間にグングン加速！快足・{batterName}のスピードが光る鮮やかな三塁打だ！`,
-        `右中間・左中間最深部を破った！中継プレーと競争しながらヘッドスライディングで三塁セーフ、{batterName}が吼える！`,
+        area
+          ? `{area}の最深部を破った！中継プレーと競争しながらヘッドスライディングで三塁セーフ、{batterName}が吼える！`
+          : `外野の最深部を破った！中継プレーと競争しながらヘッドスライディングで三塁セーフ、{batterName}が吼える！`,
       ],
-      { batterName },
+      { batterName, area: area ?? '' },
     );
   }
 
   if (res === '2B') {
     const rbiText =
       rbi > 0 ? `走者が還り${rbi}点タイムリーツーベース！` : 'チャンスを広げる二塁打！';
+    const gap = direction === '左中' || direction === '右中';
+    const openers = !area
+      ? [
+          `鋭い打球が外野の間を破った！`,
+          `フェンス直撃の痛烈なライナーが跳ね返る！`,
+          `外野手の頭上を越える伸びのある打球！`,
+          `甘い変化球を逃さず完璧に捉えた！`,
+        ]
+      : gap
+        ? [
+            `鋭い打球が{area}を真っ二つに破った！`,
+            `{area}の深い芝生を切り裂く快打！`,
+            `{area}へ弾む打球に外野手が追いつけない！`,
+            `甘い変化球を逃さず{area}へ運んだ！`,
+          ]
+        : direction === '中'
+          ? [
+              `センターの頭上を越える伸びのある打球！`,
+              `センターフェンス直撃の痛烈なライナーが跳ね返る！`,
+              `中堅手が背走するも届かない、伸びのある当たり！`,
+            ]
+          : [
+              `{area}線際へ鮮やかに弾き返すレーザー打球！`,
+              `{area}の頭上を越える伸びのある打球！`,
+              `{area}フェンス直撃の痛烈なライナーが跳ね返る！`,
+              ...(play.spray === 'pull' ? [`甘い変化球を逃さず{area}へ完璧に引っ張った！`] : []),
+              ...(play.spray === 'oppo' ? [`逆らわずに流した打球が{area}線を破る！`] : []),
+            ];
     return pickCombo2(
       `${key}:2b`,
-      [
-        `鋭い打球が外野の間を真っ二つに破った！`,
-        `三塁線・一塁線際へ鮮やかに弾き返すレーザー打球！`,
-        `フェンス直撃の痛烈なライナーが跳ね返る！`,
-        `甘い変化球を逃さず完璧に引っ張った！`,
-        `外野手の頭上を越える伸びのある打球！`,
-        `右中間・左中間の深い芝生を切り裂く快打！`,
-      ],
+      openers,
       [
         `{batterName}が悠々二塁へ到達、{rbiText}`,
         `一塁を回って迷わず二塁へ滑り込んだ{batterName}、{rbiText}`,
         `{batterName}が二塁ベース上で力強くガッツポーズ、{rbiText}`,
         `ベンチも総立ちで応える{batterName}の快心の当たりは{rbiText}`,
       ],
-      { batterName, rbiText },
+      { batterName, rbiText, area: area ?? '' },
     );
   }
 
   if (res === '1B') {
+    const infieldHit = Boolean(direction?.endsWith('内野'));
+    const gap = infieldHit ? null : singleGap(slot, area);
+    const outfieldSlot = Boolean(slot && OUTFIELD_SLOT_AREA[slot]);
+    const openers = infieldHit
+      ? [
+          slot === '一塁手'
+            ? `{fielderLabel}が飛びついたが、ベースカバーが間に合わない！全力疾走が光る内野安打！`
+            : `{fielderLabel}が追いつくも一塁は間に合わない！全力疾走が光る内野安打！`,
+          `深い位置へのゴロ、{batterName}が一塁を駆け抜けてセーフ！内野安打だ！`,
+          `ボテボテの当たりが幸いした！{batterName}が足で稼いだ内野安打！`,
+          slot === '一塁手'
+            ? `一塁線の際どいゴロ、{batterName}が一塁ベースへ頭から飛び込んでセーフ！執念の内野安打！`
+            : `{fielderLabel}が懸命に送球するも一塁はセーフ！執念の内野安打！`,
+        ]
+      : gap
+        ? [
+            `{gap}を鋭く破った！打球は{area}前へ。`,
+            `しぶとく{gap}を抜けていく！`,
+            `速球に振り負けず、痛烈なゴロで{gap}を破った！`,
+            `{gap}を抜ける技ありのゴロ、{area}前ヒット！`,
+          ]
+        : area && outfieldSlot
+          ? [
+              `コンパクトに弾き返して{area}前へのクリーンヒット！`,
+              `ライナーが{area}の前で弾む！`,
+              ...(play.battedBall === 'fly' || play.battedBall === 'popup'
+                ? [
+                    `詰まりながらも{area}前へポトリと落とす巧打！`,
+                    `ふらふらっと上がった打球が{area}前に落ちた！`,
+                  ]
+                : [`初球から迷いなく振っていき、ライナーが{area}の芝生で弾む！`]),
+              ...(play.spray === 'oppo' ? [`外角球に逆らわず、軽やかに{area}前へ流し打ち！`] : []),
+            ]
+          : [
+              `コンパクトに弾き返して鮮やかなクリーンヒット！`,
+              `技ありのバットコントロールで野手の間を抜いた！`,
+              `甘いコースを一閃、あっという間に外野へ抜ける快音！`,
+            ];
+    const values = {
+      batterName,
+      pitcherName,
+      rbi,
+      gap: gap ?? '',
+      area: area ?? '',
+      fielderLabel: slot ?? '内野手',
+    };
     if (rbi > 0) {
       const revengeNote = ctx.formerClubRevenge ? '古巣から放つ意地の' : '勝負強い';
       return pickCombo2(
         `${key}:rbi1b`,
-        [
-          `しぶとく一二塁間・三遊間を破った！`,
-          `外野の前にポトリと落ちる値千金の打球！`,
-          `追い込まれてからも泥臭く食らいついた！`,
-          `厳しいコースを技ありのバットコントロールで弾き返す！`,
-          `前進守備の間を鋭いゴロで切り裂いた！`,
-          `初球の甘い入りを逃さずコンパクトに振り抜いた！`,
-          `詰まりながらも気持ちで外野の芝生まで運んだ！`,
-          `内野手の横をわずかに抜けるクリーンヒット！`,
-        ],
+        openers,
         [
           `{batterName}の{revengeNote}{rbi}点タイムリーヒット！`,
           `走者が歓喜のホームイン！{batterName}が一塁上で力強く手を叩いた！`,
-          `ベンチの期待に120%応える{batterName}の{revengeNote}{rbi}点適時打！`,
-          `欲しかった追加点をもぎ取る{batterName}のクラッチヒット！`,
+          `ベンチの期待に応える{batterName}の{revengeNote}{rbi}点適時打！`,
+          `欲しかった点をもぎ取る{batterName}のクラッチヒット！`,
           `球場が沸き立つ{batterName}の{revengeNote}タイムリーでスコアが動く！`,
           `プレッシャーを振り払う{batterName}の快打で{rbi}点を刻んだ！`,
         ],
-        { batterName, rbi, revengeNote },
+        { ...values, revengeNote },
       );
     }
     return pickCombo2(
       `${key}:1b`,
-      [
-        `コンパクトに弾き返して鮮やかなクリーンヒット！`,
-        `技ありのバットコントロールで野手の間を抜いた！`,
-        `初球から迷いなく振っていき、ライナーが外野の芝生で弾む！`,
-        `外角球に逆らわず軽やかに逆方向へ流し打ち！`,
-        `しぶとく内野の頭をふわりと越した！`,
-        `深い位置への内野安打性の当たり、全力疾走が一塁に勝った！`,
-        `低めの変化球を上手く拾い上げてセンター前へ運ぶ！`,
-        `詰まりながらも二遊間の背後へ落とす巧打！`,
-        `速球に振り負けず痛烈なゴロで内野の網を破った！`,
-        `甘いコースを一閃、あっという間に外野へ抜ける快音！`,
-      ],
+      openers,
       [
         `{batterName}が出塁して攻撃の糸口を作る。`,
         `{batterName}がシングルヒットで一塁ベースを踏んだ。`,
         `好調ぶりをうかがわせる{batterName}の快打で塁上を賑わせる。`,
         `{batterName}の執念が実を結び、打線にリズムを呼び込む一打。`,
-        `嫌な場面でランナーを出したくない{pitcherName}から価値ある安打。`,
+        `{pitcherName}にとっては嫌な形で走者を出した。`,
         `一塁コーチャーとグータッチを交わす{batterName}、さあチャンスメイクだ。`,
         `ベンチのムードを明るくする{batterName}の安打が飛び出した。`,
         `ここからの盗塁やエンドランにも期待が膨らむ出塁だ。`,
       ],
-      { batterName, pitcherName },
+      values,
     );
   }
 
@@ -1151,39 +1426,117 @@ function proseHashMod(key: string, mod: number): number {
   );
 }
 
-/** #6: Enriched bench-work commentary for pitching changes, substitutions, steals, and bunts. */
+/** The engine's reasons from before 8c, which named its own rules (「戦略評価順」), as fans
+ * would be told them. Logs saved earlier still carry them. */
+const LEGACY_DECISION_REASON: Record<string, string> = {
+  抑えの球数が限界に達したため2人目の抑えを投入: '抑えの球数が限界に達し、2人目の抑えへ',
+  '9回以降の同点または3点差以内のリードでクローザーを投入': '9回以降の接戦で抑えを投入',
+  低レバレッジのため主力以外の救援を選択: '勝ちパターン以外の救援へ',
+  接戦のため戦略評価最上位の救援を選択: '接戦のため、ブルペンで最も信頼できる救援へ',
+  登板可能な救援から戦略評価順に選択: '救援が手薄のため、投げられる投手を送る',
+};
+
+/** A manager's reason as the play-by-play shows it. */
+export function displayDecisionReason(reason: string): string {
+  return LEGACY_DECISION_REASON[reason] ?? reason;
+}
+
+export interface BenchDecisionContext {
+  /** The deciding club's lead just before the move (negative: behind). */
+  lead?: number;
+}
+
+/**
+ * #6: Bench-work commentary for pitching changes, substitutions, steals and bunts. A pitching
+ * change is described by the score it came at: a 9th-inning arm is only "protecting the lead"
+ * when there is one to protect. The reason itself is shown on its own line, so the
+ * commentary does not repeat it.
+ */
 export function describeBenchDecision(
   decision: PlayLogDecision,
   gameId: string,
   inning: number,
   idx: number,
+  context: BenchDecisionContext = {},
 ): string {
   const club = TINFO[decision.teamKey].press;
   const key = `bench:${gameId}:${inning}:${idx}:${decision.type}:${decision.playerName}`;
+  const player = decision.playerName;
+  const lead = context.lead;
 
   if (decision.type === 'pitchingChange') {
-    if (inning >= 9) {
+    if (lead === undefined)
       return pickTemplate(
-        `${key}:closer`,
+        `${key}:change`,
         [
-          `【{club}ベンチ動く】最終回のマウンドに{player}を投入！勝利の方程式のアンカーにすべてを託す。`,
-          `【勝負の継投】{club}首脳陣がブルペンに電話、マウンドへ送るのは{player}（{reason}）。`,
-          `【守護神登場】場内に登場曲が鳴り響く！{club}は最後の砦・{player}へスイッチし逃げ切りを図る！`,
-          `【最終回の決断】1点のリードも渡さぬ覚悟！{club}ベンチが満を持して{player}をコールした（{reason}）。`,
+          `【{club}継投】{inning}回のマウンドに{player}が上がる。`,
+          `【投手交代】{club}ベンチが動き、{player}がマウンドへ向かう。`,
+          `【{club}ベンチ動く】ブルペンから{player}が呼ばれた。`,
         ],
-        { club, player: decision.playerName, reason: decision.reason },
+        { club, player, inning },
+      );
+    if (inning >= 9 && lead >= 1 && lead <= 3)
+      return pickTemplate(
+        `${key}:save`,
+        [
+          `【守護神登場】場内に登場曲が鳴り響く！{club}は{player}へスイッチし、{lead}点のリードを守りにいく。`,
+          `【{inning}回の決断】{lead}点のリードは渡さない！{club}ベンチが満を持して{player}をコールした。`,
+          `【逃げ切り態勢】{club}が{inning}回のマウンドに{player}を送る。{lead}点差を守り切れるか。`,
+        ],
+        { club, player, lead, inning },
+      );
+    if (lead === 0)
+      return pickTemplate(
+        `${key}:tied`,
+        [
+          `【同点の{inning}回】{club}は{player}をマウンドへ。1点もやれない場面だ。`,
+          `【勝負の継投】同点の{inning}回、{club}がマウンドに送るのは{player}。`,
+          `【流れを渡さぬ継投】同点のまま試合は{inning}回、{club}は{player}に託す。`,
+        ],
+        { club, player, inning },
+      );
+    if (lead >= 4)
+      return pickTemplate(
+        `${key}:ahead`,
+        [
+          `【{club}継投】{lead}点のリードを保ったまま、{player}がマウンドへ。`,
+          `【試合を締めに】{lead}点リードの{club}は{player}を送り、このまま押し切りにかかる。`,
+          `【余裕の継投】{lead}点差の{inning}回、{club}は{player}に後を任せる。`,
+        ],
+        { club, player, lead, inning },
+      );
+    if (lead <= -1) {
+      const behind = -lead;
+      if (behind >= 3)
+        return pickTemplate(
+          `${key}:behindFar`,
+          [
+            `【{club}継投】{behind}点を追う展開、{player}がマウンドへ。これ以上は離されたくない。`,
+            `【反撃を待つ継投】{behind}点ビハインドの{club}は{player}を送り、失点を止めにかかる。`,
+            `【投手交代】{club}は{player}に{inning}回を託す。{behind}点差、まずは相手の勢いを止めたい。`,
+          ],
+          { club, player, behind, inning },
+        );
+      return pickTemplate(
+        `${key}:behindClose`,
+        [
+          `【追う展開の継投】{behind}点を追う{club}、{player}をマウンドへ。これ以上の失点は許されない。`,
+          `【反撃に望みをつなぐ】{behind}点差のまま踏みとどまりたい{club}は{player}に託す。`,
+          `【{club}ベンチ動く】{behind}点ビハインドの{inning}回、{player}がマウンドへ向かう。`,
+        ],
+        { club, player, behind, inning },
       );
     }
+    // A lead of 1 to 3 before the 9th.
     return pickTemplate(
-      `${key}:reliever`,
+      `${key}:holdLead`,
       [
-        `【{club}継投策】ベンチから監督が歩み出る。流れを渡さぬため{player}へスイッチ（{reason}）。`,
-        `【マシンガン継投】{club}が早めの決断！火消し役として{player}をマウンドへ送り込む（{reason}）。`,
-        `【ブルペン総動員】ここが試合の分岐点と見た{club}首脳陣、セットアッパー・{player}を投入！（{reason}）`,
-        `【相性重視のスイッチ】相手打順の巡りを見て{club}ベンチが動く。救援マウンドには{player}が向かう（{reason}）。`,
-        `【流れを切る継投】球場の空気を変えるべく{club}が投手交代を告げた。託されたのは{player}だ（{reason}）。`,
+        `【{club}継投策】ベンチから監督が歩み出る。{lead}点のリードを守るため{player}へスイッチ。`,
+        `【リードを守る継投】{lead}点差の{inning}回、{club}は{player}をマウンドへ送る。`,
+        `【勝ちパターン】{club}は{lead}点のリードを{player}に託す。ここが試合の分岐点だ。`,
+        `【流れを切る継投】球場の空気を変えるべく{club}が投手交代を告げた。託されたのは{player}だ。`,
       ],
-      { club, player: decision.playerName, reason: decision.reason },
+      { club, player, lead, inning },
     );
   }
 
@@ -1198,7 +1551,7 @@ export function describeBenchDecision(
         `【勝負の一手】{club}首脳陣が動いた。打席には代打の{player}。`,
         `【ベンチの総力戦】{club}は代打攻勢。{player}がバットを手に打席へ向かう。`,
       ],
-      { club, player: decision.playerName },
+      { club, player },
     );
   }
 
@@ -1210,7 +1563,7 @@ export function describeBenchDecision(
         `【代走策】{club}ベンチが塁上に{player}を送る。次の塁を狙う構えだ。`,
         `【機動力で勝負】{club}が走者を交代。俊足の{player}がリードを取る。`,
       ],
-      { club, player: decision.playerName },
+      { club, player },
     );
   }
 
@@ -1222,7 +1575,7 @@ export function describeBenchDecision(
         `【守備位置の整理】{club}は{player}を守備に就かせる。`,
         `【守備交代】代打・代走で出た選手に代わり、{club}の{player}がグラウンドへ。`,
       ],
-      { club, player: decision.playerName },
+      { club, player },
     );
   }
 
@@ -1234,7 +1587,7 @@ export function describeBenchDecision(
         `【逃げ切り態勢】リードを守るため{club}が守備交代。{player}がグラウンドへ駆け出す。`,
         `【鉄壁の守備へ】{club}ベンチが守りの手を打つ。{player}が守備に入る。`,
       ],
-      { club, player: decision.playerName },
+      { club, player },
     );
   }
 
@@ -1242,12 +1595,12 @@ export function describeBenchDecision(
     return pickTemplate(
       `${key}:steal`,
       [
-        `【{club}ベンチのサイン】一塁コーチャーと視線を交わし、韋駄天・{player}にグリーンライト！（{reason}）`,
+        `【{club}ベンチのサイン】一塁コーチャーと視線を交わし、{player}にグリーンライト！`,
         `【足で揺さぶる】{club}ベンチが勝負に出た！走者・{player}がバッテリーの配球を読んでスタートを切る！`,
-        `【機動力発動】併殺網を外し得点圏へ進めるべく、{club}首脳陣が{player}に盗塁のサインを送った！（{reason}）`,
-        `【積極果敢なスチール】投手のモーションを盗んだ{player}！{club}得意の機動力野球でプレッシャーをかける！`,
+        `【機動力発動】次の塁を奪うべく、{club}首脳陣が{player}に盗塁のサインを送った！`,
+        `【積極果敢なスチール】投手のモーションを盗んだ{player}！{club}が足でプレッシャーをかける！`,
       ],
-      { club, player: decision.playerName, reason: decision.reason },
+      { club, player },
     );
   }
 
@@ -1258,8 +1611,8 @@ export function describeBenchDecision(
       `【1点を取りにいく采配】{club}ベンチは堅実な送りバントを選択。{player}がバットを短く持って構える。`,
       `【スモールベースボール】確実に得点圏へ進めるため、{club}首脳陣が{player}に犠打のサインを出した。`,
       `【手堅い進塁策】後の好打者に託すため、{club}は迷わず{player}へ送りバントを指示。1点への執念を見せる。`,
-      `【緻密なベンチワーク】内野のチャージを警戒しつつ、{player}が慎重にバントの構えに入った（{club}）。`,
+      `【緻密なベンチワーク】{club}は内野のチャージを警戒しつつ、{player}にバントのサイン。慎重に構えに入った。`,
     ],
-    { club, player: decision.playerName },
+    { club, player },
   );
 }

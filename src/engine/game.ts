@@ -477,10 +477,13 @@ export function simHalf(
     let reason: string;
     if (lateClose) {
       nextPitcher = todaysCloser as Player;
+      // What the fans are told: the score that called for the closer, not the rule.
       reason =
         closerRank(currentPitcher) < closerRank(todaysCloser)
-          ? '抑えの球数が限界に達したため2人目の抑えを投入'
-          : '9回以降の同点または3点差以内のリードでクローザーを投入';
+          ? '抑えの球数が限界に達し、2人目の抑えへ'
+          : fieldingLead > 0
+            ? `${fieldingLead}点リードで抑えを投入`
+            : '同点で抑えを投入';
     } else if (relievers.length) {
       const lowLeverage = inning < 6 || Math.abs(fieldingLead) >= 4;
       const ordered = orderByPriority(
@@ -489,12 +492,14 @@ export function simHalf(
         strategicScores,
       );
       nextPitcher = ordered[lowLeverage ? Math.min(2, ordered.length - 1) : 0] as Player;
-      reason = lowLeverage
-        ? '低レバレッジのため主力以外の救援を選択'
-        : '接戦のため戦略評価最上位の救援を選択';
+      reason = !lowLeverage
+        ? '接戦のため、ブルペンで最も信頼できる救援へ'
+        : Math.abs(fieldingLead) >= 4
+          ? `${Math.abs(fieldingLead)}点差のため、勝ちパターン以外の救援へ`
+          : '序盤・中盤のため、勝ちパターン以外の救援へ';
     } else {
       nextPitcher = orderByPriority(available, bullpenPriority, strategicScores)[0] as Player;
-      reason = '登板可能な救援から戦略評価順に選択';
+      reason = '救援が手薄のため、投げられる投手を送る';
     }
     // The user's setting made the call: the standard rules would have left the pitcher in,
     // or would have brought the closer into a tie.
