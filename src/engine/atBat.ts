@@ -174,8 +174,8 @@ export function battedBallShares(input: BattedBallShareInput): Record<BattedBall
   const contactLine =
     kneeSoftRatingDelta(
       input.adjustedContact,
-      AT_BAT_BALANCE.hitOnContact.topEndKnee,
-      AT_BAT_BALANCE.hitOnContact.topEndSoftness,
+      AT_BAT_BALANCE.hitOnContact.contactKnee,
+      AT_BAT_BALANCE.hitOnContact.contactSoftness,
     ) * config.linePerContactPoint;
   const shares = {
     ground: config.shares.ground + groundPush + batterGround - movementLift - batterAir * 0.6,
@@ -251,8 +251,12 @@ export function homeRunPowerMultiplier(adjustedPower: number): number {
   const config = AT_BAT_BALANCE.homeRunOnFly;
   return Math.exp(
     clamp(
-      (softRatingDelta(adjustedPower, config.powerDeltaSoftness) -
-        softRatingDelta(config.powerCurveReference, config.powerDeltaSoftness)) /
+      (kneeSoftRatingDelta(adjustedPower, config.powerKnee, config.powerDeltaSoftness) -
+        kneeSoftRatingDelta(
+          config.powerCurveReference,
+          config.powerKnee,
+          config.powerDeltaSoftness,
+        )) /
         config.powerCurveScale,
       config.minimumPowerLogMultiplier,
       config.maximumPowerLogMultiplier,
@@ -323,7 +327,8 @@ export function matchupStrikeoutRate(input: {
         input.breakingBallContribution,
       input.aceShield,
     ) -
-    softRatingDelta(input.adjustedContact) / AT_BAT_BALANCE.strikeout.batterContactScale;
+    softRatingDelta(input.adjustedContact, AT_BAT_BALANCE.strikeout.batterContactSoftness) /
+      AT_BAT_BALANCE.strikeout.batterContactScale;
   const { powerSwingPerPoint, powerSwingReference } = AT_BAT_BALANCE.strikeout;
   return (
     AT_BAT_BALANCE.strikeout.baseRate +
@@ -489,11 +494,10 @@ function hitChanceOnContact(input: {
     kneeSoftRatingDelta(input.adjustedSpeed, config.topEndKnee, config.topEndSoftness) /
     config.speedScale[input.battedBall];
   chance +=
-    kneeSoftRatingDelta(input.adjustedContact, config.topEndKnee, config.topEndSoftness) /
+    kneeSoftRatingDelta(input.adjustedContact, config.contactKnee, config.contactSoftness) /
     AT_BAT_BALANCE.ballsInPlay.contactScale;
   chance *= config.directionFactor[input.direction];
-  chance *= 1 + specialLevel(input.batter, 'avg') * 0.02;
-  chance *= 1 + specialLevel(input.batter, 'spray') * 0.015;
+  chance *= hitSkillMultiplier(input.batter);
   // 勝負強さ only shows up with a runner in scoring position.
   if (input.isPinch)
     chance *= 1 + specialLevel(input.batter, 'win') * AT_BAT_BALANCE.specials.clutchHitPerLevel;
@@ -502,10 +506,23 @@ function hitChanceOnContact(input: {
     1 + specialLevel(input.batter, 'fbo') * AT_BAT_BALANCE.specials.firstPitchContactPerLevel;
   chance *=
     1 - specialLevel(input.batter, 'fbx') * AT_BAT_BALANCE.specials.firstPitchContactPerLevel;
-  if (hasGold(input.batter, 'avg_gold')) chance *= 1.12;
-  if (hasGold(input.batter, 'spray_gold')) chance *= 1.08;
   chance *= input.batterContextMultiplier * input.park.hit;
   return clamp(chance, config.minRate, config.maxRate);
+}
+
+/**
+ * How much the batter's hitting specials lift a ball in play's chance of a hit: アベレージ
+ * and 広角打法 by level, 安打製造機 and 芸術的流し打ち outright, together no more than
+ * AT_BAT_BALANCE.specials.maximumHitSkillMultiplier.
+ */
+export function hitSkillMultiplier(batter: Player): number {
+  return Math.min(
+    AT_BAT_BALANCE.specials.maximumHitSkillMultiplier,
+    (1 + specialLevel(batter, 'avg') * 0.02) *
+      (1 + specialLevel(batter, 'spray') * 0.015) *
+      (hasGold(batter, 'avg_gold') ? 1.12 : 1) *
+      (hasGold(batter, 'spray_gold') ? 1.08 : 1),
+  );
 }
 
 /**

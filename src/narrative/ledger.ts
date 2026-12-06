@@ -164,6 +164,7 @@ function validEvent(value: unknown, year: number): value is NarrativeEvent {
         return (
           number(value.ovrBefore) &&
           number(value.ovrAfter) &&
+          (value.newSpecial == null || text(value.newSpecial)) &&
           Array.isArray(value.changes) &&
           value.changes.every(
             (c) =>

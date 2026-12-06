@@ -150,6 +150,8 @@ export interface AutomatedOffseasonResult {
   freeAgentMoves: number;
   /** Players in MLB after this winter. */
   overseas: Player[];
+  /** Players who ended their careers in MLB this winter. */
+  retiredAbroad: Player[];
   narrativeEvents: NarrativeEvent[];
 }
 
@@ -753,6 +755,8 @@ export function openOffseason(
     freeAgentMarket: [...declaration.declared, ...abroad.returning, ...genFreeAgentMarket()],
     /** Players in MLB after this winter's departures (returning players not included). */
     overseas: [...abroad.overseas, ...mlb.abroad],
+    /** Players who ended their careers in MLB this winter. */
+    retiredAbroad: abroad.retired,
   };
 }
 
@@ -887,6 +891,7 @@ export function runAutomatedOffseason(
     declaredFreeAgents: opened.declared,
     freeAgentMoves: afterFreeAgents.moved,
     overseas: [...opened.overseas, ...afterFreeAgents.unsignedReturnees],
+    retiredAbroad: opened.retiredAbroad,
   };
 }
 
@@ -905,6 +910,8 @@ export interface FullOffseasonResult {
   declaredFreeAgents: Player[];
   freeAgentMoves: number;
   overseas: Player[];
+  /** Players who ended their careers in MLB this winter. */
+  retiredAbroad: Player[];
 }
 
 /**
@@ -1030,6 +1037,7 @@ export function runFullOffseason(
     declaredFreeAgents: opened.declared,
     freeAgentMoves: afterFreeAgents.moved,
     overseas: [...opened.overseas, ...afterFreeAgents.unsignedReturnees],
+    retiredAbroad: opened.retiredAbroad,
   };
 }
 

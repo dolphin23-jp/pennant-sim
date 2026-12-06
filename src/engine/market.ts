@@ -252,7 +252,14 @@ export function genForeignMarket(arrivalYear = 2026, teams?: Teams): Player[] {
           generateMarketQuality(73, 7, 60, 94) +
           (shift.fielders && Math.round(shift.fielders * 10) / 10),
         position = randomChoice(batterPositions),
-        player = generateBatter('foreign', age, position, quality);
+        { sluggerProfile } = FOREIGN_PLAYER_BALANCE,
+        player = generateBatter(
+          'foreign',
+          age,
+          position,
+          quality,
+          random() < sluggerProfile.share ? { ratingShift: sluggerProfile.shift } : {},
+        );
       player.foreignProfile = createForeignPlayerProfile(arrivalYear);
       player.name = claimForeignNameForOrigin(player.name, player.foreignProfile.origin);
       player.tk = '外';

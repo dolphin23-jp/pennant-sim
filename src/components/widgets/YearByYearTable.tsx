@@ -81,6 +81,8 @@ export function YearByYearTable({
   isPitcher,
   fallbackContext,
   peakYear,
+  totalLabel = '通算',
+  ariaLabel = '年度別成績の表',
 }: {
   /** As yearlyRows returns them (newest first). */
   rows: readonly YearlyRow[];
@@ -88,6 +90,9 @@ export function YearByYearTable({
   fallbackContext?: FieldingContext;
   /** The year of the career-high WAR, marked when there are two seasons or more. */
   peakYear?: number | null;
+  /** The foot row's label: MLB通算 for a player's major-league seasons. */
+  totalLabel?: string;
+  ariaLabel?: string;
 }) {
   const ordered = [...rows]
     .filter((row) => (row.stats.type === 'pit') === isPitcher)
@@ -102,7 +107,7 @@ export function YearByYearTable({
   const markPeak = ordered.length >= 2 && peakYear != null;
 
   return (
-    <div className="year-table__scroll" tabIndex={0} role="region" aria-label="年度別成績の表">
+    <div className="year-table__scroll" tabIndex={0} role="region" aria-label={ariaLabel}>
       <table className="year-table">
         <thead>
           <tr>
@@ -149,7 +154,7 @@ export function YearByYearTable({
           <tfoot>
             <tr>
               <th scope="row" className="year-table__year">
-                通算
+                {totalLabel}
               </th>
               <td>{ordered.length}年</td>
               {columns.map((column) => (

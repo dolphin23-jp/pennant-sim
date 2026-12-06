@@ -1,4 +1,4 @@
-import { AT_BAT_BALANCE, CENTRAL, MATURITY_PEAK_AGE, PACIFIC } from '../data';
+import { AT_BAT_BALANCE, CENTRAL, MATURITY_PEAK_AGE, MLB_BALANCE, PACIFIC } from '../data';
 import { numberFeats, type AchievementEvent, type FeatOccasion } from './achievements';
 import type { GameFeat } from './feats';
 import { teamStrategyFor } from './aiStrategy';
@@ -16,6 +16,7 @@ import { createBatterStats, createPitcherStats } from './stats';
 import type {
   AccumulatedStats,
   BatterStats,
+  MlbSeasonRecord,
   PitcherStats,
   Player,
   PlayerParams,
@@ -183,6 +184,12 @@ export const LEAGUE_HISTORY_BALANCE = {
       talentSpread: 0.0056,
     },
     strikeout: { base: 0.2327, perContact: -0.00056, talentSpread: 0.0087 },
+    /** The live curve's home runs (expectedHomeRunRatePerPlateAppearance) at this share. 7d:
+     * the curve turned steeper above 70 power, and the history's veterans, drawn at the
+     * better form of their younger years, hit 30 or more 7.1 times a season against live
+     * play's 5.4 (and 40 or more 2.5 times against 1.4), which set the record books out of
+     * live play's reach. */
+    homeRunScale: 0.9,
     hitByPitchRate: 0.0092,
     groundIntoDoublePlayRate: 0.0136,
     sacrificeFliesPerGame: 0.0119,
@@ -476,17 +483,22 @@ function drawPitcherNoise(player: Player, random: () => number): PitcherNoise {
 }
 
 /** A season before it is filled in: who, where, when, how good, and its draws. */
-interface PendingRecord {
+/** What a season's line is drawn from: the player, the form and the draws, and the park. */
+interface SeasonDraw {
   player: Player;
-  teamKey: TeamKey;
-  team: Team;
-  year: number;
-  age: number;
   /** Ratings this season as a share of the player's listed ratings. */
   form: number;
   /** calcOVR at that form, unrounded (it orders the club's players). */
   overall: number;
   noise: BatterNoise | PitcherNoise;
+  park: Team['park'] | undefined;
+}
+
+interface PendingRecord extends SeasonDraw {
+  teamKey: TeamKey;
+  team: Team;
+  year: number;
+  age: number;
 }
 
 /** His place on the club that year. */
@@ -515,6 +527,7 @@ function pendingRecord(
     form,
     overall: calcOVR(player) * form,
     noise: player.isP ? drawPitcherNoise(player, random) : drawBatterNoise(random),
+    park: team.park,
   };
 }
 
@@ -675,7 +688,7 @@ function clubTendencies(teamKeys: readonly TeamKey[]): Map<TeamKey, ClubTendenci
 }
 
 function generateBatterStats(
-  record: PendingRecord,
+  record: SeasonDraw,
   slot: SeasonSlot,
   club: ClubTendencies,
 ): BatterStats {
@@ -688,8 +701,8 @@ function generateBatterStats(
   const speed = (player.p.sp ?? 50) * form;
   const discipline = (player.p.dc ?? 50) * form;
   // Half of a club's games are at home.
-  const homeRunPark = (1 + (record.team.park?.homeRun ?? 1)) / 2;
-  const hitPark = (1 + (record.team.park?.hit ?? 1)) / 2;
+  const homeRunPark = (1 + (record.park?.homeRun ?? 1)) / 2;
+  const hitPark = (1 + (record.park?.hit ?? 1)) / 2;
 
   const games = slot.regular
     ? clamp(
@@ -777,6 +790,7 @@ function generateBatterStats(
   // Home runs follow the live at-bat model's own curve for this power (expectedHomeRunRate…).
   const homeRunMean =
     pa *
+    config.homeRunScale *
     homeRunPark *
     expectedHomeRunRatePerPlateAppearance(power, {
       slugger: hasGold(player, 'slugger_gold'),
@@ -910,7 +924,7 @@ function bestBreakingBall(params: PlayerParams): number {
     .reduce((best, pitch) => Math.max(best, pitch.shr), 50);
 }
 
-function generatePitcherStats(record: PendingRecord, slot: SeasonSlot): PitcherStats {
+function generatePitcherStats(record: SeasonDraw, slot: SeasonSlot): PitcherStats {
   const { player, form } = record;
   const noise = record.noise as PitcherNoise;
   const role = player.role ?? 'リリーフ';
@@ -1133,6 +1147,54 @@ function generatePitcherStats(record: PendingRecord, slot: SeasonSlot): PitcherS
     hbp: hitBatsmen,
     bf: ip3 + hitsAllowed + walks + hitBatsmen,
     pc: Math.round(outs * pitching.pitchesPerInning),
+  };
+}
+
+/**
+ * 7d: a season in MLB for a player who left for it (freeAgency.ts advanceOverseasPlayers),
+ * drawn from the books' own generators (MLB_BALANCE): the player's ratings at MLB's discount, the
+ * place from the OVR against MLB's with a draw on it, and a neutral park. A player who falls
+ * short of a part-time place spends the season in the minors, with no line.
+ */
+export function generateMlbSeason(
+  player: Player,
+  year: number,
+  random: () => number,
+): MlbSeasonRecord {
+  const balance = MLB_BALANCE;
+  const overall = calcOVR(player);
+  const standing = overall + gaussian(random) * balance.standingSpread;
+  const base = { year, age: player.age };
+  if (standing < balance.benchOvr) return { ...base, level: 'minors', regular: false };
+  const regular = standing >= balance.regularOvr;
+  // A regular's place in the order or the rotation, higher the further the player stands above
+  // MLB's regulars.
+  const place = (lastPlace: number) =>
+    clamp(Math.round(1 + (balance.regularOvr + 15 - standing) / 3), 1, lastPlace);
+  const role = player.role ?? 'リリーフ';
+  const slot: SeasonSlot = !player.isP
+    ? { rank: regular ? place(9) : 10, regular }
+    : role === '先発'
+      ? { rank: regular ? place(5) : LEAGUE_HISTORY_BALANCE.rotation.slots + 1, regular }
+      : // A reliever's regular place is the closer's job only for a closer; others set up.
+        {
+          rank: regular ? (role === 'クローザー' ? 1 : 2) : 5,
+          regular: regular && role === 'クローザー',
+        };
+  const draw: SeasonDraw = {
+    player,
+    form: balance.ratingShare,
+    overall: overall * balance.ratingShare,
+    noise: player.isP ? drawPitcherNoise(player, random) : drawBatterNoise(random),
+    park: undefined,
+  };
+  return {
+    ...base,
+    level: 'majors',
+    regular,
+    stats: player.isP
+      ? generatePitcherStats(draw, slot)
+      : generateBatterStats(draw, slot, balance.clubTendencies),
   };
 }
 

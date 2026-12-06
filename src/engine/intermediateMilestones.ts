@@ -1,6 +1,7 @@
 import { dateWhenReached } from './achievementDates';
 import type { GameBoxScore } from './boxScore';
 import { CENTRAL, PACIFIC } from '../data';
+import { mlbMilestoneValue } from './mlb';
 import { holdPoints } from './statsFormat';
 import type { AccumulatedStats, Player, PlayerStats, TeamKey, Teams } from './types';
 
@@ -146,6 +147,10 @@ function buildPlayerLookup(teams: Teams): Map<string, { player: Player; teamKey:
   return map;
 }
 
+/** 通算2000安打 as 日米通算2000安打 when the count takes in MLB seasons. */
+const nichibei = (label: string, mlbValue: number): string =>
+  mlbValue > 0 ? `日米${label}` : label;
+
 export function detectCrossedIntermediateMilestones(
   beforeTotal: AccumulatedStats,
   afterTotal: AccumulatedStats,
@@ -164,8 +169,10 @@ export function detectCrossedIntermediateMilestones(
     const beforeLine = beforeTotal[playerId];
     for (const def of INTERMEDIATE_MILESTONE_DEFS) {
       if (def.kind !== afterLine.type) continue;
-      const prevVal = beforeLine ? def.read(beforeLine) : 0;
-      const nextVal = def.read(afterLine);
+      // 7d: a player back from MLB counts the seasons there too (日米通算).
+      const mlbVal = mlbMilestoneValue(found.player, def.kind, def.read);
+      const prevVal = (beforeLine ? def.read(beforeLine) : 0) + mlbVal;
+      const nextVal = def.read(afterLine) + mlbVal;
       if (nextVal <= prevVal) continue;
       for (const threshold of def.thresholds) {
         if (prevVal < threshold && nextVal >= threshold) {
@@ -175,10 +182,11 @@ export function detectCrossedIntermediateMilestones(
             playerName: found.player.name,
             teamKey: found.teamKey,
             threshold,
-            label: def.formatLabel(threshold),
+            label: nichibei(def.formatLabel(threshold), mlbVal),
             valueAfter: nextVal,
             year,
-            date: dateWhenReached(boxes, playerId, beforeLine, def.read, threshold) ?? date,
+            date:
+              dateWhenReached(boxes, playerId, beforeLine, def.read, threshold - mlbVal) ?? date,
           });
         }
       }
@@ -210,7 +218,8 @@ export function buildUpcomingCareerMilestoneWatch(
     if (!stats) continue;
     for (const def of INTERMEDIATE_MILESTONE_DEFS) {
       if (def.kind !== stats.type) continue;
-      const current = def.read(stats);
+      const mlbVal = mlbMilestoneValue(player, def.kind, def.read);
+      const current = def.read(stats) + mlbVal;
       const nextThreshold = def.thresholds.find((t) => t > current);
       if (!nextThreshold) continue;
       const remaining = nextThreshold - current;
@@ -223,7 +232,7 @@ export function buildUpcomingCareerMilestoneWatch(
           target: nextThreshold,
           current,
           remaining,
-          label: def.formatLabel(nextThreshold),
+          label: nichibei(def.formatLabel(nextThreshold), mlbVal),
           unit: def.unit,
         });
       }

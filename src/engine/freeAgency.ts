@@ -1,5 +1,14 @@
 import type { NarrativeEventContext } from '../narrative/types';
-import { CENTRAL, CLUB_PLAN_BALANCE, FREE_AGENCY_BALANCE, PACIFIC, TINFO } from '../data';
+import {
+  CENTRAL,
+  CLUB_PLAN_BALANCE,
+  FREE_AGENCY_BALANCE,
+  MLB_BALANCE,
+  PACIFIC,
+  PLAYER_DEVELOPMENT_BALANCE,
+  SPECIAL_INDEX,
+  TINFO,
+} from '../data';
 import { clubPlanFor } from './clubPlan';
 import {
   budgetRoom,
@@ -14,11 +23,13 @@ import {
 } from './contracts';
 import { isForeignPlayer } from './foreign';
 import { growPlayer } from './growth';
+import { generateMlbSeason } from './leagueHistory';
 import { contractTerms, freeAgentContractYears, withoutMarketFields } from './market';
 import type { RosterExit } from './offseason';
-import { clamp, random } from './random';
+import { clamp, random, randomInt } from './random';
 import { calcOVR } from './ratings';
-import type { FreeAgentRank, Player, Team, TeamKey, Teams } from './types';
+import { ensureSpecialLevels, syncSpecialsFromLevels } from './specials';
+import type { FreeAgentRank, Player, PlayerParams, Team, TeamKey, Teams } from './types';
 
 const teamKeys = (): TeamKey[] => [...CENTRAL, ...PACIFIC];
 const playerOvr = (player: Player): number => calcOVR(player, player.isP ? undefined : player.pos);
@@ -210,21 +221,35 @@ export function refusePosting(teams: Teams, teamKey: TeamKey, playerId: string):
 }
 
 /**
- * A year in MLB for the league's departed stars: they age and develop as they would at
- * home, and after a couple of seasons the older ones start coming back. A returning player
- * enters the domestic market drawn to his old club; one who stays past his playing days
- * retires abroad.
+ * A year in MLB for the league's departed stars: the season they played there
+ * (generateMlbSeason, kept in mlbStats), then a winter's development on its playing time as
+ * at home. After a couple of seasons the older ones start coming back; a returning player
+ * enters the domestic market drawn to the old club, with what MLB left behind
+ * (applyMlbExperience). One who stays past their playing days retires there (`retired`).
  */
 export function advanceOverseasPlayers(
   overseas: readonly Player[],
   year: number,
-): { overseas: Player[]; returning: Player[] } {
+): { overseas: Player[]; returning: Player[]; retired: Player[] } {
   const balance = FREE_AGENCY_BALANCE;
   const staying: Player[] = [];
   const returning: Player[] = [];
+  const retired: Player[] = [];
   for (const player of overseas) {
-    const grown = growPlayer(player);
-    if (grown.age > balance.retireAbroadAge) continue;
+    const played = withMlbSeason(player, year);
+    const season = played.mlbStats?.find((record) => record.year === year);
+    const grown = growPlayer(played, season?.stats);
+    const home = grown.homeTeam ? TINFO[grown.homeTeam].press : null;
+    if (grown.age > balance.retireAbroadAge) {
+      const finished: Player = {
+        ...withoutMarketFields(grown),
+        tk: grown.homeTeam ?? 'foreign',
+        ...(grown.homeTeam ? { homeTeam: grown.homeTeam } : {}),
+        mlbRetiredYear: year,
+      };
+      retired.push(finished);
+      continue;
+    }
     const yearsAbroad = year - (grown.abroadSince ?? year);
     const chance =
       yearsAbroad < balance.minimumYearsAbroad
@@ -239,17 +264,112 @@ export function advanceOverseasPlayers(
       staying.push(grown);
       continue;
     }
-    const home = grown.homeTeam ? TINFO[grown.homeTeam].press : null;
+    const experienced = applyMlbExperience(grown, year);
     returning.push({
-      ...grown,
+      ...experienced,
       mlbSeasons: yearsAbroad,
       tk: 'FA',
-      ask: marketSalary(grown),
-      askYears: grown.age <= 33 ? 2 : 1,
-      note: home ? `MLB帰り（元${home}）` : 'MLB帰り',
+      ask: marketSalary(experienced),
+      askYears: experienced.age <= 33 ? 2 : 1,
+      note: home ? `MLB帰り（元${home}・MLB${yearsAbroad}年）` : `MLB帰り（MLB${yearsAbroad}年）`,
     });
   }
-  return { overseas: staying, returning };
+  return { overseas: staying, returning, retired };
+}
+
+/** The player with the MLB season `year` on the record: from the season after leaving, once. */
+function withMlbSeason(player: Player, year: number): Player {
+  if (player.abroadSince == null || year <= player.abroadSince) return player;
+  if (player.mlbStats?.some((record) => record.year === year)) return player;
+  return {
+    ...player,
+    mlbStats: [...(player.mlbStats ?? []), generateMlbSeason(player, year, random)],
+  };
+}
+
+const APPROACH_PARAMETER = { bat: 'dc', pit: 'ctrl' } as const;
+const RUST_PARAMETERS = {
+  bat: ['cf', 'cb', 'pw'],
+  pit: ['vel', 'ctrl', 'nobi'],
+} as const satisfies Record<'bat' | 'pit', ReadonlyArray<keyof PlayerParams>>;
+
+/**
+ * 7d: what MLB's seasons leave a player with on coming home (MLB_BALANCE.returnEffects): an
+ * approach sharpened against the best (選球眼 or コントロール) for each season as a regular in
+ * the majors, and 対エース○ or ピンチ◎ after three of them; each season wholly in the minors
+ * costs a little of the player's best rating. The changes are kept in `mlbReturn`.
+ */
+export function applyMlbExperience(player: Player, year: number): Player {
+  const effects = MLB_BALANCE.returnEffects;
+  const seasons = player.mlbStats ?? [];
+  const regularSeasons = seasons.filter(
+    (record) => record.level === 'majors' && record.regular,
+  ).length;
+  const minorSeasons = seasons.filter((record) => record.level === 'minors').length;
+  const side = player.isP ? 'pit' : 'bat';
+  const params = { ...player.p };
+  const changes: Array<{ param: keyof PlayerParams; diff: number }> = [];
+  const shift = (param: keyof PlayerParams, diff: number) => {
+    const before = Number(params[param] ?? 50);
+    const after = clamp(
+      before + diff,
+      PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.minimumRating,
+      PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.maximumRating,
+    );
+    if (after === before) return;
+    (params as unknown as Record<string, unknown>)[param] = after;
+    changes.push({ param, diff: after - before });
+  };
+  const gain = Math.min(
+    effects.maximumApproachGain,
+    regularSeasons * effects.approachGainPerRegularSeason,
+  );
+  if (gain > 0) shift(APPROACH_PARAMETER[side], gain);
+  let rust = 0;
+  for (let index = 0; index < minorSeasons; index += 1)
+    rust += randomInt(effects.rustPerMinorSeason[0], effects.rustPerMinorSeason[1]);
+  rust = Math.min(effects.maximumRust, rust);
+  if (rust > 0) {
+    const best = [...RUST_PARAMETERS[side]].sort(
+      (first, second) => Number(params[second] ?? 0) - Number(params[first] ?? 0),
+    )[0]!;
+    shift(best, -rust);
+  }
+  let newSpecial: string | undefined;
+  let specialLevels = player.specialLevels;
+  if (regularSeasons >= effects.seasonsForSpecial) {
+    const levels = ensureSpecialLevels(player);
+    if (side === 'pit' && levels.px) {
+      // Three seasons closing out MLB games leave no room for ピンチ×.
+      specialLevels = Object.fromEntries(
+        Object.entries(levels).filter(([id]) => id !== 'px'),
+      ) as typeof levels;
+      newSpecial = 'ピンチ×を克服';
+    } else {
+      const id = side === 'pit' ? 'po' : 'ace';
+      const special = SPECIAL_INDEX[id]!;
+      if ((levels[id] ?? 0) < special.tierMax) {
+        specialLevels = { ...levels, [id]: (levels[id] ?? 0) + 1 };
+        newSpecial = special.n;
+      }
+    }
+  }
+  if (!changes.length && !newSpecial) return player;
+  // A rating MLB raised is one the player keeps: the ceiling is at least where it now stands.
+  const pot = { ...player.pot };
+  for (const change of changes)
+    if (change.diff > 0)
+      (pot as Record<string, unknown>)[change.param] = Math.max(
+        Number(pot[change.param] ?? 0),
+        Number(params[change.param] ?? 0),
+      );
+  return syncSpecialsFromLevels({
+    ...player,
+    p: params,
+    pot,
+    ...(specialLevels ? { specialLevels } : {}),
+    mlbReturn: { year, changes, ...(newSpecial ? { newSpecial } : {}) },
+  });
 }
 
 /** A/B/C by the player's salary rank among his club's Japanese players. */

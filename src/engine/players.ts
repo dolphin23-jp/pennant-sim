@@ -269,6 +269,9 @@ export interface PlayerGenerationOptions {
   maturity?: Maturity;
   potentialClass?: PotentialClass;
   identity?: { id: string; name: string };
+  /** A batter's build away from the even one: points added to the means of contact (both
+   * kinds), power and speed (FOREIGN_PLAYER_BALANCE.sluggerProfile). */
+  ratingShift?: { contact: number; power: number; speed: number };
 }
 
 export function generatePitcher(
@@ -379,25 +382,28 @@ export function generateBatter(
     latentQuality =
       Math.max(0, quality - effectiveQuality) *
       PLAYER_DEVELOPMENT_BALANCE.careerCurve.latentDevelopmentShare,
-    bias = gaussian(0, 13);
+    bias = gaussian(0, 13),
+    shift = options.ratingShift ?? { contact: 0, power: 0, speed: 0 };
   const contactFastball = clamp(
-      Math.round(gaussian(effectiveQuality * adjustment * 0.92 + bias * 0.3, 11)),
+      Math.round(gaussian(effectiveQuality * adjustment * 0.92 + bias * 0.3 + shift.contact, 11)),
       18,
       115,
     ),
     contactBreaking = clamp(
-      Math.round(gaussian(effectiveQuality * adjustment * 0.9 + bias * 0.3, 11)),
+      Math.round(gaussian(effectiveQuality * adjustment * 0.9 + bias * 0.3 + shift.contact, 11)),
       18,
       115,
     ),
     power = clamp(
-      Math.round(gaussian(effectiveQuality * adjustment * 0.88 + bias * 0.5, 14)),
+      Math.round(gaussian(effectiveQuality * adjustment * 0.88 + bias * 0.5 + shift.power, 14)),
       15,
       120,
     ),
     discipline = clamp(Math.round(gaussian(effectiveQuality * 0.85, 10)), 18, 112),
     speed = clamp(
-      Math.round(gaussian(effectiveQuality * 0.87 - (age > 30 ? (age - 30) * 1.5 : 0), 12)),
+      Math.round(
+        gaussian(effectiveQuality * 0.87 - (age > 30 ? (age - 30) * 1.5 : 0) + shift.speed, 12),
+      ),
       18,
       112,
     ),

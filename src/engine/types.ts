@@ -217,6 +217,17 @@ export interface Player {
   homeTeam?: TeamKey;
   /** Seasons played in MLB before returning to NPB. A returnee does not leave again. */
   mlbSeasons?: number;
+  /** 7d: each season played in MLB (leagueHistory.ts generateMlbSeason), kept through a
+   * return home so the player's 日米通算 can be told. */
+  mlbStats?: MlbSeasonRecord[];
+  /** 7d: the year a player who went to MLB ended a career there instead of coming home. */
+  mlbRetiredYear?: number;
+  /** 7d: what MLB left a returning player with (freeAgency.ts applyMlbExperience). */
+  mlbReturn?: {
+    year: number;
+    changes: Array<{ param: keyof PlayerParams; diff: number }>;
+    newSpecial?: string;
+  };
   /** Fan following, 0-100 (engine/popularity.ts). Missing until the first season is
    * scored; popularityOf() then falls back to a value from ability. */
   popularity?: number;
@@ -738,6 +749,17 @@ export interface PitcherStats {
   rispHr?: number;
 }
 export type PlayerStats = BatterStats | PitcherStats;
+
+/** 7d: one season of a player's in MLB: in the majors (some or all of it, with its line) or
+ * wholly in the minor leagues (no line). */
+export interface MlbSeasonRecord {
+  year: number;
+  age: number;
+  level: 'majors' | 'minors';
+  /** A regular (lineup, rotation or closer) for the season, not a part-time player. */
+  regular: boolean;
+  stats?: PlayerStats;
+}
 export type AccumulatedStats = Record<string, PlayerStats>;
 export interface PlayerSeasonRecord {
   playerId: string;

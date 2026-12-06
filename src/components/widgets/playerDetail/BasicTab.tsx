@@ -8,6 +8,7 @@ import {
   formatManYen,
   isForeignPlayer,
   displayPotentialOVR,
+  MLB_CHALLENGE_LABEL,
   velocityKmhText,
   yearsUntilFreeAgency,
 } from '../../../engine';
@@ -193,8 +194,18 @@ export function BasicTab({
             <div>
               <dt>所属</dt>
               <dd>
-                MLB（{player.abroadSince}年オフに
-                {player.homeTeam ? `${TINFO[player.homeTeam].ab}から` : ''}移籍）
+                {MLB_CHALLENGE_LABEL}（{player.abroadSince}年オフに
+                {player.homeTeam ? `${TINFO[player.homeTeam].ab}から` : ''}MLBへ移籍
+                {player.mlbStats?.length ? `・${player.mlbStats.length}年目を終えて` : ''}）
+              </dd>
+            </div>
+          )}
+          {player.mlbRetiredYear != null && (
+            <div>
+              <dt>所属</dt>
+              <dd>
+                {player.mlbRetiredYear}年にMLBで現役引退
+                {player.homeTeam ? `（元${TINFO[player.homeTeam].ab}）` : ''}
               </dd>
             </div>
           )}

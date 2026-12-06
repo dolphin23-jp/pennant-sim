@@ -8,6 +8,7 @@ import type {
   YearlyPlayerRecords,
 } from '../engine';
 import { TINFO } from '../data';
+import { nichibeiCareerStats } from '../engine';
 import type { NarrativeEventLedger, SeasonReviewNarrativeEvent } from '../narrative/types';
 import type { Player } from '../engine';
 import type { ChampionRecord } from './storage';
@@ -124,11 +125,16 @@ export function buildHallOfFame(source: HistorySource): HallOfFameEntry[] {
   for (const player of source.retiredPlayers) {
     if (seen.has(player.id)) continue;
     seen.add(player.id);
-    const stats = source.leagueCareerAccumulated[player.id];
+    const npb = source.leagueCareerAccumulated[player.id];
+    // 7d: 名球会 counts a career's MLB seasons as well (日米通算); a mark reached only with
+    // them says so.
+    const stats = nichibeiCareerStats(npb, player);
     if (!stats) continue;
     const reasons = CAREER_MARKS.filter(
       (mark) => stats.type === mark.kind && counting(stats, mark.key) >= mark.value,
-    ).map((mark) => mark.label);
+    ).map((mark) =>
+      npb && counting(npb, mark.key) >= mark.value ? mark.label : `日米${mark.label}`,
+    );
     const mvp = mvps.get(player.id) ?? 0;
     const titleCount = titles.get(player.id) ?? 0;
     const bestNine = honors.get(player.id) ?? 0;
@@ -153,7 +159,7 @@ export function buildHallOfFame(source: HistorySource): HallOfFameEntry[] {
       isPitcher: player.isP,
       teamKey: player.tk in TINFO ? (player.tk as TeamKey) : null,
       retiredYear: retired.get(player.id) ?? null,
-      careerLine: careerLine(stats),
+      careerLine: `${stats === npb ? '' : '日米通算 '}${careerLine(stats)}`,
       reasons: [
         ...reasons,
         ...(mvp && mvp < 2 ? [`MVP ${mvp}回`] : []),

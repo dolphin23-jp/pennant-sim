@@ -4,6 +4,7 @@ import { sound } from '../../audio/sound';
 import { TINFO } from '../../data';
 import {
   ACHIEVEMENT_KIND_LABEL,
+  NICHIBEI_PREFIX,
   achievementValueText,
   featPreviousText,
   type AchievementEvent,
@@ -50,7 +51,9 @@ export function MilestoneSpotlightModal({
       ? `${event.metricLabel}達成！`
       : event.kind === 'seasonRecord' || event.kind === 'careerRecord'
         ? `${event.metricLabel} 新記録樹立！`
-        : `祝・通算${valueText}${event.metricLabel.replace(/^通算/, '')}達成！`;
+        : event.metricLabel.startsWith(NICHIBEI_PREFIX)
+          ? `祝・${NICHIBEI_PREFIX}${valueText}${event.metricLabel.slice(NICHIBEI_PREFIX.length)}達成！`
+          : `祝・通算${valueText}${event.metricLabel.replace(/^通算/, '')}達成！`;
 
   useDialog(cardRef, { active: !suspended, onClose });
 

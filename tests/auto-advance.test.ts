@@ -85,10 +85,16 @@ test('advancing whole years plays every phase and keeps rosters and records cons
       assert.ok([...team.pitchers, ...team.fielders].every((player) => player.age < 42));
     }
 
-    // Every original player who left a roster is kept in the record books.
+    // Every original player who left a roster is kept in the record books: retired, or (7d)
+    // playing in MLB, which is no longer filed among the retired.
     const retiredIds = new Set(afterTwo.retiredPlayers.map((player) => player.id));
+    const abroadIds = new Set(afterTwo.overseasPlayers.map((player) => player.id));
     for (const id of startingIds)
-      assert.ok(rosteredIds.has(id) || retiredIds.has(id), `player ${id} vanished`);
+      assert.ok(
+        rosteredIds.has(id) || retiredIds.has(id) || abroadIds.has(id),
+        `player ${id} vanished`,
+      );
+    for (const id of abroadIds) assert.ok(!retiredIds.has(id), `player ${id} in MLB and retired`);
     assert.ok([...retiredIds].every((id) => !rosteredIds.has(id)));
   } finally {
     resetRandom();

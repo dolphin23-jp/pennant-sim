@@ -74,7 +74,12 @@ export function emitGrowth(
   if (!context) return;
   const entry = grown.growthLog?.at(-1);
   // Record notable annual changes, not a second full roster snapshot every year.
-  if (!entry || entry.ovrBefore == null || entry.ovrAfter == null || Math.abs(entry.delta ?? 0) < 3)
+  if (
+    !entry ||
+    entry.ovrBefore == null ||
+    entry.ovrAfter == null ||
+    (Math.abs(entry.delta ?? 0) < 3 && !entry.newSpecial)
+  )
     return;
   context.emit({
     type: 'development',
@@ -88,6 +93,7 @@ export function emitGrowth(
     ovrBefore: entry.ovrBefore,
     ovrAfter: entry.ovrAfter,
     changes: structuredClone(entry.changes ?? []),
+    ...(entry.newSpecial ? { newSpecial: entry.newSpecial } : {}),
   });
 }
 

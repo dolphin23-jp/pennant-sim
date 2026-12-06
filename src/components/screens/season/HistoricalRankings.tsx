@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { TINFO } from '../../../data';
 import {
   BATTER_HISTORICAL_METRICS,
+  MLB_CHALLENGE_LABEL,
   PITCHER_HISTORICAL_METRICS,
   buildHistoricalRanking,
   formatHistoricalRankingValue,
@@ -184,7 +185,7 @@ export function HistoricalRankings() {
                         {entry.isActive
                           ? '現役'
                           : overseasIds.has(entry.playerId)
-                            ? '海外'
+                            ? MLB_CHALLENGE_LABEL
                             : '引退'}
                       </td>
                     </tr>

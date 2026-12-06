@@ -77,6 +77,29 @@ export const PLAYER_DEVELOPMENT_BALANCE = {
     offseasonBaseRate: 0.012,
   },
   /**
+   * 7d: a regular learns the batting special their play shows (growth.ts
+   * acquireSpecialFromPlay), at most one a winter and only after a season of
+   * `minimumPlateAppearances`: each rule's chance rises by `chancePerPoint` for every point of
+   * its rating above `from` (contact: the mean of 対速球 and 対変化球 ミート), up to
+   * `maximumChance`; a special with levels gains one. Before it the batting specials were
+   * rolled once, when a player was generated (most as teenagers), so アーチスト sat on one
+   * regular in nine at every level of power.
+   */
+  specialAcquisition: {
+    minimumPlateAppearances: 300,
+    batting: [
+      {
+        id: 'slugger_gold',
+        rating: 'power',
+        from: 105,
+        chancePerPoint: 0.006,
+        maximumChance: 0.18,
+      },
+      { id: 'avg_gold', rating: 'contact', from: 110, chancePerPoint: 0.005, maximumChance: 0.12 },
+      { id: 'avg', rating: 'contact', from: 95, chancePerPoint: 0.006, maximumChance: 0.2 },
+    ],
+  },
+  /**
    * The 一軍 playing-time development bonus (playingTimeGrowthMultiplier): up to `maximum`
    * faster growth, in full from these workloads. 7a raised them from 450 PA, 390 outs (130
    * IP) and 50 games: some 90 hitters and 65 starters a year reached the full bonus, which
@@ -312,6 +335,34 @@ export const FREE_AGENCY_BALANCE = {
 } as const;
 
 /**
+ * 7d: the seasons the league's stars play in MLB (leagueHistory.ts generateMlbSeason) and
+ * what those seasons leave them with when they come home (freeAgency.ts
+ * applyMlbExperience). MLB is the stronger league: a season there is drawn from the books'
+ * own generators with the player's ratings at `ratingShare` of themselves. His place comes
+ * from the player's OVR, with `standingSpread` of a draw on it: from `regularOvr` a regular, from
+ * `benchOvr` a part-time player, below it a season in the minors.
+ */
+export const MLB_BALANCE = {
+  ratingShare: 0.86,
+  regularOvr: 95,
+  benchOvr: 86,
+  standingSpread: 6,
+  /** MLB clubs run about as NPB's do and bunt far less. */
+  clubTendencies: { steal: 1, bunt: 0.3 },
+  /** On coming home: a point of 選球眼 (batters) or コントロール (pitchers) for each season as
+   * a regular in the majors, up to `maximumApproachGain`; a regular with three such seasons
+   * learns 対エース○ (batters, one level) or ピンチ◎ (pitchers); each season wholly in the
+   * minors costs a point or two of the player's best rating, up to `maximumRust`. */
+  returnEffects: {
+    approachGainPerRegularSeason: 1,
+    maximumApproachGain: 4,
+    seasonsForSpecial: 3,
+    rustPerMinorSeason: [1, 2],
+    maximumRust: 5,
+  },
+} as const;
+
+/**
  * The user's signing of a market player is a negotiation: CPU clubs the player would make
  * clearly better bid against the user, and the player weighs every offer. The weights are
  * on a utility scale where a 10% raise is worth about 0.57; the player picks an offer with
@@ -454,6 +505,14 @@ export const FOREIGN_PLAYER_BALANCE = {
   activeSideLimit: 3,
   marketPlayers: 20,
   marketPitchers: 8,
+  /**
+   * 7d: most foreign batters clubs can bring over are sluggers, built for power at the cost
+   * of contact and speed (the means of generateBatter's draws move by `shift`), as NPB's
+   * 助っ人 are. Before, they were built like the league's own hitters: foreign regulars hit
+   * 8.7 home runs a 600 PA against the Japanese regulars' 12.9 and had 3.5% of the 30-homer
+   * seasons, where in NPB they have about two in five.
+   */
+  sluggerProfile: { share: 0.7, shift: { contact: -8, power: 24, speed: -10 } },
   /** 7b: the market's quality moves with the league's regulars (market.ts
    * foreignMarketShift): by their level's distance from a new world's, within these bounds.
    * Before, it stayed where a new world's was while the league's best kept improving. It
@@ -793,18 +852,25 @@ export const ARSENAL_BALANCE = {
 
 export const AT_BAT_BALANCE = {
   strikeout: {
-    baseRate: 0.22,
+    /** 7d: 0.22 before; raised as contact came to cut strikeouts further
+     * (batterContactScale), which keeps the league's at about 20% of plate appearances. */
+    baseRate: 0.245,
     velocityScale: 210,
     movementScale: 270,
     breakingBallScale: 320,
-    batterContactScale: 190,
+    /** 7d: 190 and a softness of 45 before, under which the regulars' strikeouts barely
+     * fell with contact (0.04 points a point): a 120-contact hitter struck out as often as a
+     * 60-contact one with the same power. */
+    batterContactScale: 120,
+    /** How far contact keeps cutting strikeouts at the top (softRatingDelta's softness). */
+    batterContactSoftness: 90,
     /**
      * A slugger swings to drive the ball and misses more: strikeouts per point of power
      * above the league regulars' level (`powerSwingReference`), fewer below it. 7a: before
      * it a slugger struck out as seldom as a singles hitter of the same contact, so the
      * home-run leaders also led in batting average.
      */
-    powerSwingPerPoint: 0.001,
+    powerSwingPerPoint: 0.0015,
     powerSwingReference: 75,
     fatiguePenalty: 0.26,
     minRate: 0.07,
@@ -857,8 +923,10 @@ export const AT_BAT_BALANCE = {
      * 0.191 / 0.602 / 0.148) with the home-run cut: the fly balls that no longer carried out
      * were mostly caught, and the world opening on its settled, better gloves took the
      * league BABIP from .286 to .282 and its .300 hitters below NPB's band (2.0 a season,
-     * against 3-18). Back at .289, with 4.5 of them. */
-    base: { ground: 0.198, line: 0.611, fly: 0.154, popup: 0.01 },
+     * against 3-18). Back at .289, with 4.5 of them. 7d: lowered by 0.007 each as contact
+     * came to count for more (contactKnee, ballsInPlay.contactScale), which keeps the league
+     * BABIP near .293 while the best hitters' climbs. */
+    base: { ground: 0.191, line: 0.604, fly: 0.147, popup: 0.01 },
     /** Rating points of fielder defence needed to move the hit rate by one unit. Team
      * defence is the widest run-prevention lever, so it is kept gentle enough that a
      * club's gloves do not outweigh its pitching staff. */
@@ -872,6 +940,16 @@ export const AT_BAT_BALANCE = {
      * (NPB record: 216). */
     topEndKnee: 25,
     topEndSoftness: 40,
+    /**
+     * Contact's own knee and softness (its hit rate on contact and its line drives). 7d: in
+     * full up to 95 (from 75, which is below the median regular's 84), then flattening fast:
+     * at 75 a 110-contact hitter batted .271 and a 120 one .275 against a .247 qualifier, and
+     * the league had 4.5 .300 hitters a season against NPB's 9. A softer top (40) let the
+     * best of them bat .40 with .500 BABIPs, and 20 still gave a 242-hit season and a
+     * .386 batting champion in 40 seasons (15: 216 and .374, with 9.3 .300 hitters a season).
+     */
+    contactKnee: 45,
+    contactSoftness: 15,
     /** Balls hit to the gaps and down the lines are harder to field than centre cuts. */
     directionFactor: { pull: 1.04, center: 0.93, oppo: 1.03 },
     /** Rating points of pitcher stuff (velocity, movement and best breaking ball averaged)
@@ -895,16 +973,18 @@ export const AT_BAT_BALANCE = {
     flyBase: 0.029,
     lineDriveFactor: 0.28,
     powerCurveReference: 60,
-    // Power has its own, much gentler rating softness than the strikeout tail (45). With the
-    // shared 45 a power point above 100 was worth under a quarter of one near 50, so a
-    // 130-power hitter averaged barely 1.5x the home runs of a 90-power one and the 30/40 HR
-    // tail came almost only from stacked specials. 120 keeps the curve rising through the
-    // whole attainable range without a plateau; no cap is placed on a record season.
-    powerDeltaSoftness: 120,
-    powerCurveScale: 22,
+    // Power has its own rating curve (kneeSoftRatingDelta), not the strikeout tail's. 7d: in
+    // full up to 120 (`powerKnee` 70 over 50), so each point there multiplies the home runs
+    // by the same factor (1.028, `powerCurveScale`), then flattening fast. Before, a softness
+    // of 120 from 50 up (scale 22) gave 100-power regulars 17 home runs a 600 PA and 130-power
+    // ones only 31: 2.9 30-homer seasons a year against NPB's 6, 0.4 40-homer ones against
+    // 1.4. Without the knee, a 130-power hitter on a hot streak reached 79.
+    powerKnee: 70,
+    powerDeltaSoftness: 25,
+    powerCurveScale: 36,
     minimumPowerLogMultiplier: -1.6,
-    // A guard rather than the shape of the curve: not reached below about 139 adjusted power.
-    maximumPowerLogMultiplier: 1.9,
+    // A guard rather than the shape of the curve: not reached in play.
+    maximumPowerLogMultiplier: 2.4,
     velocityScale: 3400,
     movementScale: 3400,
     directionFactor: { pull: 1.4, center: 0.85, oppo: 0.62 },
@@ -912,10 +992,14 @@ export const AT_BAT_BALANCE = {
     // アーチスト is a finishing touch on top of power, not the source of the tail: at the old
     // 1.38-1.78x its holders (about a tenth of regulars) owned four in five 30+ HR seasons,
     // and stacked with プルヒッター and a hitter's park it produced lone 50+ seasons while
-    // 120-130 power hitters without it stalled near 25.
-    sluggerBaseMultiplier: 1.15,
-    sluggerPowerBonusScale: 100,
-    sluggerMaximumPowerBonus: 0.15,
+    // 120-130 power hitters without it stalled near 25. 7d: the more power, the more it adds,
+    // as its description says (1.05x and a point for each 3 of power over 60, to 1.25x at
+    // 120): it was 1.3x from 75 power up. Regulars now learn it from their power
+    // (PLAYER_DEVELOPMENT_BALANCE.specialAcquisition), so it sits on two in five 120-power
+    // hitters, not one in nine at every level.
+    sluggerBaseMultiplier: 1.05,
+    sluggerPowerBonusScale: 300,
+    sluggerMaximumPowerBonus: 0.2,
     minRate: 0.0005,
     maxRate: 0.6,
   },
@@ -1033,7 +1117,8 @@ export const AT_BAT_BALANCE = {
   ballsInPlay: {
     baseAverage: 0.298,
     speedScale: 1600,
-    contactScale: 1500,
+    /** 7d: 1500 before; see hitOnContact.contactKnee. */
+    contactScale: 1000,
     minAverage: 0.22,
     maxAverage: 0.36,
   },
@@ -1068,5 +1153,13 @@ export const AT_BAT_BALANCE = {
     /** 初球○/×: swinging early trades walks for balls in play. */
     firstPitchWalkPerLevel: 0.05,
     firstPitchContactPerLevel: 0.012,
+    /**
+     * The most アベレージ, 広角打法, 安打製造機 and 芸術的流し打ち together lift a ball in
+     * play's chance of a hit (hitSkillMultiplier). 7d: once a regular could learn them, a
+     * 130-contact hitter holding all of them (1.33x) batted .442. At 1.12 the league's hits
+     * leader averaged 204 with 1.0 seasons of 200 a year and a 242 (NPB record: 216); at 1.10,
+     * with contactSoftness 15, 199, 0.65 and 216.
+     */
+    maximumHitSkillMultiplier: 1.1,
   },
 } as const;

@@ -210,10 +210,14 @@ test('a week skipped puts a starter back in the lineup once fit, with one notice
       (notice) => notice.title === '故障から復帰した選手をオーダーに戻しました',
     );
     assert.ok(restore?.body.includes(starter.name), 'and the return');
-    assert.deepEqual(
-      resolveLineupPlan(after.teams!.giants, after.lineupPlan, after.lineup).holds,
-      [],
-    );
+    // The starter holds no slot any more. 7d: under the new batting constants this seed's
+    // week also hurts another regular; a stand-in holds only for a player still injured.
+    const holds = resolveLineupPlan(after.teams!.giants, after.lineupPlan, after.lineup).holds;
+    assert.ok(!holds.some((hold) => hold.playerId === starter.id));
+    for (const hold of holds) {
+      const held = after.teams!.giants.fielders.find((player) => player.id === hold.playerId);
+      assert.ok((held?.injuryDays ?? 0) > 0, `${hold.name} is held while fit`);
+    }
   }));
 
 test('a week skipped with automatic return off leaves the stand-in in the slot', () =>

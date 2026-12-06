@@ -1,6 +1,7 @@
 import { dateWhenReached } from './achievementDates';
 import type { GameBoxScore } from './boxScore';
 import { TINFO } from '../data';
+import { mlbMilestoneValue } from './mlb';
 import {
   COMBINED_PERFECT_LABEL,
   detectGameFeats,
@@ -12,6 +13,8 @@ import type {
   AccumulatedStats,
   BatterStats,
   PitcherStats,
+  Player,
+  PlayerStats,
   TeamKey,
   Teams,
   YearlyPlayerRecords,
@@ -20,6 +23,9 @@ import type {
 export type AchievementKind = 'milestone' | 'seasonRecord' | 'careerRecord' | 'feat';
 
 /** How each kind is named wherever it is shown: notices, articles, the record books. */
+/** 7d: a milestone's label when the count takes in MLB seasons (日米通算安打). */
+export const NICHIBEI_PREFIX = '日米通算';
+
 export const ACHIEVEMENT_KIND_LABEL: Record<AchievementKind, string> = {
   milestone: 'メモリアル',
   // The best single season anyone in the league has had.
@@ -161,13 +167,15 @@ function crossedThresholds(before: number, after: number, start: number, step: n
 interface PlayerInfo {
   name: string;
   teamKey: TeamKey;
+  /** The player, for the MLB seasons (日米通算 milestones). */
+  player: Player;
 }
 
 function buildPlayerInfo(teams: Teams): Map<string, PlayerInfo> {
   const info = new Map<string, PlayerInfo>();
   for (const [teamKey, team] of Object.entries(teams) as Array<[TeamKey, Teams[TeamKey]]>) {
     for (const player of [...team.fielders, ...team.pitchers]) {
-      info.set(player.id, { name: player.name, teamKey });
+      info.set(player.id, { name: player.name, teamKey, player });
     }
   }
   return info;
@@ -187,8 +195,11 @@ function detectCareerMilestones(
     if (!info) continue;
     for (const definition of MILESTONE_DEFINITIONS) {
       if (afterStats.type !== definition.kind) continue;
-      const beforeValue = metricValue(definition, before[playerId]),
-        afterValue = metricValue(definition, afterStats);
+      // 7d: a player back from MLB counts the seasons there too (日米通算), as 名球会 does.
+      const read = (stats: PlayerStats) => metricValue(definition, stats);
+      const mlbValue = mlbMilestoneValue(info.player, definition.kind, read),
+        beforeValue = metricValue(definition, before[playerId]) + mlbValue,
+        afterValue = metricValue(definition, afterStats) + mlbValue;
       for (const threshold of crossedThresholds(
         beforeValue,
         afterValue,
@@ -201,18 +212,15 @@ function detectCareerMilestones(
           playerId,
           playerName: info.name,
           teamKey: info.teamKey,
-          metricLabel: definition.label,
+          metricLabel:
+            mlbValue > 0
+              ? `${NICHIBEI_PREFIX}${definition.label.replace(/^通算/, '')}`
+              : definition.label,
           value: threshold,
           year,
           // The game it happened in, when the advance's games are at hand.
           date:
-            dateWhenReached(
-              boxes,
-              playerId,
-              before[playerId],
-              (stats) => metricValue(definition, stats),
-              threshold,
-            ) ?? date,
+            dateWhenReached(boxes, playerId, before[playerId], read, threshold - mlbValue) ?? date,
         });
       }
     }

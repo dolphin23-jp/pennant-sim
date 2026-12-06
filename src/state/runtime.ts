@@ -1169,6 +1169,7 @@ export function applyOffseasonCompletion(
       [...team.pitchers, ...team.fielders].map((player) => player.id),
     ),
   );
+  const abroadIds = new Set(overseas.map((player) => player.id));
   const seasonRecords = current.teams
     ? createPlayerSeasonRecords(completedYear, current.teams, current.leagueAccumulated)
     : [];
@@ -1273,10 +1274,12 @@ export function applyOffseasonCompletion(
       ),
       ...breakthroughEvents(completedYear, seasonTitles, current.awardHistory),
     ]),
-    // A player back on a roster (returning from MLB) is no longer a departed one.
+    // A player back on a roster (returning from MLB) is no longer a departed one, and one
+    // playing in MLB has not retired (7d: such a player was filed with the winter's exits,
+    // and shown as 引退, until coming home).
     retiredPlayers: [
       ...new Map([...current.retiredPlayers, ...retired].map((p) => [p.id, p])).values(),
-    ].filter((player) => !activeIds.has(player.id)),
+    ].filter((player) => !activeIds.has(player.id) && !abroadIds.has(player.id)),
     overseasPlayers: overseas.map(withBalancedTraining),
     screen: 'season',
     // The year's postseason is in the record books now, and the winter is over.
@@ -1840,7 +1843,7 @@ function autoOffseason(state: RuntimeState, playerTeam: TeamKey): RuntimeState {
     offseason.teams,
     developmentNotices,
     events,
-    offseason.exits.map((exit) => exit.player),
+    [...offseason.exits.map((exit) => exit.player), ...offseason.retiredAbroad],
     offseason.overseas,
     frontOffice,
   );

@@ -36,6 +36,7 @@ import type {
   Player,
   PlayerParams,
   PlayerStats,
+  SpecialAbility,
   TeamKey,
   Teams,
 } from './types';
@@ -513,6 +514,43 @@ export function checkAwakening(player: Player, inSeason: boolean): AwakeningResu
     newSpecial,
   };
 }
+/**
+ * 7d: the batting special a regular's season shows (PLAYER_DEVELOPMENT_BALANCE
+ * .specialAcquisition): at most one a winter, or a level more of one already held.
+ */
+export function acquireSpecialFromPlay(
+  player: Player,
+  stats: PlayerStats | undefined,
+): { player: Player; learned: SpecialAbility | null } {
+  const balance = PLAYER_DEVELOPMENT_BALANCE.specialAcquisition;
+  if (player.isP || stats?.type !== 'bat' || stats.pa < balance.minimumPlateAppearances)
+    return { player, learned: null };
+  const levels = ensureSpecialLevels(player),
+    contact = (Number(player.p.cf ?? 50) + Number(player.p.cb ?? 50)) / 2;
+  for (const rule of balance.batting) {
+    const special = BS.find((each) => each.id === rule.id);
+    if (!special || (levels[special.id] ?? 0) >= special.tierMax) continue;
+    const rating = rule.rating === 'power' ? Number(player.p.pw ?? 50) : contact,
+      chance = clamp((rating - rule.from) * rule.chancePerPoint, 0, rule.maximumChance);
+    if (chance <= 0 || random() >= chance) continue;
+    const learned = syncSpecialsFromLevels({
+      ...player,
+      specialLevels: { ...levels, [special.id]: (levels[special.id] ?? 0) + 1 },
+    });
+    const entry = learned.growthLog?.at(-1);
+    return {
+      player: entry
+        ? {
+            ...learned,
+            growthLog: [...learned.growthLog!.slice(0, -1), { ...entry, newSpecial: special.n }],
+          }
+        : learned,
+      learned: special,
+    };
+  }
+  return { player, learned: null };
+}
+
 export function growthPhase(
   teams: Teams,
   context?: NarrativeEventContext,
@@ -557,13 +595,16 @@ export function growthPhase(
       return grown;
     });
     team.fielders = team.fielders.map((fielder) => {
-      const grown = advancePositionConversion(
-        growPlayer(
-          ensureCatcherAttributes(fielder),
-          seasonStats?.[fielder.id],
-          farmStats ? { line: farmStats[fielder.id] } : undefined,
+      const grown = acquireSpecialFromPlay(
+        advancePositionConversion(
+          growPlayer(
+            ensureCatcherAttributes(fielder),
+            seasonStats?.[fielder.id],
+            farmStats ? { line: farmStats[fielder.id] } : undefined,
+          ),
         ),
-      );
+        seasonStats?.[fielder.id],
+      ).player;
       emitGrowth(context, teamKey, grown);
       grown.seasonAwakenDone = false;
       const awakening = checkAwakening(grown, false);

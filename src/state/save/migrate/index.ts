@@ -9,6 +9,7 @@ import { migrateArticleArchive } from '../../../narrative/protocol';
 import type { NarrativeEventLedger } from '../../../narrative/types';
 import { migrateAllStarHistory } from '../../allStarStorage';
 import { createEmptyPitcherPlan, type GameSaveData, type SeasonState } from '../types';
+import type { Player } from '../../../engine/types';
 import {
   migrateClubFacilities,
   migrateCoachingStaff,
@@ -95,8 +96,7 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     careerAccumulated: migrateAccumulatedStats(legacy.careerAccumulated),
     leagueCareerAccumulated: migrateAccumulatedStats(legacy.leagueCareerAccumulated),
     yearlyStats: migrateYearlyStats(legacy.yearlyStats),
-    retiredPlayers: migratePlayerArray(legacy.retiredPlayers),
-    overseasPlayers: migratePlayerArray(legacy.overseasPlayers),
+    ...departedPlayers(legacy.retiredPlayers, legacy.overseasPlayers),
     notices: migrateNotices(legacy.notices),
     championHistory: migrateChampionHistory(legacy.championHistory),
     awardHistory: migrateAwardHistory(legacy.awardHistory),
@@ -134,6 +134,22 @@ export function migrateSaveData(raw: unknown): GameSaveData | null {
     uiVersion: 2,
     ratingsRevision: RATINGS_REVISION,
   });
+}
+
+/**
+ * The retired and the players in MLB. 7d: a save from before kept every player who left for
+ * MLB among the retired as well; a player in MLB is one of them only.
+ */
+function departedPlayers(
+  retired: unknown,
+  overseas: unknown,
+): { retiredPlayers: Player[]; overseasPlayers: Player[] } {
+  const overseasPlayers = migratePlayerArray(overseas);
+  const abroad = new Set(overseasPlayers.map((player) => player.id));
+  return {
+    retiredPlayers: migratePlayerArray(retired).filter((player) => !abroad.has(player.id)),
+    overseasPlayers,
+  };
 }
 
 export function mergedNarrative(

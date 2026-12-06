@@ -676,14 +676,16 @@ function articleFromDevelopment(event: DevelopmentNarrativeEvent): NarrativeArti
       event.developmentKind === 'awakening'
         ? `${event.playerName}が${event.isBreakthrough ? '大覚醒' : '覚醒'}`
         : event.developmentKind === 'growth'
-          ? `${event.playerName}の能力が変化`
+          ? event.newSpecial
+            ? `${event.playerName}が「${event.newSpecial}」を習得`
+            : `${event.playerName}の能力が変化`
           : `${event.playerName}に成長の兆し`,
     teamKeys: [event.teamKey],
     playerIds: [event.playerId],
     segments: [
       factual(
         event.developmentKind === 'growth'
-          ? growthSentence(event.playerName, event.changes)
+          ? `${growthSentence(event.playerName, event.changes)}${event.newSpecial ? `一軍での働きから特殊能力「${event.newSpecial}」を身につけた。` : ''}`
           : event.developmentKind === 'awakening'
             ? `${event.playerName}に${event.isBreakthrough ? '大覚醒' : '覚醒'}が発生した。${event.newSpecial ? `特殊能力「${event.newSpecial}」を獲得した。` : ''}`
             : (event.detail ?? ''),

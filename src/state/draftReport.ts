@@ -1,4 +1,5 @@
 import { TINFO } from '../data';
+import { MLB_CHALLENGE_LABEL } from '../engine';
 import type { AccumulatedStats, Player, PlayerStats, SeasonHonorRecord, TeamKey } from '../engine';
 import type { FieldPosition } from '../presentation/prose';
 import {
@@ -30,7 +31,7 @@ export const DRAFT_PICK_STATUS_LABEL: Record<DraftPickStatus, string> = {
   active: '現役',
   retired: '引退',
   released: '退団',
-  mlb: 'MLB',
+  mlb: MLB_CHALLENGE_LABEL,
   unknown: '記録なし',
 };
 

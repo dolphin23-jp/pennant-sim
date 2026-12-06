@@ -31,8 +31,11 @@ function mulberry32(seed: number): () => number {
  * home-run rate was lowered to NPB's band. A world's own count swings widely with the
  * sluggers it happens to have (one world's history here averages 6.8, another's 1.8), so the
  * history is averaged over six worlds; set against live play on the same worlds (22 worlds
- * measured in 7c) it came to 0.97 of it. */
-const LIVE_THIRTY_HOME_RUN_SEASONS = 2.9;
+ * measured in 7c) it came to 0.97 of it. 7d: 2.9 before the batting tail was brought to
+ * NPB's (a steeper power curve above 70, アーチスト learned from play, foreign sluggers); the
+ * history's own home runs were scaled to it (LEAGUE_HISTORY_BALANCE.batting.homeRunScale),
+ * and its six worlds here average 5.3. */
+const LIVE_THIRTY_HOME_RUN_SEASONS = 5.5;
 
 const referencePitcher: Player = {
   id: 'reference-pitcher',

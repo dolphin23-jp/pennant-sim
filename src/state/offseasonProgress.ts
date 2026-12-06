@@ -259,9 +259,13 @@ export function openOffseasonProgress(input: {
       growthPlayers: [...grown.fielders, ...grown.pitchers],
       developmentNotices,
       eventCount: events.length,
-      exits: [...foreignReview.exits, ...opened.mlb.exits, ...opened.prepared.exits].map(
-        (exit) => exit.player,
-      ),
+      // With the players who ended their careers in MLB, so the winter files them as retired.
+      exits: [
+        ...[...foreignReview.exits, ...opened.mlb.exits, ...opened.prepared.exits].map(
+          (exit) => exit.player,
+        ),
+        ...opened.retiredAbroad,
+      ],
       rosters: rosterIdsByTeam(coachedTeams, opened.declared),
     },
     teams: coachedTeams,
