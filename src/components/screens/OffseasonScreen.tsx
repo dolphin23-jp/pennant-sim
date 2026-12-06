@@ -94,6 +94,7 @@ import {
   MINIMUM_DOMESTIC_PITCHERS,
   releaseDomesticPlayers,
   releaseForeignPlayer,
+  resignForeignPlayer,
   remainingTradeOffers,
   type TradeOffer,
 } from '../../state/offseason';
@@ -119,6 +120,8 @@ import { CompensationChoiceModal } from './offseason/CompensationChoiceModal';
 import { PostingRequestsPanel } from './offseason/PostingRequestsPanel';
 import { ProtectionListPanel } from './offseason/ProtectionListPanel';
 import { RetirementStep } from './offseason/RetirementStep';
+import { ContractDesk } from './offseason/ContractDesk';
+import { buildContractDesk } from '../../state/contractDesk';
 import { SigningToast, type SigningToastMessage } from './offseason/SigningToast';
 
 type GameStateValue = ReturnType<typeof useGameState>;
@@ -212,7 +215,27 @@ function OffseasonContent({
     setPendingEvents((current) => [...current, ...events]);
     return value;
   };
-  const developmentNotices = opening.developmentNotices;
+  // 8b 契約デスク: foreign players the staff did not renew whom the user kept after all.
+  const [resignedForeign, setResignedForeign] = useState<string[]>(
+    () => initial.resignedForeign ?? [],
+  );
+  const keptAfterAll = useMemo(() => new Set(resignedForeign), [resignedForeign]);
+  // Everyone who left as the winter opened, but for the players kept after all.
+  const openingExits = useMemo(
+    () => opening.exits.filter((player) => !keptAfterAll.has(player.id)),
+    [opening.exits, keptAfterAll],
+  );
+  // A foreign player kept after all at the 契約デスク is not reported as leaving.
+  const developmentNotices = useMemo(
+    () =>
+      opening.developmentNotices.filter(
+        (notice) =>
+          !resignedForeign.some(
+            (playerId) => notice.id === `foreign:${game.season.year}:${playerId}:released`,
+          ),
+      ),
+    [opening.developmentNotices, resignedForeign, game.season.year],
+  );
   const [workTeams, setWorkTeams] = useState<Teams>(initial.teams);
   const [faMarket, setFaMarket] = useState<Player[]>(initial.faMarket);
   // Players in MLB after this winter: those who stayed, plus returnees nobody signed.
@@ -291,6 +314,7 @@ function OffseasonContent({
       ...(protectedIds ? { protectedIds } : {}),
       pendingCompensations,
       retirement,
+      ...(resignedForeign.length ? { resignedForeign } : {}),
     });
   }, [
     saveOffseasonProgress,
@@ -315,6 +339,7 @@ function OffseasonContent({
     protectedIds,
     pendingCompensations,
     retirement,
+    resignedForeign,
   ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
@@ -392,7 +417,7 @@ function OffseasonContent({
         foreignMarket,
         ...(draft ? [draftPicks as readonly Player[], draft.prospects] : []),
       ],
-      retired: [...retired, ...released, ...opening.exits],
+      retired: [...retired, ...released, ...openingExits],
       overseas,
       ownDraftIds,
       scoutingFor,
@@ -406,7 +431,7 @@ function OffseasonContent({
     playerTeam,
     retired,
     released,
-    opening.exits,
+    openingExits,
     overseas,
     scoutingFor,
     updateWorkPlayer,
@@ -445,6 +470,33 @@ function OffseasonContent({
   const releasePool = useMemo(
     () => releaseCandidates(workTeams[playerTeam]),
     [playerTeam, workTeams],
+  );
+  const toggleRetire = (playerId: string) =>
+    setRetireIds((current) =>
+      current.includes(playerId) ? current.filter((id) => id !== playerId) : [...current, playerId],
+    );
+  const toggleRelease = (playerId: string) =>
+    setReleaseIds((current) =>
+      current.includes(playerId) ? current.filter((id) => id !== playerId) : [...current, playerId],
+    );
+  const retireCandidateIds = useMemo(
+    () => new Set(candidates.map((player) => player.id)),
+    [candidates],
+  );
+  const releaseCandidateIds = useMemo(
+    () => new Set(releasePool.map((player) => player.id)),
+    [releasePool],
+  );
+  const contractDesk = useMemo(
+    () =>
+      buildContractDesk({
+        team: workTeams[playerTeam],
+        teamKey: playerTeam,
+        faMarket,
+        foreignReleases: opening.foreignReleases,
+        leavingIds: [...retireIds, ...releaseIds],
+      }),
+    [workTeams, playerTeam, faMarket, opening.foreignReleases, retireIds, releaseIds],
   );
 
   const decidePosting = (request: PostingRequest, decision: PostingRequest['decision']) =>
@@ -751,6 +803,39 @@ function OffseasonContent({
       detail: `外国人登録 ${countForeignPlayers(result.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
     });
   };
+  // 8b 契約デスク: keep a foreign player the staff did not renew, on a one-year deal. The
+  // ledger's 退団 becomes the 再契約 in its place (the opening's events keep their count).
+  const resignForeign = (player: Player) => {
+    const result = resignForeignPlayer(workTeams, playerTeam, player);
+    if (!result.signed) return;
+    const joined = withWelcomeNumber(result.teams, result.signed);
+    setWorkTeams(joined.teams);
+    setResignedForeign((current) => [...current, player.id]);
+    const releaseId = `transaction:release:${year}:${playerTeam}:${player.id}`;
+    setPendingEvents((current) =>
+      current.map((event): NarrativeEvent =>
+        event.id === releaseId
+          ? {
+              type: 'transaction',
+              id: `transaction:foreignSigning:${year}:${playerTeam}:${player.id}`,
+              year,
+              date: `${year}年オフ`,
+              transactionKind: 'foreignSigning',
+              playerId: player.id,
+              playerName: player.name,
+              fromTeamKey: playerTeam,
+              toTeamKey: playerTeam,
+              terms: '再契約・1年',
+            }
+          : event,
+      ),
+    );
+    setToast({
+      id: `resign:${player.id}`,
+      text: `${player.name}と1年の再契約を結びました。`,
+      detail: `外国人登録 ${countForeignPlayers(joined.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
+    });
+  };
   const acceptTrade = (offer: TradeOffer) => {
     const next = capture((context) => applyTrade(workTeams, playerTeam, offer, context));
     const others = trades.open.filter((candidate) => candidate.id !== offer.id);
@@ -892,6 +977,22 @@ function OffseasonContent({
         )}
 
         {phase === 'retire' && (
+          <ContractDesk
+            desk={contractDesk}
+            retireIds={retireIds}
+            releaseIds={releaseIds}
+            retireCandidateIds={retireCandidateIds}
+            releaseCandidateIds={releaseCandidateIds}
+            foreignFull={foreignFull}
+            onToggleRetire={toggleRetire}
+            onToggleRelease={toggleRelease}
+            onReleaseForeign={releaseForeign}
+            onResignForeign={resignForeign}
+            onSelectPlayer={game.selectPlayer}
+            accent={teamInfo.c}
+          />
+        )}
+        {phase === 'retire' && (
           <PostingRequestsPanel
             requests={postingRequests}
             team={workTeams[playerTeam]}
@@ -938,22 +1039,10 @@ function OffseasonContent({
               }))
             }
             selectedIds={retireIds}
-            onToggle={(playerId) =>
-              setRetireIds((current) =>
-                current.includes(playerId)
-                  ? current.filter((id) => id !== playerId)
-                  : [...current, playerId],
-              )
-            }
+            onToggle={toggleRetire}
             releasePool={releasePool}
             releaseIds={releaseIds}
-            onToggleRelease={(playerId) =>
-              setReleaseIds((current) =>
-                current.includes(playerId)
-                  ? current.filter((id) => id !== playerId)
-                  : [...current, playerId],
-              )
-            }
+            onToggleRelease={toggleRelease}
             rosterCounts={{
               pitchers: workTeams[playerTeam].pitchers.length,
               fielders: workTeams[playerTeam].fielders.length,
@@ -1134,7 +1223,7 @@ function OffseasonContent({
                 },
               );
               // Everyone who left a roster this winter keeps a place in the record books.
-              const departed = [...opening.exits, ...finalized.exits.map((exit) => exit.player)];
+              const departed = [...openingExits, ...finalized.exits.map((exit) => exit.player)];
               const offseasonNotices = [
                 ...developmentNotices,
                 // The opening's own FA facts were announced with the development notices.

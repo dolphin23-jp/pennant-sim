@@ -386,3 +386,102 @@
     grid-area: ovr;
   }
 }
+
+/* 8b: 契約デスク — the club's contracts at the contract step. */
+.contract-desk__summary {
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+}
+
+.contract-desk__after {
+  color: var(--color-text-faint);
+}
+
+.contract-desk__declared {
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+}
+
+.contract-desk__heading {
+  margin: 12px 0 4px;
+  font-size: var(--text-sm);
+}
+
+.contract-desk__release-list {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.contract-desk__release-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.contract-desk__group {
+  margin-top: 8px;
+}
+
+.contract-desk__scroll {
+  overflow-x: auto;
+}
+
+.contract-desk__table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.contract-desk__table th {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  text-align: left;
+}
+
+.contract-desk__table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.contract-desk__row--leaving td {
+  color: var(--color-text-faint);
+}
+
+.contract-desk__change,
+.contract-desk__note {
+  display: block;
+  color: var(--color-text-faint);
+  font-size: var(--text-2xs);
+}
+
+.contract-desk__leaving {
+  font-weight: 700;
+}
+
+.contract-desk__actions {
+  white-space: nowrap;
+}
+
+.contract-desk__actions .ui-check + .ui-check {
+  margin-left: 8px;
+}
+
+.contract-desk__release {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-2xs);
+  cursor: pointer;
+}

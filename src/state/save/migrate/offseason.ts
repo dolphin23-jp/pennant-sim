@@ -232,6 +232,9 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
           ),
         }
       : {}),
+    ...(Array.isArray(opening.foreignReleases)
+      ? { foreignReleases: migratePlayerArray(opening.foreignReleases) }
+      : {}),
   };
   return {
     year: value.year,
@@ -299,6 +302,9 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
       : {}),
     ...(isRecord(value.retirement)
       ? { retirement: migrateRetirementChoices(value.retirement) }
+      : {}),
+    ...(Array.isArray(value.resignedForeign)
+      ? { resignedForeign: stringIds(value.resignedForeign) }
       : {}),
     pendingCompensations: Array.isArray(value.pendingCompensations)
       ? value.pendingCompensations.flatMap((pending: unknown) =>

@@ -77,6 +77,9 @@ export interface RosterExit {
   reason: RosterExitReason;
   /** The player as he left, so his record can be archived with the retired players. */
   player: Player;
+  /** 8b: a foreign player the review let go, as the review left him (the season counted,
+   * his adaptation updated): the user's club may keep him after all (契約デスク). */
+  renewal?: Player;
 }
 
 export interface CpuRosterOptions {
@@ -285,6 +288,7 @@ export function reviewForeignPlayers(
           ovr,
           reason: 'foreignRelease',
           player,
+          ...(reviewed.age < 39 ? { renewal: reviewed } : {}),
         });
         return null;
       }

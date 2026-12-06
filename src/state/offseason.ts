@@ -2,6 +2,7 @@ import { emitRosterExits, emitTrade } from '../engine/narrativeEvents';
 import { CENTRAL, FINANCE_BALANCE, PACIFIC, TINFO } from '../data';
 import {
   calcOVR,
+  canRegisterForeignPlayer,
   effectiveBudget,
   financeOf,
   isForeignPlayer,
@@ -558,5 +559,47 @@ export function releaseForeignPlayer(
       },
     },
     released: player,
+  };
+}
+
+/** How long a foreign player the club keeps after all signs for. */
+const RESIGNED_YEARS = 1;
+
+/**
+ * 8b 契約デスク: the user's club keeps a foreign player the staff let go when the winter
+ * opened (the review's renewal: the season counted, his adaptation updated), on a
+ * one-year deal at his salary, as a renewal would. Nothing changes when he is already on a
+ * roster, is not a foreign player, or the club's foreign registrations are full.
+ */
+export function resignForeignPlayer(
+  teams: Teams,
+  teamKey: TeamKey,
+  player: Player,
+): { teams: Teams; signed: Player | null } {
+  const onRoster = Object.values(teams).some((team) =>
+    rosterOf(team).some((candidate) => candidate.id === player.id),
+  );
+  const team = teams[teamKey];
+  if (onRoster || !isForeignPlayer(player) || !canRegisterForeignPlayer(team))
+    return { teams, signed: null };
+  const profile = player.foreignProfile;
+  const signed: Player = {
+    ...player,
+    tk: teamKey,
+    ...(profile
+      ? {
+          foreignProfile: { ...profile, contractYearsRemaining: RESIGNED_YEARS },
+          note: `${profile.origin}・再契約 ${RESIGNED_YEARS}年`,
+        }
+      : {}),
+  };
+  return {
+    teams: {
+      ...teams,
+      [teamKey]: signed.isP
+        ? { ...team, pitchers: [...team.pitchers, signed] }
+        : { ...team, fielders: [...team.fielders, signed] },
+    },
+    signed,
   };
 }

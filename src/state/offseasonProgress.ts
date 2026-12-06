@@ -90,6 +90,9 @@ export interface OffseasonOpening {
   /** Each club's players as the winter's moves begin: the CPU clubs keep the ones they add
    * this winter through the final cuts (see CpuRosterOptions.openingRosters). */
   rosters?: Partial<Record<TeamKey, string[]>>;
+  /** 8b: the user's foreign players the staff did not renew, as the review left them: the
+   * 契約デスク can keep them after all (resignForeignPlayer). */
+  foreignReleases?: Player[];
 }
 
 export interface MentorshipSessionLog {
@@ -158,6 +161,8 @@ export interface OffseasonProgress {
   pendingCompensations?: PendingCompensation[];
   /** The retirement step's choices, kept until it is confirmed (a reload keeps them). */
   retirement?: RetirementChoices;
+  /** 8b: the foreign players of `opening.foreignReleases` the user kept after all. */
+  resignedForeign?: string[];
 }
 
 /** What the user has chosen on the retirement step before confirming it. A coaching post
@@ -267,6 +272,11 @@ export function openOffseasonProgress(input: {
         ...opened.retiredAbroad,
       ],
       rosters: rosterIdsByTeam(coachedTeams, opened.declared),
+      foreignReleases: foreignReview.exits
+        .filter(
+          (exit) => exit.teamKey === playerTeam && exit.reason === 'foreignRelease' && exit.renewal,
+        )
+        .map((exit) => exit.renewal!),
     },
     teams: coachedTeams,
     faMarket: opened.freeAgentMarket,
