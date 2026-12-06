@@ -21,7 +21,7 @@ import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey }
 import type { NarrativeArticle } from './narrative/types';
 import { GameProvider, useAdvanceProgress, useGameState } from './state/gameState';
 import { isHeadlineAchievement } from './state/milestoneSpotlight';
-import { guideActions } from './state/onboarding';
+import { guideActions, setGuideWorld } from './state/onboarding';
 import { recordedBoxScore } from './state/postseasonFlow';
 import { SettingsProvider } from './state/settings';
 
@@ -126,6 +126,10 @@ function sceneFor(
 
 function GameRouter() {
   const game = useGameState();
+  // 8a: the first-season guide follows the save in play (a new game starts it afresh).
+  useEffect(() => {
+    setGuideWorld(game.playerTeam ? game.worldId : null);
+  }, [game.playerTeam, game.worldId]);
   const advanceProgress = useAdvanceProgress();
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The 用語集, open at a term (or '' at the top); null while closed. */

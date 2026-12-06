@@ -7,6 +7,7 @@ import {
   type GlossaryEntry,
 } from '../../data/glossary';
 import { Button } from '../ui';
+import { guideActions } from '../../state/onboarding';
 import { ModalShell } from './ModalShell';
 
 const CATEGORIES = Object.keys(GLOSSARY_CATEGORY_LABEL) as GlossaryCategory[];
@@ -27,6 +28,8 @@ export function GlossarySheet({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
+  // 8a: opening the glossary is the guide's last step, however it was opened.
+  useEffect(() => guideActions.complete('glossary'), []);
   const entries = useMemo(() => searchGlossary(query), [query]);
 
   useEffect(() => {

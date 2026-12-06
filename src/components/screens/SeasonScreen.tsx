@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 
 import { useGameState } from '../../state/gameState';
+import { guideActions } from '../../state/onboarding';
 import { useConfirm } from '../ConfirmDialog';
 import { PageShell } from '../ui';
 import { GameControlBar } from '../widgets/GameControlBar';
@@ -97,6 +98,11 @@ export function SeasonScreen() {
   const game = useGameState();
   const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<SeasonTab>('dashboard');
+  // 8a: opening a screen the guide points to ticks its step, as its button would.
+  useEffect(() => {
+    if (activeTab === 'lineup' || activeTab === 'squad' || activeTab === 'news')
+      guideActions.complete(activeTab);
+  }, [activeTab]);
   /** The tab last open in each group, so returning to a group lands where the user left it. */
   const [lastInGroup, setLastInGroup] = useState<Partial<Record<TabGroup, SeasonTab>>>({});
   const [lineupDirty, setLineupDirty] = useState(false);
