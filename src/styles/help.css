@@ -234,6 +234,7 @@
 
 /* 年度別成績 (player detail): one season to a row, the year column fixed while scrolling */
 .year-table__scroll {
+  position: relative;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--color-border);

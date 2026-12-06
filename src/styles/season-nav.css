@@ -19,6 +19,7 @@
 }
 
 .season-nav__groups {
+  position: relative;
   display: flex;
   gap: 6px;
   overflow-x: auto;
@@ -44,6 +45,7 @@
 }
 
 .season-nav__tabs {
+  position: relative;
   display: flex;
   gap: 6px;
   padding-bottom: 4px;

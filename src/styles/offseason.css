@@ -427,7 +427,10 @@
   margin-top: 8px;
 }
 
+/* The box a wide table scrolls in is the containing block of what is inside it, so the
+   header's hidden 「操作」 label is clipped with the table instead of widening the page. */
 .contract-desk__scroll {
+  position: relative;
   overflow-x: auto;
 }
 
