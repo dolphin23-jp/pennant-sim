@@ -627,8 +627,8 @@ export function simAB(
     // The spotlight: a popular batter who rises to it hits a little better, one who
     // tightens a little worse; the pitcher's temperament works the other way.
     spotlightEdge =
-      spotlightMultiplier(batter, situation.highLeverage) /
-      spotlightMultiplier(pitcher, situation.highLeverage),
+      spotlightMultiplier(batter, situation.highLeverage, situation.year) /
+      spotlightMultiplier(pitcher, situation.highLeverage, situation.year),
     // 調子 on both sides, and a position player worn down by playing every day.
     conditionEdge =
       (formMultiplier(batter) * fielderBattingMultiplier(batter)) / formMultiplier(pitcher),

@@ -1,6 +1,6 @@
 import { CENTRAL, PACIFIC, TINFO } from '../data';
 import type { BatterLine, GameDecisions, PitcherLine } from './boxScore';
-import { popularityOf } from './popularity';
+import { seasonOpeningPopularity } from './popularity';
 import { clamp, hashSeed } from './random';
 import { addDays } from './season';
 import { inningsText, ops } from './statsFormat';
@@ -216,7 +216,9 @@ const OUTFIELD: readonly FieldPosition[] = ['左翼手', '中堅手', '右翼手
  * and the year. No random draw: the same league gives the same count.
  */
 export function allStarVotes(player: Player, line: PlayerStats | undefined, year: number): number {
-  const popularity = popularityOf(player);
+  // The name the player brought into the season, however it was advanced; the first half's
+  // own moments speak through the form below.
+  const popularity = seasonOpeningPopularity(player, year);
   const bat = batting(line);
   const form = bat && bat.pa >= 30 ? clamp(((ops(bat) ?? 0.7) - 0.7) / 0.25, -1, 1) : 0;
   const spread = 0.97 + unitHash(`all-star-votes:${year}:${player.id}`) * 0.06;
@@ -320,7 +322,8 @@ export function allStarBallots(input: AllStarSelectionInput): Record<League, All
     );
     const order = byScoreThenId<Candidate>(
       (candidate) =>
-        (votes.get(candidate.player.id) ?? 0) * 1000 + popularityOf(candidate.player) / 100,
+        (votes.get(candidate.player.id) ?? 0) * 1000 +
+        seasonOpeningPopularity(candidate.player, input.year) / 100,
     );
     const elected = new Set<string>();
     const ballots: AllStarBallot[] = [];

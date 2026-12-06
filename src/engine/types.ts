@@ -346,6 +346,9 @@ export interface AtBatSituation {
   fieldingLineup?: Player[];
   /** A moment that matters: late and close, or any postseason plate appearance. */
   highLeverage?: boolean;
+  /** The season the game belongs to: the spotlight reads the name each player brought into
+   * it. Left out (a test at-bat), it reads the popularity as it stands. */
+  year?: number;
 }
 export interface AtBatOutcome {
   result: PlateAppearanceResult;
@@ -572,6 +575,8 @@ export interface DatedPostGameEvents {
 export interface GameState {
   /** A postseason game makes every plate appearance a big moment. */
   stage?: 'regular' | 'postseason';
+  /** The season of a game played on a date (see AtBatSituation.year). */
+  year?: number;
   teams: Record<Side, Team>;
   lineups: Record<Side, Player[]>;
   park: ParkFactors;

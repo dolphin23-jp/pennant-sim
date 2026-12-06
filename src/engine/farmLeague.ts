@@ -293,6 +293,7 @@ function playHalf(
   lines: GameLines,
   decisions: { winner: Map<TeamKey, Player>; loser: Map<TeamKey, Player> },
   homeKey: TeamKey,
+  year: number,
 ) {
   const leadOf = (side: Side) => {
     const other = side === batting ? fielding : batting;
@@ -347,6 +348,7 @@ function playHalf(
         bases,
         fieldingLineup: fieldingNine,
         highLeverage: false,
+        year,
       },
       fielding.catcherLead,
       0,
@@ -442,11 +444,12 @@ function playFarmGame(
   if (!home || !away) return null;
   const lines: GameLines = { batting: new Map(), pitching: new Map() };
   const decisions = { winner: new Map<TeamKey, Player>(), loser: new Map<TeamKey, Player>() };
+  const year = Number(date.slice(0, 4));
   let inning = 1;
   for (; inning <= FARM_BALANCE.maxInnings; inning += 1) {
-    playHalf(away, home, inning, false, lines, decisions, homeKey);
+    playHalf(away, home, inning, false, lines, decisions, homeKey, year);
     if (inning >= 9 && home.runs > away.runs) break;
-    playHalf(home, away, inning, true, lines, decisions, homeKey);
+    playHalf(home, away, inning, true, lines, decisions, homeKey, year);
     if (inning >= 9 && home.runs !== away.runs) break;
   }
   // Appearances: every one of the nine, every arm used.

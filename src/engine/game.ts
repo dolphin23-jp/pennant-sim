@@ -1174,6 +1174,7 @@ export function simHalf(
           fieldingLineup: gameState.lineups[fieldingSide],
           highLeverage:
             gameState.stage === 'postseason' || (inning >= 6 && Math.abs(scoreDifference) <= 1),
+          ...(gameState.year === undefined ? {} : { year: gameState.year }),
         },
         catcherGameCalling,
         pitcherMastery,
@@ -1697,6 +1698,7 @@ export function simulateGame(
     awayStarter = pickStarter(awayTeam, resolvedAwayPitcherPlan.rotationOrder, awayStarterIndex);
   const gameState: GameState = {
     stage,
+    ...(gameDate ? { year: Number(gameDate.slice(0, 4)) } : {}),
     teams: { home: homeTeam, away: awayTeam },
     lineups: { home: resolvedHomeLineup, away: resolvedAwayLineup },
     startingLineups: { home: [...resolvedHomeLineup], away: [...resolvedAwayLineup] },
