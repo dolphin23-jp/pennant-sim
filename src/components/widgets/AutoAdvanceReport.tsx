@@ -1,10 +1,15 @@
 import { useMemo, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
+import { formatManYen } from '../../engine';
 import { buildAutoAdvanceEraChronicle } from '../../presentation/prose';
 import { buildNarrativeFeed } from '../../narrative/generate';
 import type { NarrativeArticle } from '../../narrative/types';
-import type { AutoAdvanceYear } from '../../state/autoAdvanceReport';
+import {
+  AUTO_ADVANCE_LOW_TRUST,
+  type AutoAdvanceBusiness,
+  type AutoAdvanceYear,
+} from '../../state/autoAdvanceReport';
 import { useGameState } from '../../state/gameState';
 import { useOpenNewspaper } from '../newspaper/newspaperContext';
 import { Button } from '../ui';
@@ -41,6 +46,64 @@ function useExtras(years: readonly AutoAdvanceYear[]): Map<number, NarrativeArti
     }
     return extras;
   }, [years, championHistory, narrativeEvents, playerTeam]);
+}
+
+const signed = (value: number) => (value > 0 ? `+${value}` : `${value}`);
+
+/** 8b: the year's business numbers: trust, next season's payroll against the budget, the
+ * mid-term plan and the 主力 with their ages (and who can leave next winter). */
+function BusinessLines({ business }: { business: AutoAdvanceBusiness }) {
+  const { trustBefore, trustAfter, payroll, budget, payrollRank, midTerm, core, coreAge } =
+    business;
+  const room = budget - payroll;
+  return (
+    <div className="auto-report__business" aria-label="経営の数字">
+      <div className="auto-report__prospects-title">経営</div>
+      <dl className="auto-report__lines">
+        <div className="auto-report__line">
+          <dt>オーナー信頼度</dt>
+          <dd className={trustAfter < AUTO_ADVANCE_LOW_TRUST ? 'auto-report__warn' : undefined}>
+            {trustBefore == null
+              ? trustAfter
+              : `${trustBefore} → ${trustAfter}（${signed(trustAfter - trustBefore)}）`}
+          </dd>
+        </div>
+        <div className="auto-report__line">
+          <dt>来季の年俸総額</dt>
+          <dd>
+            {formatManYen(payroll)}／予算 {formatManYen(budget)}
+            <span className={room < 0 ? 'auto-report__warn' : undefined}>
+              {room < 0 ? `（${formatManYen(-room)}の超過）` : `（残り${formatManYen(room)}）`}
+            </span>
+            {payrollRank ? `・今季の総額はリーグ${payrollRank}位` : ''}
+          </dd>
+        </div>
+        {midTerm && (
+          <div className="auto-report__line">
+            <dt>中期計画</dt>
+            <dd>{midTerm}</dd>
+          </div>
+        )}
+        {core.length > 0 && (
+          <div className="auto-report__line">
+            <dt>主力（平均{coreAge}歳）</dt>
+            <dd>
+              {core.map((player, index) => (
+                <span key={player.playerId}>
+                  {index > 0 ? '、' : ''}
+                  {player.name}（{player.age}歳・OVR {player.ovr}
+                  {player.expiring ? (
+                    <strong className="auto-report__warn">・来オフ契約満了</strong>
+                  ) : null}
+                  ）
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </div>
+  );
 }
 
 function YearRow({
@@ -114,6 +177,7 @@ function YearRow({
           </div>
         )}
       </dl>
+      {year.business && <BusinessLines business={year.business} />}
       {year.watchedPlayers && year.watchedPlayers.length > 0 && (
         <div className="auto-report__prospects" aria-label="推し選手・注目若手の成長トラッカー">
           <div className="auto-report__prospects-title">注目若手・推し選手 成長トラッカー</div>
@@ -195,6 +259,11 @@ export function AutoAdvanceReport({
           {first.year === last.year ? `${first.year}年` : `${first.year}〜${last.year}年`}の
           {TINFO[first.team].n}
         </p>
+        {last.stopReason && (
+          <p className="auto-report__stop" role="note">
+            {last.stopReason}。{last.year}年の終わりで、おまかせ進行を止めました。
+          </p>
+        )}
       </header>
       {/* The chronicle scrolls with the years: as a row of its own it took the dialog's
           stretchy row and was squeezed to nothing by a long run of years. */}

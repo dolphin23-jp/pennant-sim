@@ -24,7 +24,9 @@ import {
   userFinanceRules,
   yearsUntilFreeAgency,
 } from '../../../engine';
+import type { NarrativeEvent } from '../../../narrative/types';
 import { describeClubFinanceNarrative } from '../../../presentation/prose';
+import { clubMoves } from '../../../state/autoAdvanceReport';
 import type {
   Player,
   ScheduleGame,
@@ -94,6 +96,13 @@ function PlayerChips({
   );
 }
 
+/** 8b: the club's FA and foreign signings of a winter (its own FA re-signed do not count). */
+function winterSigningsOf(events: readonly NarrativeEvent[], teamKey: TeamKey): number {
+  return clubMoves(events, teamKey)
+    .filter((move) => move.label === 'FA加入' || move.label === '新外国人')
+    .reduce((sum, move) => sum + move.names.length, 0);
+}
+
 /** Budget and payroll, the club's biggest contracts, and who may test free agency. */
 function ClubFinances({
   team,
@@ -103,6 +112,7 @@ function ClubFinances({
   onSelect,
   isOwnTeam,
   ceiling,
+  winterSignings,
 }: {
   team: Team;
   standings: Record<TeamKey, StandingRecord>;
@@ -113,6 +123,8 @@ function ClubFinances({
   isOwnTeam: boolean;
   /** The club's budget ceiling (万円): the league's, or the user's at the difficulty. */
   ceiling: number;
+  /** 8b: FA and foreign signings the club made in the latest winter. */
+  winterSignings: number;
 }) {
   const homeGames = schedule.filter((game) => game.played && game.homeKey === team.key);
   const attendance = homeGames.length
@@ -138,6 +150,7 @@ function ClubFinances({
     popularity: pop,
     attendance,
     year,
+    winterSignings,
   });
   const roster = [...team.pitchers, ...team.fielders];
   const topSalaries = [...roster].sort((a, b) => salaryOf(b) - salaryOf(a)).slice(0, 5);
@@ -371,6 +384,12 @@ export function TeamReportTab() {
             isOwnTeam={isOwnTeam}
             ceiling={budgetCeiling(
               isOwnTeam ? userFinanceRules(game.manager.difficulty).budgetCeilingShare : undefined,
+            )}
+            winterSignings={winterSigningsOf(
+              game.narrativeEvents[
+                String(game.offseason ? game.season.year : game.season.year - 1)
+              ] ?? [],
+              viewedKey,
             )}
           />
 

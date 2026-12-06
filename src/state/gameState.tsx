@@ -63,7 +63,12 @@ import type {
   Teams,
 } from '../engine';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
-import { summarizeAutoYear, type AutoAdvanceYear } from './autoAdvanceReport';
+import type { AdvanceStopSettings } from './advanceStops';
+import {
+  autoAdvanceStopReason,
+  summarizeAutoYear,
+  type AutoAdvanceYear,
+} from './autoAdvanceReport';
 import { retainedBoxScores } from './boxScoreRetention';
 import { mergeNotices } from './notices';
 import { readPreference, writePreference } from './preferenceStore';
@@ -251,7 +256,8 @@ interface GameContextValue extends RuntimeState {
    * applied. */
   cancelSkip(): void;
   /** Hand whole years to the CPU (season, postseason, offseason), painting between parts. */
-  advanceYears(years: number): Promise<void>;
+  /** 8b: `stops` end the run after a year that meets one of them (the report says why). */
+  advanceYears(years: number, stops?: AdvanceStopSettings): Promise<void>;
   /** Stop a running advanceYears after the year in progress. */
   cancelAdvance(): void;
   /** What the last おまかせ進行 did, year by year, until it is dismissed. */
@@ -509,8 +515,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [writeAccess, setWriteAccess] = useState<WriteAccess>('pending');
   const releaseWriteAccess = useRef<() => void>(() => {});
   useEffect(() => {
-    releaseWriteAccess.current = claimWriteAccess(setWriteAccess);
-    return () => releaseWriteAccess.current();
+    // Claimed on the next task: a mount undone at once (React's StrictMode in development
+    // mounts twice) cancels its claim, rather than holding the lock a moment longer and
+    // leaving the mount that stays read-only, as if another tab saved.
+    const claim = setTimeout(() => {
+      releaseWriteAccess.current = claimWriteAccess(setWriteAccess);
+    }, 0);
+    return () => {
+      clearTimeout(claim);
+      releaseWriteAccess.current();
+      releaseWriteAccess.current = () => {};
+    };
   }, []);
   const readOnly = isReadOnly(writeAccess);
   // For the actions (made once): whether this tab may play on.
@@ -1464,7 +1479,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [advanceReport, setAdvanceReport] = useState<AutoAdvanceYear[] | null>(null);
   const advanceCancelled = useRef(false);
   const advanceYears = useCallback(
-    async (years: number) => {
+    async (years: number, stops?: AdvanceStopSettings) => {
       if (readOnlyRef.current || advanceRunning.current || skipRunning.current) return;
       advanceRunning.current = true;
       advanceCancelled.current = false;
@@ -1542,9 +1557,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
             (closed || dismissed) && afterPostseason
               ? summarizeAutoYear(afterPostseason, latest.current, year, beforeYearSnapshot)
               : null;
-          if (summary) report.push(summary);
-          if (!closed) break;
+          if (!closed) {
+            if (summary) report.push(summary);
+            break;
+          }
+          // 8b: a stop condition met as the year closed ends the run here (not after the
+          // last year asked for: nothing is left to stop).
+          const stopReason =
+            stops && done + 1 < years && !advanceCancelled.current
+              ? autoAdvanceStopReason(stops, latest.current, beforeYearSnapshot.teams)
+              : null;
+          if (summary) report.push(stopReason ? { ...summary, stopReason } : summary);
           setAdvanceProgress({ done: done + 1, total: years });
+          if (stopReason) break;
         }
         setAdvanceProgress({ done: report.length, total: years, saving: true });
         await awaitAutosave();

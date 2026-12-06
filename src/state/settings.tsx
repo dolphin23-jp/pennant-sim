@@ -2,6 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import { sound } from '../audio/sound';
 import type { ManagerFrequency } from '../engine/managerMode';
+import {
+  ADVANCE_STOP_KINDS,
+  DEFAULT_ADVANCE_STOPS,
+  type AdvanceStopKind,
+  type AdvanceStopSettings,
+} from './advanceStops';
 import { readJsonPreference, readPreference, writePreference } from './preferenceStore';
 import {
   DEFAULT_SKIP_STOPS,
@@ -25,6 +31,7 @@ const MANAGER_MODE_KEY = 'pennant-sim:managerMode';
 const MANAGER_FREQUENCY_KEY = 'pennant-sim:managerFrequency';
 const MANAGER_FREQUENCIES: readonly ManagerFrequency[] = ['many', 'normal', 'few'];
 const SKIP_STOPS_KEY = 'pennant-sim:skipStops';
+const ADVANCE_STOPS_KEY = 'pennant-sim:advanceStops';
 
 export const NOTICE_KIND_ORDER: NoticeKind[] = [
   'race',
@@ -84,6 +91,18 @@ function initialSkipStops(): SkipStopSettings {
       typeof stored[kind] === 'boolean' ? stored[kind] : DEFAULT_SKIP_STOPS[kind],
     ]),
   ) as SkipStopSettings;
+}
+
+/** 8b: おまかせ進行's stop conditions as last chosen; one not stored yet is on. */
+function initialAdvanceStops(): AdvanceStopSettings {
+  const parsed = readJsonPreference(ADVANCE_STOPS_KEY);
+  const stored = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  return Object.fromEntries(
+    ADVANCE_STOP_KINDS.map((kind) => [
+      kind,
+      typeof stored[kind] === 'boolean' ? stored[kind] : DEFAULT_ADVANCE_STOPS[kind],
+    ]),
+  ) as AdvanceStopSettings;
 }
 
 function initialVolume(): number {
@@ -160,6 +179,9 @@ interface SettingsContextValue {
   /** 8a: 自動で止まる条件 of the week, month and season skips. */
   skipStops: SkipStopSettings;
   setSkipStop(kind: SkipStopKind, value: boolean): void;
+  /** 8b: what stops おまかせ進行 once a year closes. */
+  advanceStops: AdvanceStopSettings;
+  setAdvanceStop(kind: AdvanceStopKind, value: boolean): void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -213,6 +235,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSkipStops((current) => {
       const next = { ...current, [kind]: value };
       writePreference(SKIP_STOPS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  const [advanceStops, setAdvanceStops] = useState<AdvanceStopSettings>(initialAdvanceStops);
+  const setAdvanceStop = useCallback((kind: AdvanceStopKind, value: boolean) => {
+    setAdvanceStops((current) => {
+      const next = { ...current, [kind]: value };
+      writePreference(ADVANCE_STOPS_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
@@ -274,6 +304,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setManagerFrequency,
         skipStops,
         setSkipStop,
+        advanceStops,
+        setAdvanceStop,
       }}
     >
       {children}

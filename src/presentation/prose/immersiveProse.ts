@@ -628,6 +628,8 @@ export function describeClubFinanceNarrative(input: {
   popularity: number;
   attendance: number | null;
   year: number;
+  /** 8b: FA and foreign signings the club made in the latest winter. */
+  winterSignings?: number;
 }): string {
   const { team, payroll, effectiveBudgetAmount, reserve, merchandiseRevenue, popularity } = input;
   const room = effectiveBudgetAmount - payroll;
@@ -638,13 +640,25 @@ export function describeClubFinanceNarrative(input: {
   const key = `fin-nar:${input.year}:${team.key}:${Math.round(room / 500)}:${popularity}`;
 
   if (room < 0) {
+    // 8b: when the winter's own signings put the payroll over, the memo says so, rather
+    // than advising caution about the very market the club has just spent in.
+    const signings = input.winterSignings ?? 0;
+    if (signings > 0)
+      return pickTemplate(
+        `${key}:over-signed`,
+        [
+          `経営管理部メモ：「この冬のFA・新外国人{n}人の獲得で、年俸総額が実質予算を{over}万円超過しています。補強の成果を勝ち星で示し、興行収入で穴を埋めることが求められます」`,
+          `球団本部長レポート：「この冬の補強（{n}人）でペイロールが予算を{over}万円上回りました。これ以上の上積みは控え、高年俸選手の整理も視野に入れる局面です」`,
+        ],
+        { n: signings, over: (-room).toLocaleString('ja-JP') },
+      );
     return pickTemplate(
       `${key}:over`,
       [
-        `球団本部長レポート：「現在ペイロールが実質予算を超過しており台所事情はタイトです。主力維持を優先するなら高年俸ベテランの整理やトレードでの年俸圧縮、さらに上位躍進による興行収入増が不可欠です」`,
-        `経営管理部メモ：「大型契約が重なり予算超過状態にあります。今オフのFA参戦は慎重にならざるを得ないため、ドラフトと若手抜擢によるコスト効率の高い戦力維持が求められます」`,
+        `球団本部長レポート：「現在ペイロールが実質予算を{over}万円超過しており台所事情はタイトです。主力維持を優先するなら高年俸ベテランの整理やトレードでの年俸圧縮、さらに上位躍進による興行収入増が不可欠です」`,
+        `経営管理部メモ：「大型契約が重なり予算超過状態にあります。新たな大型補強は慎重にならざるを得ず、ドラフトと若手抜擢によるコスト効率の高い戦力維持が求められます」`,
       ],
-      {},
+      { over: (-room).toLocaleString('ja-JP') },
     );
   }
 

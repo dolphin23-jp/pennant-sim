@@ -1,3 +1,4 @@
+import { ADVANCE_STOP_KINDS, ADVANCE_STOP_LABEL } from '../../state/advanceStops';
 import { useSettings } from '../../state/settings';
 import { useConfirm } from '../ConfirmDialog';
 import { useAdvanceProgress, useGameState, useSkipProgress } from '../../state/gameState';
@@ -74,7 +75,7 @@ function AutoAdvanceProgress({
  */
 export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
   const game = useGameState();
-  const { skipConfirmations } = useSettings();
+  const { skipConfirmations, advanceStops, setAdvanceStop } = useSettings();
   const progress = useAdvanceProgress();
   const skipProgress = useSkipProgress();
 
@@ -94,7 +95,7 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
       }))
     )
       return;
-    void game.advanceYears(years).then(() => onFinished?.());
+    void game.advanceYears(years, advanceStops).then(() => onFinished?.());
   };
 
   return (
@@ -112,6 +113,19 @@ export function AutoAdvancePanel({ onFinished }: { onFinished?(): void } = {}) {
         />
         施設とコーチもフロントに任せる（CPU球団と同じ判断で施設を強化し、空いたコーチ枠を埋めます）
       </label>
+      <fieldset className="auto-advance__stops" disabled={progress !== null}>
+        <legend>途中で止める条件（年の終わりに確かめます）</legend>
+        {ADVANCE_STOP_KINDS.map((kind) => (
+          <label key={kind} className="auto-advance__switch">
+            <input
+              type="checkbox"
+              checked={advanceStops[kind]}
+              onChange={(event) => setAdvanceStop(kind, event.target.checked)}
+            />
+            {ADVANCE_STOP_LABEL[kind]}
+          </label>
+        ))}
+      </fieldset>
       {progress ? (
         <AutoAdvanceProgress progress={progress} onCancel={game.cancelAdvance} />
       ) : (
