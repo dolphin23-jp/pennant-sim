@@ -351,7 +351,9 @@ test('抑えは9回の同点・3点差以内のリードで登板する（延長
       if (home === away) continue;
       const game = simulateGame(home, away, teams, null, null, index, index, {}, null, null);
       for (const decision of game.managementLog ?? [])
-        if (decision.type === 'pitchingChange' && decision.reason.includes('クローザー'))
+        // 8c: the reason names the score that called for the closer (「2点リードで抑えを投入」,
+        // 「同点で抑えを投入」), no longer the rule 「…クローザーを投入」; the same entries.
+        if (decision.type === 'pitchingChange' && /で抑えを投入$/.test(decision.reason))
           closerEntries.push(decision.inning);
     }
     assert.ok(closerEntries.length > 30, '抑えの登板が十分にある');

@@ -96,6 +96,45 @@ function SettingRow({
   );
 }
 
+/**
+ * 難易度. 7.3: a change in the middle of a season says what it costs (that season counts for
+ * no difficulty) and when each rule switches, and asks first. Shown only with a game going,
+ * inside the app's confirmation provider.
+ */
+function DifficultySetting({
+  difficulty,
+  onChange,
+  describeChange,
+  skipConfirmations,
+}: {
+  difficulty: Difficulty;
+  onChange(difficulty: Difficulty): void;
+  describeChange?(next: Difficulty): { title: string; message: string } | null;
+  skipConfirmations: boolean;
+}) {
+  const confirm = useConfirm();
+  const change = async (next: Difficulty) => {
+    const cost = describeChange?.(next) ?? null;
+    if (
+      cost &&
+      !skipConfirmations &&
+      !(await confirm({ ...cost, confirmLabel: '変更する', cancelLabel: '変えない' }))
+    )
+      return;
+    onChange(next);
+  };
+  return (
+    <SettingRow label="難易度" description={DIFFICULTY_RULES[difficulty].summary}>
+      <SegmentedControl
+        options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
+        value={difficulty}
+        onChange={(next) => void change(next)}
+        ariaLabel="難易度"
+      />
+    </SettingRow>
+  );
+}
+
 export function SettingsSheet({
   debugMode,
   onToggleDebugMode,
@@ -127,7 +166,6 @@ export function SettingsSheet({
   onClose(): void;
 }) {
   const openGlossary = useOpenGlossary();
-  const confirm = useConfirm();
   const {
     theme,
     setTheme,
@@ -150,19 +188,6 @@ export function SettingsSheet({
     skipStops,
     setSkipStop,
   } = useSettings();
-  // 7.3: a change in the middle of a season says what it costs (that season counts for no
-  // difficulty) and when each rule switches, and asks first.
-  const changeDifficulty = async (next: Difficulty) => {
-    if (!onChangeDifficulty) return;
-    const cost = describeDifficultyChange?.(next) ?? null;
-    if (
-      cost &&
-      !skipConfirmations &&
-      !(await confirm({ ...cost, confirmLabel: '変更する', cancelLabel: '変えない' }))
-    )
-      return;
-    onChangeDifficulty(next);
-  };
 
   return (
     <ModalShell
@@ -214,17 +239,12 @@ export function SettingsSheet({
         {hasActiveGame && onChangeDifficulty && (
           <section className="settings-sheet__section">
             <SectionTitle>ゲーム</SectionTitle>
-            <SettingRow
-              label="難易度"
-              description={DIFFICULTY_RULES[difficulty ?? DEFAULT_DIFFICULTY].summary}
-            >
-              <SegmentedControl
-                options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
-                value={difficulty ?? DEFAULT_DIFFICULTY}
-                onChange={(next) => void changeDifficulty(next)}
-                ariaLabel="難易度"
-              />
-            </SettingRow>
+            <DifficultySetting
+              difficulty={difficulty ?? DEFAULT_DIFFICULTY}
+              onChange={onChangeDifficulty}
+              describeChange={describeDifficultyChange}
+              skipConfirmations={skipConfirmations}
+            />
             {worldSeed != null && (
               <SettingRow
                 label="乱数シード"

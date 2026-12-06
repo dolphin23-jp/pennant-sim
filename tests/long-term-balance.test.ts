@@ -99,7 +99,9 @@ test('the closer is brought in to protect a lead or hold a tie, never to pitch f
     for (let game = 0; game < 120; game += 1) {
       const result = simulateGame('giants', 'tigers', teams, null, null, game, game, {});
       for (const decision of result.managementLog ?? []) {
-        if (decision.type !== 'pitchingChange' || !decision.reason.includes('クローザー')) continue;
+        // 8c: the reason names the score that called for the closer (「2点リードで抑えを投入」,
+        // 「同点で抑えを投入」), no longer the rule 「…クローザーを投入」; the same entries.
+        if (decision.type !== 'pitchingChange' || !/で抑えを投入$/.test(decision.reason)) continue;
         closerEntries += 1;
         assert.ok(decision.scoreDifference >= 0 && decision.scoreDifference <= 3);
         assert.ok(decision.inning >= 9);
