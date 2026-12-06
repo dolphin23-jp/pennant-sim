@@ -291,7 +291,8 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
   const hallEntries = buildHallOfFame(historySource).filter((h) =>
     managed(h.teamKey, h.retiredYear ?? 0),
   );
-  const firstHall = hallEntries[0];
+  // 8b: the first of them the writers elected (the Hall lists the latest first).
+  const firstHall = hallEntries.at(-1);
 
   const achievements: CollectionBadge[] = [
     // Team (6)
@@ -546,7 +547,7 @@ export function buildCollectionBadges(input: CollectionInput): CollectionBadge[]
       title: '野球殿堂への刻印',
       condition: '就任以降に引退した自球団選手から殿堂入り選手を輩出',
       unlocked: Boolean(firstHall),
-      unlockedYear: firstHall?.retiredYear ?? undefined,
+      unlockedYear: firstHall?.vote?.year ?? firstHall?.retiredYear ?? undefined,
       unlockedBy: firstHall?.playerName,
     },
   ];

@@ -12,7 +12,7 @@ import type {
   NarrativeEventLedger,
   TransactionNarrativeEvent,
 } from '../narrative/types';
-import { buildHallOfFame, type HistorySource } from './history';
+import { buildHallOfFameCandidates, type HistorySource } from './history';
 
 /**
  * ドラフト答え合わせ: every club's picks in one draft, with how their careers turned out.
@@ -63,7 +63,10 @@ export interface DraftReportPick {
   value: number;
   /** Titles and honors, most prestigious first (e.g. "MVP2回", "首位打者1回"). */
   honors: string[];
+  /** In the Hall: elected by the writers (8b), or a career before the books. */
   hallOfFame: boolean;
+  /** 殿堂候補: retired with a Hall career, waiting out his five years or on the ballot. */
+  hallOfFameCandidate: boolean;
   /** 下位指名から大成: a late or lowly rated pick with one of the best careers of the class. */
   lateRoundStar: boolean;
   /** His place by value in the whole class (1 = best). */
@@ -329,7 +332,9 @@ export function buildDraftReport(source: DraftReportSource, year: number): Draft
     titles.set(title.titleLabel, (titles.get(title.titleLabel) ?? 0) + 1);
     titlesBy.set(title.playerId, titles);
   }
-  const hall = new Set(buildHallOfFame(source).map((entry) => entry.playerId));
+  const hallStatus = new Map(
+    buildHallOfFameCandidates(source).map((candidate) => [candidate.playerId, candidate.status]),
+  );
 
   const picks: DraftReportPick[] = events.map((event) => {
     const snapshot = event.prospectSnapshot;
@@ -358,7 +363,8 @@ export function buildDraftReport(source: DraftReportSource, year: number): Draft
         honorsBy.get(event.playerId) ?? [],
         titlesBy.get(event.playerId) ?? new Map(),
       ),
-      hallOfFame: hall.has(event.playerId),
+      hallOfFame: hallStatus.get(event.playerId) === 'inducted',
+      hallOfFameCandidate: ['waiting', 'ballot'].includes(hallStatus.get(event.playerId) ?? ''),
       lateRoundStar: false,
       classRank: 0,
     };

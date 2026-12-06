@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
 import {
@@ -12,8 +12,11 @@ import type { AchievementEvent, SeasonHonorRecord, TeamKey } from '../../../engi
 import { useGameState } from '../../../state/gameState';
 import {
   buildFranchiseHistory,
-  buildHallOfFame,
+  buildHallOfFameCandidates,
   buildRecordWatch,
+  HALL_OF_FAME_VOTE,
+  latestHallOfFameVoteYear,
+  splitHallOfFame,
   type HistorySource,
 } from '../../../state/history';
 import type { ChampionRecord } from '../../../state/storage';
@@ -343,17 +346,50 @@ function FranchiseView({ source }: { source: HistorySource }) {
 }
 
 function HallView({ source }: { source: HistorySource }) {
-  const entries = useMemo(() => buildHallOfFame(source), [source]);
+  const lastVoteYear = latestHallOfFameVoteYear(source);
+  const { inducted, latestVote, waiting, dropped } = useMemo(
+    () => splitHallOfFame(buildHallOfFameCandidates(source), lastVoteYear),
+    [source, lastVoteYear],
+  );
+  const rule = HALL_OF_FAME_VOTE;
   return (
     <section aria-label="殿堂" className="history-view">
       <PageIntro
         className="page-intro--hall-of-fame"
         title="殿堂"
-        lead="引退した選手のうち、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、三冠王・投手三冠の選手、MVPや沢村賞を2回以上受賞した選手、タイトルとベストナインを重ねた選手です。"
+        lead={`引退から${rule.waitYears}年たった冬に記者投票の対象となり、得票率${rule.threshold}%以上で殿堂入りします（投票の対象は最長${rule.ballotYears}年）。候補になるのは、名球会の基準（2000安打・200勝・250セーブ）や400本塁打・2500奪三振に達した選手、三冠王・投手三冠の選手、MVPや沢村賞を2回以上受賞した選手、タイトルとベストナインを重ねた選手です。`}
       />
-      {entries.length ? (
+      {latestVote.length > 0 && (
+        <Card ariaLabel={`${lastVoteYear}年の記者投票`} className="history-hall__ballot">
+          <SectionTitle>{lastVoteYear}年の記者投票</SectionTitle>
+          <ol className="history-hall__votes">
+            {latestVote.map(({ candidate, vote }) => (
+              <li key={candidate.playerId} className="history-hall__vote">
+                <span className="history-hall__vote-name">
+                  <PlayerName playerId={candidate.playerId} name={candidate.playerName} />
+                </span>
+                <span
+                  className="history-hall__vote-bar"
+                  aria-hidden="true"
+                  style={{ '--vote-share': `${vote.percent}%` } as CSSProperties}
+                />
+                <span className="history-hall__vote-share">{vote.percent.toFixed(1)}%</span>
+                <span className="history-hall__vote-note">
+                  資格{vote.ballot}年目・
+                  {candidate.status === 'inducted'
+                    ? '殿堂入り'
+                    : candidate.status === 'dropped'
+                      ? '今回で対象外'
+                      : `残り${rule.ballotYears - vote.ballot}回`}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+      {inducted.length ? (
         <div className="history-hall__list">
-          {entries.map((entry) => (
+          {inducted.map((entry) => (
             <Card key={entry.playerId} ariaLabel={`殿堂 ${entry.playerName}`}>
               <div className="history-hall__header">
                 <span className="history-hall__name">
@@ -368,7 +404,10 @@ function HallView({ source }: { source: HistorySource }) {
                   )}
                 </span>
                 <span className="history-hall__retired">
-                  {entry.retiredYear ? `${entry.retiredYear}年引退` : ''}
+                  {entry.vote
+                    ? `${entry.vote.year}年選出・得票率${entry.vote.percent.toFixed(1)}%（資格${entry.vote.ballot}年目）`
+                    : '記録以前の名選手'}
+                  {entry.retiredYear ? `・${entry.retiredYear}年引退` : ''}
                 </span>
               </div>
               <div className="history-hall__career">{entry.careerLine}</div>
@@ -379,6 +418,38 @@ function HallView({ source }: { source: HistorySource }) {
         </div>
       ) : (
         <EmptyState>まだ殿堂入りした選手はいません。</EmptyState>
+      )}
+      {waiting.length > 0 && (
+        <Card ariaLabel="資格取得を待つ候補" className="history-hall__waiting">
+          <SectionTitle>資格取得を待つ候補（{waiting.length}人）</SectionTitle>
+          <ul className="history-hall__pending">
+            {waiting.map((candidate) => (
+              <li key={candidate.playerId}>
+                <PlayerName playerId={candidate.playerId} name={candidate.playerName} />
+                <span className="history-hall__vote-note">
+                  {candidate.retiredYear}年引退・{candidate.eligibleYear}年の投票から ／{' '}
+                  {candidate.careerLine}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {dropped.length > 0 && (
+        <details className="disclosure history-hall__dropped">
+          <summary>投票の対象から外れた選手（{dropped.length}人）</summary>
+          <ul className="history-hall__pending">
+            {dropped.map((candidate) => (
+              <li key={candidate.playerId}>
+                <PlayerName playerId={candidate.playerId} name={candidate.playerName} />
+                <span className="history-hall__vote-note">
+                  最高得票率{Math.max(...candidate.votes.map((vote) => vote.percent)).toFixed(1)}%
+                  ／ {candidate.careerLine}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

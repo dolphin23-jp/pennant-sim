@@ -34,7 +34,7 @@ import {
   type Player,
 } from '../src/engine';
 import { migrateSaveData } from '../src/state/save/migrate';
-import { buildHallOfFame } from '../src/state/history';
+import { buildHallOfFame, buildHallOfFameCandidates } from '../src/state/history';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -352,7 +352,9 @@ test('名球会 counts a career that reached 2000 hits only with its MLB seasons
     mlbRetiredYear: 2034,
     mlbStats: [majors(2032, true, batterLine({ h: 180 })), majors(2033, true, batterLine())],
   };
-  const hall = buildHallOfFame({
+  // 8b: a candidate waits five years after he retires (here from MLB, in 2034) for the
+  // writers' vote; he is on the candidates' list meanwhile, not yet in the Hall.
+  const source = {
     teams: {
       ...teams,
       giants: {
@@ -368,10 +370,14 @@ test('名球会 counts a career that reached 2000 hits only with its MLB seasons
     awardHistory: [],
     honorHistory: [],
     narrativeEvents: {},
-  });
-  assert.equal(hall.length, 1);
-  assert.ok(hall[0]!.reasons.includes('日米通算2000安打'), hall[0]!.reasons.join(','));
-  assert.ok(hall[0]!.careerLine.startsWith('日米通算 '));
+  };
+  const candidates = buildHallOfFameCandidates(source);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0]!.status, 'waiting');
+  assert.equal(candidates[0]!.eligibleYear, 2039);
+  assert.ok(candidates[0]!.reasons.includes('日米通算2000安打'), candidates[0]!.reasons.join(','));
+  assert.ok(candidates[0]!.careerLine.startsWith('日米通算 '));
+  assert.equal(buildHallOfFame(source).length, 0);
 });
 
 test('a save from before 7d no longer files a player in MLB among the retired', () => {

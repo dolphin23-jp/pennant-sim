@@ -175,6 +175,7 @@ import {
   winterDevelopmentNotices,
   type WinterDevelopment,
 } from './winterDevelopment';
+import { createHallOfFameVoteNotices } from './history';
 import { buildSeasonPaceWatch } from './recordPace';
 import { withMatchups, type MatchupLedger } from './matchups';
 import { DEFAULT_TEAM_TACTICS, type TeamTactics } from '../engine/tactics';
@@ -1161,14 +1162,33 @@ export function applyChampionship(
   );
   const seriesHonors = selectPostseasonHonors(year, Object.values(boxScores), champion, runnerUp);
   const noticesBefore = evaluation?.notices ?? current.notices;
+  const championHistory = [
+    ...current.championHistory.filter((entry) => entry.year !== current.season.year),
+    record,
+  ];
+  // 8b: the season over, the winter's Hall of Fame vote is counted.
+  const hallOfFameNotices = current.playerTeam
+    ? createHallOfFameVoteNotices(
+        {
+          teams: current.teams,
+          retiredPlayers: current.retiredPlayers,
+          overseasPlayers: current.overseasPlayers,
+          leagueCareerAccumulated: current.leagueCareerAccumulated,
+          yearlyStats: current.yearlyStats,
+          championHistory,
+          awardHistory: current.awardHistory,
+          honorHistory: current.honorHistory,
+          narrativeEvents: current.narrativeEvents,
+        },
+        year,
+        current.playerTeam,
+      )
+    : [];
   const next: RuntimeState = {
     ...current,
     ...(evaluation ?? {}),
     ...withNarrativeEvents(current, events),
-    championHistory: [
-      ...current.championHistory.filter((entry) => entry.year !== current.season.year),
-      record,
-    ],
+    championHistory,
     achievementHistory: recorded.history,
     honorHistory: seriesHonors.length
       ? [
@@ -1182,6 +1202,7 @@ export function applyChampionship(
       ? mergeNotices(noticesBefore, [
           ...createPostseasonHonorNotices(seriesHonors, current.playerTeam, year),
           ...createAchievementNotices(recorded.added),
+          ...hallOfFameNotices,
         ])
       : noticesBefore,
     gameBoxScores: { ...current.gameBoxScores, ...boxScores },

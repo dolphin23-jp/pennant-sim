@@ -500,8 +500,16 @@ test('a draft class reads each pick’s status, career, honors and value from th
       '本塁打王1回',
       'ベストナイン1回',
     ]);
-    assert.equal(picks.get(star.id)!.hallOfFame, true, 'two MVPs and retired: in the hall');
+    // 8b: a Hall career goes on the writers' ballot five winters after he retired, so the
+    // two-MVP star who retired in 2029 is a 殿堂候補 until the vote elects him.
+    assert.equal(picks.get(star.id)!.hallOfFame, false, 'two MVPs and retired: not voted on yet');
+    assert.equal(
+      picks.get(star.id)!.hallOfFameCandidate,
+      true,
+      'two MVPs and retired: a candidate',
+    );
     assert.equal(picks.get(rookie.id)!.hallOfFame, false);
+    assert.equal(picks.get(rookie.id)!.hallOfFameCandidate, false);
 
     // 下位指名から大成: the fifth-round star, not the first-round pick the pool rated low.
     assert.equal(picks.get(star.id)!.classRank, 1);

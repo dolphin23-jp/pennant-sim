@@ -1082,42 +1082,6 @@ export function buildRetirementSpeech(input: {
   return { narrative, quote };
 }
 
-/** #20: Hall of Fame bronze-plaque style tribute inscription (always includes '野球殿堂レリーフ'). */
-export function buildHallOfFamePlaque(entry: {
-  playerId: string;
-  playerName: string;
-  isPitcher: boolean;
-  teamKey: TeamKey | null;
-  retiredYear: number | null;
-  careerLine: string;
-  reasons: readonly string[];
-}): string {
-  const clubText = entry.teamKey
-    ? `${TINFO[entry.teamKey].n}などで活躍し、`
-    : '長年にわたり球界の第一線に君臨し、';
-  const reasonText = entry.reasons.length ? entry.reasons.slice(0, 3).join('・') : '数々の金字塔';
-  const roleWord = entry.isPitcher
-    ? '気迫あふれる投球と卓越したゲームメイクで幾多の名勝負を演じた不世出の名投手'
-    : '類まれな打撃技術と勝負強さでスタジアムを熱狂させ続けた稀代の名選手';
-  const yearNote = entry.retiredYear ? `（${entry.retiredYear}年引退）` : '';
-
-  return pickTemplate(
-    `hof:${entry.playerId}`,
-    [
-      `{clubText}{careerLine}という不滅の通算記録を樹立。{reasonText}の栄誉に輝き、{roleWord}である。その功績と記憶は野球殿堂レリーフとともに永遠に語り継がれる{yearNote}。`,
-      `一時代を築き上げた球界の至宝。{clubText}{careerLine}の偉業を達成し、{reasonText}など輝かしい勲章を手にした{roleWord}。不朽の足跡を讃え、ここに野球殿堂レリーフとして顕彰する{yearNote}。`,
-      `世代を超えてファンに愛されたレジェンド。{clubText}{careerLine}を積み上げ、{reasonText}の快挙を成し遂げた{roleWord}であり、その栄光は野球殿堂レリーフに永久に刻まれる{yearNote}。`,
-    ],
-    {
-      clubText,
-      careerLine: entry.careerLine,
-      reasonText,
-      roleWord,
-      yearNote,
-    },
-  );
-}
-
 /** #42: Best Nine, Golden Glove & Rookie of the Year selection reason one-liners. */
 export function describeHonorSelectionReason(honor: SeasonHonorRecord): string {
   const club = TINFO[honor.teamKey].press;

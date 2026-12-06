@@ -84,10 +84,11 @@ function statusText(pick: DraftReportPick): { label: string; detail: string | nu
   return { label, detail: pick.exitYear ? `${pick.exitYear}年` : null };
 }
 
-/** 殿堂, 下位指名から大成, then titles and honors (the first `honorLimit` of them). */
+/** 殿堂 (or 殿堂候補), 下位指名から大成, then titles and honors (the first `honorLimit` of them). */
 function PickTags({ pick, honorLimit }: { pick: DraftReportPick; honorLimit?: number }) {
   const tags = [
     ...(pick.hallOfFame ? [{ text: '殿堂', kind: 'hall' }] : []),
+    ...(pick.hallOfFameCandidate ? [{ text: '殿堂候補', kind: 'hall-candidate' }] : []),
     ...(pick.lateRoundStar ? [{ text: '下位指名から大成', kind: 'star' }] : []),
     ...pick.honors.slice(0, honorLimit).map((text) => ({ text, kind: 'honor' })),
   ];
