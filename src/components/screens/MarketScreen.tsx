@@ -38,6 +38,7 @@ import { PlayerStatusBadges } from '../widgets/PlayerStatusBadges';
 import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
 import { FilterGroup } from './offseason/FilterGroup';
 import { ForeignRosterPanel } from './offseason/ForeignRosterPanel';
+import type { ForeignRecall } from './offseason/ForeignRecallList';
 import { SigningConfirmDialog } from './offseason/SigningConfirmDialog';
 
 /** The scouts' estimate for a player the club has not seen play in Japan. */
@@ -338,7 +339,7 @@ export function MarketScreen({
   onSign,
   negotiate,
   onNext,
-  nextLabel = 'スキップして次へ',
+  nextLabel = '次へ',
   signDisabled = false,
   signDisabledReason,
   playerTeam,
@@ -375,8 +376,14 @@ export function MarketScreen({
   /** Why this particular player cannot be signed (e.g. the budget), or null. */
   unavailableReason?(player: Player): string | null;
   onSelectPlayer(player: Player): void;
-  /** The club's own foreign players, with 自由契約 to make room (the foreign step). */
-  ownForeign?: { players: Player[]; onRelease(player: Player): void };
+  /** The club's own foreign players, with 自由契約 to make room (the foreign step), and
+   * (8b) those let go this winter who can be called back. */
+  ownForeign?: {
+    players: Player[];
+    onRelease(player: Player): void;
+    recalls?: readonly ForeignRecall[];
+    onRecall?(player: Player): void;
+  };
   /** The scouts' estimate for each player the club can only estimate (new foreign
    * players): shown, and sorted by, in place of the true OVR. */
   scouting?: ScoutingOf;
@@ -500,8 +507,9 @@ export function MarketScreen({
           <ForeignRosterPanel
             players={ownForeign.players}
             limit={foreignRoster.limit}
-            finances={finances}
             onRelease={ownForeign.onRelease}
+            recalls={ownForeign.recalls}
+            onRecall={ownForeign.onRecall}
             onSelectPlayer={onSelectPlayer}
           />
         )}

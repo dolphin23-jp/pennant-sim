@@ -480,6 +480,20 @@
   gap: 2px 8px;
 }
 
+/* 8b: 取り消す at the end of the line, with why it cannot be taken back under it. */
+.trade-done__undo {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+
+.trade-done__blocker {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
 .trade-withdrawn {
   margin: 0;
   padding: 8px 12px;
@@ -679,6 +693,44 @@
   margin: 0;
   color: var(--color-text-faint);
   font-size: var(--text-sm);
+}
+
+/* 8b: the foreign players let go this winter, each with 呼び戻す (the foreign step and the
+ * 契約デスク). */
+.foreign-recall {
+  margin-top: 12px;
+}
+
+.foreign-recall__title {
+  margin: 0 0 6px;
+  font-size: var(--text-sm);
+}
+
+.foreign-recall__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foreign-recall__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.foreign-recall__meta,
+.foreign-recall__blocker {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.foreign-recall__row .ui-button {
+  margin-left: auto;
 }
 
 /* Winter panels: posting requests (the retirement step) and the 人的補償 protected list

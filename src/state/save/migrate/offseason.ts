@@ -123,13 +123,16 @@ function migrateTradeOffers(value: unknown): TradeOffer[] {
     const give = migratePlayerArray(offer.give);
     const receive = migratePlayerArray(offer.receive);
     if (give.length !== offer.give.length || receive.length !== offer.receive.length) return [];
+    const { paid, ...rest } = offer;
     return [
       {
-        ...offer,
+        ...rest,
         give,
         receive,
         cash: typeof offer.cash === 'number' ? offer.cash : 0,
         summary: typeof offer.summary === 'string' ? offer.summary : '',
+        // 8b: the cash a trade made this winter moved, to return it on 取り消す.
+        ...(typeof paid === 'number' && Number.isFinite(paid) ? { paid } : {}),
       } as TradeOffer,
     ];
   });
@@ -306,6 +309,7 @@ function migrateOffseasonProgress(value: unknown): OffseasonProgress | undefined
     ...(Array.isArray(value.resignedForeign)
       ? { resignedForeign: stringIds(value.resignedForeign) }
       : {}),
+    ...(value.marketRevisit === true ? { marketRevisit: true } : {}),
     pendingCompensations: Array.isArray(value.pendingCompensations)
       ? value.pendingCompensations.flatMap((pending: unknown) =>
           isRecord(pending) &&

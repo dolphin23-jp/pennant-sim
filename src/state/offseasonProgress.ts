@@ -163,6 +163,9 @@ export interface OffseasonProgress {
   retirement?: RetirementChoices;
   /** 8b: the foreign players of `opening.foreignReleases` the user kept after all. */
   resignedForeign?: string[];
+  /** 8b: back on the FA or foreign step from the trades, for what is left on the market:
+   * leaving it returns to the trades without another round of CPU bidding. */
+  marketRevisit?: boolean;
 }
 
 /** What the user has chosen on the retirement step before confirming it. A coaching post

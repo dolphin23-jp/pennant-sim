@@ -319,6 +319,9 @@ interface GameContextValue extends RuntimeState {
   appointCoach(role: CoachRole, player: Player): void;
   /** Dismiss a coach from the user's club coaching staff (#10). */
   dismissCoach(role: CoachRole): void;
+  /** 8b: take back an appointment made this year: the post is vacant again, and the news of
+   * it is withdrawn. Nothing changes for a coach appointed in an earlier year. */
+  withdrawCoach(role: CoachRole): void;
   /** Invest club reserve/budget into scouting, farm, or medical facilities. */
   upgradeFacility(dept: FacilityDepartment): boolean;
   /** Execute an accepted in-season trade before July 31, syncing active rosters and lineups. */
@@ -1219,6 +1222,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const withdrawCoach = useCallback((role: CoachRole) => {
+    setState((current) => {
+      const appointment = current.coachingStaff[role];
+      if (!appointment || appointment.appointedYear !== current.season.year) return current;
+      const nextStaff = { ...current.coachingStaff };
+      delete nextStaff[role];
+      const noticeId = `coach-appoint:${current.season.year}:${role}:${appointment.playerId}`;
+      return {
+        ...current,
+        coachingStaff: nextStaff,
+        notices: current.notices.filter((notice) => notice.id !== noticeId),
+        autosaveSeq: nextAutosaveSeq(),
+      };
+    });
+  }, []);
+
   const upgradeFacility = useCallback((dept: FacilityDepartment): boolean => {
     let upgradedOk = false;
     setState((current) => {
@@ -1701,6 +1720,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       retireJerseyNumber,
       appointCoach,
       dismissCoach,
+      withdrawCoach,
       upgradeFacility,
       executeInSeasonTrade,
       recordTradeInquiry,
@@ -1744,6 +1764,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       retireJerseyNumber,
       appointCoach,
       dismissCoach,
+      withdrawCoach,
       upgradeFacility,
       executeInSeasonTrade,
       recordTradeInquiry,

@@ -143,6 +143,7 @@ export function RetirementStep({
   coachOffers = [],
   retiredNumbers = [],
   onAppointCoach,
+  onWithdrawCoachOffer,
   onRetireJersey,
   selectedIds,
   onToggle,
@@ -170,6 +171,8 @@ export function RetirementStep({
   coachOffers?: ReadonlyArray<{ role: CoachRole; playerId: string }>;
   retiredNumbers?: readonly RetiredJerseyRecord[];
   onAppointCoach?(role: CoachRole, player: Player): void;
+  /** 8b: take back a coaching post offered on this list (nothing is final until 次へ). */
+  onWithdrawCoachOffer?(playerId: string): void;
   onRetireJersey?(record: RetiredJerseyRecord): void;
   selectedIds: readonly string[];
   onToggle(playerId: string): void;
@@ -208,14 +211,15 @@ export function RetirementStep({
     : 0;
   const totalAfter = pitchersAfter + fieldersAfter;
 
+  // 8b: every step's buttons read 「次へ：…」 / 「戻る：…」; this one says what it settles.
   const confirmLabel =
     count && releaseCount
-      ? `${count}人引退・${releaseCount}人戦力外でFA市場へ`
+      ? `${count}人引退・${releaseCount}人戦力外で次へ：FA`
       : count
-        ? `${count}人を引退させてFA市場へ`
+        ? `${count}人を引退させて次へ：FA`
         : releaseCount
-          ? `${releaseCount}人を戦力外にしてFA市場へ`
-          : '引退者なしでFA市場へ';
+          ? `${releaseCount}人を戦力外にして次へ：FA`
+          : '次へ：FA';
 
   return (
     <div className="offseason-step">
@@ -360,9 +364,22 @@ export function RetirementStep({
                       {alreadyCoach && (
                         <span className="exp-gauge-chip exp-gauge-chip--cleared">
                           {offered
-                            ? `✓ ${COACH_ROLE_LABELS[offered.role]}に内定（引退の確定で就任）`
+                            ? `✓ ${COACH_ROLE_LABELS[offered.role]}に内定（引退の確定で就任${
+                                coachingStaff[offered.role]
+                                  ? `。現任の${coachingStaff[offered.role]!.name}は退任`
+                                  : ''
+                              }）`
                             : '✓ コーチ就任内定済'}
                         </span>
+                      )}
+                      {offered && onWithdrawCoachOffer && (
+                        <Button
+                          color="var(--color-surface-muted)"
+                          onClick={() => onWithdrawCoachOffer(player.id)}
+                          ariaLabel={`${player.name}への${COACH_ROLE_LABELS[offered.role]}の内定を取り消す`}
+                        >
+                          内定を取り消す
+                        </Button>
                       )}
                       {onRetireJersey &&
                         playerTeam &&
@@ -460,7 +477,7 @@ export function RetirementStep({
 
       <div className="offseason-step__nav offseason-step__nav--split">
         <Button onClick={onBack} color="var(--color-surface-muted)">
-          戻る
+          戻る：成長
         </Button>
         <Button onClick={onConfirm} color={accent}>
           {confirmLabel}

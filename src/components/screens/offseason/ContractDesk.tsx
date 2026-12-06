@@ -6,6 +6,7 @@ import type {
 } from '../../../state/contractDesk';
 import { roleLabel, roomText, uiPlayerOverall } from '../../../state/offseasonView';
 import { Button, Card, SectionTitle } from '../../ui';
+import { ForeignRecallList, type ForeignRecall } from './ForeignRecallList';
 
 const GROUPS: ReadonlyArray<{ id: ContractDeskGroup; label: string; lead: string; open: boolean }> =
   [
@@ -42,6 +43,8 @@ export function ContractDesk({
   onToggleRelease,
   onReleaseForeign,
   onResignForeign,
+  recalls = [],
+  onRecallForeign,
   onSelectPlayer,
   accent,
 }: {
@@ -58,6 +61,9 @@ export function ContractDesk({
   onToggleRelease(playerId: string): void;
   onReleaseForeign(player: Player): void;
   onResignForeign(player: Player): void;
+  /** 8b: foreign players let go this winter (自由契約) who can still be called back. */
+  recalls?: readonly ForeignRecall[];
+  onRecallForeign?(player: Player): void;
   onSelectPlayer(player: Player): void;
   accent: string;
 }) {
@@ -128,6 +134,14 @@ export function ContractDesk({
             ))}
           </ul>
         </section>
+      )}
+
+      {onRecallForeign && (
+        <ForeignRecallList
+          recalls={recalls}
+          onRecall={onRecallForeign}
+          onSelectPlayer={onSelectPlayer}
+        />
       )}
 
       {GROUPS.map((group) => {

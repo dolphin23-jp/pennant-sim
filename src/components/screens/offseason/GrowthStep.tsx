@@ -518,7 +518,7 @@ export function GrowthStep({
 
       <div className="offseason-step__nav">
         <Button onClick={onNext} color={accent}>
-          引退管理へ
+          次へ：契約・引退
         </Button>
       </div>
     </div>

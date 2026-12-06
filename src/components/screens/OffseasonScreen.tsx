@@ -37,6 +37,7 @@ import {
   signFreeAgent,
   signPlayerToTeam,
   welcomeJerseyNumber,
+  salaryOf,
   teamPayroll,
   contractTerms,
   difficultyRules,
@@ -81,10 +82,14 @@ import {
 import {
   askText,
   departedPlayers,
+  payrollAfterTrade,
   releaseCandidates,
   replacePlayerInList,
   replacePlayerInTeams,
   retirementCandidates,
+  roleLabel,
+  roomText,
+  uiPlayerOverall,
 } from '../../state/offseasonView';
 import { seasonOutcome } from '../../state/runtime';
 import {
@@ -93,9 +98,13 @@ import {
   MINIMUM_DOMESTIC_FIELDERS,
   MINIMUM_DOMESTIC_PITCHERS,
   releaseDomesticPlayers,
+  foreignRecallBlocker,
+  recallForeignPlayer,
   releaseForeignPlayer,
   resignForeignPlayer,
   remainingTradeOffers,
+  tradeUndoBlocker,
+  undoTrade,
   type TradeOffer,
 } from '../../state/offseason';
 import {
@@ -104,6 +113,7 @@ import {
   winterInquiryDay,
 } from '../../state/tradeProposal';
 import { useSettings } from '../../state/settings';
+import { useConfirm } from '../ConfirmDialog';
 import { PageShell } from '../ui';
 import { ReadOnlyFence } from '../widgets/ReadOnlyFence';
 import { DraftScreen } from './DraftScreen';
@@ -220,6 +230,8 @@ function OffseasonContent({
     () => initial.resignedForeign ?? [],
   );
   const keptAfterAll = useMemo(() => new Set(resignedForeign), [resignedForeign]);
+  // 8b: on the FA or foreign step again from the trades (see OffseasonProgress).
+  const [marketRevisit, setMarketRevisit] = useState(() => initial.marketRevisit === true);
   // Everyone who left as the winter opened, but for the players kept after all.
   const openingExits = useMemo(
     () => opening.exits.filter((player) => !keptAfterAll.has(player.id)),
@@ -315,6 +327,7 @@ function OffseasonContent({
       pendingCompensations,
       retirement,
       ...(resignedForeign.length ? { resignedForeign } : {}),
+      ...(marketRevisit ? { marketRevisit } : {}),
     });
   }, [
     saveOffseasonProgress,
@@ -340,6 +353,7 @@ function OffseasonContent({
     pendingCompensations,
     retirement,
     resignedForeign,
+    marketRevisit,
   ]);
 
   // Edits made in the player detail while the offseason is open (コンバート練習, debug
@@ -569,7 +583,8 @@ function OffseasonContent({
     setPhase('fa');
   };
 
-  const { reduceEffects } = useSettings();
+  const { reduceEffects, skipConfirmations } = useSettings();
+  const confirm = useConfirm();
   const [pressConf, setPressConf] = useState<PressConferenceSigning | null>(null);
 
   // A player is out of reach when even the lowest offer is over budget, or has already
@@ -785,7 +800,25 @@ function OffseasonContent({
     ...workTeams[playerTeam].pitchers,
     ...workTeams[playerTeam].fielders,
   ].filter(isForeignPlayer);
-  const releaseForeign = (player: Player) => {
+  const releaseForeign = async (player: Player) => {
+    // 8b: confirmed first, wherever it is chosen (the 契約デスク or the foreign step); the
+    // player can be called back for the rest of the winter while nobody has signed him.
+    const salary = salaryOf(player);
+    const room = effectiveBudget(workTeams[playerTeam]) - teamPayroll(workTeams[playerTeam]);
+    if (
+      !skipConfirmations &&
+      !(await confirm({
+        title: `${player.name}を自由契約にしますか？`,
+        message:
+          `${player.name}（${roleLabel(player)}・${player.age}歳・OVR ${uiPlayerOverall(player)}）は退団します。` +
+          `外国人登録枠が1つ空き、年俸${formatManYen(salary)}が年俸総額から外れます` +
+          `（${roomText(room)} → ${roomText(room + salary)}）。`,
+        details: ['外国人補強の段階を終えるまでは、契約デスクか外国人補強の画面から呼び戻せます。'],
+        confirmLabel: '自由契約にする',
+        danger: true,
+      }))
+    )
+      return;
     const result = capture((context) =>
       releaseForeignPlayer(workTeams, playerTeam, player.id, context),
     );
@@ -800,6 +833,46 @@ function OffseasonContent({
     setToast({
       id: `release:${player.id}`,
       text: `${player.name}を自由契約にしました。`,
+      detail: `外国人登録 ${countForeignPlayers(result.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
+    });
+  };
+  // 8b: the foreign players let go this winter, still unsigned, with why one cannot be
+  // called back (or null).
+  const foreignRecalls = useMemo(
+    () =>
+      released
+        .filter(isForeignPlayer)
+        .filter(
+          (player) =>
+            !Object.values(workTeams).some((team) =>
+              [...team.pitchers, ...team.fielders].some((entry) => entry.id === player.id),
+            ),
+        )
+        .map((player) => ({
+          player,
+          blocker: foreignRecallBlocker(workTeams, playerTeam, player),
+        })),
+    [released, workTeams, playerTeam],
+  );
+  const recallForeign = (player: Player) => {
+    const result = recallForeignPlayer(workTeams, playerTeam, player);
+    if (!result.recalled) return;
+    setWorkTeams(result.teams);
+    setReleased((current) => current.filter((entry) => entry.id !== player.id));
+    // The ledger forgets the release; a winter signing counts as one again.
+    const releaseId = `transaction:release:${year}:${playerTeam}:${player.id}`;
+    const signingId = `transaction:foreignSigning:${year}:${playerTeam}:${player.id}`;
+    const wasSigning = pendingEvents.some(
+      (event, index) => index >= opening.eventCount && event.id === signingId,
+    );
+    setPendingEvents((current) =>
+      current.filter((event, index) => index < opening.eventCount || event.id !== releaseId),
+    );
+    if (wasSigning)
+      setSigned((current) => ({ ...current, foreign: [...current.foreign, result.recalled!] }));
+    setToast({
+      id: `recall:${player.id}`,
+      text: `${player.name}の自由契約を取り消しました。`,
       detail: `外国人登録 ${countForeignPlayers(result.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
     });
   };
@@ -836,11 +909,39 @@ function OffseasonContent({
       detail: `外国人登録 ${countForeignPlayers(joined.teams[playerTeam])}/${FOREIGN_PLAYER_BALANCE.registeredLimit}人`,
     });
   };
-  const acceptTrade = (offer: TradeOffer) => {
+  const acceptTrade = async (offer: TradeOffer) => {
+    // 8b: a trade is confirmed first (what moves, and what it does to the payroll); it can
+    // still be taken back until the trade step is over.
+    if (
+      !skipConfirmations &&
+      !(await confirm({
+        title: `${TINFO[offer.fromTeam].ab}とのトレードを成立させますか？`,
+        message: 'トレードの段階を終えるまでは、成立したトレードを取り消せます。',
+        details: [
+          `放出：${offer.receive.map((player) => player.name).join('・') || 'なし'}`,
+          `獲得：${offer.give.map((player) => player.name).join('・') || 'なし'}`,
+          ...(offer.cash
+            ? [
+                offer.cash > 0
+                  ? `金銭：${formatManYen(offer.cash)}を受け取る`
+                  : `金銭：${formatManYen(-offer.cash)}を支払う`,
+              ]
+            : []),
+          `成立後 ${roomText(effectiveBudget(workTeams[playerTeam]) - payrollAfterTrade(workTeams[playerTeam], offer))}`,
+        ],
+        confirmLabel: '成立させる',
+      }))
+    )
+      return;
     const next = capture((context) => applyTrade(workTeams, playerTeam, offer, context));
     const others = trades.open.filter((candidate) => candidate.id !== offer.id);
     // A stale offer (its players already moved) is dropped without a trade.
-    const accepted = next === workTeams ? trades.accepted : [...trades.accepted, offer];
+    const made = next !== workTeams;
+    // The cash that actually moved (a club pays only what its reserve holds), to return it
+    // should the trade be taken back.
+    const paid =
+      (financeOf(next[playerTeam]).reserve ?? 0) - (financeOf(workTeams[playerTeam]).reserve ?? 0);
+    const accepted = made ? [...trades.accepted, { ...offer, paid }] : trades.accepted;
     const open = remainingTradeOffers(next, playerTeam, others);
     setWorkTeams(next);
     setTrades({
@@ -848,11 +949,50 @@ function OffseasonContent({
       accepted,
       withdrawn: [
         ...trades.withdrawn,
-        ...(next === workTeams ? [offer] : []),
+        ...(made ? [] : [offer]),
         ...others.filter((candidate) => !open.includes(candidate)),
       ],
     });
   };
+  // 8b: take back a trade made this winter. The ledger forgets it, the club's offer stands
+  // again, and the offers it had called off come back if they still fit.
+  const undoAcceptedTrade = (offer: TradeOffer) => {
+    const next = undoTrade(workTeams, playerTeam, offer);
+    if (next === workTeams) return;
+    const tradeEventId = `transaction:trade:${year}:${offer.id}`;
+    setPendingEvents((current) =>
+      current.filter((event, index) => index < opening.eventCount || event.id !== tradeEventId),
+    );
+    // The club's offer stands again as it was made (no cash has moved on it).
+    const standing: TradeOffer = { ...offer };
+    delete standing.paid;
+    const candidates = [
+      ...trades.open,
+      // The user's own proposals are made again from the proposal tab.
+      ...(offer.id.startsWith('proposal:') ? [] : [standing]),
+      ...trades.withdrawn,
+    ];
+    const open = remainingTradeOffers(next, playerTeam, candidates);
+    const reopened = new Set(open.map((candidate) => candidate.id));
+    setWorkTeams(next);
+    setTrades({
+      open,
+      accepted: trades.accepted.filter((candidate) => candidate.id !== offer.id),
+      withdrawn: trades.withdrawn.filter((candidate) => !reopened.has(candidate.id)),
+    });
+    setToast({
+      id: `trade-undo:${offer.id}`,
+      text: `${TINFO[offer.fromTeam].ab}とのトレードを取り消しました。`,
+      detail: `${offer.give.map((player) => player.name).join('・')}は${TINFO[offer.fromTeam].ab}へ、${offer.receive.map((player) => player.name).join('・')}は${TINFO[playerTeam].ab}へ戻りました。`,
+    });
+  };
+  const tradeUndoBlockers = useMemo(
+    () =>
+      Object.fromEntries(
+        trades.accepted.map((offer) => [offer.id, tradeUndoBlocker(workTeams, playerTeam, offer)]),
+      ),
+    [trades.accepted, workTeams, playerTeam],
+  );
   const fin = financeOf(workTeams[playerTeam]);
   const finances = {
     payroll: teamPayroll(workTeams[playerTeam]),
@@ -986,8 +1126,10 @@ function OffseasonContent({
             foreignFull={foreignFull}
             onToggleRetire={toggleRetire}
             onToggleRelease={toggleRelease}
-            onReleaseForeign={releaseForeign}
+            onReleaseForeign={(player) => void releaseForeign(player)}
             onResignForeign={resignForeign}
+            recalls={foreignRecalls}
+            onRecallForeign={recallForeign}
             onSelectPlayer={game.selectPlayer}
             accent={teamInfo.c}
           />
@@ -1024,6 +1166,12 @@ function OffseasonContent({
                   ),
                   { role, playerId: player.id },
                 ],
+              }))
+            }
+            onWithdrawCoachOffer={(playerId) =>
+              setRetirement((current) => ({
+                ...current,
+                coachOffers: current.coachOffers.filter((offer) => offer.playerId !== playerId),
               }))
             }
             onRetireJersey={(record) =>
@@ -1084,8 +1232,15 @@ function OffseasonContent({
               ) : null
             }
             onSelectPlayer={game.selectPlayer}
-            nextLabel={signed.fa.length ? '次へ（外国人補強）' : 'スキップして次へ'}
+            nextLabel={marketRevisit ? '戻る：トレード' : '次へ：外国人'}
             onNext={() => {
+              // Back from the trades: the CPU clubs have had their rounds on this market.
+              if (marketRevisit) {
+                setMarketRevisit(false);
+                setToast(null);
+                setPhase('trade');
+                return;
+              }
               const result = capture((context) =>
                 settleFreeAgency(
                   workTeams,
@@ -1123,7 +1278,12 @@ function OffseasonContent({
               count: countForeignPlayers(workTeams[playerTeam]),
               limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
             }}
-            ownForeign={{ players: ownForeignPlayers, onRelease: releaseForeign }}
+            ownForeign={{
+              players: ownForeignPlayers,
+              onRelease: (player) => void releaseForeign(player),
+              recalls: foreignRecalls,
+              onRecall: recallForeign,
+            }}
             scouting={foreignScouting}
             signed={signed.foreign}
             unavailableReason={unaffordable}
@@ -1132,8 +1292,14 @@ function OffseasonContent({
             onSelectPlayer={game.selectPlayer}
             signDisabled={foreignFull}
             signDisabledReason={`外国人登録枠（${FOREIGN_PLAYER_BALANCE.registeredLimit}人）が満員です`}
-            nextLabel={signed.foreign.length ? '次へ（トレード）' : 'スキップして次へ'}
+            nextLabel={marketRevisit ? '戻る：トレード' : '次へ：トレード'}
             onNext={() => {
+              if (marketRevisit) {
+                setMarketRevisit(false);
+                setToast(null);
+                setPhase('trade');
+                return;
+              }
               const result = capture((context) =>
                 cpuAutoSignMarketRounds(
                   workTeams,
@@ -1187,7 +1353,14 @@ function OffseasonContent({
                 game.recordTradeInquiry(partner, winterInquiryDay(year), offerId),
             }}
             onSelectPlayer={game.selectPlayer}
-            onAccept={acceptTrade}
+            onAccept={(offer) => void acceptTrade(offer)}
+            undoBlockers={tradeUndoBlockers}
+            onUndo={undoAcceptedTrade}
+            onRevisit={(market) => {
+              setMarketRevisit(true);
+              setToast(null);
+              setPhase(market);
+            }}
             onSkip={() => {
               setWorkTeams(
                 capture(

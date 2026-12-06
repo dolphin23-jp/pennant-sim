@@ -10,6 +10,8 @@ import {
 } from '../../engine';
 import { buildRetiredNumberPlaque, describeCoachAppointmentQuote } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
+import { useSettings } from '../../state/settings';
+import { useConfirm } from '../ConfirmDialog';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
 
 const ROLES: CoachRole[] = ['batting', 'pitching', 'farm'];
@@ -24,6 +26,34 @@ export function ClubCoachingStaffCard({
   onSelectPlayer(player: Player): void;
 }) {
   const game = useGameState();
+  const confirm = useConfirm();
+  const { skipConfirmations } = useSettings();
+  // 8b: an appointment is confirmed first, and can be taken back the same year.
+  const appoint = async (role: CoachRole, player: Player) => {
+    if (
+      !skipConfirmations &&
+      !(await confirm({
+        title: `${player.name}を${COACH_ROLE_LABELS[role]}に招聘しますか？`,
+        message: `就任中は毎オフに専門分野の能力底上げ指導を行います。${game.season.year}年のうちは、就任を取り消せます。`,
+        confirmLabel: '招聘する',
+      }))
+    )
+      return;
+    game.appointCoach(role, player);
+  };
+  const dismiss = async (role: CoachRole, name: string) => {
+    if (
+      !skipConfirmations &&
+      !(await confirm({
+        title: `${name}を退任させますか？`,
+        message: `${COACH_ROLE_LABELS[role]}は空席になります。OB選手から改めて招聘できます。`,
+        confirmLabel: '退任させる',
+        danger: true,
+      }))
+    )
+      return;
+    game.dismissCoach(role);
+  };
   const [selectedCandidateByRole, setSelectedCandidateByRole] = useState<
     Partial<Record<CoachRole, string>>
   >({});
@@ -116,13 +146,23 @@ export function ClubCoachingStaffCard({
                       <p className="prose-coach-quote">
                         {describeCoachAppointmentQuote(appointed)}
                       </p>
-                      <Button
-                        color="var(--color-surface-muted)"
-                        onClick={() => game.dismissCoach(role)}
-                        ariaLabel={`${COACH_ROLE_LABELS[role]}の${appointed.name}を退任させる`}
-                      >
-                        退任・交代する
-                      </Button>
+                      {appointed.appointedYear === game.season.year ? (
+                        <Button
+                          color="var(--color-surface-muted)"
+                          onClick={() => game.withdrawCoach(role)}
+                          ariaLabel={`${COACH_ROLE_LABELS[role]}への${appointed.name}の就任を取り消す`}
+                        >
+                          就任を取り消す
+                        </Button>
+                      ) : (
+                        <Button
+                          color="var(--color-surface-muted)"
+                          onClick={() => void dismiss(role, appointed.name)}
+                          ariaLabel={`${COACH_ROLE_LABELS[role]}の${appointed.name}を退任させる`}
+                        >
+                          退任・交代する
+                        </Button>
+                      )}
                     </div>
                   ) : rolePool.length > 0 ? (
                     <div className="coach-slot-card__body">
@@ -148,7 +188,7 @@ export function ClubCoachingStaffCard({
                         <Button
                           color="var(--color-accent)"
                           disabled={!chosenPlayer}
-                          onClick={() => chosenPlayer && game.appointCoach(role, chosenPlayer)}
+                          onClick={() => chosenPlayer && void appoint(role, chosenPlayer)}
                           ariaLabel={`${chosenPlayer?.name ?? '候補'}を${COACH_ROLE_LABELS[role]}に任命`}
                         >
                           就任要請

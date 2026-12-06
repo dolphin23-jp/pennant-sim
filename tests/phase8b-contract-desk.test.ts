@@ -207,7 +207,7 @@ test('the desk adds up to the payroll every step uses, and shows the cuts', () =
       retireIds: [leaving[0]!.id],
       releaseIds: [],
       retireCandidateIds: new Set([leaving[0]!.id]),
-      releaseCandidateIds: new Set(),
+      releaseCandidateIds: new Set<string>(),
       foreignFull: false,
       onToggleRetire: () => {},
       onToggleRelease: () => {},
