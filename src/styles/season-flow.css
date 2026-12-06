@@ -607,8 +607,7 @@
     padding-inline: var(--space-4);
   }
 
-  .auto-report__line,
-  .auto-report__business .auto-report__line {
+  .auto-report__line {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
@@ -623,8 +622,11 @@
   gap: 6px;
 }
 
-.auto-report__business .auto-report__line {
-  grid-template-columns: 9em minmax(0, 1fr);
+/* Its labels are longer (「主力（平均31.2歳）」); phones keep the one column of the lines above. */
+@media (min-width: 641px) {
+  .auto-report__business .auto-report__line {
+    grid-template-columns: 9em minmax(0, 1fr);
+  }
 }
 
 .auto-report__warn {
