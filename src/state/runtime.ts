@@ -72,6 +72,7 @@ import {
   payFacilityUpkeep,
   restTeamsOverWinter,
   detectCompletedMonthlyMvps,
+  scheduleDateToMvpPeriod,
   foldGamesIntoMvpPeriods,
   pruneFinishedMvpPeriods,
   detectCrossedIntermediateMilestones,
@@ -107,6 +108,9 @@ import {
   type PostseasonReach,
   type PostseasonState,
   type SeasonExpectation,
+  type SkipDayView,
+  type SkipStop,
+  monthSkipTarget,
 } from '../engine';
 import { describeMidSeasonShiftReason, describeMonthlyMvpBlurb } from '../presentation/prose';
 import type {
@@ -224,6 +228,9 @@ export interface RuntimeState {
   /** Players currently in MLB (see advanceOverseasPlayers). */
   overseasPlayers: Player[];
   notices: Notice[];
+  /** 8a: why the last skip stopped short (自動で止まる条件), for the result flash; null after
+   * any other advance. Not saved. */
+  lastSkipStop?: SkipStop | null;
   championHistory: ChampionRecord[];
   awardHistory: SeasonTitleRecord[];
   achievementHistory: AchievementEvent[];
@@ -404,6 +411,33 @@ function lastNewPlayerGameDate(
 
 type SkipResult = ReturnType<typeof skipGamesWithPitcherPlan>;
 
+/** The last day with a game meeting `matches`, played or not. */
+const lastDateOf = (
+  schedule: readonly ScheduleGame[],
+  matches: (game: ScheduleGame) => boolean,
+): string | null =>
+  schedule.reduce<string | null>(
+    (last, game) => (matches(game) && (!last || game.date > last) ? game.date : last),
+    null,
+  );
+
+/** 8a: the last day of a 月間MVP period, the day its award is announced. */
+const mvpPeriodEndDate = (schedule: readonly ScheduleGame[], period: string): string | null =>
+  lastDateOf(schedule, (game) => scheduleDateToMvpPeriod(game.date) === period);
+
+/** 8a: 自動で止まる条件, asked at every day boundary of a skip (see createSkipStopCheck). */
+export type SkipStopAt = (day: SkipDayView) => SkipStop | null;
+
+/** 8a: the notice a skip that stopped short leaves, so the reason stays in the list. */
+const skipStopNotice = (stop: SkipStop, year: number): Notice => ({
+  id: `skipstop:${year}:${stop.kind}:${stop.date}`,
+  kind: 'system',
+  title: `自動停止：${stop.title}`,
+  body: stop.detail,
+  tone: 'info',
+  date: stop.date,
+});
+
 /** The calendar's between-games work for this save, the same for every way of advancing. */
 function seasonDayContext(current: RuntimeState): SeasonDayContext {
   return {
@@ -451,6 +485,8 @@ export function applySkip(
   userGameChoices?: readonly ManagerChoice[] | null,
   /** 采配モード: how often that game stops. */
   managerFrequency?: ManagerFrequency,
+  /** 8a: 自動で止まる条件 for a week, month or season skip (see createSkipStopCheck). */
+  stopAtDay?: SkipStopAt | null,
 ): RuntimeState {
   if (!current.teams || !current.playerTeam) return current;
   const beforeTeam = current.teams[current.playerTeam];
@@ -485,6 +521,7 @@ export function applySkip(
       restoreInjured,
       ...(userGameChoices ? { userGameChoices } : {}),
       ...(userGameChoices && managerFrequency ? { managerFrequency } : {}),
+      ...(stopAtDay && mode !== 'next' ? { stopAtDay } : {}),
     },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
@@ -564,7 +601,8 @@ export function applySkip(
     result.sched,
     current.season.year,
     current.playerTeam,
-    noticeDate,
+    // 8a: dated to the last day of 交流戦.
+    lastDateOf(result.sched, (game) => Boolean(game.isInterleague)) ?? noticeDate,
   );
   // Walk-offs, shutouts, feats, milestones and records make names during the season too.
   let evolvedTeams = applyInSeasonPopularity(
@@ -650,7 +688,8 @@ export function applySkip(
       title: `祝・${r.period}月間MVP受賞：${r.playerName}`,
       body: describeMonthlyMvpBlurb(r),
       tone: 'good',
-      date: noticeDate,
+      // 8a: dated to the period's last day of games, not the day the skip ended.
+      date: mvpPeriodEndDate(result.sched, r.period) ?? noticeDate,
       playerId: r.playerId,
       teamKey: r.teamKey,
     }));
@@ -734,12 +773,14 @@ export function applySkip(
       orderAdvanceNotices({
         playerTeam: current.playerTeam,
         favorites: current.favorites,
+        stop: result.stop ? skipStopNotice(result.stop, current.season.year) : null,
         race: createRaceNotices(
           leagueRace(current.season.schedule, current.playerTeam)[current.playerTeam],
           leagueRace(result.sched, current.playerTeam)[current.playerTeam],
           current.playerTeam,
           current.season.year,
           noticeDate,
+          result.sched,
         ),
         lineupRepair: createLineupRepairNotice(
           repaired.substitutions,
@@ -791,6 +832,7 @@ export function applySkip(
         ),
       }),
     ),
+    lastSkipStop: result.stop ?? null,
     autosaveSeq: nextAutosaveSeq(),
   };
   return next;
@@ -1518,10 +1560,12 @@ export function advanceYearPhase(current: RuntimeState, phase: AutoAdvancePhase)
  * season as it stands before it (the start plus every part played), and the results are
  * put together and applied once at the end, as one skip's would be.
  *
- * A part is a week (5 of the user's games) or, for おまかせ's season, a month (25): a skip
- * of n of the user's games stops at the end of the day of its n-th game, so parts of 5 or 25
- * end where the whole would pass through, and the last part, like the whole, plays out the
- * season when it reaches the user's last game.
+ * A part is a week (5 of the user's games, no more than the run has left) or, for おまかせ's
+ * season, to the end of a month: a skip of n of the user's games stops at the end of the day
+ * of its n-th game, so every part ends at a day the whole would pass through, and the last
+ * part, like the whole, plays out the season when it reaches the user's last game. 8a: a
+ * run's stop conditions are asked at each day boundary of each part, the first included, so
+ * the parts stop where the whole would.
  */
 export interface SkipRun {
   start: RuntimeState;
@@ -1542,6 +1586,8 @@ export interface SkipRun {
   result: SkipResult;
   /** This year's All-Star game, played inside the part that crosses the break (once). */
   allStar: { break: NonNullable<ReturnType<typeof allStarBreakHook>>; played: boolean } | null;
+  /** 8a: 自動で止まる条件; a part that meets one ends the run there (result.stop). */
+  stopAtDay: SkipStopAt | null;
 }
 
 const userGamesLeft = (schedule: readonly ScheduleGame[], team: TeamKey): number =>
@@ -1553,16 +1599,20 @@ export function startSkipRun(
   mode: 'month' | 'season',
   manageUserRoster = false,
   part: 'week' | 'month' = 'week',
+  stopAtDay: SkipStopAt | null = null,
 ): SkipRun {
   const allStar = allStarBreakHook(current);
-  const left = userGamesLeft(current.season.schedule, current.playerTeam as TeamKey);
+  const team = current.playerTeam as TeamKey;
+  const left = userGamesLeft(current.season.schedule, team);
+  const month = monthSkipTarget(current.season.schedule, team);
   return {
     start: current,
     mode,
     // A month is played in weeks: a month-sized part could run past its end.
     part: mode === 'month' ? 'week' : part,
     manageUserRoster,
-    target: mode === 'month' && left > 25 ? 25 : null,
+    target: mode === 'month' && left > month ? month : null,
+    stopAtDay,
     teams: { ...(current.teams as Teams) },
     reviews: rosterReviewMap(current),
     farm: copyFarmLedger(current.farm),
@@ -1584,13 +1634,14 @@ export function startSkipRun(
       lineupHolds: userLineupPlan(current).holds,
       lineupSubstitutions: [],
       lineupRestorations: [],
+      stop: null,
     },
   };
 }
 
 export function skipRunDone(run: SkipRun): boolean {
   const { sched } = run.result;
-  if (sched.every((game) => game.played)) return true;
+  if (run.result.stop || sched.every((game) => game.played)) return true;
   if (run.target === null) return false;
   const team = run.start.playerTeam as TeamKey;
   const played = userGamesLeft(run.start.season.schedule, team) - userGamesLeft(sched, team);
@@ -1656,6 +1707,10 @@ export function playSkipPart(run: SkipRun): SkipRun {
       farm: run.farm,
       userLineupHolds: result.lineupHolds,
       restoreInjured: start.lineupAutoRestore !== false,
+      // A part plays no more of the user's games than the run has left, so it ends where
+      // the run would; and asks the run's stop conditions at each of its days.
+      ...(run.target !== null ? { userGameLimit: run.target - skipRunProgress(run).played } : {}),
+      ...(run.stopAtDay ? { stopAtDay: run.stopAtDay } : {}),
     },
   );
   return {
@@ -1676,6 +1731,7 @@ export function playSkipPart(run: SkipRun): SkipRun {
       lineupHolds: part.lineupHolds,
       lineupSubstitutions: [...result.lineupSubstitutions, ...part.lineupSubstitutions],
       lineupRestorations: [...result.lineupRestorations, ...part.lineupRestorations],
+      stop: part.stop,
     },
   };
 }

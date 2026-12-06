@@ -271,20 +271,37 @@ export function clinchDate(
   league: readonly TeamKey[],
   team: TeamKey,
 ): string | null {
+  return raceReachedDate(schedule, team, (status) => status.clinchedPennant, league);
+}
+
+/**
+ * 8a: the first day with games after which `team`'s race status met `reached` (a clinch, an
+ * elimination, the magic number lit), or null if it does not by the last day played. Each of
+ * these, once true, stays true, so the day is found by halving: a skip's notice is dated to
+ * the day it happened, not the day the skip ended.
+ */
+export function raceReachedDate(
+  schedule: ScheduleGame[],
+  team: TeamKey,
+  reached: (status: RaceStatus) => boolean,
+  league: readonly TeamKey[] = leagueOf(team),
+): string | null {
   const days = [...new Set(schedule.filter((game) => game.played).map((game) => game.date))].sort();
-  const clinchedBy = (day: string) =>
-    pennantRace(
+  const reachedBy = (day: string) => {
+    const status = pennantRace(
       schedule.map((game) =>
         game.played && game.date > day ? { ...game, played: false, hs: null, as: null } : game,
       ),
       league,
-    )[team]?.clinchedPennant ?? false;
-  if (!days.length || !clinchedBy(days.at(-1)!)) return null;
+    )[team];
+    return status ? reached(status) : false;
+  };
+  if (!days.length || !reachedBy(days.at(-1)!)) return null;
   let low = 0;
   let high = days.length - 1;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (clinchedBy(days[middle]!)) high = middle;
+    if (reachedBy(days[middle]!)) high = middle;
     else low = middle + 1;
   }
   return days[low]!;

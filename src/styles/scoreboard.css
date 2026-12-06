@@ -362,6 +362,26 @@
   font-size: var(--text-sm);
 }
 
+/* 8a: why a skip stopped short, on its own line under the result. */
+.game-flash__stop {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--lamp-border);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.game-flash__stop strong {
+  color: var(--lamp-text);
+}
+
+.game-flash__stop span {
+  color: var(--lamp-text-muted);
+}
+
 .game-flash--win .game-flash__lamp {
   background: var(--color-signature-elite);
   box-shadow: 0 0 12px var(--color-signature-elite);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
-import type { ScheduleGame, TeamKey } from '../../engine';
+import { monthSkipPlan, type ScheduleGame, type TeamKey } from '../../engine';
 import { sound } from '../../audio/sound';
 import {
   useAdvanceProgress,
@@ -17,6 +17,7 @@ import {
   useProvideLiveNextGame,
 } from '../live/liveViewerContext';
 import { useBusyAction } from '../useBusyAction';
+import { useConfirm } from '../ConfirmDialog';
 import { Button } from '../ui';
 
 type Outcome = 'win' | 'loss' | 'tie';
@@ -33,6 +34,8 @@ interface Flash {
   headline: string;
   detail: string;
   gameId: string | null;
+  /** 8a: why a skip stopped short of what was asked (自動停止). */
+  stop?: { title: string; detail: string } | null;
 }
 
 /** What just happened, from the user's games that became played since the last render. */
@@ -188,7 +191,9 @@ export function GameControlBar({
   const pendingFlash = useRef<{ gameId: string } | null>(null);
   const team = game.playerTeam;
   // The last choice between 観戦する and 結果だけ, remembered as the settings' live watch.
-  const { autoLiveWatch, setAutoLiveWatch, managerMode, managerFrequency } = useSettings();
+  const { autoLiveWatch, setAutoLiveWatch, managerMode, managerFrequency, skipStops } =
+    useSettings();
+  const confirm = useConfirm();
   const openLive = useOpenLiveViewer();
   const liveGameId = useLiveGameId();
   const playLogs = game.recentPlayLogs;
@@ -217,10 +222,13 @@ export function GameControlBar({
       if (liveGameId !== described.gameId) openLive(described.gameId);
       return;
     }
-    setFlash({ key: Date.now(), ...described });
+    const stop = game.lastSkipStop ?? null;
+    setFlash({ key: Date.now(), ...described, stop });
     sound.play(described.tone === 'win' ? 'win' : described.tone === 'loss' ? 'lose' : 'chime');
+    // lastSkipStop arrives with the schedule the skip played (and alone changes nothing).
   }, [
     game.season.schedule,
+    game.lastSkipStop,
     game.season.year,
     advanceProgress,
     game.standings,
@@ -263,9 +271,20 @@ export function GameControlBar({
   useProvideLiveNextGame(playNext);
   const skip = async (mode: 'week' | 'month' | 'season') => {
     if (beforeAdvance && !(await beforeAdvance())) return;
+    // The rest of the season is a lot to hand over at one tap: asked first.
+    if (
+      mode === 'season' &&
+      !(await confirm({
+        title: 'レギュラーシーズンの残り全試合を進めますか？',
+        message:
+          '残りの試合をまとめて実行します。設定の「スキップの自動停止」で選んだ出来事が起きると、その日の試合を終えたところで止まります。途中の「ここで止める」でも止められます。',
+        confirmLabel: '全試合を進める',
+      }))
+    )
+      return;
     setFlash(null);
     pendingFlash.current = null;
-    run(() => game.skip(mode));
+    run(() => game.skip(mode, { stops: skipStops }));
   };
 
   // Publish the bar's height (result flash included) as --game-bar-h, so other bars fixed
@@ -295,6 +314,9 @@ export function GameControlBar({
     (scheduled) => !scheduled.played && (scheduled.homeKey === team || scheduled.awayKey === team),
   );
   const teamColor = TINFO[team].c;
+  // 「月末まで」 plays through the month of the user's next game, or the next month when only
+  // a few games of this one are left (monthSkipPlan).
+  const skipMonth = monthSkipPlan(game.season.schedule, team)?.month ?? null;
   const matchup = nextGame
     ? nextGame.homeKey === team
       ? `vs ${TINFO[nextGame.awayKey].ab}`
@@ -346,6 +368,13 @@ export function GameControlBar({
           >
             ×
           </button>
+          {/* Last, on a line of its own below the result and its links. */}
+          {flash.stop && (
+            <span className="game-flash__stop">
+              <strong>自動停止：{flash.stop.title}</strong>
+              <span>{flash.stop.detail}</span>
+            </span>
+          )}
         </div>
       )}
       <nav className="game-bar__inner" aria-label="試合進行">
@@ -401,9 +430,9 @@ export function GameControlBar({
                 onClick={() => skip('month')}
                 disabled={busy}
                 color="var(--color-surface-muted)"
-                ariaLabel="1か月分の試合をスキップ"
+                ariaLabel={`${skipMonth}月末までの試合をスキップ`}
               >
-                1か月
+                {skipMonth}月末まで
               </Button>
               <Button
                 onClick={() => skip('season')}

@@ -7,6 +7,7 @@ import {
   featPreviousText,
   isCombinedPerfectGame,
   magicLit,
+  raceReachedDate,
 } from '../engine';
 import { buildForeignAdaptationNote, describeInjuryReturnWelcome } from '../presentation/prose';
 import type {
@@ -26,6 +27,7 @@ import type {
   Player,
   PlayerParams,
   PostGameEvents,
+  ScheduleGame,
   StandingRecord,
   Team,
   TeamKey,
@@ -784,6 +786,8 @@ export function createGameDigestNotice(
 export function orderAdvanceNotices(parts: {
   playerTeam: TeamKey;
   favorites: readonly string[];
+  /** 8a: why a skip stopped short; it leads, as the reason the skip ended there. */
+  stop?: Notice | null;
   race: readonly Notice[];
   lineupRepair: Notice | null;
   /** Starters back from injury put back in their slots. */
@@ -807,6 +811,7 @@ export function orderAdvanceNotices(parts: {
       (second.date ?? '9999').localeCompare(first.date ?? '9999'),
     );
   return [
+    ...(parts.stop ? [parts.stop] : []),
     ...parts.race,
     ...(parts.lineupRepair ? [parts.lineupRepair] : []),
     ...(parts.lineupRestore ? [parts.lineupRestore] : []),
@@ -830,15 +835,28 @@ export function createRaceNotices(
   playerTeam: TeamKey,
   year: number,
   date: string,
+  /** 8a: the schedule as it now stands: each notice is dated to the day it came true. */
+  schedule?: ScheduleGame[],
 ): Notice[] {
   if (!after) return [];
   const team = TINFO[playerTeam].press;
+  const REACHED: Record<string, (status: RaceStatus) => boolean> = {
+    pennant: (status) => status.clinchedPennant,
+    climax: (status) => status.clinchedClimax,
+    magic: (status) => magicLit(status),
+    'out-pennant': (status) => status.eliminatedPennant,
+    'out-climax': (status) => status.eliminatedClimax,
+  };
+  const dayOf = (key: string): string => {
+    const reached = REACHED[key];
+    return (schedule && reached && raceReachedDate(schedule, playerTeam, reached)) || date;
+  };
   const notice = (key: string, title: string, body: string, tone: Notice['tone']): Notice => ({
     id: noticeId(['race', year, playerTeam, key]),
     title,
     body,
     tone,
-    date,
+    date: dayOf(key),
     kind: 'race',
     teamKey: playerTeam,
   });

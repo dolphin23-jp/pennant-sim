@@ -20,6 +20,7 @@ import {
 } from '../../engine/managerMode';
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { storageUsage } from '../../state/storage';
+import { SKIP_STOP_KINDS, SKIP_STOP_LABEL } from '../../state/skipStops';
 import { SaveSlotControls } from './SaveSlotControls';
 import { useOpenGlossary } from '../glossaryContext';
 import { ModalShell } from './ModalShell';
@@ -136,6 +137,8 @@ export function SettingsSheet({
     setManagerMode,
     managerFrequency,
     setManagerFrequency,
+    skipStops,
+    setSkipStop,
   } = useSettings();
 
   return (
@@ -324,6 +327,26 @@ export function SettingsSheet({
           >
             <Switch checked={debugMode} onChange={onToggleDebugMode} ariaLabel="デバッグモード" />
           </SettingRow>
+        </section>
+
+        <section className="settings-sheet__section">
+          <SectionTitle>スキップの自動停止</SectionTitle>
+          <div className="settings-sheet__description settings-sheet__lead">
+            「1週」「月末まで」「全試合」で進めている途中に、選んだ出来事が起きた日の試合を終えたところで止まります。
+          </div>
+          <div className="settings-sheet__checks">
+            {SKIP_STOP_KINDS.map((kind) => (
+              <label key={kind} className="ui-check">
+                <input
+                  type="checkbox"
+                  checked={skipStops[kind]}
+                  onChange={(event) => setSkipStop(kind, event.target.checked)}
+                  aria-label={`${SKIP_STOP_LABEL[kind]}で止める`}
+                />
+                {SKIP_STOP_LABEL[kind]}
+              </label>
+            ))}
+          </div>
         </section>
 
         <section className="settings-sheet__section">

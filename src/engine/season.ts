@@ -746,6 +746,66 @@ export interface SeasonDayContext {
   userLineupHolds?: readonly LineupHold[];
   /** Whether a starter back from injury takes their slot back (default true). */
   restoreInjured?: boolean;
+  /** 8a: the most of the user's games this call plays (a part of a longer run plays what
+   * is left of the run's games, at most its own size). */
+  userGameLimit?: number;
+  /** 8a: 自動で止まる条件, asked at every day boundary before the day's first game, the
+   * first included (so a run in parts sees what the last part's last day did). A stop ends
+   * the run there, at a whole day, as reaching its games would. */
+  stopAtDay?: (day: SkipDayView) => SkipStop | null;
+}
+
+/** 8a: what a stop condition reads at a day boundary. */
+export interface SkipDayView {
+  /** The date of the next game to be played. */
+  nextDate: string;
+  schedule: readonly ScheduleGame[];
+  teams: Teams;
+  /** The season's stats before the next day: the run's start plus every game played since. */
+  seasonStats: AccumulatedStats;
+}
+
+/** 8a: why a skip stopped short (自動で止まる条件). */
+export interface SkipStop {
+  kind: string;
+  title: string;
+  detail: string;
+  /** The day the condition came true: the last day played. */
+  date: string;
+}
+
+/** 8a: a month with no more of the user's games left than this (a week's skip) is played
+ * together with the next one, so 「月末まで」 never does less than 「1週」 (the opening day
+ * of a season with one game in March plays through April). */
+export const MONTH_SKIP_MIN_GAMES = 6;
+
+/**
+ * 8a: where a 「月末まで」 skip ends: the month (1-12) whose last day it plays through, and the
+ * user's games it plays (those through that day), or null with none left. It is the month of
+ * the user's next game, or the one after when that month has fewer than MONTH_SKIP_MIN_GAMES
+ * of them left.
+ */
+export function monthSkipPlan(
+  schedule: readonly ScheduleGame[],
+  playerTeam: TeamKey,
+): { month: number; games: number } | null {
+  const remaining = schedule.filter(
+    (game) => !game.played && (game.homeKey === playerTeam || game.awayKey === playerTeam),
+  );
+  const first = remaining[0]?.date.slice(0, 7);
+  if (!first) return null;
+  const months = [...new Set(remaining.map((game) => game.date.slice(0, 7)))].sort();
+  const inFirst = remaining.filter((game) => game.date.slice(0, 7) === first).length;
+  const end = inFirst < MONTH_SKIP_MIN_GAMES && months[1] ? months[1] : first;
+  return {
+    month: Number(end.slice(5, 7)),
+    games: remaining.filter((game) => game.date.slice(0, 7) <= end).length,
+  };
+}
+
+/** 8a: the user's games a 「月末まで」 skip plays (see monthSkipPlan). */
+export function monthSkipTarget(schedule: readonly ScheduleGame[], playerTeam: TeamKey): number {
+  return monthSkipPlan(schedule, playerTeam)?.games ?? 0;
 }
 
 /**
@@ -828,6 +888,8 @@ export function skipGames(
   lineupSubstitutions: LineupSubstitution[];
   /** Every starter the run put back in their slot after an injury, in order. */
   lineupRestorations: LineupRestoration[];
+  /** 8a: the condition the run stopped at, before its games were played (null: it ran). */
+  stop: SkipStop | null;
 } {
   const nextSchedule = [...schedule],
     nextRotations = { ...rotationNumbers };
@@ -865,16 +927,17 @@ export function skipGames(
   // The user's calls apply to the first of the user's games only.
   let managedChoices = context.userGameChoices ?? null;
   const remaining = nextSchedule.filter(
-      (game) => !game.played && (game.homeKey === playerTeam || game.awayKey === playerTeam),
-    ),
-    target =
-      mode === 'next'
-        ? 1
-        : mode === 'week'
-          ? Math.min(5, remaining.length)
-          : mode === 'month'
-            ? Math.min(25, remaining.length)
-            : remaining.length;
+    (game) => !game.played && (game.homeKey === playerTeam || game.awayKey === playerTeam),
+  );
+  let target =
+    mode === 'next'
+      ? 1
+      : mode === 'week'
+        ? Math.min(5, remaining.length)
+        : mode === 'month'
+          ? monthSkipTarget(nextSchedule, playerTeam)
+          : remaining.length;
+  if (context.userGameLimit !== undefined) target = Math.min(target, context.userGameLimit);
   let skipped = 0;
   // A skip that reaches the user's last game (or one made after it) plays the rest of the
   // league too: the remaining days hold only other clubs' makeup games, and stopping before
@@ -884,6 +947,7 @@ export function skipGames(
   // skip never leaves the league half a day behind (results and standings stay whole days).
   let lastDate: string | null = null;
   let pendingBreak = breakHook;
+  let stop: SkipStop | null = null;
   for (let index = 0; index < nextSchedule.length; index += 1) {
     const game = nextSchedule[index] as ScheduleGame;
     if (!finishesSeason && skipped >= target && game.date !== lastDate) break;
@@ -897,6 +961,16 @@ export function skipGames(
     )
       continue;
     if (game.date !== previousDate) {
+      const stopped = context.stopAtDay?.({
+        nextDate: game.date,
+        schedule: nextSchedule,
+        teams,
+        seasonStats: running.season,
+      });
+      if (stopped) {
+        stop = stopped;
+        break;
+      }
       runCheckpoints(game.date, game.date);
       if (context.farm)
         playFarmDay(
@@ -1028,5 +1102,6 @@ export function skipGames(
     lineupHolds: holds,
     lineupSubstitutions,
     lineupRestorations,
+    stop,
   };
 }

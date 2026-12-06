@@ -133,6 +133,7 @@ import {
   type RuntimeState,
   type SkipProgress,
 } from './runtime';
+import { createSkipStopCheck, type SkipStopSettings } from './skipStops';
 
 export type { AdvanceProgress, GameScreen, SkipProgress } from './runtime';
 
@@ -240,8 +241,12 @@ interface GameContextValue extends RuntimeState {
   /** The managed game is over or its viewer closed: it can no longer be changed. */
   endManagedGame(): void;
   /** Play the next games in bulk. A month or the rest of the season is played in parts,
-   * painting between them (skipProgress), and applied once at the end. */
-  skip(mode: 'next' | 'week' | 'month' | 'season'): Promise<void>;
+   * painting between them (skipProgress), and applied once at the end. 8a: `stops` are the
+   * 自動で止まる条件 a week, month or season skip stops at (the reason is lastSkipStop). */
+  skip(
+    mode: 'next' | 'week' | 'month' | 'season',
+    options?: { stops?: SkipStopSettings },
+  ): Promise<void>;
   /** Stop a running month or season skip after the part in progress; what was played is
    * applied. */
   cancelSkip(): void;
@@ -915,10 +920,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const advanceRunning = useRef(false);
   const skipCancelled = useRef(false);
   const skip = useCallback(
-    async (mode: 'next' | 'week' | 'month' | 'season') => {
+    async (mode: 'next' | 'week' | 'month' | 'season', options?: { stops?: SkipStopSettings }) => {
       if (readOnlyRef.current) return;
+      // The stop conditions, judged against the state the skip starts from.
+      const stopsFrom = (from: RuntimeState) =>
+        mode !== 'next' && options?.stops ? createSkipStopCheck(from, options.stops) : null;
       if (mode === 'next' || mode === 'week') {
-        setState((current) => applySkip(current, mode));
+        setState((current) =>
+          applySkip(current, mode, false, undefined, null, undefined, stopsFrom(current)),
+        );
         return;
       }
       if (skipRunning.current || advanceRunning.current) return;
@@ -932,7 +942,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         // A week per part, with a paint whenever about a tenth of a second has gone by: the
         // screen shows how far the skip has got (and 「ここで止める」 answers) instead of
         // freezing until the end, without a paint after every week slowing a fast device.
-        let run = startSkipRun(start, mode);
+        let run = startSkipRun(start, mode, false, 'week', stopsFrom(start));
         let painted = -Infinity;
         while (!skipRunDone(run) && !skipCancelled.current) {
           if (performance.now() - painted > SKIP_PAINT_INTERVAL_MS) {
@@ -951,7 +961,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           // from what stands now (or, when stopped, left unplayed).
           if (skipRunStillApplies(current, played))
             return finishSkipRun({ ...played, start: current });
-          return stopped ? current : applySkip(current, mode);
+          return stopped
+            ? current
+            : applySkip(current, mode, false, undefined, null, undefined, stopsFrom(current));
         });
         setSkipProgress({ ...skipRunProgress(played), saving: true });
         await awaitAutosave();

@@ -3,6 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { sound } from '../audio/sound';
 import type { ManagerFrequency } from '../engine/managerMode';
 import { readJsonPreference, readPreference, writePreference } from './preferenceStore';
+import {
+  DEFAULT_SKIP_STOPS,
+  SKIP_STOP_KINDS,
+  type SkipStopKind,
+  type SkipStopSettings,
+} from './skipStops';
 import type { Notice } from './storage';
 
 export type Theme = 'dark' | 'light';
@@ -18,6 +24,7 @@ const AUTO_LIVE_WATCH_KEY = 'pennant-sim:autoLiveWatch';
 const MANAGER_MODE_KEY = 'pennant-sim:managerMode';
 const MANAGER_FREQUENCY_KEY = 'pennant-sim:managerFrequency';
 const MANAGER_FREQUENCIES: readonly ManagerFrequency[] = ['many', 'normal', 'few'];
+const SKIP_STOPS_KEY = 'pennant-sim:skipStops';
 
 export const NOTICE_KIND_ORDER: NoticeKind[] = [
   'race',
@@ -65,6 +72,18 @@ function storedFlag(key: string): boolean | null {
 function initialManagerFrequency(): ManagerFrequency {
   const saved = readPreference(MANAGER_FREQUENCY_KEY);
   return MANAGER_FREQUENCIES.find((frequency) => frequency === saved) ?? 'normal';
+}
+
+/** 8a: the stop conditions as last chosen; a kind not stored yet (one added later) is on. */
+function initialSkipStops(): SkipStopSettings {
+  const parsed = readJsonPreference(SKIP_STOPS_KEY);
+  const stored = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  return Object.fromEntries(
+    SKIP_STOP_KINDS.map((kind) => [
+      kind,
+      typeof stored[kind] === 'boolean' ? stored[kind] : DEFAULT_SKIP_STOPS[kind],
+    ]),
+  ) as SkipStopSettings;
 }
 
 function initialVolume(): number {
@@ -138,6 +157,9 @@ interface SettingsContextValue {
   /** How often a managed game stops for a call: 多め／ふつう／少なめ. */
   managerFrequency: ManagerFrequency;
   setManagerFrequency(value: ManagerFrequency): void;
+  /** 8a: 自動で止まる条件 of the week, month and season skips. */
+  skipStops: SkipStopSettings;
+  setSkipStop(kind: SkipStopKind, value: boolean): void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -186,6 +208,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     useState<ManagerFrequency>(initialManagerFrequency);
   const [hiddenNoticeKinds, setHiddenNoticeKinds] =
     useState<Set<NoticeKind>>(initialHiddenNoticeKinds);
+  const [skipStops, setSkipStops] = useState<SkipStopSettings>(initialSkipStops);
+  const setSkipStop = useCallback((kind: SkipStopKind, value: boolean) => {
+    setSkipStops((current) => {
+      const next = { ...current, [kind]: value };
+      writePreference(SKIP_STOPS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const setSoundEnabled = setSoundEnabledFlag;
   const setVolume = useCallback((next: number) => {
@@ -242,6 +272,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setManagerMode,
         managerFrequency,
         setManagerFrequency,
+        skipStops,
+        setSkipStop,
       }}
     >
       {children}
