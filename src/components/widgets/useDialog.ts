@@ -7,37 +7,28 @@ import {
   type RefObject,
 } from 'react';
 
+import { createBackLayers, type BackLayer, type BackLayers } from './backLayers';
 import { bodyScrollLock, modalStack } from './modalStack';
 import { useFocusTrap } from './useFocusTrap';
 
 // The browser's back button closes the top layer (a dialog, or a screen opened over the home
-// tab) instead of leaving the game. Each open layer owns one history entry: opening pushes it,
-// the back button pops it and closes the layer, and a layer closed any other way takes its
-// entry back with history.back(), whose popstate is then skipped.
+// tab) instead of leaving the game: the rules are in backLayers.ts.
 
-interface BackLayer {
-  /** Closes the layer; false (or a promise of false) keeps it open, and its entry is restored. */
-  close(): boolean | void | Promise<boolean | void>;
-}
+let backLayers: BackLayers | null = null;
 
-const layers: BackLayer[] = [];
-let skippedPops = 0;
-let listening = false;
-
-const pushEntry = () => window.history.pushState({ pennantLayer: layers.length }, '');
-
-function handlePopState() {
-  if (skippedPops > 0) {
-    skippedPops -= 1;
-    return;
-  }
-  const top = layers.pop();
-  if (!top) return;
-  void Promise.resolve(top.close()).then((closed) => {
-    if (closed !== false) return;
-    layers.push(top);
-    pushEntry();
+function windowBackLayers(): BackLayers {
+  if (backLayers) return backLayers;
+  const layers = createBackLayers({
+    push: () => window.history.pushState({ pennantLayer: true }, ''),
+    back: (count) => window.history.go(-count),
+    soon: (run) => queueMicrotask(run),
+    after: (ms, run) => {
+      window.setTimeout(run, ms);
+    },
   });
+  window.addEventListener('popstate', () => layers.popped());
+  backLayers = layers;
+  return layers;
 }
 
 /** While `open`, the browser's back button calls `onClose` instead of leaving the page. A layer
@@ -52,23 +43,12 @@ export function useBackButton(
   });
   useEffect(() => {
     if (!open || typeof window === 'undefined' || !window.history?.pushState) return;
-    if (!listening) {
-      window.addEventListener('popstate', handlePopState);
-      listening = true;
-    }
+    const layers = windowBackLayers();
     const layer: BackLayer = {
       close: () => (closeRef.current ? closeRef.current() : false),
     };
-    layers.push(layer);
-    pushEntry();
-    return () => {
-      const index = layers.indexOf(layer);
-      // Closed by the back button: its entry is already gone.
-      if (index < 0) return;
-      layers.splice(index, 1);
-      skippedPops += 1;
-      window.history.back();
-    };
+    layers.open(layer);
+    return () => layers.release(layer);
   }, [open]);
 }
 
