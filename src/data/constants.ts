@@ -277,6 +277,11 @@ export const FINANCE_BALANCE = {
   overspendLevyRate: 0.25,
   /** Clubs may overspend the budget by this share to complete a signing. */
   overspendAllowance: 0.03,
+  /** 8b 前借り: the user's club may borrow up to this share of its budget from the budget
+   * set next winter, in steps of budgetAdvanceStep (万円), and repays it with this interest. */
+  maximumBudgetAdvanceShare: 0.1,
+  budgetAdvanceStep: 5000,
+  budgetAdvanceInterest: 0.1,
   /** A club over budget scales renewals by budget / payroll, down to this factor. */
   minimumRenewalFactor: 0.85,
 } as const;

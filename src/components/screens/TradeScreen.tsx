@@ -18,7 +18,7 @@ import {
 import { TRADE_BALANCE } from '../../state/tradeValue';
 import { Button, Card, EmptyState, PageIntro, SectionTitle, SegmentedControl } from '../ui';
 import { TradeProposalBuilder, type TradeInquiryAccess } from '../widgets/TradeProposalBuilder';
-import { BudgetSummary, type Finances } from './offseason/BudgetSummary';
+import { BudgetSummary, type BudgetAdvanceControl, type Finances } from './offseason/BudgetSummary';
 
 /** Up to this age a player's ceiling (潜在) is part of his trade value. */
 const YOUNG_AGE = TRADE_BALANCE.upsideRates[TRADE_BALANCE.upsideRates.length - 1]!.maximumAge;
@@ -226,6 +226,7 @@ export function TradeScreen({
   tradesUsedThisYear = 0,
   playerTeam,
   finances,
+  budgetAdvance,
   inquiry,
   onAccept,
   undoBlockers = {},
@@ -250,6 +251,8 @@ export function TradeScreen({
   tradesUsedThisYear?: number;
   playerTeam: TeamKey;
   finances: Finances;
+  /** 8b: the 前借り from next winter's budget. */
+  budgetAdvance?: BudgetAdvanceControl;
   /** 打診 for the user's own proposals (the winter's calls). */
   inquiry?: TradeInquiryAccess;
   onAccept(offer: TradeOffer): void;
@@ -312,7 +315,7 @@ export function TradeScreen({
           </>
         }
       >
-        <BudgetSummary finances={finances} />
+        <BudgetSummary finances={finances} advance={budgetAdvance} />
       </PageIntro>
 
       {teams && (

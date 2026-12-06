@@ -4,6 +4,7 @@ import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/type
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
+  FINANCE_BALANCE,
   FOREIGN_PLAYER_BALANCE,
   FREE_AGENCY_BALANCE,
   NEGOTIATION_BALANCE,
@@ -13,6 +14,9 @@ import {
   applyMentorshipPair,
   applySkillLabChallenge,
   assignPlayerJerseyNumber,
+  budgetAdvanceBlocker,
+  budgetAdvanceOf,
+  budgetAdvanceRepayment,
   calcInterleagueStandings,
   canAffordSalary,
   countForeignPlayers,
@@ -20,6 +24,8 @@ import {
   cpuAutoTradeBetweenTeams,
   draftOrderFromStandings,
   effectiveBudget,
+  maximumBudgetAdvance,
+  withBudgetAdvance,
   effectiveScoutingPower,
   isScoutedForeignPlayer,
   normalizeClubFacilitiesMap,
@@ -133,6 +139,7 @@ import { RetirementStep } from './offseason/RetirementStep';
 import { ContractDesk } from './offseason/ContractDesk';
 import { buildContractDesk } from '../../state/contractDesk';
 import { SigningToast, type SigningToastMessage } from './offseason/SigningToast';
+import type { BudgetAdvanceControl } from './offseason/BudgetSummary';
 
 type GameStateValue = ReturnType<typeof useGameState>;
 
@@ -589,15 +596,16 @@ function OffseasonContent({
 
   // A player is out of reach when even the lowest offer is over budget, or has already
   // turned the user down.
-  const unaffordable = (player: Player): string | null =>
-    refused.includes(player.id)
-      ? '交渉決裂'
-      : canAffordSalary(
-            workTeams[playerTeam],
-            offerAt(player, NEGOTIATION_BALANCE.minimumOfferShare, 1).salary,
-          )
-        ? null
-        : '予算が足りません';
+  const unaffordable = (player: Player): string | null => {
+    if (refused.includes(player.id)) return '交渉決裂';
+    const lowest = offerAt(player, NEGOTIATION_BALANCE.minimumOfferShare, 1).salary;
+    const team = workTeams[playerTeam];
+    if (canAffordSalary(team, lowest)) return null;
+    // 8b: say so when borrowing from next winter's budget would bring the player in reach.
+    return canAffordSalary(withBudgetAdvance(team, maximumBudgetAdvance(team)), lowest)
+      ? '予算が足りません（前借りで届きます）'
+      : '予算が足りません';
+  };
   const foreignFull =
     countForeignPlayers(workTeams[playerTeam]) >= FOREIGN_PLAYER_BALANCE.registeredLimit;
   // How hard the other clubs bid for the players the user wants (難易度).
@@ -999,6 +1007,27 @@ function OffseasonContent({
     budget: effectiveBudget(workTeams[playerTeam]),
     reserve: fin.reserve ?? 0,
     compensation: fin.compensation ?? 0,
+    advance: budgetAdvanceOf(workTeams[playerTeam]),
+  };
+  // 8b 前借り: borrow from next winter's budget a step at a time (or pay it back while the
+  // payroll still fits without it).
+  const advanceStep = FINANCE_BALANCE.budgetAdvanceStep;
+  const budgetAdvance: BudgetAdvanceControl = {
+    amount: finances.advance,
+    maximum: maximumBudgetAdvance(workTeams[playerTeam]),
+    step: advanceStep,
+    repayment: budgetAdvanceRepayment(finances.advance),
+    interestRate: FINANCE_BALANCE.budgetAdvanceInterest,
+    raiseBlocker: budgetAdvanceBlocker(workTeams[playerTeam], finances.advance + advanceStep),
+    lowerBlocker: budgetAdvanceBlocker(
+      workTeams[playerTeam],
+      Math.max(0, finances.advance - advanceStep),
+    ),
+    onChange: (amount) =>
+      setWorkTeams((current) => ({
+        ...current,
+        [playerTeam]: withBudgetAdvance(current[playerTeam], amount),
+      })),
   };
   const tradesUsedThisYear = countUserTradesInYear(
     game.narrativeEvents,
@@ -1214,6 +1243,7 @@ function OffseasonContent({
             accent={teamInfo.c}
             playerTeam={playerTeam}
             finances={finances}
+            budgetAdvance={budgetAdvance}
             signed={signed.fa}
             unavailableReason={unaffordable}
             onSign={signMarketFreeAgent}
@@ -1274,6 +1304,7 @@ function OffseasonContent({
             accent={teamInfo.c}
             playerTeam={playerTeam}
             finances={finances}
+            budgetAdvance={budgetAdvance}
             foreignRoster={{
               count: countForeignPlayers(workTeams[playerTeam]),
               limit: FOREIGN_PLAYER_BALANCE.registeredLimit,
@@ -1345,6 +1376,7 @@ function OffseasonContent({
             tradesUsedThisYear={tradesUsedThisYear}
             playerTeam={playerTeam}
             finances={finances}
+            budgetAdvance={budgetAdvance}
             inquiry={{
               day: winterInquiryDay(year),
               limit: TRADE_INQUIRY_LIMIT.winter,

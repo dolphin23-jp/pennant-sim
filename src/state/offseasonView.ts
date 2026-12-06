@@ -5,6 +5,7 @@ import {
   formatManYen,
   isForeignPlayer,
   monetaryCompensation,
+  offerShares,
   owesCompensation,
   salaryOf,
   signFreeAgent,
@@ -292,4 +293,52 @@ export function previewSigning(
 export function departedPlayers(before: Team, after: Team): Player[] {
   const kept = new Set([...after.pitchers, ...after.fielders].map((player) => player.id));
   return [...before.pitchers, ...before.fielders].filter((player) => !kept.has(player.id));
+}
+
+/** The chance shown for an offer: to 1% near either end (where 「ごくわずか」 hid a chance
+ * that can still come up), to 5% in between, and never 0% or 100% while either can happen. */
+export function chanceText(chance: number): string {
+  if (chance < 0.005) return '1%未満';
+  if (chance > 0.995) return '99%超';
+  const percent = chance * 100;
+  if (percent < 10 || percent > 90) return `約${Math.round(percent)}%`;
+  return `約${Math.round(percent / 5) * 5}%`;
+}
+
+/** 8b: why a stepper cannot go further, shown beside it. */
+export interface StepLimits {
+  up: string | null;
+  down: string | null;
+}
+
+/** Why the offer's salary and years cannot go up or down a step (null where they can). */
+export function offerStepLimits(input: {
+  share: number;
+  /** The shares the club can afford, lowest first. */
+  affordable: readonly number[];
+  years: number;
+  yearRange: { minimum: number; maximum: number };
+  askYears: number;
+  foreign: boolean;
+}): { salary: StepLimits; years: StepLimits } {
+  const all = offerShares();
+  const index = input.affordable.indexOf(input.share);
+  const highestOffered = all[all.length - 1]!;
+  const salaryUp =
+    index >= 0 && index < input.affordable.length - 1
+      ? null
+      : input.share >= highestOffered - 1e-9
+        ? `提示額は要求の${Math.round(highestOffered * 100)}%までです。`
+        : 'これ以上は予算の上限を超えます（前借りで広げられます）。';
+  const salaryDown = index > 0 ? null : `提示額は要求の${Math.round(all[0]! * 100)}%からです。`;
+  const yearsUp =
+    input.years < input.yearRange.maximum
+      ? null
+      : input.foreign
+        ? `外国人選手の契約は最長${input.yearRange.maximum}年です。`
+        : input.yearRange.maximum > input.askYears
+          ? `年数は要求（${input.askYears}年）の${input.yearRange.maximum - input.askYears}年増しまでです。`
+          : `契約は最長${input.yearRange.maximum}年です。`;
+  const yearsDown = input.years > input.yearRange.minimum ? null : '契約は1年が最短です。';
+  return { salary: { up: salaryUp, down: salaryDown }, years: { up: yearsUp, down: yearsDown } };
 }

@@ -178,6 +178,20 @@ function ClubFinances({
             tone="var(--color-warning)"
           />
         )}
+        {(finance.budgetAdvance ?? 0) > 0 && (
+          <StatChip
+            label="来季予算からの前借り"
+            value={formatManYen(finance.budgetAdvance ?? 0)}
+            tone="var(--color-warning)"
+          />
+        )}
+        {(finance.advanceRepaid ?? 0) > 0 && (
+          <StatChip
+            label="前借りの返済"
+            value={`-${formatManYen(finance.advanceRepaid ?? 0)}`}
+            tone="var(--color-warning)"
+          />
+        )}
         <StatChip label="ファン人気" value={String(pop)} />
         {attendance !== null && (
           <StatChip label="観客動員（平均）" value={`${attendance.toLocaleString('ja-JP')}人`} />

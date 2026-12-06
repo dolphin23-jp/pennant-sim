@@ -266,10 +266,53 @@ export function budgetCeiling(share: number = FINANCE_BALANCE.maximumBudgetShare
 export const financeOf = (team: Team): TeamFinance =>
   team.finance ?? { budget: baseBudget(team.key), revenue: baseBudget(team.key), reserve: 0 };
 
-/** Operating budget plus carried-over surplus reserve (内部留保) available for payroll. */
+/** 8b: what the club has borrowed this winter from next winter's budget (前借り). */
+export const budgetAdvanceOf = (team: Team): number =>
+  Math.max(0, financeOf(team).budgetAdvance ?? 0);
+
+/** Operating budget plus carried-over surplus reserve (内部留保) available for payroll, and
+ * (8b) what the club has borrowed from next winter's budget. */
 export function effectiveBudget(team: Team): number {
   const fin = financeOf(team);
-  return fin.budget + (fin.reserve ?? 0);
+  return fin.budget + (fin.reserve ?? 0) + budgetAdvanceOf(team);
+}
+
+/** 8b: the most a club may borrow from next winter's budget (前借り), in whole steps. */
+export function maximumBudgetAdvance(team: Team): number {
+  const step = FINANCE_BALANCE.budgetAdvanceStep;
+  return (
+    Math.floor((financeOf(team).budget * FINANCE_BALANCE.maximumBudgetAdvanceShare) / step) * step
+  );
+}
+
+/** 8b: what next winter's budget repays for an advance, interest included. */
+export const budgetAdvanceRepayment = (advance: number): number =>
+  roundBudget(Math.max(0, advance) * (1 + FINANCE_BALANCE.budgetAdvanceInterest));
+
+/**
+ * 8b: why the club cannot set its 前借り to `amount`, or null when it can: within the
+ * limit, and not so low that the payroll already signed would run past what the club may
+ * spend (the budget, the reserve and the overspend allowance).
+ */
+export function budgetAdvanceBlocker(team: Team, amount: number): string | null {
+  if (amount < 0) return '前借りは0円より下げられません。';
+  if (amount > maximumBudgetAdvance(team))
+    return `前借りは予算の${Math.round(FINANCE_BALANCE.maximumBudgetAdvanceShare * 100)}%までです。`;
+  const limit =
+    (effectiveBudget(team) - budgetAdvanceOf(team) + amount) *
+    (1 + FINANCE_BALANCE.overspendAllowance);
+  if (amount < budgetAdvanceOf(team) && teamPayroll(team) > limit)
+    return '契約済みの年俸総額が、前借りを減らした後の予算を超えます。';
+  return null;
+}
+
+/** 8b: the club with its 前借り set to `amount` (unchanged when budgetAdvanceBlocker says
+ * it cannot be). */
+export function withBudgetAdvance(team: Team, amount: number): Team {
+  if (budgetAdvanceBlocker(team, amount)) return team;
+  const finance = { ...financeOf(team) };
+  delete finance.budgetAdvance;
+  return { ...team, finance: amount > 0 ? { ...finance, budgetAdvance: amount } : finance };
 }
 
 /** A club's merchandise & sponsorship appeal (万円): its fans' popularity above the pivot and
@@ -327,7 +370,9 @@ export function merchandiseRevenues(
  * 金銭補償), which are not payroll, plus the reserve. */
 export function payrollAllowance(team: Team): number {
   const fin = financeOf(team);
-  return fin.budget + Math.max(0, fin.spentFromBudget ?? 0) + (fin.reserve ?? 0);
+  return (
+    fin.budget + Math.max(0, fin.spentFromBudget ?? 0) + (fin.reserve ?? 0) + budgetAdvanceOf(team)
+  );
 }
 
 /** Budget left for new salaries, including carried-over reserve (may be negative when over). */
@@ -589,9 +634,14 @@ export function updateTeamFinances(
         FINANCE_BALANCE.overspendLevyRate *
         (rules?.overspendLevyScale ?? 1),
     );
+    // 8b: last winter's 前借り is repaid out of this budget, with interest.
+    const advanceRepaid = budgetAdvanceRepayment(budgetAdvanceOf(team));
     const budget = roundBudget(
       clamp(
-        budgetBefore + (revenue - budgetBefore) * FINANCE_BALANCE.budgetAdjustment - overspendLevy,
+        budgetBefore +
+          (revenue - budgetBefore) * FINANCE_BALANCE.budgetAdjustment -
+          overspendLevy -
+          advanceRepaid,
         base * FINANCE_BALANCE.minimumBudgetShare,
         budgetCeiling(rules?.budgetCeilingShare),
       ),
@@ -613,6 +663,7 @@ export function updateTeamFinances(
         reserve,
         merchandiseRevenue,
         ...(overspendLevy > 0 ? { overspendLevy } : {}),
+        ...(advanceRepaid > 0 ? { advanceRepaid } : {}),
       },
     };
   }

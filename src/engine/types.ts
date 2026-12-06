@@ -325,6 +325,12 @@ export interface TeamFinance {
    * set (万円): facility upkeep and upgrades, 金銭補償 paid. The next budget is set from the
    * budget before them, so a cost paid once is not carried into the years after. */
   spentFromBudget?: number;
+  /** 8b 前借り: borrowed this winter from the budget set next winter (万円; the user's club
+   * only). It counts as budget until then, and the next budget repays it with interest
+   * (FINANCE_BALANCE.budgetAdvanceInterest). */
+  budgetAdvance?: number;
+  /** 8b: the 前借り repaid out of this budget, interest included (万円). */
+  advanceRepaid?: number;
 }
 export interface Team extends TeamInfo {
   key: TeamKey;
