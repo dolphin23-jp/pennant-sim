@@ -201,8 +201,6 @@ function MarketCard({
     <button
       className="selection-button market-card"
       type="button"
-      role="option"
-      aria-selected={active}
       aria-pressed={active}
       aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${overallText(player, view)}、${terms}${blocked ? `、${blocked}` : ''}を選択`}
       onClick={onToggle}
@@ -572,7 +570,7 @@ export function MarketScreen({
               )}
             </div>
             <div
-              role="listbox"
+              role="group"
               aria-label={`${title}の候補選手`}
               className="fill-grid fill-grid--compact market__list"
             >

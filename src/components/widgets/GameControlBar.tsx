@@ -19,6 +19,7 @@ import {
 import { useBusyAction } from '../useBusyAction';
 import { useConfirm } from '../ConfirmDialog';
 import { Button } from '../ui';
+import { GAME_BAR_ID } from '../focusFallback';
 
 type Outcome = 'win' | 'loss' | 'tie';
 
@@ -131,7 +132,7 @@ function SeasonEndActions({
             onClick={onFinishLeague}
             disabled={busy}
             color={teamColor}
-            ariaLabel="他球団の残り試合を実行してレギュラーシーズンを終える"
+            ariaLabel="残り試合を消化（他球団の残り試合を実行してレギュラーシーズンを終える）"
             className="game-bar__primary"
           >
             残り試合を消化
@@ -151,9 +152,7 @@ function SeasonEndActions({
           }
           disabled={busy}
           color={teamColor}
-          ariaLabel={
-            action.kind === 'postseason' ? 'ポストシーズン画面へ移動' : 'オフシーズン画面へ移動'
-          }
+          ariaLabel={`${action.label}（${action.kind === 'postseason' ? 'ポストシーズン' : 'オフシーズン'}の画面へ移動）`}
           className="game-bar__primary"
         >
           {action.label}
@@ -377,7 +376,7 @@ export function GameControlBar({
           )}
         </div>
       )}
-      <nav className="game-bar__inner" aria-label="試合進行">
+      <nav className="game-bar__inner" aria-label="試合進行" id={GAME_BAR_ID} tabIndex={-1}>
         {nextGame ? (
           <>
             <div className="game-bar__next game-bar__next--upcoming">
@@ -393,7 +392,7 @@ export function GameControlBar({
                 onClick={() => playNext('watch')}
                 disabled={busy}
                 color={autoLiveWatch ? teamColor : 'var(--color-surface-muted)'}
-                ariaLabel="次の試合を実行してライブで観戦"
+                ariaLabel="観戦する（次の試合をライブで観戦）"
                 className={`game-bar__primary${autoLiveWatch ? ' game-bar__primary--chosen' : ''}`}
               >
                 観戦する
@@ -408,7 +407,7 @@ export function GameControlBar({
                 onClick={() => playNext('result')}
                 disabled={busy}
                 color={autoLiveWatch ? 'var(--color-surface-muted)' : teamColor}
-                ariaLabel="次の試合を実行して結果だけ表示"
+                ariaLabel="結果だけ（次の試合を実行して結果だけ表示）"
                 className={`game-bar__primary${autoLiveWatch ? '' : ' game-bar__primary--chosen'}`}
               >
                 結果だけ
@@ -422,7 +421,7 @@ export function GameControlBar({
                 onClick={() => skip('week')}
                 disabled={busy}
                 color="var(--color-surface-muted)"
-                ariaLabel="1週間分の試合をスキップ"
+                ariaLabel="1週（1週間分の試合をスキップ）"
               >
                 1週
               </Button>
@@ -438,7 +437,7 @@ export function GameControlBar({
                 onClick={() => skip('season')}
                 disabled={busy}
                 color="var(--color-surface-muted)"
-                ariaLabel="レギュラーシーズンの残り全試合を実行"
+                ariaLabel="全試合（レギュラーシーズンの残り全試合を実行）"
               >
                 全試合
               </Button>

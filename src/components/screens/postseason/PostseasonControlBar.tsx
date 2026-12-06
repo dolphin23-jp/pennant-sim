@@ -18,6 +18,7 @@ import { useSettings } from '../../../state/settings';
 import { useLiveGameId, useOpenLiveViewer } from '../../live/liveViewerContext';
 import { useBusyAction } from '../../useBusyAction';
 import { Button } from '../../ui';
+import { GAME_BAR_ID } from '../../focusFallback';
 
 type Outcome = 'win' | 'loss' | 'tie';
 
@@ -297,7 +298,7 @@ export function PostseasonControlBar({
               <button
                 type="button"
                 className="game-flash__link"
-                aria-label={`${line.label}（${line.score}）の試合詳細を見る`}
+                aria-label={`試合を見る（${line.label}、${line.score}の試合詳細）`}
                 onClick={() => game.selectGame(line.id)}
               >
                 試合を見る
@@ -306,7 +307,12 @@ export function PostseasonControlBar({
           ))}
         </div>
       )}
-      <nav className="game-bar__inner" aria-label="ポストシーズンの進行">
+      <nav
+        className="game-bar__inner"
+        aria-label="ポストシーズンの進行"
+        id={GAME_BAR_ID}
+        tabIndex={-1}
+      >
         {complete ? (
           <>
             <div className="game-bar__next">
@@ -336,7 +342,7 @@ export function PostseasonControlBar({
                     onClick={() => step('nextGame', 'watch')}
                     disabled={busy}
                     color={autoLiveWatch ? teamColor : 'var(--color-surface-muted)'}
-                    ariaLabel="次の試合を実行してライブで観戦"
+                    ariaLabel="観戦する（次の試合をライブで観戦）"
                     className={`game-bar__primary${autoLiveWatch ? ' game-bar__primary--chosen' : ''}`}
                   >
                     観戦する
@@ -345,7 +351,7 @@ export function PostseasonControlBar({
                     onClick={() => step('nextGame', 'result')}
                     disabled={busy}
                     color={autoLiveWatch ? 'var(--color-surface-muted)' : teamColor}
-                    ariaLabel="次の試合を実行して結果だけ表示"
+                    ariaLabel="結果だけ（次の試合を実行して結果だけ表示）"
                     className={`game-bar__primary${autoLiveWatch ? '' : ' game-bar__primary--chosen'}`}
                   >
                     結果だけ
@@ -355,7 +361,7 @@ export function PostseasonControlBar({
                       onClick={() => step('day', 'other')}
                       disabled={busy}
                       color="var(--color-surface-muted)"
-                      ariaLabel="他球団のシリーズを1日進める"
+                      ariaLabel="次の日程へ（他球団のシリーズを1日進める）"
                     >
                       次の日程へ
                     </Button>
@@ -364,7 +370,7 @@ export function PostseasonControlBar({
                       onClick={() => step('series', 'other')}
                       disabled={busy}
                       color="var(--color-surface-muted)"
-                      ariaLabel="自球団のシリーズを最後まで実行"
+                      ariaLabel="シリーズ終了まで（自球団のシリーズを最後まで実行）"
                     >
                       シリーズ終了まで
                     </Button>
@@ -378,7 +384,7 @@ export function PostseasonControlBar({
                     onClick={() => step('day', 'watch')}
                     disabled={busy}
                     color={autoLiveWatch ? teamColor : 'var(--color-surface-muted)'}
-                    ariaLabel="次の試合日の試合をライブで観戦"
+                    ariaLabel="観戦する（次の試合日の試合をライブで観戦）"
                     className={`game-bar__primary${autoLiveWatch ? ' game-bar__primary--chosen' : ''}`}
                   >
                     観戦する
@@ -387,7 +393,7 @@ export function PostseasonControlBar({
                     onClick={() => step('day', 'result')}
                     disabled={busy}
                     color={autoLiveWatch ? 'var(--color-surface-muted)' : teamColor}
-                    ariaLabel="次の試合日の試合を実行して結果だけ表示"
+                    ariaLabel="結果だけ（次の試合日の試合を実行して結果だけ表示）"
                     className={`game-bar__primary${autoLiveWatch ? '' : ' game-bar__primary--chosen'}`}
                   >
                     結果だけ

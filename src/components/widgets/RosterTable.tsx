@@ -48,7 +48,13 @@ import {
 } from './rosterFilters';
 import { hasGoldSpecial } from './specialDisplay';
 import { BatterStatLine, PitcherStatLine } from './StatLine';
-import { sortComparator, useTableSort, type SortDirection, type SortValue } from './useTableSort';
+import {
+  sortButtonLabel,
+  sortComparator,
+  useTableSort,
+  type SortDirection,
+  type SortValue,
+} from './useTableSort';
 import { OVR_DESCRIPTIONS, ovrKindClass } from '../ovrLabels';
 
 type SortKey =
@@ -232,11 +238,10 @@ function SortHeader({
   onSort(key: SortKey): void;
 }) {
   const selected = sortKey === activeKey;
-  const nextDirection = selected && direction === 'asc' ? '降順' : '昇順';
   return (
     <button
       type="button"
-      aria-label={`${label}で${nextDirection}に並べ替え`}
+      aria-label={sortButtonLabel(label, { key: activeKey, direction }, sortKey, firstDirection)}
       onClick={() => onSort(sortKey)}
       className={`roster-sort-button${selected ? ' roster-sort-button--active' : ''}`}
     >

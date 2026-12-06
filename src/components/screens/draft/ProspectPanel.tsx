@@ -91,8 +91,6 @@ function ProspectCard({
     <button
       className="selection-button draft-prospect"
       type="button"
-      role="option"
-      aria-selected={active}
       aria-pressed={active}
       aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${player.draftOrigin ?? ''}、推定OVR${view.estimatedOvr}、推定潜在${potText}、確度${view.confidenceTier}${visits ? `、スカウト派遣${visits}回` : ''}を第${round}巡の指名候補に選択`}
       onClick={onToggle}
@@ -265,7 +263,7 @@ export function ProspectPanel({
       ) : !shown.length ? (
         <EmptyState>条件に合う候補はいません。</EmptyState>
       ) : (
-        <div role="listbox" aria-label={`ドラフト第${round}巡候補`} className="draft-prospects">
+        <div role="group" aria-label={`ドラフト第${round}巡候補`} className="draft-prospects">
           {shown.map((player) => (
             <ProspectCard
               key={player.id}

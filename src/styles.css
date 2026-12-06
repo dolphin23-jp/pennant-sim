@@ -764,9 +764,12 @@ input[type='checkbox'] {
   pointer-events: none;
   /* --term-shift slides it back inside the screen (TermTooltip measures it as it opens). */
   transform: translate(calc(-50% + var(--term-shift, 0px)), 4px);
+  /* Hidden, it is not read with the page: the word reads it as its description. */
+  visibility: hidden;
   transition:
     opacity 120ms ease,
-    transform 120ms ease;
+    transform 120ms ease,
+    visibility 0s linear 120ms;
 }
 
 .term-tooltip:hover .term-tooltip__bubble,
@@ -774,6 +777,16 @@ input[type='checkbox'] {
 .term-tooltip:focus-within .term-tooltip__bubble {
   opacity: 1;
   transform: translate(calc(-50% + var(--term-shift, 0px)), 0);
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+/* Escape: hidden until the pointer or focus leaves. */
+.term-tooltip--dismissed:hover .term-tooltip__bubble,
+.term-tooltip--dismissed:focus .term-tooltip__bubble,
+.term-tooltip--dismissed:focus-within .term-tooltip__bubble {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .player-modal-backdrop {
@@ -1587,6 +1600,27 @@ input[type='checkbox'] {
   animation-iteration-count: 1 !important;
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
+}
+
+/* 8c: the first Tab's link to the game bar; shown only while it has focus. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 400;
+  padding: 10px 14px;
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  font-weight: 800;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: none;
 }
 
 .visually-hidden {

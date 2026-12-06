@@ -29,7 +29,13 @@ import { CompactPlayerRow, ShowMoreRows } from './CompactPlayerRow';
 import { PlayerStatusBadges } from './PlayerStatusBadges';
 import { hasGoldSpecial } from './specialDisplay';
 import { PHONE_TABLE_QUERY, useMediaQuery, usePaged } from './useMediaQuery';
-import { sortComparator, useTableSort, type SortDirection, type SortValue } from './useTableSort';
+import {
+  sortButtonLabel,
+  sortComparator,
+  useTableSort,
+  type SortDirection,
+  type SortValue,
+} from './useTableSort';
 
 type StatsSource = 'current' | 'career' | 'yearly';
 type PlayerKind = 'bat' | 'pit';
@@ -558,8 +564,6 @@ export function SortableStatsTable({
                   <tr>
                     {columns.map((column) => {
                       const selected = effectiveSort.key === column.key;
-                      const nextDirection =
-                        selected && effectiveSort.direction === 'asc' ? '降順' : '昇順';
                       return (
                         <th
                           key={column.key}
@@ -570,7 +574,12 @@ export function SortableStatsTable({
                         >
                           <button
                             type="button"
-                            aria-label={`${column.label}で${nextDirection}に並べ替え`}
+                            aria-label={sortButtonLabel(
+                              column.label,
+                              effectiveSort,
+                              column.key,
+                              firstDirection,
+                            )}
                             onClick={() => handleSort(column.key)}
                             className={`sort-button${selected ? ' sort-button--active' : ''}`}
                           >

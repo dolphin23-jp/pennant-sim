@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { canTakeFocus, focusIsLost, focusScreenStart } from '../focusFallback';
 import { createBackLayers, type BackLayer, type BackLayers } from './backLayers';
 import { bodyScrollLock, modalStack } from './modalStack';
 import { useFocusTrap } from './useFocusTrap';
@@ -67,23 +68,47 @@ if (typeof document !== 'undefined') {
   );
 }
 
-/** Gives focus back to whatever opened the dialog once it closes (or unmounts). */
+/** Frames to wait for a disabled opener (観戦する while the game is filed) to come back. */
+const OPENER_WAIT_FRAMES = 90;
+
+/**
+ * Gives focus back to whatever opened the dialog once it closes (or unmounts). An opener
+ * still disabled (the game bar's button while the watched game is filed) is waited for a
+ * moment; one that is gone, or stays disabled, hands focus to the screen's heading
+ * (focusScreenStart) rather than leaving it at the top of the page.
+ */
 export function useReturnFocus(containerRef: RefObject<HTMLElement | null>, open: boolean): void {
   useLayoutEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const focused = document.activeElement;
+    // A button disabled while it worked (観戦する while the game is played) drops focus to the
+    // page before the dialog opens: the opener is then the last element that had it.
     const opener =
-      focused instanceof HTMLElement && !containerRef.current?.contains(focused)
+      focused instanceof HTMLElement &&
+      focused !== document.body &&
+      !containerRef.current?.contains(focused)
         ? focused
-        : previousFocus;
+        : focused === document.body && currentFocus && !containerRef.current?.contains(currentFocus)
+          ? currentFocus
+          : previousFocus;
     return () => {
-      if (!opener || opener === document.body) return;
-      window.requestAnimationFrame(() => {
-        const now = document.activeElement;
+      if (!opener || opener === document.body) {
+        // Nothing to go back to: the screen's start, if focus is left nowhere.
+        window.requestAnimationFrame(() => {
+          if (focusIsLost()) focusScreenStart();
+        });
+        return;
+      }
+      let frames = 0;
+      const attempt = () => {
         // Leave focus alone if something else (another dialog) has taken it.
-        const lost = !now || now === document.body || !now.isConnected;
-        if (lost && opener.isConnected) opener.focus({ preventScroll: true });
-      });
+        if (!focusIsLost()) return;
+        if (canTakeFocus(opener)) opener.focus({ preventScroll: true });
+        else if (opener.isConnected && frames++ < OPENER_WAIT_FRAMES)
+          window.requestAnimationFrame(attempt);
+        else focusScreenStart();
+      };
+      window.requestAnimationFrame(attempt);
     };
   }, [open, containerRef]);
 }

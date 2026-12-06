@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { useSettings } from '../state/settings';
 import { bubbleShift } from './bubbleShift';
@@ -290,9 +290,16 @@ export function LampFigure({
   );
 }
 
+/**
+ * A word with a short explanation shown on hover or focus. The word is focusable and
+ * described by its bubble (read after the word, not as a second name); Escape hides the
+ * bubble until the pointer or focus leaves.
+ */
 export function TermTooltip({ term, description }: { term: string; description: string }) {
   const bubble = useRef<HTMLSpanElement>(null);
+  const bubbleId = useId();
   const [shift, setShift] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
   // Measured as it opens (it is laid out while hidden): a term near the edge of a phone's
   // screen slides its bubble back in instead of cutting it off.
   const place = () => {
@@ -304,15 +311,23 @@ export function TermTooltip({ term, description }: { term: string; description: 
   };
   return (
     <span
-      className="term-tooltip"
+      className={`term-tooltip${dismissed ? ' term-tooltip--dismissed' : ''}`}
       tabIndex={0}
-      aria-label={`${term}: ${description}`}
+      aria-describedby={bubbleId}
       onPointerEnter={place}
       onFocus={place}
+      onPointerLeave={() => setDismissed(false)}
+      onBlur={() => setDismissed(false)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !dismissed) {
+          event.stopPropagation();
+          setDismissed(true);
+        }
+      }}
       style={{ '--term-shift': `${shift}px` } as CSSProperties}
     >
       <span className="term-tooltip__term">{term}</span>
-      <span ref={bubble} className="term-tooltip__bubble" role="tooltip">
+      <span ref={bubble} id={bubbleId} className="term-tooltip__bubble" role="tooltip">
         {description}
       </span>
     </span>

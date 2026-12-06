@@ -8,6 +8,7 @@ import {
 import { TitleScreen } from './components/screens/TitleScreen';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { focusGameBar, focusScreenStartWhenReady, GAME_BAR_ID } from './components/focusFallback';
 import { LiveGameIdContext, OpenLiveViewerContext } from './components/live/liveViewerContext';
 import { OpenNewspaperContext } from './components/newspaper/newspaperContext';
 import { OpenGlossaryContext } from './components/glossaryContext';
@@ -158,6 +159,17 @@ function GameRouter() {
     SeasonScreen.preload();
     return whenIdle(() => PRELOAD_ORDER.forEach((component) => component.preload()));
   }, []);
+
+  // 8c: a screen changed under the focused element (a club chosen, a new game started, the
+  // season over): its heading takes focus, not the top of the page.
+  // The save's loading shell counts as a screen of its own: it gives way to the season.
+  const screenKey = `${game.screen}:${game.loading ? 'loading' : 'ready'}`;
+  const shownScreen = useRef(screenKey);
+  useEffect(() => {
+    if (shownScreen.current === screenKey) return;
+    shownScreen.current = screenKey;
+    return focusScreenStartWhenReady();
+  }, [screenKey]);
 
   const scene = sceneFor(game.screen, game.season.schedule);
   useEffect(() => {
@@ -349,6 +361,19 @@ function GameRouter() {
       <OpenGlossaryContext.Provider value={openGlossary}>
         <OpenLiveViewerContext.Provider value={setLiveGameId}>
           <OpenNewspaperContext.Provider value={setFrontPage}>
+            {(game.screen === 'season' || game.screen === 'postseason') && (
+              // 8c: the game bar is at the bottom of the screen and the end of the page; the
+              // first Tab offers a way straight there.
+              <a
+                href={`#${GAME_BAR_ID}`}
+                className="skip-link"
+                onClick={(event) => {
+                  if (focusGameBar()) event.preventDefault();
+                }}
+              >
+                試合の進行へ移動
+              </a>
+            )}
             {game.screen !== 'season' && <SettingsButton onClick={() => setSettingsOpen(true)} />}
             <Suspense fallback={null}>
               {settingsOpen && (
