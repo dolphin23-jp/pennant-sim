@@ -24,6 +24,7 @@ import {
   type AccumulatedStats,
   type GameBoxScore,
   type Player,
+  type Teams,
 } from '../src/engine';
 
 function mulberry32(seed: number): () => number {
@@ -218,7 +219,7 @@ test("a season's games read the name a player brought into it, not its moments s
     notableEvents: [{ type: 'walkoffHr' as const, playerId: star.id, description: '' }],
   } as unknown as GameBoxScore;
   const withStar = { ...teams, giants: { ...teams.giants, fielders: [star] } };
-  let after = withStar;
+  let after: Teams = withStar;
   for (let game = 0; game < 3; game += 1)
     after = applyInSeasonPopularity(after, 2026, [walkoff], []);
   const hero = after.giants.fielders[0]!;
