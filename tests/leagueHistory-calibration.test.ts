@@ -25,9 +25,14 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** 30+ home-run seasons per season in 40 settled live seasons of balance-new-engine play
- * (seeds 20260723 and 20260743, 20 each) on the engine the history is calibrated to. */
-const LIVE_THIRTY_HOME_RUN_SEASONS = 4.4;
+/** 30+ home-run seasons per season in the 100 settled live seasons of the recorded balance
+ * baseline (baseline/season-stats.json, seed 20260723) on the engine the history is
+ * calibrated to. 7c: 4.4 before the opening world settled at its played level and the
+ * home-run rate was lowered to NPB's band. A world's own count swings widely with the
+ * sluggers it happens to have (one world's history here averages 6.8, another's 1.8), so the
+ * history is averaged over six worlds; set against live play on the same worlds (22 worlds
+ * measured in 7c) it came to 0.97 of it. */
+const LIVE_THIRTY_HOME_RUN_SEASONS = 2.9;
 
 const referencePitcher: Player = {
   id: 'reference-pitcher',
@@ -143,7 +148,8 @@ function fullLineupSeasons(yearlyStats: YearlyPlayerRecords) {
 test('a generated history has about as many 30-homer seasons a year as live play', () => {
   const perSeason: number[] = [];
   try {
-    for (const seed of [11, 12]) {
+    const worlds = [11, 12, 13, 14, 15, 16];
+    for (const seed of worlds) {
       configureRandom(mulberry32(seed), () => 1);
       const history = createFictionalLeagueHistory(initSettledTeams(2026), {
         endYear: 2025,
@@ -152,12 +158,14 @@ test('a generated history has about as many 30-homer seasons a year as live play
         legendsPerTeam: 2,
       });
       const seasons = fullLineupSeasons(history.yearlyStats);
-      assert.ok(seasons.length >= 4, 'the last seasons record full lineups');
+      // A world whose regulars came up late records fewer of them (one here records three).
+      assert.ok(seasons.length >= 3, 'the last seasons record full lineups');
       for (const records of seasons)
         perSeason.push(
           records.filter((record) => record.stats.type === 'bat' && record.stats.hr >= 30).length,
         );
     }
+    assert.ok(perSeason.length >= 4 * worlds.length, `full-lineup seasons: ${perSeason.length}`);
   } finally {
     resetRandom();
   }

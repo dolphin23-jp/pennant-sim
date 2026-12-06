@@ -853,8 +853,12 @@ export const AT_BAT_BALANCE = {
   hitOnContact: {
     /** Hit rates for a fielder of league-average defence (defenseReference). Raised a
      * little when 対エース○ stopped inflating its holders' hit rates and the speed/contact top
-     * end was tapered, so the league BABIP (about .290) did not move. */
-    base: { ground: 0.191, line: 0.602, fly: 0.148, popup: 0.01 },
+     * end was tapered, so the league BABIP (about .290) did not move. 7c: raised again (from
+     * 0.191 / 0.602 / 0.148) with the home-run cut: the fly balls that no longer carried out
+     * were mostly caught, and the world opening on its settled, better gloves took the
+     * league BABIP from .286 to .282 and its .300 hitters below NPB's band (2.0 a season,
+     * against 3-18). Back at .289, with 4.5 of them. */
+    base: { ground: 0.198, line: 0.611, fly: 0.154, popup: 0.01 },
     /** Rating points of fielder defence needed to move the hit rate by one unit. Team
      * defence is the widest run-prevention lever, so it is kept gentle enough that a
      * club's gloves do not outweigh its pitching staff. */
@@ -883,7 +887,12 @@ export const AT_BAT_BALANCE = {
   // Stage 4b — a fly ball that carries out. Only outfield fly balls and line drives are
   // eligible; the batter's power moves this far more than anything else.
   homeRunOnFly: {
-    flyBase: 0.033,
+    // 7c: 0.033 before. Once the world opened at the level its played seasons settle at
+    // (burnInPlayingTime.ts), its league hit about 1280 home runs a season from the first to
+    // the thirtieth (six worlds of 30 seasons), above NPB's 1000-1200 (target 1096). Lowered
+    // by 12%: about 1070 in a new world's first season and 1100-1140 over the thirty that
+    // follow (docs/improvement-proposals-2.md 1.1). See hitOnContact.base for the hits.
+    flyBase: 0.029,
     lineDriveFactor: 0.28,
     powerCurveReference: 60,
     // Power has its own, much gentler rating softness than the strikeout tail (45). With the
