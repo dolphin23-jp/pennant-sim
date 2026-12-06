@@ -1,4 +1,4 @@
-import { ACTIVE_ROSTER_BALANCE, CENTRAL, PACIFIC } from '../data';
+import { ACTIVE_ROSTER_BALANCE, CENTRAL, PACIFIC, TINFO } from '../data';
 import type { ArticleArchive } from '../narrative/protocol';
 import type { TradeInquiryLog } from './tradeProposal';
 import { appendNarrativeEventsSafe } from '../narrative/ledger';
@@ -594,7 +594,10 @@ export function applySkip(
     ...detectFeatAchievements(Object.values(result.gameBoxScores), current.achievementHistory),
     ...achievements,
   ]);
-  const achievementNotices = createAchievementNotices(recorded.added);
+  const achievementNotices = createAchievementNotices(
+    recorded.added,
+    current.playerTeam ?? undefined,
+  );
   const standings = calcStandings(result.sched);
   const paceNotices = createPaceNotices(
     buildSeasonPaceWatch(current),
@@ -979,7 +982,7 @@ function managerEvaluation(
         {
           id: `manager:dismissed:${season.year}:${team}`,
           kind: 'race',
-          title: `${current.teams[team].ab}の監督を解任`,
+          title: `${TINFO[team].press}の監督を解任`,
           body: `信頼度が${season.trustAfter}まで落ち、オーナーは今季限りでの退任を通告した。${dismissal.offers.length}球団から監督就任の打診が届いている。`,
           tone: 'warn',
           date: `${season.year}年オフ`,
@@ -1070,7 +1073,7 @@ export function takeNewJob(current: RuntimeState, teamKey: TeamKey): RuntimeStat
       {
         id: `manager:hired:${dismissal.year}:${teamKey}`,
         kind: 'race',
-        title: `${club.ab}の監督に就任`,
+        title: `${TINFO[teamKey].press}の監督に就任`,
         body: `${club.n}の新監督として再出発する。オーナーの信頼度は${REHIRE_TRUST}から。来季の目標はオフの終わりに示される。`,
         tone: 'good',
         date: `${dismissal.year}年オフ`,
@@ -1201,7 +1204,7 @@ export function applyChampionship(
     notices: current.playerTeam
       ? mergeNotices(noticesBefore, [
           ...createPostseasonHonorNotices(seriesHonors, current.playerTeam, year),
-          ...createAchievementNotices(recorded.added),
+          ...createAchievementNotices(recorded.added, current.playerTeam),
           ...hallOfFameNotices,
         ])
       : noticesBefore,

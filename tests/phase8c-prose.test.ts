@@ -1,12 +1,19 @@
 // 8c 文章: the season series a recap states counts the game itself (a doubleheader's first
 // game counts for the second), the standings lines compare the club with the place they
 // name, Opening Day's 「悲願」 reads the club's titles, and the CS first stage is not 一発勝負.
+// The directory's names need the record they claim, another club's award is league news,
+// a special ability reads what it does for a pitcher, and a notice names a club in full.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { CENTRAL, PACIFIC } from '../src/data';
+import { CENTRAL, PACIFIC, SPECIAL_DESCRIPTIONS, TINFO, specialDescription } from '../src/data';
 import {
   headToHead,
+  initTeams,
+  type Player,
+  type PlayerSeasonRecord,
+  type PlayerStats,
   type PostseasonState,
   type ScheduleGame,
   type StandingRecord,
@@ -14,8 +21,12 @@ import {
 } from '../src/engine';
 import {
   buildPennantRaceNarration,
+  buildPlayerDirectoryBlurb,
+  buildPlayerEpithet,
   describePostseasonStageOutlook,
 } from '../src/presentation/prose';
+import { createAchievementNotices, isLeagueNotice } from '../src/state/notices';
+import { createCrownNotices } from '../src/state/recordNotices';
 
 function game(
   id: string,
@@ -205,4 +216,150 @@ test('the CS first stage is a best-of-three, not 一発勝負', () => {
     assert.match(tag, /ファーストステージ/);
     assert.doesNotMatch(body, /一発勝負/, body);
   }
+});
+
+// 8c 名鑑・通知・特殊能力・球団名 (6章14〜17).
+
+function withParams(player: Player, params: Partial<Player['p']>): Player {
+  return { ...player, p: { ...player.p, ...params }, draftRound: 1, signedVia: undefined };
+}
+
+function battingSeason(player: Player, year: number, hr: number, avg: number): PlayerSeasonRecord {
+  const ab = 480;
+  return {
+    playerId: player.id,
+    playerName: player.name,
+    year,
+    age: 27,
+    teamKey: 'giants',
+    teamName: '読売ジャイアンツ',
+    teamAbbreviation: '巨人',
+    isPitcher: false,
+    ovr: 70,
+    params: player.p,
+    stats: {
+      type: 'bat',
+      name: player.name,
+      g: 140,
+      pa: 540,
+      ab,
+      h: Math.round(ab * avg),
+      hr,
+      rbi: 60,
+    } as PlayerStats,
+  };
+}
+
+const CROWN_NAMES = /三冠級|怪物主砲|最強クリーンアップ/;
+const SLUGGER_NAMES = /和製大砲|ホームランアーチスト|豪快主砲/;
+const COMMAND_NAMES = /精密機械|制球芸術|コマンド職人/;
+
+test('a directory name that claims a record needs the record', () => {
+  const teams = initTeams();
+  const hitters = Object.values(teams)
+    .flatMap((team) => team.fielders)
+    .slice(0, 40)
+    .map((player) => withParams(player, { pw: 86, cb: 76, cf: 76 }));
+  for (const hitter of hitters) {
+    // Eleven home runs at best: no 三冠級, and no slugger's name either.
+    const short = buildPlayerEpithet(hitter, null, 0, [
+      battingSeason(hitter, 2027, 11, 0.262),
+      battingSeason(hitter, 2028, 9, 0.251),
+    ]).epithet;
+    assert.doesNotMatch(short, CROWN_NAMES, short);
+    assert.doesNotMatch(short, SLUGGER_NAMES, short);
+    const blurb = buildPlayerDirectoryBlurb(hitter, null, [battingSeason(hitter, 2028, 11, 0.262)]);
+    assert.doesNotMatch(blurb, CROWN_NAMES, blurb);
+    assert.doesNotMatch(blurb, /アーチを量産/, blurb);
+    // A 35-homer, .310 season backs it.
+    const crowned = buildPlayerEpithet(hitter, null, 0, [
+      battingSeason(hitter, 2028, 35, 0.31),
+    ]).epithet;
+    assert.match(crowned, CROWN_NAMES, crowned);
+    // No full season yet: named for what he can become.
+    const rookie = buildPlayerEpithet(hitter, null, 0, []).epithet;
+    assert.doesNotMatch(rookie, CROWN_NAMES, rookie);
+    assert.match(rookie, /候補|大器/, rookie);
+  }
+
+  const pitchers = Object.values(teams)
+    .flatMap((team) => team.pitchers)
+    .filter((player) => player.role !== 'クローザー')
+    .slice(0, 40);
+  for (const pitcher of pitchers) {
+    const tuned = (ctl: number) =>
+      withParams(pitcher, {
+        vel: 50,
+        ctrl: 86,
+        stam: 50,
+        pitches: (pitcher.p.pitches ?? []).map((pitch) => ({ ...pitch, ctl })),
+      });
+    const wild = buildPlayerEpithet(tuned(35), null).epithet;
+    assert.doesNotMatch(wild, COMMAND_NAMES, `${wild}: pitches E–G`);
+    if ((pitcher.p.pitches ?? []).length) {
+      const fine = buildPlayerEpithet(tuned(82), null).epithet;
+      assert.match(fine, COMMAND_NAMES, fine);
+    }
+  }
+});
+
+test('another club’s award is labelled league news, not the club’s good news', () => {
+  const honor = (teamKey: TeamKey) => ({
+    year: 2026,
+    league: 'central' as const,
+    honorId: 'sawamura' as const,
+    playerId: `p-${teamKey}`,
+    playerName: '山田 蓮',
+    teamKey,
+    summary: '15勝5敗 防御率2.10',
+  });
+  const [own, other] = createCrownNotices([honor('giants'), honor('dragons')], [], 'giants', 2026);
+  assert.equal(isLeagueNotice(own!, 'giants'), false);
+  assert.equal(own!.tone, 'good');
+  assert.equal(isLeagueNotice(other!, 'giants'), true);
+  assert.equal(other!.tone, 'info');
+
+  const feat = (teamKey: TeamKey) => ({
+    id: `feat-${teamKey}`,
+    kind: 'milestone' as const,
+    playerId: `p-${teamKey}`,
+    playerName: '山田 蓮',
+    teamKey,
+    metricLabel: '安打',
+    value: 1000,
+    year: 2026,
+    date: '2026-06-01',
+  });
+  const notices = createAchievementNotices([feat('giants'), feat('dragons')], 'giants');
+  assert.deepEqual(
+    notices.map((notice) => [notice.tone, isLeagueNotice(notice, 'giants')]),
+    [
+      ['good', false],
+      ['info', true],
+    ],
+  );
+  // A notice without a club (the pennant race) is the club's own.
+  assert.equal(isLeagueNotice({ id: 'race', title: '首位に浮上', body: '' }, 'giants'), false);
+});
+
+test('a special ability reads what it does for this player', () => {
+  // 勝負強さ works at the plate, where no pitcher stands; 鉄人 on a pitcher's recovery.
+  assert.equal(specialDescription('win', false), SPECIAL_DESCRIPTIONS.win);
+  assert.match(specialDescription('win', true), /投球には効果がありません/);
+  assert.match(specialDescription('ace', true), /投球には効果がありません/);
+  assert.equal(specialDescription('iron', true), SPECIAL_DESCRIPTIONS.iron);
+  assert.match(specialDescription('iron', false), /野手の疲労の回復には効果がありません/);
+  // Everything else reads the same for both.
+  assert.equal(specialDescription('kk', true), SPECIAL_DESCRIPTIONS.kk);
+  assert.equal(specialDescription('avg', false), SPECIAL_DESCRIPTIONS.avg);
+});
+
+test('notice titles name a club as the papers do, not by its scoreboard abbreviation', () => {
+  const sources = ['gameState.tsx', 'runtime.ts', 'skipStops.ts', 'notices.ts', 'recordNotices.ts']
+    .map((file) => readFileSync(new URL(`../src/state/${file}`, import.meta.url), 'utf8'))
+    .join('\n');
+  // 「Deで新規開始」「ヤクにマジック」: the abbreviation (TINFO ab) in a title.
+  assert.doesNotMatch(sources, /title:\s*`\$\{[^`]*\.ab\}/);
+  assert.doesNotMatch(sources, /\]\.ab\}にマジック/);
+  assert.notEqual(TINFO.baystars.ab, TINFO.baystars.press, 'the case the check is for');
 });

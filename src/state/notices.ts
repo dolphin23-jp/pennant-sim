@@ -333,13 +333,17 @@ function achievementBody(event: AchievementEvent): string {
   return `これまでの最多は${event.previousHolderName}の${event.previousValue}。これを更新しました。`;
 }
 
-export function createAchievementNotices(events: AchievementEvent[]): Notice[] {
+export function createAchievementNotices(
+  events: AchievementEvent[],
+  playerTeam?: TeamKey,
+): Notice[] {
   return events.map((event) => ({
     id: noticeId(['achievement', event.id]),
     kind: 'achievement',
     title: achievementTitle(event),
     body: achievementBody(event),
-    tone: 'good',
+    // Another club's feat is news, not the club's good news.
+    tone: playerTeam === undefined || event.teamKey === playerTeam ? 'good' : 'info',
     date: event.date,
     playerId: event.playerId,
     teamKey: event.teamKey,
@@ -683,6 +687,14 @@ const GAME_DIGEST_PREFIX = 'games:';
 
 export const isGameDigestNotice = (notice: Notice): boolean =>
   notice.id.startsWith(GAME_DIGEST_PREFIX);
+
+/**
+ * 8c: a notice about another club (its player's record, its award, its title): league news,
+ * listed apart from the club's own. A notice without a club (the pennant race, the system's)
+ * is the club's own.
+ */
+export const isLeagueNotice = (notice: Notice, playerTeam: TeamKey): boolean =>
+  notice.teamKey !== undefined && notice.teamKey !== playerTeam;
 
 /** Where the club stands after an advance: games behind the leader, or the lead. */
 function raceStandingText(

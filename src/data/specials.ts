@@ -95,9 +95,31 @@ export const SPECIAL_DESCRIPTIONS: Record<string, string> = {
   spray_gold: '広角への打ち分けで安打確率を大きく上げます。',
   eye_gold: '卓越した選球眼で四球を大きく増やします。',
   sb_gold: '盗塁の成功率を大きく上げます。',
-  iron: '試合間の疲労回復を速めます。',
+  iron: '登板の間の疲労回復を速め、連投や間隔の短い登板でも疲れが残りにくくなります。',
   win: '得点圏に走者がいる場面で安打確率を上げます。',
   ace: '能力の高い投手を相手にしたとき不利を軽減します。',
   ld_art: '捕手として投手を導き、三振・四球・本塁打の抑制を助けます。',
   strong_arm: '捕手・野手の送球力を高め、盗塁阻止や走者進塁の抑止に役立ちます。',
 };
+
+/**
+ * 8c: 鉄人, 勝負強さ and 対エース○ come to pitchers and position players alike, but each works
+ * on one side only: 鉄人 on a pitcher's recovery between outings, the other two at the plate,
+ * where no pitcher stands (every game uses the DH). The other side reads what it does not do.
+ */
+const SPECIAL_DESCRIPTIONS_FOR_PITCHERS: Readonly<Record<string, string>> = {
+  win: '打者としての能力（得点圏での安打確率が上がる）です。投手が打席に立つことはないため、投球には効果がありません。',
+  ace: '打者としての能力（好投手を相手にした不利を軽減する）です。投手が打席に立つことはないため、投球には効果がありません。',
+};
+const SPECIAL_DESCRIPTIONS_FOR_FIELDERS: Readonly<Record<string, string>> = {
+  iron: '投手としての能力（登板の間の疲労回復が速まる）です。野手の疲労の回復には効果がありません。',
+};
+
+/** A special ability's explanation for this player: a pitcher's or a position player's. */
+export function specialDescription(id: string, isPitcher: boolean): string {
+  return (
+    (isPitcher ? SPECIAL_DESCRIPTIONS_FOR_PITCHERS : SPECIAL_DESCRIPTIONS_FOR_FIELDERS)[id] ??
+    SPECIAL_DESCRIPTIONS[id] ??
+    '試合中の能力判定へ補正を加えます。'
+  );
+}

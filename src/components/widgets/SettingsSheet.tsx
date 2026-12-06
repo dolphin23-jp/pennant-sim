@@ -347,7 +347,7 @@ export function SettingsSheet({
         <section className="settings-sheet__section">
           <SectionTitle>お知らせの表示</SectionTitle>
           <div className="settings-sheet__description settings-sheet__lead">
-            チーム通知センターに表示する種類を選べます。
+            お知らせに表示する種類を選べます。
           </div>
           <div className="settings-sheet__checks">
             {NOTICE_KIND_ORDER.map((kind) => (

@@ -1,4 +1,4 @@
-import { SPECIAL_DESCRIPTIONS, SPECIAL_INDEX } from '../../../data';
+import { SPECIAL_INDEX, specialDescription } from '../../../data';
 import { specialLevel } from '../../../engine';
 import type { Player } from '../../../engine';
 import { describeSpecialAbilitySynergy } from '../../../presentation/prose';
@@ -20,18 +20,19 @@ export function SpecialTab({ player }: { player: Player }) {
           const tier = definition.rarity === 'gold' ? 'gold' : level >= 3 ? 'silver' : 'bronze';
           const icon = tier === 'gold' ? '★' : tier === 'silver' ? '◆' : '●';
           const tierLabel = tier === 'gold' ? '金' : tier === 'silver' ? '銀' : '銅';
+          const description = specialDescription(special.id, player.isP);
           return (
             <div
               className="special-ability-detail"
               key={special.id}
-              aria-label={`${tierLabel}特殊能力 ${definition.n}${definition.rarity === 'gold' ? '' : ` レベル${level}`}。${SPECIAL_DESCRIPTIONS[special.id] ?? '試合中の能力判定へ補正を加えます。'}`}
+              aria-label={`${tierLabel}特殊能力 ${definition.n}${definition.rarity === 'gold' ? '' : ` レベル${level}`}。${description}`}
             >
               <span className={`special-badge special-badge--${tier}`}>
                 <span aria-hidden="true">{icon}</span>
                 <span>{definition.n}</span>
                 {definition.rarity !== 'gold' && <span>Lv{level}</span>}
               </span>
-              <p>{SPECIAL_DESCRIPTIONS[special.id] ?? '試合中の能力判定へ補正を加えます。'}</p>
+              <p>{description}</p>
             </div>
           );
         })}

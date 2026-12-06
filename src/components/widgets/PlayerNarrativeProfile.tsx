@@ -136,8 +136,8 @@ export function PlayerNarrativeProfile({ player }: { player: Player }) {
     [game.honorHistory, game.awardHistory, player.id],
   );
   const epithetInfo = useMemo(
-    () => buildPlayerEpithet(player, currentStats, honorsCount),
-    [player, currentStats, honorsCount],
+    () => buildPlayerEpithet(player, currentStats, honorsCount, game.yearlyStats[player.id] ?? []),
+    [player, currentStats, honorsCount, game.yearlyStats],
   );
   const directoryBlurb = useMemo(
     () =>

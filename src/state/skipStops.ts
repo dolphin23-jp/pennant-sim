@@ -233,7 +233,7 @@ export function createSkipStopCheck(
       if (settings.magic && magic !== null && startMagic === null)
         return stop(
           'magic',
-          `${TINFO[team].ab}にマジック${magic}`,
+          `${TINFO[team].press}にマジック${magic}`,
           '優勝の瞬間を観戦するなら、ここから1試合ずつ進めましょう。',
         );
     }

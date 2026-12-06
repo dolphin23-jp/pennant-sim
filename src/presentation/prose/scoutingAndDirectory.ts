@@ -252,11 +252,65 @@ export function buildProspectEpithet(prospect: Player): string {
         ]);
 }
 
+/** A season long enough to be measured: 300 plate appearances, or 50 innings. */
+const MEASURED_PA = 300;
+const MEASURED_IP3 = 150;
+
+/**
+ * 8c: what a player's seasons back up, so a name does not claim more than the record shows.
+ * NPB seasons (the season in progress included) and those in the majors; `measured` counts
+ * the full seasons (at least once), and the bests are read from them alone.
+ */
+export interface EpithetRecord {
+  measured: number;
+  bestHr: number;
+  bestAvg: number;
+  /** The fewest walks per nine innings over a measured season; null without one. */
+  bestBb9: number | null;
+}
+
+export function epithetRecord(
+  player: Player,
+  stats?: PlayerStats | null,
+  yearlyRecords: readonly PlayerSeasonRecord[] = [],
+): EpithetRecord {
+  const lines: PlayerStats[] = [
+    ...yearlyRecords.map((record) => record.stats),
+    ...(player.mlbStats ?? []).flatMap((season) => (season.stats ? [season.stats] : [])),
+    // The season in progress. Once it is filed among the yearly ones it is read twice, which
+    // changes no best.
+    ...(stats ? [stats] : []),
+  ];
+  const record: EpithetRecord = { measured: 0, bestHr: 0, bestAvg: 0, bestBb9: null };
+  for (const line of lines) {
+    if (line.type === 'bat' && !player.isP && line.pa >= MEASURED_PA && line.ab > 0) {
+      record.measured += 1;
+      record.bestHr = Math.max(record.bestHr, line.hr);
+      record.bestAvg = Math.max(record.bestAvg, line.h / line.ab);
+    }
+    if (line.type === 'pit' && player.isP && line.ip3 >= MEASURED_IP3) {
+      record.measured += 1;
+      const bb9 = (line.bb * 27) / line.ip3;
+      record.bestBb9 = record.bestBb9 === null ? bb9 : Math.min(record.bestBb9, bb9);
+    }
+  }
+  return record;
+}
+
+/** The pitches' own command backs a 制球 name: B on average, and none below D. */
+function pitchesCommanded(player: Player): boolean {
+  const pitches = player.p.pitches ?? [];
+  if (!pitches.length) return true;
+  const mean = pitches.reduce((sum, pitch) => sum + pitch.ctl, 0) / pitches.length;
+  return mean >= 70 && pitches.every((pitch) => pitch.ctl >= 50);
+}
+
 /** #13 & #16: Active / retired player epithet ("二つ名") including late-round sleeper ("叩き上げ") honors. */
 export function buildPlayerEpithet(
   player: Player,
   stats?: PlayerStats | null,
   honorsCount = 0,
+  yearlyRecords: readonly PlayerSeasonRecord[] = [],
 ): { epithet: string; isSleeperStar: boolean } {
   const ovr = displayOVR(player, player.isP ? undefined : player.pos);
   const isLatePick = (player.draftRound ?? 0) >= 4 || Boolean(player.signedVia?.includes('育成'));
@@ -303,7 +357,13 @@ export function buildPlayerEpithet(
         isSleeperStar: false,
       };
     }
-    if (ctrl >= 80) {
+    const record = epithetRecord(player, stats, yearlyRecords);
+    // 8c: 精密機械 needs pitches that are commanded, and, once measured, few walks.
+    if (
+      ctrl >= 80 &&
+      pitchesCommanded(player) &&
+      (record.bestBb9 === null || record.bestBb9 <= 2.5)
+    ) {
       return {
         epithet: pickVariant(`${key}:ctrl`, [
           'コーナーを射抜く精密機械',
@@ -355,35 +415,72 @@ export function buildPlayerEpithet(
   const df = player.p.df ?? 50;
   const dc = player.p.dc ?? 50;
 
+  // 8c: the names that claim a record need one. A player without a full season yet is named
+  // for what he can become; one whose seasons fall short is named for something else.
+  const record = epithetRecord(player, stats, yearlyRecords);
+  const unproven = record.measured === 0;
   if (pw >= 82 && cf >= 72) {
-    return {
-      epithet: pickVariant(`${key}:3c`, [
-        '球界屈指の三冠級スラッガー',
-        '確実性と破壊力を兼備する怪物主砲',
-        '死角なき完成度を誇る最強クリーンアップ',
-      ]),
-      isSleeperStar: false,
-    };
+    if (record.bestHr >= 30 && record.bestAvg >= 0.29) {
+      return {
+        epithet: pickVariant(`${key}:3c`, [
+          '球界屈指の三冠級スラッガー',
+          '確実性と破壊力を兼備する怪物主砲',
+          '死角なき完成度を誇る最強クリーンアップ',
+        ]),
+        isSleeperStar: false,
+      };
+    }
+    if (unproven) {
+      return {
+        epithet: pickVariant(`${key}:3cProspect`, [
+          '確実性と破壊力を併せ持つ主砲候補',
+          '打撃三冠も夢ではない大器',
+        ]),
+        isSleeperStar: false,
+      };
+    }
   }
   if (pw >= 80) {
-    return {
-      epithet: pickVariant(`${key}:slug`, [
-        '一振りで空気を変える和製大砲',
-        '放物線で魅せる生粋のホームランアーチスト',
-        '相手バッテリーが最も恐れる豪快主砲',
-      ]),
-      isSleeperStar: false,
-    };
+    if (record.bestHr >= 25) {
+      return {
+        epithet: pickVariant(`${key}:slug`, [
+          '一振りで空気を変える和製大砲',
+          '放物線で魅せる生粋のホームランアーチスト',
+          '相手バッテリーが最も恐れる豪快主砲',
+        ]),
+        isSleeperStar: false,
+      };
+    }
+    if (unproven) {
+      return {
+        epithet: pickVariant(`${key}:slugProspect`, [
+          '球界屈指のパワーを秘めた大砲候補',
+          '一発の魅力にあふれる長距離砲候補',
+        ]),
+        isSleeperStar: false,
+      };
+    }
   }
   if (cf >= 80) {
-    return {
-      epithet: pickVariant(`${key}:hit`, [
-        '広角へ打ち分ける安打製造機',
-        '3割を当たり前に狙う巧打のバットマン',
-        'ヒットゾーンを自在に操る天才肌ヒッター',
-      ]),
-      isSleeperStar: false,
-    };
+    if (record.bestAvg >= 0.29) {
+      return {
+        epithet: pickVariant(`${key}:hit`, [
+          '広角へ打ち分ける安打製造機',
+          '3割を当たり前に狙う巧打のバットマン',
+          'ヒットゾーンを自在に操る天才肌ヒッター',
+        ]),
+        isSleeperStar: false,
+      };
+    }
+    if (unproven) {
+      return {
+        epithet: pickVariant(`${key}:hitProspect`, [
+          '柔らかなバット捌きが光る巧打者候補',
+          '広角に打ち返す技術を備えた好打者',
+        ]),
+        isSleeperStar: false,
+      };
+    }
   }
   if (sp >= 82) {
     return {
@@ -754,7 +851,12 @@ export function buildPlayerDirectoryBlurb(
   yearlyRecords?: readonly PlayerSeasonRecord[],
   honorsCount = 0,
 ): string {
-  const { epithet, isSleeperStar } = buildPlayerEpithet(player, currentStats, honorsCount);
+  const { epithet, isSleeperStar } = buildPlayerEpithet(
+    player,
+    currentStats,
+    honorsCount,
+    yearlyRecords,
+  );
   const ovr = displayOVR(player, player.isP ? undefined : player.pos);
   const key = `dir:${player.id}:${player.age}:${ovr}`;
 
@@ -828,9 +930,12 @@ export function buildPlayerDirectoryBlurb(
   const pw = player.p.pw ?? 50;
   const sp = player.p.sp ?? 50;
   const df = player.p.df ?? 50;
+  const measured = epithetRecord(player, currentStats, yearlyRecords);
   const styleDesc =
     pw >= 76
-      ? '豪快なフルスイングからアーチを量産する長打力'
+      ? measured.bestHr >= 20
+        ? '豪快なフルスイングからアーチを量産する長打力'
+        : '豪快なフルスイングから放つ長打力'
       : sp >= 76
         ? 'ダイヤモンドを駆け抜ける俊足と広い守備範囲'
         : df >= 76

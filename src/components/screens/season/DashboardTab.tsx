@@ -520,6 +520,7 @@ export function DashboardTab({
               !(notice.kind === 'game' && notice.gameId === latestOwnGameId)),
         )}
         teams={game.teams}
+        playerTeam={game.playerTeam}
         onSelectPlayer={game.selectPlayer}
         onOpenPlayerStory={(player) => game.selectPlayer(player, 'narrative')}
         onSelectGame={game.selectGame}
