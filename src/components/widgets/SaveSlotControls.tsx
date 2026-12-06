@@ -10,6 +10,7 @@ import {
   getActiveSaveSlot,
   importSaveFileToSlot,
   listSaveSlots,
+  SAVE_IMPORT_FAILURE_MESSAGE,
   setActiveSaveSlot,
   type SaveSlot,
   type SaveSlotSummary,
@@ -17,9 +18,16 @@ import {
 import { Button } from '../ui';
 import { useConfirm } from '../ConfirmDialog';
 
+/** A saved slot in words: the club and the year (「巨人 2031年」). */
+function slotContents(summary: SaveSlotSummary): string {
+  const team = summary.playerTeam ? TINFO[summary.playerTeam].ab : '未選択';
+  return `${team} ${summary.year ?? '-'}年`;
+}
+
 export function SaveSlotControls({
   beforeExport,
   warnBeforeSwitch = false,
+  unsavedProgress = null,
   deferLoad = false,
   allowClear = false,
   onSlotChange,
@@ -27,6 +35,9 @@ export function SaveSlotControls({
 }: {
   beforeExport?: () => Promise<boolean>;
   warnBeforeSwitch?: boolean;
+  /** What the game has not saved yet (the game's progressAtRisk), or null when everything is
+   * saved: the switch warns of a loss only when there is one to lose (8c). */
+  unsavedProgress?: string | null;
   /**
    * When true, picking a slot in the dropdown only targets it for the other actions
    * (JSON export/import, and the caller's own load/new-game buttons) - it does NOT
@@ -79,15 +90,22 @@ export function SaveSlotControls({
 
   const handleSlotChange = async (slot: SaveSlot) => {
     if (!deferLoad) {
+      const target = summaries.find((summary) => summary.slot === slot);
+      const targetText = target?.exists
+        ? `スロット${slot}（${slotContents(target)}）のセーブを読み込みます。`
+        : `スロット${slot}は空きです。切り替えるとタイトル画面に戻り、このスロットで新しいゲームを始められます。`;
       if (
         warnBeforeSwitch &&
         slot !== activeSlot &&
         !skipConfirmations &&
         !(await confirm({
-          title: '別のセーブスロットへ切り替えますか？',
-          message: '未保存の変更は失われます。',
+          title: `スロット${slot}へ切り替えますか？`,
+          // 8c: the loss is named only when there is one; otherwise the current game is safe.
+          message: unsavedProgress
+            ? `${targetText}${unsavedProgress}`
+            : `${targetText}いまのゲームは保存済みで、スロット${activeSlot}に残ります。`,
           confirmLabel: '切り替える',
-          danger: true,
+          danger: Boolean(unsavedProgress),
         }))
       )
         return;
@@ -132,11 +150,14 @@ export function SaveSlotControls({
       }))
     )
       return;
-    const success = await importSaveFileToSlot(file, selectedSlot);
+    const outcome = await importSaveFileToSlot(file, selectedSlot);
+    // 8c: say why a file was refused (not a save, damaged, from a newer version, or storage).
     setStatus(
-      success ? `スロット${selectedSlot}へ読み込みました` : 'セーブファイルを読み込めませんでした',
+      outcome.ok
+        ? `スロット${selectedSlot}へ読み込みました`
+        : SAVE_IMPORT_FAILURE_MESSAGE[outcome.reason],
     );
-    if (success) {
+    if (outcome.ok) {
       prepareForReload();
       await setActiveSaveSlot(selectedSlot);
       window.location.reload();
@@ -173,14 +194,13 @@ export function SaveSlotControls({
           onChange={(event) => void handleSlotChange(Number(event.target.value) as SaveSlot)}
         >
           {SAVE_SLOTS.map((slot) => {
-            const summary = summaries.find((candidate) => candidate.slot === slot),
-              team = summary?.playerTeam ? TINFO[summary.playerTeam].ab : null;
+            const summary = summaries.find((candidate) => candidate.slot === slot);
             return (
               <option key={slot} value={slot}>
-                スロット{slot} —{' '}
-                {summary?.exists ? `${team ?? '未選択'} ${summary.year ?? '-'}年` : '空き'}
-                {/* The slot the game autosaves to (and resumes from), not a load in progress. */}
-                {slot === activeSlot ? '（使用中）' : ''}
+                スロット{slot} — {summary?.exists ? slotContents(summary) : '空き'}
+                {/* The slot the game autosaves to (and resumes from), not a load in progress;
+                    an empty one is where the next game will be saved (8c). */}
+                {slot === activeSlot ? (summary?.exists ? '（使用中）' : '（次の保存先）') : ''}
               </option>
             );
           })}

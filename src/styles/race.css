@@ -224,6 +224,8 @@
 .race-chart__table summary {
   color: var(--color-text-muted);
   cursor: pointer;
+  /* 8c: a touch target of 24px or more (padding: a summary keeps its marker as a list item). */
+  padding-block: 6px;
 }
 
 .race-chart__table td {

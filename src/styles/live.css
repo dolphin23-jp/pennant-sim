@@ -702,6 +702,21 @@
   background: #0f1712;
 }
 
+/* 8c: a phone's stage (and the lineup card over it) gets the height the commentary leaves;
+   a long preview no longer squeezes the lineups to nothing (0 of 9 batters at 360px). The
+   commentary scrolls within its share, and while the lineups are up the preview's prose
+   waits for the game. */
+@media (max-width: 640px) {
+  .live__telop {
+    max-height: 24dvh;
+    overflow-y: auto;
+  }
+
+  .live--lineups .live__telop .prose-live-subline {
+    display: none;
+  }
+}
+
 .live__telop-meta {
   display: flex;
   flex-wrap: wrap;

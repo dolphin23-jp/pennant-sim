@@ -292,6 +292,15 @@
   cursor: pointer;
 }
 
+/* 8c: a 24px hit area on a touch screen, without moving the line. */
+@media (pointer: coarse) {
+  .dashboard-review__link {
+    min-height: 24px;
+    margin-block: -4px;
+    padding-block: 4px;
+  }
+}
+
 /* NoticeCenter: the team's notices on the home tab. */
 .notice-center__header {
   display: flex;
@@ -418,6 +427,16 @@
 .notice-card__game {
   font-size: var(--text-xs);
   white-space: nowrap;
+}
+
+/* 8c: the game links wrap in rows 4px apart, so on a touch screen each takes a full 24px
+   instead of borrowing the gap. */
+@media (pointer: coarse) {
+  .notice-card__links .notice-card__game {
+    min-height: 24px;
+    margin-block: 0;
+    padding-block: 0;
+  }
 }
 
 .notice-card__dismiss {

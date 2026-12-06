@@ -894,6 +894,15 @@
   overflow-y: auto;
 }
 
+/* 8c: on a phone the list is part of the page (it sits in a section that folds away), not a
+   scroll box inside a long page. */
+@media (max-width: 640px) {
+  .protection-list__list {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 .protection-list__row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

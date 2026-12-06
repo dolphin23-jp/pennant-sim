@@ -403,6 +403,7 @@ export function LiveGameViewer({
         reduceEffects && 'live--calm',
         endOpen && 'live--ended',
         awaiting && !lineupsOpen && 'live--awaiting',
+        lineupsOpen && 'live--lineups',
       ]
         .filter(Boolean)
         .join(' ')}

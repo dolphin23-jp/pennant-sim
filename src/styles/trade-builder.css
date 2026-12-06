@@ -120,6 +120,16 @@
   padding-right: 4px;
 }
 
+/* 8c: on a phone the list is part of the page, a page of players at a time (the builder
+   adds 「さらに表示」), not a scroll box inside a long page. */
+@media (max-width: 640px) {
+  .trade-builder__list {
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
+  }
+}
+
 .trade-builder__row {
   display: flex;
   align-items: center;

@@ -23,6 +23,7 @@ import { storageUsage } from '../../state/storage';
 import { SKIP_STOP_KINDS, SKIP_STOP_LABEL } from '../../state/skipStops';
 import { AiArticleSettings } from './AiArticleSettings';
 import { SaveSlotControls } from './SaveSlotControls';
+import { useConfirm } from '../ConfirmDialog';
 import { useOpenGlossary } from '../glossaryContext';
 import { ModalShell } from './ModalShell';
 
@@ -101,8 +102,10 @@ export function SettingsSheet({
   hasActiveGame,
   difficulty,
   onChangeDifficulty,
+  describeDifficultyChange,
   worldSeed,
   onSaveCurrent,
+  unsavedProgress = null,
   onActiveSlotCleared,
   onClose,
 }: {
@@ -112,13 +115,19 @@ export function SettingsSheet({
   /** The career's 難易度; shown with a game going. */
   difficulty?: Difficulty;
   onChangeDifficulty?(difficulty: Difficulty): void;
+  /** What a change to `next` costs now (in the middle of a season), asked before it is
+   * made; null when it costs nothing (difficultyChangeConfirmation). */
+  describeDifficultyChange?(next: Difficulty): { title: string; message: string } | null;
   /** The world's 乱数シード, shown with a game going (null on a save from before it). */
   worldSeed?: number | null;
   onSaveCurrent?: () => Promise<boolean>;
+  /** What the game has not saved yet (progressAtRisk), or null when all is saved. */
+  unsavedProgress?: string | null;
   onActiveSlotCleared(): void;
   onClose(): void;
 }) {
   const openGlossary = useOpenGlossary();
+  const confirm = useConfirm();
   const {
     theme,
     setTheme,
@@ -141,6 +150,19 @@ export function SettingsSheet({
     skipStops,
     setSkipStop,
   } = useSettings();
+  // 7.3: a change in the middle of a season says what it costs (that season counts for no
+  // difficulty) and when each rule switches, and asks first.
+  const changeDifficulty = async (next: Difficulty) => {
+    if (!onChangeDifficulty) return;
+    const cost = describeDifficultyChange?.(next) ?? null;
+    if (
+      cost &&
+      !skipConfirmations &&
+      !(await confirm({ ...cost, confirmLabel: '変更する', cancelLabel: '変えない' }))
+    )
+      return;
+    onChangeDifficulty(next);
+  };
 
   return (
     <ModalShell
@@ -199,7 +221,7 @@ export function SettingsSheet({
               <SegmentedControl
                 options={DIFFICULTIES.map((id) => ({ id, label: DIFFICULTY_RULES[id].label }))}
                 value={difficulty ?? DEFAULT_DIFFICULTY}
-                onChange={onChangeDifficulty}
+                onChange={(next) => void changeDifficulty(next)}
                 ariaLabel="難易度"
               />
             </SettingRow>
@@ -388,6 +410,7 @@ export function SettingsSheet({
             <SaveSlotControls
               beforeExport={onSaveCurrent}
               warnBeforeSwitch
+              unsavedProgress={unsavedProgress}
               allowClear
               onActiveSlotCleared={onActiveSlotCleared}
             />

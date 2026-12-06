@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 
 import { SPECIAL_INDEX } from '../../../data';
 import {
@@ -19,7 +19,9 @@ import {
 } from '../../../state/draftBoard';
 import { POSITION_GROUP_LABEL, roleLabel, type PositionGroup } from '../../../state/offseasonView';
 import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../../ui';
+import { ShowMoreRows } from '../../widgets/CompactPlayerRow';
 import { DraftNarrativeProfile } from '../../widgets/DraftNarrativeProfile';
+import { useMediaQuery, usePaged } from '../../widgets/useMediaQuery';
 import { FilterGroup } from '../offseason/FilterGroup';
 
 const SORT_OPTIONS: Array<{ id: ProspectSort; label: string; ariaLabel: string }> = [
@@ -33,6 +35,10 @@ const ORIGIN_FILTERS: OriginFilter[] = ['all', '高卒', '大卒', '社会人'];
 
 const formatPotRange = scoutedPotentialText;
 const NO_VISITS: Readonly<Record<string, number>> = {};
+/** The width at which the draft stacks its columns (draft.css). */
+const DRAFT_NARROW_QUERY = '(max-width: 760px)';
+/** Cards a narrow screen shows at a time. */
+const DRAFT_PAGE_SIZE = 12;
 
 /** 8b スカウト派遣: send the scouts to watch the selected prospect again. Each visit halves
  * the width of the estimates (and brings them closer to the player as he is). */
@@ -216,6 +222,77 @@ export function ProspectPanel({
     (id) => id === 'all' || prospects.some((player) => player.draftOrigin === id),
   );
 
+  // 8c: on a narrow screen the list is part of the page (no scroll box inside the page), so it
+  // shows a page of cards at a time, and the scouting sheet opens under the card tapped.
+  const narrow = useMediaQuery(DRAFT_NARROW_QUERY);
+  const paged = usePaged(shown, `${round}:${position}:${origin}:${sort}`, DRAFT_PAGE_SIZE);
+  const listed = narrow ? paged.shown : shown;
+
+  const scoutSheet =
+    selected && selectedView ? (
+      <div className="draft-scout-detail-sheet" aria-label={`${selected.name}のスカウト能力調査票`}>
+        <div className="draft-scout-detail-sheet__head">
+          <div>
+            <strong>スカウト個別能力調査票：{selected.name}</strong>
+            <span className="draft-scout-detail-sheet__sub">
+              推定OVR {selectedView.ovrRange[0]}〜{selectedView.ovrRange[1]}（中心{' '}
+              {selectedView.estimatedOvr}） ／ 将来潜在 {formatPotRange(selectedView)}
+            </span>
+          </div>
+          <span
+            className={`scout-conf-pill scout-conf-pill--${selectedView.confidenceTier.toLowerCase()}`}
+          >
+            {selectedView.confidenceLabel}
+          </span>
+        </div>
+        <div className="draft-scout-ability-grid">
+          {selectedView.abilityEstimates.map((item) => (
+            <div key={item.key} className="draft-scout-ability-cell">
+              <span className="draft-scout-ability-cell__label">{item.label}</span>
+              <strong
+                className={`draft-ability-chip__grade draft-ability-chip__grade--${item.grade.toLowerCase()}`}
+              >
+                {item.displayText}
+              </strong>
+            </div>
+          ))}
+        </div>
+        {selected.isP && (selected.p.pitches?.length ?? 0) > 0 && (
+          <div className="draft-scout-pitches">
+            <span>確認球種：</span>
+            {(selected.p.pitches ?? []).map((pt) => (
+              <span key={pt.type} className="draft-pitch-tag">
+                {pt.type}
+              </span>
+            ))}
+          </div>
+        )}
+        {(selected.specials?.length ?? 0) > 0 && (
+          <div className="draft-scout-specials">
+            <span>注目特徴：</span>
+            {(selected.specials ?? []).map((sp) => {
+              const def = SPECIAL_INDEX[sp.id] ?? sp;
+              return (
+                <span key={sp.id} className="special-badge">
+                  {def.n}
+                </span>
+              );
+            })}
+          </div>
+        )}
+        <p className="prose-scout-uncertainty">
+          {describeScoutUncertaintyNote(selectedView, selected)}
+        </p>
+        {onScout && (
+          <ScoutVisitRow
+            player={selected}
+            visits={scoutVisits}
+            onScout={() => onScout(selected.id)}
+          />
+        )}
+      </div>
+    ) : null;
+
   return (
     <Card ariaLabel="ドラフト候補選手" className="draft-prospects-card">
       <SectionTitle>
@@ -264,86 +341,30 @@ export function ProspectPanel({
         <EmptyState>条件に合う候補はいません。</EmptyState>
       ) : (
         <div role="group" aria-label={`ドラフト第${round}巡候補`} className="draft-prospects">
-          {shown.map((player) => (
-            <ProspectCard
-              key={player.id}
-              player={player}
-              view={scoutViews.get(player.id)!}
-              visits={scoutVisits[player.id] ?? 0}
-              active={player.id === selectedId}
-              round={round}
-              onToggle={() => onSelect(player.id === selectedId ? null : player.id)}
-            />
+          {listed.map((player) => (
+            <Fragment key={player.id}>
+              <ProspectCard
+                player={player}
+                view={scoutViews.get(player.id)!}
+                visits={scoutVisits[player.id] ?? 0}
+                active={player.id === selectedId}
+                round={round}
+                onToggle={() => onSelect(player.id === selectedId ? null : player.id)}
+              />
+              {narrow && player.id === selectedId && scoutSheet}
+            </Fragment>
           ))}
         </div>
       )}
-
-      {selected && selectedView && (
-        <div
-          className="draft-scout-detail-sheet"
-          aria-label={`${selected.name}のスカウト能力調査票`}
-        >
-          <div className="draft-scout-detail-sheet__head">
-            <div>
-              <strong>スカウト個別能力調査票：{selected.name}</strong>
-              <span className="draft-scout-detail-sheet__sub">
-                推定OVR {selectedView.ovrRange[0]}〜{selectedView.ovrRange[1]}（中心{' '}
-                {selectedView.estimatedOvr}） ／ 将来潜在 {formatPotRange(selectedView)}
-              </span>
-            </div>
-            <span
-              className={`scout-conf-pill scout-conf-pill--${selectedView.confidenceTier.toLowerCase()}`}
-            >
-              {selectedView.confidenceLabel}
-            </span>
-          </div>
-          <div className="draft-scout-ability-grid">
-            {selectedView.abilityEstimates.map((item) => (
-              <div key={item.key} className="draft-scout-ability-cell">
-                <span className="draft-scout-ability-cell__label">{item.label}</span>
-                <strong
-                  className={`draft-ability-chip__grade draft-ability-chip__grade--${item.grade.toLowerCase()}`}
-                >
-                  {item.displayText}
-                </strong>
-              </div>
-            ))}
-          </div>
-          {selected.isP && (selected.p.pitches?.length ?? 0) > 0 && (
-            <div className="draft-scout-pitches">
-              <span>確認球種：</span>
-              {(selected.p.pitches ?? []).map((pt) => (
-                <span key={pt.type} className="draft-pitch-tag">
-                  {pt.type}
-                </span>
-              ))}
-            </div>
-          )}
-          {(selected.specials?.length ?? 0) > 0 && (
-            <div className="draft-scout-specials">
-              <span>注目特徴：</span>
-              {(selected.specials ?? []).map((sp) => {
-                const def = SPECIAL_INDEX[sp.id] ?? sp;
-                return (
-                  <span key={sp.id} className="special-badge">
-                    {def.n}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          <p className="prose-scout-uncertainty">
-            {describeScoutUncertaintyNote(selectedView, selected)}
-          </p>
-          {onScout && (
-            <ScoutVisitRow
-              player={selected}
-              visits={scoutVisits}
-              onScout={() => onScout(selected.id)}
-            />
-          )}
-        </div>
+      {narrow && shown.length > 0 && (
+        <ShowMoreRows
+          remaining={paged.remaining}
+          onMore={paged.showMore}
+          pageSize={DRAFT_PAGE_SIZE}
+        />
       )}
+
+      {!narrow && scoutSheet}
 
       {selected && narrativeYear != null && (
         <DraftNarrativeProfile

@@ -41,22 +41,65 @@ export async function exportSaveFile(
   };
 }
 
-export function importSaveData(serialized: string): GameSaveData | null {
+/** The `uiVersion` an export carries; a larger one was written by a newer build. */
+export const EXPORT_UI_VERSION = 2;
+
+/** Why an export file could not be read (8c), so the player is told in words. */
+export type SaveImportFailure = 'not-a-save' | 'damaged' | 'newer';
+
+export type SaveReadResult =
+  { ok: true; data: GameSaveData } | { ok: false; reason: SaveImportFailure };
+
+/** An export's text as a save, or why it is not one. */
+export function readSaveText(serialized: string): SaveReadResult {
+  let raw: unknown;
   try {
-    return migrateSaveData(parseJson(serialized));
+    raw = parseJson(serialized);
   } catch {
-    return null;
+    // A JSON object cut off part way is a damaged export; any other text is not a save.
+    return {
+      ok: false,
+      reason: serialized.trimStart().startsWith('{') ? 'damaged' : 'not-a-save',
+    };
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return { ok: false, reason: 'not-a-save' };
+  const record = raw as Record<string, unknown>;
+  if (typeof record.uiVersion === 'number' && record.uiVersion > EXPORT_UI_VERSION)
+    return { ok: false, reason: 'newer' };
+  // Every save this game has written holds the clubs.
+  if (!('teams' in record)) return { ok: false, reason: 'not-a-save' };
+  try {
+    const data = migrateSaveData(raw);
+    return data ? { ok: true, data } : { ok: false, reason: 'damaged' };
+  } catch {
+    return { ok: false, reason: 'damaged' };
+  }
+}
+
+/** An export file's bytes (the gzipped export or plain JSON) as a save, or why not. */
+export async function readSaveBytes(bytes: Uint8Array): Promise<SaveReadResult> {
+  let text: string;
+  try {
+    text = isGzip(bytes)
+      ? await gunzipText(bytes)
+      : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // A gzip stream that ends early is a damaged export; bytes that are not text are not a save.
+    return { ok: false, reason: isGzip(bytes) ? 'damaged' : 'not-a-save' };
+  }
+  return readSaveText(text);
+}
+
+export function importSaveData(serialized: string): GameSaveData | null {
+  const read = readSaveText(serialized);
+  return read.ok ? read.data : null;
 }
 
 /** An export file's save, whether it is the gzipped export or plain JSON. */
 export async function importSaveBytes(bytes: Uint8Array): Promise<GameSaveData | null> {
-  try {
-    const text = isGzip(bytes) ? await gunzipText(bytes) : new TextDecoder().decode(bytes);
-    return importSaveData(text);
-  } catch {
-    return null;
-  }
+  const read = await readSaveBytes(bytes);
+  return read.ok ? read.data : null;
 }
 
 export async function migrateLegacySaveToSlotOne(
@@ -313,14 +356,39 @@ export async function importSaveToSlot(
   return data ? saveGameToSlot(data, slot, backend) : false;
 }
 
+/** Why a file was not put in a slot: the file itself, or the browser refusing the write. */
+export type SaveImportOutcome = { ok: true } | { ok: false; reason: SaveImportFailure | 'storage' };
+
 export async function importSaveFileToSlot(
   file: Blob,
   slot: SaveSlot,
   backend: StorageBackend = browserStorage,
-): Promise<boolean> {
-  const data = await importSaveBytes(new Uint8Array(await file.arrayBuffer()));
-  return data ? saveGameToSlot(data, slot, backend) : false;
+): Promise<SaveImportOutcome> {
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    return { ok: false, reason: 'damaged' };
+  }
+  const read = await readSaveBytes(bytes);
+  if (!read.ok) return read;
+  return (await saveGameToSlot(read.data, slot, backend))
+    ? { ok: true }
+    : { ok: false, reason: 'storage' };
 }
+
+/** What the player reads when a file could not be loaded (8c). */
+export const SAVE_IMPORT_FAILURE_MESSAGE: Readonly<Record<SaveImportFailure | 'storage', string>> =
+  {
+    'not-a-save':
+      'このファイルはこのゲームのセーブではないため、読み込めませんでした。「書き出す」で保存したファイル（.json.gz または .json）を選んでください。',
+    damaged:
+      'セーブファイルが壊れているため、読み込めませんでした。ファイルが途中で切れているか、中身が欠けています。書き出し直したファイルでお試しください。',
+    newer:
+      'このセーブは、より新しい版のゲームで書き出されたため、この版では読み込めません。ページを再読み込みして最新の版にしてから、お試しください。',
+    storage:
+      'ファイルは読めましたが、ブラウザへの保存に失敗しました。保存領域の空きや、サイトデータの設定をご確認ください。',
+  };
 
 /** Hand the browser a file to download. */
 function downloadBlob(blob: Blob, fileName: string): boolean {

@@ -139,6 +139,11 @@ import {
   type SkipProgress,
 } from './runtime';
 import { createSkipStopCheck, type SkipStopSettings } from './skipStops';
+import {
+  DIFFICULTY_CHANGE_TIMING,
+  difficultyChangeIsMidSeason,
+  midSeasonDifficultyCost,
+} from './difficultyChange';
 
 export type { AdvanceProgress, GameScreen, SkipProgress } from './runtime';
 
@@ -1172,21 +1177,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const setDifficulty = useCallback((difficulty: Difficulty) => {
     setState((current) => {
       if (!current.playerTeam || current.manager.difficulty === difficulty) return current;
+      // A change once the season is under way (and before its evaluation) leaves that
+      // season at no single difficulty: it counts for no difficulty's badge.
+      const year = current.season.year;
+      const midSeason = difficultyChangeIsMidSeason(current);
       const notice: Notice = {
         id: `difficulty:${current.season.year}:${difficulty}:${current.notices.length}`,
         kind: 'system',
         title: `難易度を「${DIFFICULTY_RULES[difficulty].label}」に変更`,
-        body: `${DIFFICULTY_RULES[difficulty].summary} 今季の目標はそのまま。信頼度と予算の査定は次のシーズン終了時から、移籍交渉とスカウトの条件はすぐに、他球団の冬の練習は次のオフから切り替わります。`,
+        body: `${DIFFICULTY_RULES[difficulty].summary} ${midSeason ? midSeasonDifficultyCost(year) : ''}${DIFFICULTY_CHANGE_TIMING}`,
         tone: 'info',
         date: `${current.season.year}年`,
         teamKey: current.playerTeam,
       };
-      // A change once the season is under way (and before its evaluation) leaves that
-      // season at no single difficulty: it counts for no difficulty's badge.
-      const year = current.season.year;
-      const midSeason =
-        current.season.schedule.some((game) => game.played) &&
-        !current.manager.history.some((season) => season.year === year);
       return {
         ...current,
         manager: {
@@ -1882,7 +1885,14 @@ export function useAdvanceProgress(): AdvanceProgress | null {
   return useStoreSelector(useGameStores().progress, selectAdvanceProgress);
 }
 
+/** Whether a month or season skip is running (its saving included): a yes or no that
+ * changes twice a skip, for components that wait for the end rather than show progress. */
+export function useSkipRunning(): boolean {
+  return useStoreSelector(useGameStores().progress, selectSkipRunning);
+}
+
 const selectSkipProgress = (progress: GameProgress) => progress.skip;
+const selectSkipRunning = (progress: GameProgress) => progress.skip !== null;
 const selectAdvanceProgress = (progress: GameProgress) => progress.advance;
 
 export function useGameState(): GameContextValue {

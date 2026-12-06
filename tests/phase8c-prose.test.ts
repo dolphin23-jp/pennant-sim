@@ -3,6 +3,7 @@
 // name, Opening Day's 「悲願」 reads the club's titles, and the CS first stage is not 一発勝負.
 // The directory's names need the record they claim, another club's award is league news,
 // a special ability reads what it does for a pitcher, and a notice names a club in full.
+// The dream nine praises the best at a slot as a legend only with a legend's record.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -20,6 +21,7 @@ import {
   type TeamKey,
 } from '../src/engine';
 import {
+  buildDreamNineCaption,
   buildPennantRaceNarration,
   buildPlayerDirectoryBlurb,
   buildPlayerEpithet,
@@ -362,4 +364,33 @@ test('notice titles name a club as the papers do, not by its scoreboard abbrevia
   assert.doesNotMatch(sources, /title:\s*`\$\{[^`]*\.ab\}/);
   assert.doesNotMatch(sources, /\]\.ab\}にマジック/);
   assert.notEqual(TINFO.baystars.ab, TINFO.baystars.press, 'the case the check is for');
+});
+
+test('the dream nine calls a slot’s best a legend only with a legend’s record', () => {
+  const member = (war: number, isActiveOnClub: boolean) => ({
+    slotLabel: '捕手',
+    playerName: '平野 颯',
+    isPitcher: false,
+    seasons: 2,
+    firstYear: 2023,
+    lastYear: 2024,
+    war,
+    subMetricLabel: '通算UZR',
+    subMetricValue: '-0.4',
+    isActiveOnClub,
+  });
+  // Seen in play: two seasons and a WAR of -0.1 were 「圧倒的実績」「燦然と輝く」.
+  for (const active of [true, false]) {
+    const thin = buildDreamNineCaption(member(-0.1, active), '巨人');
+    assert.doesNotMatch(thin, /圧倒的|燦然|歴代最強|屈指|記録を更新し続ける/, thin);
+    assert.match(thin, /現時点の首位/);
+    assert.match(thin, /-0\.1/);
+  }
+  const solid = buildDreamNineCaption({ ...member(12, false), seasons: 6, lastYear: 2028 }, '巨人');
+  assert.doesNotMatch(solid, /圧倒的|燦然|歴代最強/, solid);
+  const legend = buildDreamNineCaption(
+    { ...member(41.3, false), seasons: 14, lastYear: 2036 },
+    '巨人',
+  );
+  assert.match(legend, /歴代最強|燦然/, legend);
 });

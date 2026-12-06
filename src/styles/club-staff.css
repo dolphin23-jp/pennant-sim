@@ -102,6 +102,13 @@
   min-width: 0;
 }
 
+/* 8c: a select is as wide as its longest choice (a name with age, position and OVR); here it
+   takes its field's width instead, so it does not run off a phone's screen. */
+.offseason-lab-controls .ui-select {
+  width: 100%;
+  min-width: 0;
+}
+
 .offseason-lab-preview {
   font-size: var(--text-xs);
   color: var(--color-text-muted);

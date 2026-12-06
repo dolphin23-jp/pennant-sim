@@ -422,6 +422,8 @@
 
 .game-flash__link,
 .game-flash__close {
+  min-width: 32px;
+  min-height: 32px;
   border: 0;
   background: transparent;
   color: var(--lamp-text);

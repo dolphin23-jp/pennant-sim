@@ -704,9 +704,11 @@ input:focus-visible,
   gap: 6px;
 }
 
+/* 8c: 24px, the smallest touch target WCAG 2.5.8 allows (the trade list's boxes stand alone,
+   without a label row around them). */
 input[type='checkbox'] {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   flex: none;
   accent-color: var(--color-accent);
   cursor: pointer;
@@ -1379,6 +1381,16 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
+/* 8c: a player's name is a touch target one line (16px) tall; on a touch screen its hit area
+   reaches 24px without moving the rows (the padding is taken back by the margin). */
+@media (pointer: coarse) {
+  .roster-player-button {
+    min-height: 24px;
+    margin-block: -4px;
+    padding-block: 4px;
+  }
+}
+
 /* Linescore: a real stadium scoreboard readout, so — like .lamp-figure — it
    stays a dark panel with lit digits regardless of the page theme. */
 .linescore {
@@ -1600,6 +1612,35 @@ input[type='checkbox'] {
   animation-iteration-count: 1 !important;
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
+}
+
+/* 8c: 先頭へ, at the top right (its top follows the bars stuck to the top; BackToTop.tsx). */
+.back-to-top {
+  position: fixed;
+  top: 8px;
+  right: var(--space-3);
+  z-index: 70;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-bg) 80%, transparent);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* A phone keeps the corner small: the arrow alone (the name stays in its label). */
+@media (max-width: 640px) {
+  .back-to-top {
+    padding: 8px;
+  }
+
+  .back-to-top__label {
+    display: none;
+  }
 }
 
 /* 8c: the first Tab's link to the game bar; shown only while it has focus. */

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from './App';
+import { registerOfflineWorker } from './pwa/register';
 import './styles.css';
 import './styles/confirm-dialog.css';
 import './styles/debug-edit.css';
@@ -63,3 +64,5 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 );
+
+registerOfflineWorker();

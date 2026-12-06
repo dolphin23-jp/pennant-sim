@@ -63,11 +63,20 @@ export function CompactPlayerRow({
 }
 
 /** 「さらに30人を表示（残り12人）」 under a paged phone list. */
-export function ShowMoreRows({ remaining, onMore }: { remaining: number; onMore(): void }) {
+export function ShowMoreRows({
+  remaining,
+  onMore,
+  pageSize = PHONE_PAGE_SIZE,
+}: {
+  remaining: number;
+  onMore(): void;
+  /** The rows one press adds (usePaged's page size). */
+  pageSize?: number;
+}) {
   if (remaining <= 0) return null;
   return (
     <button type="button" className="compact-list__more" onClick={onMore}>
-      さらに{Math.min(PHONE_PAGE_SIZE, remaining)}人を表示（残り{remaining}人）
+      さらに{Math.min(pageSize, remaining)}人を表示（残り{remaining}人）
     </button>
   );
 }

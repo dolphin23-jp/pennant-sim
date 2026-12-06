@@ -50,6 +50,9 @@ export {
   importSaveData,
   importSaveFileToSlot,
   importSaveToSlot,
+  readSaveBytes,
+  readSaveText,
+  SAVE_IMPORT_FAILURE_MESSAGE,
   listSaveSlots,
   loadGame,
   loadGameFromSlot,
@@ -60,4 +63,10 @@ export {
   trySaveGame,
   trySaveGameToSlot,
 } from './save/slots';
-export type { SaveFailureKind, SaveOutcome } from './save/slots';
+export type {
+  SaveFailureKind,
+  SaveImportFailure,
+  SaveImportOutcome,
+  SaveOutcome,
+  SaveReadResult,
+} from './save/slots';

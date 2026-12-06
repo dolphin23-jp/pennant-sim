@@ -1466,6 +1466,11 @@ export function buildDraftClassVerdictParagraph(input: {
   return `【${input.clubName} ${input.year}年組・編成総括】${gradeComment}${starText}${sleeperText}`;
 }
 
+/** A career WAR for one club that makes the best at a slot a club legend (8c). */
+export const DREAM_NINE_LEGEND_WAR = 25;
+/** A career WAR that makes them one of the club's best at the slot (8c). */
+export const DREAM_NINE_SOLID_WAR = 8;
+
 /** #39: Franchise All-Time Dream Nine selection reason caption (always includes formatted WAR). */
 export function buildDreamNineCaption(
   member: {
@@ -1488,22 +1493,31 @@ export function buildDreamNineCaption(
       : `${member.firstYear}〜${member.lastYear}年（計${member.seasons}季）`;
   const activeTag = member.isActiveOnClub ? '現在も現役で記録を更新し続ける、' : '';
   const warStr = formatWar(member.war);
-  return pickTemplate(
-    `dream9:${teamName}:${member.slotLabel}:${member.playerName}`,
-    [
-      `{span}に在籍し通算WAR {war}（{subLabel} {subVal}）を積み上げた、{activeTag}{teamName}歴代最強の{slot}。`,
-      `通算WAR {war}・{subLabel} {subVal}という圧倒的実績を{span}で刻んだ、{activeTag}{teamName}史に燦然と輝くベスト{slot}。`,
-    ],
-    {
-      span,
-      war: warStr,
-      subLabel: member.subMetricLabel,
-      subVal: member.subMetricValue,
-      activeTag,
-      teamName,
-      slot: member.slotLabel,
-    },
-  );
+  // 8c: the praise follows the record. The best at a slot is a legend only with a legend's
+  // total; early in a world (or at a thin slot) the top of the list is just that.
+  const templates =
+    member.war >= DREAM_NINE_LEGEND_WAR
+      ? [
+          `{span}に在籍し通算WAR {war}（{subLabel} {subVal}）を積み上げた、{activeTag}{teamName}歴代最強の{slot}。`,
+          `通算WAR {war}・{subLabel} {subVal}という圧倒的実績を{span}で刻んだ、{activeTag}{teamName}史に燦然と輝くベスト{slot}。`,
+        ]
+      : member.war >= DREAM_NINE_SOLID_WAR
+        ? [
+            `{span}に在籍し通算WAR {war}（{subLabel} {subVal}）を積み上げた、{activeTag}{teamName}歴代屈指の{slot}。`,
+            `通算WAR {war}・{subLabel} {subVal}を{span}で残した、{activeTag}{teamName}の{slot}部門の筆頭。`,
+          ]
+        : [
+            `通算WAR {war}（{subLabel} {subVal}、{span}）で、{teamName}の{slot}部門の現時点の首位。${member.isActiveOnClub ? '現役で、これからの積み上げで評価が固まっていく。' : ''}`,
+          ];
+  return pickTemplate(`dream9:${teamName}:${member.slotLabel}:${member.playerName}`, templates, {
+    span,
+    war: warStr,
+    subLabel: member.subMetricLabel,
+    subVal: member.subMetricValue,
+    activeTag,
+    teamName,
+    slot: member.slotLabel,
+  });
 }
 
 /** #41: Favorite Player ("推し選手") dedicated spotlight feed lines. */

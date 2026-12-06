@@ -14,13 +14,15 @@ import { OpenNewspaperContext } from './components/newspaper/newspaperContext';
 import { OpenGlossaryContext } from './components/glossaryContext';
 import { OpenSettingsContext } from './components/settingsSheetContext';
 import { PageShell, SettingsButton } from './components/ui';
+import { BackToTop } from './components/widgets/BackToTop';
 import { SaveStatusBanner } from './components/widgets/SaveStatusBanner';
 import { TouchTitleTips } from './components/widgets/TouchTitleTips';
 import { lazyNamed, whenIdle } from './lazyLoad';
 import { CENTRAL, PACIFIC } from './data';
 import { pennantRace, type AchievementEvent, type StandingRecord, type TeamKey } from './engine';
 import type { NarrativeArticle } from './narrative/types';
-import { GameProvider, useAdvanceProgress, useGameState } from './state/gameState';
+import { GameProvider, useAdvanceProgress, useGameState, useSkipRunning } from './state/gameState';
+import { difficultyChangeConfirmation } from './state/difficultyChange';
 import { isHeadlineAchievement } from './state/milestoneSpotlight';
 import { guideActions, setGuideWorld } from './state/onboarding';
 import { recordedBoxScore } from './state/postseasonFlow';
@@ -178,9 +180,13 @@ function GameRouter() {
   }, [scene]);
   const liveLog = liveGameId ? game.recentPlayLogs[liveGameId] : null;
 
+  // 7.3: a month or season skip shows no celebration until it has finished (saving
+  // included); what it brought is shown then, together.
+  const skipRunning = useSkipRunning();
+
   // Detect fresh league pennant clinches after any live game viewer closes, never on load or multi-year skip.
   useEffect(() => {
-    if (game.loading || !game.teams || !game.playerTeam || liveLog) return;
+    if (game.loading || !game.teams || !game.playerTeam || liveLog || skipRunning) return;
     if (game.screen !== 'season' || !game.season.schedule.length) return;
     const team = game.playerTeam;
     const key = `${game.worldId}:${game.season.year}:${team}`;
@@ -212,11 +218,14 @@ function GameRouter() {
     game.advanceReport,
     liveLog,
     advanceProgress,
+    skipRunning,
   ]);
 
   // Detect fresh major feats & milestones on the user's club after any live game viewer closes.
+  // During a skip the feats stay unseen, so its end shows the best of them (and the count of
+  // the rest) at once.
   useEffect(() => {
-    if (game.loading || !game.teams || !game.playerTeam || liveLog) return;
+    if (game.loading || !game.teams || !game.playerTeam || liveLog || skipRunning) return;
     const currentIds = game.achievementHistory.map((entry) => entry.id);
     if (!seenAchievementsRef.current || seenAchievementsRef.current.worldId !== game.worldId) {
       seenAchievementsRef.current = { worldId: game.worldId, ids: new Set(currentIds) };
@@ -262,6 +271,7 @@ function GameRouter() {
     game.advanceReport,
     liveLog,
     advanceProgress,
+    skipRunning,
   ]);
   const livePlayers = useMemo(() => {
     if (!liveLog) return undefined;
@@ -375,6 +385,9 @@ function GameRouter() {
               </a>
             )}
             {game.screen !== 'season' && <SettingsButton onClick={() => setSettingsOpen(true)} />}
+            {(game.screen === 'season' ||
+              game.screen === 'postseason' ||
+              game.screen === 'offseason') && <BackToTop />}
             <Suspense fallback={null}>
               {settingsOpen && (
                 <SettingsSheet
@@ -383,8 +396,10 @@ function GameRouter() {
                   hasActiveGame={Boolean(game.teams && game.playerTeam)}
                   difficulty={game.manager.difficulty}
                   onChangeDifficulty={game.setDifficulty}
+                  describeDifficultyChange={(next) => difficultyChangeConfirmation(game, next)}
                   worldSeed={game.worldSeed}
                   onSaveCurrent={game.saveCurrent}
+                  unsavedProgress={game.progressAtRisk}
                   onActiveSlotCleared={() => {
                     game.startNewGame();
                     setSettingsOpen(false);

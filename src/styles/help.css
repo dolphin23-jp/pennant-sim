@@ -14,6 +14,14 @@
   cursor: help;
 }
 
+/* 8c: a term sits inside a sentence, so its box stays one line; on a touch screen the
+   vertical padding (which an inline box does not lay out) widens what a finger can hit. */
+@media (pointer: coarse) {
+  .term {
+    padding-block: 4px;
+  }
+}
+
 .term:hover,
 .term[aria-expanded='true'] {
   text-decoration-color: var(--color-accent);
