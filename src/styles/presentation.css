@@ -188,6 +188,14 @@
   font-weight: 800;
 }
 
+.draft-ceremony__prompt-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
 .draft-ceremony__box {
   position: relative;
   padding: 20px 14px 16px;
@@ -445,6 +453,48 @@
   margin: 2px 0 0;
   color: var(--color-text-faint);
   font-size: var(--text-xs);
+}
+
+/* 8b: which club drew which envelope, the winning lot marked. */
+.draft-ceremony__lots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draft-ceremony__lot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--color-gold) 26%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-gold) 6%, transparent);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.draft-ceremony__lot small {
+  font-size: var(--text-2xs);
+}
+
+.draft-ceremony__lot-num {
+  font-weight: 800;
+  color: var(--color-gold);
+}
+
+.draft-ceremony__lot-result {
+  font-weight: 800;
+}
+
+.draft-ceremony__lot--winner {
+  border-color: color-mix(in srgb, var(--color-gold) 70%, transparent);
+  background: color-mix(in srgb, var(--color-gold) 22%, transparent);
+  color: var(--color-text);
 }
 
 .draft-ceremony__actions {

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 
 import { SPECIAL_INDEX } from '../../../data';
 import {
+  SCOUT_VISIT_BALANCE,
   scoutProspectForClub,
   type ClubProspectScoutView,
   type Player,
@@ -11,6 +12,8 @@ import { buildProspectEpithet, describeScoutUncertaintyNote } from '../../../pre
 import {
   filterProspects,
   scoutedPotentialText,
+  scoutVisitBlocker,
+  scoutVisitsLeft,
   type OriginFilter,
   type ProspectSort,
 } from '../../../state/draftBoard';
@@ -29,16 +32,55 @@ const POSITION_FILTERS: PositionGroup[] = ['all', 'pitcher', 'catcher', 'infield
 const ORIGIN_FILTERS: OriginFilter[] = ['all', '高卒', '大卒', '社会人'];
 
 const formatPotRange = scoutedPotentialText;
+const NO_VISITS: Readonly<Record<string, number>> = {};
+
+/** 8b スカウト派遣: send the scouts to watch the selected prospect again. Each visit halves
+ * the width of the estimates (and brings them closer to the player as he is). */
+function ScoutVisitRow({
+  player,
+  visits,
+  onScout,
+}: {
+  player: Player;
+  visits: Readonly<Record<string, number>>;
+  onScout(): void;
+}) {
+  const made = visits[player.id] ?? 0;
+  const left = scoutVisitsLeft(visits);
+  const blocker = scoutVisitBlocker(visits, player.id);
+  return (
+    <div className="draft-scout-visit">
+      <Button
+        onClick={onScout}
+        disabled={Boolean(blocker)}
+        color="var(--color-surface-muted)"
+        ariaLabel={`${player.name}にスカウトを派遣する（今年の残り${left}回）`}
+      >
+        スカウトを派遣（残り{left}回）
+      </Button>
+      <span className="draft-scout-visit__note" aria-live="polite">
+        {blocker ??
+          (made
+            ? `派遣${made}回：推定の幅を狭めました。もう${SCOUT_VISIT_BALANCE.perProspect - made}回派遣できます。`
+            : `派遣すると、この選手の推定の幅が半分になります（1回のドラフトで${SCOUT_VISIT_BALANCE.perDraft}回、1人に${SCOUT_VISIT_BALANCE.perProspect}回まで）。`)}
+        {blocker && made > 0 && ` この選手には${made}回派遣済みです。`}
+      </span>
+    </div>
+  );
+}
 
 function ProspectCard({
   player,
   view,
+  visits,
   active,
   round,
   onToggle,
 }: {
   player: Player;
   view: ClubProspectScoutView;
+  /** 8b: how often the user's scouts were sent to watch him this draft. */
+  visits: number;
   active: boolean;
   round: number;
   onToggle(): void;
@@ -52,7 +94,7 @@ function ProspectCard({
       role="option"
       aria-selected={active}
       aria-pressed={active}
-      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${player.draftOrigin ?? ''}、推定OVR${view.estimatedOvr}、推定潜在${potText}、確度${view.confidenceTier}を第${round}巡の指名候補に選択`}
+      aria-label={`${player.name}、${roleLabel(player)}、${player.age}歳、${player.draftOrigin ?? ''}、推定OVR${view.estimatedOvr}、推定潜在${potText}、確度${view.confidenceTier}${visits ? `、スカウト派遣${visits}回` : ''}を第${round}巡の指名候補に選択`}
       onClick={onToggle}
     >
       <span className="draft-prospect__head">
@@ -66,6 +108,14 @@ function ProspectCard({
           >
             確度{view.confidenceTier}
           </span>
+          {visits > 0 && (
+            <span
+              className="draft-prospect__visited"
+              title="スカウトを派遣して推定の幅を狭めた選手"
+            >
+              派遣{visits}
+            </span>
+          )}
         </span>
       </span>
       <span className="prose-prospect-epithet">《{epithet}》</span>
@@ -111,6 +161,8 @@ export function ProspectPanel({
   onPick,
   onDetail,
   accent,
+  scoutVisits = NO_VISITS,
+  onScout,
 }: {
   prospects: Player[];
   /** The whole class as it was before the first pick, for the scouting profile. */
@@ -124,6 +176,10 @@ export function ProspectPanel({
   onPick(): void;
   onDetail(player: Player): void;
   accent: string;
+  /** 8b スカウト派遣: visits made this draft, per prospect. */
+  scoutVisits?: Readonly<Record<string, number>>;
+  /** Sends the scouts to watch a prospect again (absent: the button is not shown). */
+  onScout?(playerId: string): void;
 }) {
   const [sort, setSort] = useState<ProspectSort>('overall');
   const [position, setPosition] = useState<PositionGroup>('all');
@@ -133,10 +189,13 @@ export function ProspectPanel({
   const scoutViews = useMemo(() => {
     const map = new Map<string, ClubProspectScoutView>();
     for (const p of prospects) {
-      map.set(p.id, scoutProspectForClub(p, playerTeam, scoutingPower, year));
+      map.set(
+        p.id,
+        scoutProspectForClub(p, playerTeam, scoutingPower, year, undefined, scoutVisits[p.id] ?? 0),
+      );
     }
     return map;
-  }, [prospects, playerTeam, scoutingPower, year]);
+  }, [prospects, playerTeam, scoutingPower, year, scoutVisits]);
 
   const shown = useMemo(() => {
     const filtered = filterProspects(prospects, position, origin);
@@ -212,6 +271,7 @@ export function ProspectPanel({
               key={player.id}
               player={player}
               view={scoutViews.get(player.id)!}
+              visits={scoutVisits[player.id] ?? 0}
               active={player.id === selectedId}
               round={round}
               onToggle={() => onSelect(player.id === selectedId ? null : player.id)}
@@ -277,6 +337,13 @@ export function ProspectPanel({
           <p className="prose-scout-uncertainty">
             {describeScoutUncertaintyNote(selectedView, selected)}
           </p>
+          {onScout && (
+            <ScoutVisitRow
+              player={selected}
+              visits={scoutVisits}
+              onScout={() => onScout(selected.id)}
+            />
+          )}
         </div>
       )}
 

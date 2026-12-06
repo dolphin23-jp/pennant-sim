@@ -18,6 +18,7 @@ import {
   type ClubFacilitiesMap,
   type Difficulty,
   type DraftPick,
+  type FirstRoundWaveResult,
   type Player,
   type TeamKey,
   type Teams,
@@ -25,14 +26,24 @@ import {
 import { describeDraftPoolOverview } from '../../presentation/prose';
 import { userAutoDraftPick } from '../../state/draftPick';
 import {
+  automaticEnvelope,
   DRAFT_ROUNDS,
+  drawLotteryEnvelope,
   firstRoundBids,
   latestRound,
+  lotteryKey,
   userLotteryOutcome,
+  withLotteryWinner,
+  withScoutVisit,
   type FirstRoundBid,
+  type LotteryDraw,
   type LotteryOutcome,
 } from '../../state/draftBoard';
-import type { DraftCeremonySnapshot, DraftProgressSnapshot } from '../../state/offseasonProgress';
+import type {
+  DraftCeremonySnapshot,
+  DraftPendingDrawSnapshot,
+  DraftProgressSnapshot,
+} from '../../state/offseasonProgress';
 import { useSettings } from '../../state/settings';
 import { Button, EmptyState, SectionTitle } from '../ui';
 import { DraftBoard } from './draft/DraftBoard';
@@ -152,31 +163,78 @@ function DraftSidePanel({
   );
 }
 
+/** 8b 抽選箱: a first-round wave decided but for the user's own lot, which the envelope the
+ * user draws decides. Nothing of the wave is in the picks until then. */
+interface PendingDraw {
+  wave: number;
+  result: FirstRoundWaveResult;
+  bidders: TeamKey[];
+}
+
 /** A lottery the user is drawing: the board shows the draft as it stood before it. */
 interface DraftCeremony {
-  outcome: LotteryOutcome;
+  /** Null while the user has still to choose an envelope. */
+  outcome: LotteryOutcome | null;
   prospect: Player | null;
   beforePicks: DraftPick[];
   beforeBids: FirstRoundBid[];
   beforeProspects: Player[];
   beforeRound: number;
+  pendingDraw?: PendingDraw;
 }
 
 /** The lottery a saved draft was waiting on, rebuilt from the class and the picks. */
 function ceremonyFromSnapshot(
   saved: DraftCeremonySnapshot,
   draft: DraftProgressSnapshot,
-): DraftCeremony {
+): DraftCeremony | null {
   const byId = new Map(draft.initialProspects.map((player) => [player.id, player]));
+  const prospect = saved.prospectId ? (byId.get(saved.prospectId) ?? null) : null;
+  const pendingDraw = saved.pendingDraw
+    ? pendingDrawFromSnapshot(saved.pendingDraw, byId, prospect?.id)
+    : undefined;
+  // A wait that cannot be rebuilt is dropped: the user nominates again.
+  if (!saved.outcome && !pendingDraw) return null;
   return {
     outcome: saved.outcome,
-    prospect: saved.prospectId ? (byId.get(saved.prospectId) ?? null) : null,
+    prospect,
     beforePicks: draft.picks.slice(0, saved.pickCount),
     beforeBids: draft.bids.slice(0, saved.bidCount),
     beforeProspects: saved.prospectIds
       .map((id) => byId.get(id))
       .filter((player): player is Player => Boolean(player)),
     beforeRound: saved.round,
+    ...(pendingDraw ? { pendingDraw } : {}),
+  };
+}
+
+function pendingDrawFromSnapshot(
+  saved: DraftPendingDrawSnapshot,
+  byId: ReadonlyMap<string, Player>,
+  prospectId: string | undefined,
+): PendingDraw | undefined {
+  const picks: DraftPick[] = [];
+  for (const pick of saved.picks) {
+    const player = byId.get(pick.id);
+    if (!player) return undefined;
+    picks.push({ ...player, teamKey: pick.teamKey, round: 1 });
+  }
+  const bidders = prospectId ? (saved.bids[prospectId] ?? []) : [];
+  if (bidders.length < 2) return undefined;
+  return {
+    wave: saved.wave,
+    result: { picks, unresolvedTeams: [...saved.unresolvedTeams], bids: saved.bids },
+    bidders,
+  };
+}
+
+/** The pending wave as a save keeps it (the picks by id: the class holds the players). */
+function pendingDrawSnapshot(pending: PendingDraw): DraftPendingDrawSnapshot {
+  return {
+    wave: pending.wave,
+    picks: pending.result.picks.map((pick) => ({ id: pick.id, teamKey: pick.teamKey })),
+    unresolvedTeams: [...pending.result.unresolvedTeams],
+    bids: pending.result.bids,
   };
 }
 
@@ -244,6 +302,10 @@ export function DraftScreen({
   const [ceremony, setCeremony] = useState<DraftCeremony | null>(() =>
     resume?.ceremony ? ceremonyFromSnapshot(resume.ceremony, resume) : null,
   );
+  // 8b スカウト派遣: visits made this draft, per prospect.
+  const [scoutVisits, setScoutVisits] = useState<Record<string, number>>(
+    () => resume?.scoutVisits ?? {},
+  );
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
   // Every pick made: shown as the class summary until the user moves on to the season.
   const [finished, setFinished] = useState<DraftPick[] | null>(resume?.finished ?? null);
@@ -267,11 +329,16 @@ export function DraftScreen({
             bidCount: ceremony.beforeBids.length,
             prospectIds: ceremony.beforeProspects.map((player) => player.id),
             round: ceremony.beforeRound,
+            ...(ceremony.pendingDraw
+              ? { pendingDraw: pendingDrawSnapshot(ceremony.pendingDraw) }
+              : {}),
           }
         : null,
+      ...(Object.keys(scoutVisits).length ? { scoutVisits } : {}),
     });
   }, [
     ceremony,
+    scoutVisits,
     onProgress,
     round,
     order,
@@ -314,87 +381,144 @@ export function DraftScreen({
     setFinished(progress.picks);
   };
 
+  /**
+   * Puts one first-round wave into the draft: its picks and bids, the result of the user's
+   * nomination (with the lottery box drawn, if there was one), and, when the user's club has
+   * its first-round pick, the CPU waves after it and the user's turn in round 2.
+   */
+  const settleFirstRoundWave = (
+    result: FirstRoundWaveResult,
+    wave: number,
+    nominated: Player,
+    draw: LotteryDraw | undefined,
+    showCeremony: boolean,
+  ) => {
+    const beforePicks = picks;
+    const beforeBids = bids;
+    const beforeProspects = prospects;
+    let draftTeams = applyDraftPicks(applyDraftPicks(teams, picks), result.picks);
+    let nextWave = wave;
+    const nextBids = [...bids, ...firstRoundBids(result, wave)];
+    const drawn = userLotteryOutcome(nextBids, playerTeam, wave);
+    const outcome = drawn && draw ? { ...drawn, draw } : drawn;
+    let nextPicks = [...picks, ...result.picks];
+    const wonIds = new Set(result.picks.map((pick) => pick.id));
+    let remaining = prospects.filter((prospect) => !wonIds.has(prospect.id));
+    let pending = result.unresolvedTeams;
+    const userWon = result.picks.some((pick) => pick.teamKey === playerTeam);
+    setLottery(outcome);
+    setFirstRoundMessage(outcome ? '' : '指名を確定できませんでした。候補を選び直してください。');
+    if (outcome?.contested && showCeremony) {
+      setCeremony({
+        outcome,
+        prospect: nominated,
+        beforePicks,
+        beforeBids,
+        beforeProspects,
+        beforeRound: 1,
+      });
+    } else {
+      setCeremony(null);
+      if (outcome?.won) sound.play('stamp');
+    }
+    if (!userWon) {
+      setProspects(remaining);
+      setPicks(nextPicks);
+      setBids(nextBids);
+      setWaves(wave);
+      setPendingFirstRoundTeams(pending);
+      setSelectedId(null);
+      return;
+    }
+
+    while (pending.length) {
+      const cpuWave = resolveFirstRoundWave(draftTeams, remaining, pending, null, null, {
+        scoutingByTeam,
+        year: draftYear,
+      });
+      if (!cpuWave.picks.length) break;
+      nextWave += 1;
+      nextBids.push(...firstRoundBids(cpuWave, nextWave));
+      nextPicks = [...nextPicks, ...cpuWave.picks];
+      draftTeams = applyDraftPicks(draftTeams, cpuWave.picks);
+      const cpuWonIds = new Set(cpuWave.picks.map((pick) => pick.id));
+      remaining = remaining.filter((prospect) => !cpuWonIds.has(prospect.id));
+      pending = cpuWave.unresolvedTeams;
+    }
+
+    const prepared = prepareUserTurn(
+      { teams: draftTeams, prospects: remaining, picks: nextPicks },
+      order,
+      playerTeam,
+      2,
+      scoutingByTeam,
+      draftYear,
+    );
+    setProspects(prepared.prospects);
+    setPicks(prepared.picks);
+    setBids(nextBids);
+    setWaves(nextWave);
+    setPendingFirstRoundTeams([]);
+    setSelectedId(null);
+    setRound(2);
+  };
+
+  /** Draws the user's lot with `envelope` and puts the wave into the draft. */
+  const drawAndSettle = (
+    pendingDraw: PendingDraw,
+    nominated: Player,
+    envelope: number,
+    showCeremony: boolean,
+  ) => {
+    const key = lotteryKey(draftYear, pendingDraw.wave, nominated.id);
+    const draw = drawLotteryEnvelope(pendingDraw.bidders, playerTeam, envelope, key);
+    settleFirstRoundWave(
+      withLotteryWinner(pendingDraw.result, nominated.id, draw.winner),
+      pendingDraw.wave,
+      nominated,
+      draw,
+      showCeremony,
+    );
+  };
+
   const makePick = () => {
     if (!selected) return;
     sound.unlock();
     if (round === 1) {
-      const beforePicks = picks;
-      const beforeBids = bids;
-      const beforeProspects = prospects;
-      let draftTeams = applyDraftPicks(teams, picks);
-      let remaining = [...prospects];
-      let nextPicks = [...picks];
-      let wave = waves + 1;
+      const wave = waves + 1;
       const result = resolveFirstRoundWave(
-        draftTeams,
-        remaining,
+        applyDraftPicks(teams, picks),
+        [...prospects],
         pendingFirstRoundTeams,
         playerTeam,
         selected,
         { scoutingByTeam, year: draftYear },
       );
-      const nextBids = [...bids, ...firstRoundBids(result, wave)];
-      const outcome = userLotteryOutcome(nextBids, playerTeam, wave);
-      nextPicks = [...nextPicks, ...result.picks];
-      draftTeams = applyDraftPicks(draftTeams, result.picks);
-      const wonIds = new Set(result.picks.map((pick) => pick.id));
-      remaining = remaining.filter((prospect) => !wonIds.has(prospect.id));
-      let pending = result.unresolvedTeams;
-      const userWon = result.picks.some((pick) => pick.teamKey === playerTeam);
-      setLottery(outcome);
-      setFirstRoundMessage(outcome ? '' : '指名を確定できませんでした。候補を選び直してください。');
-      if (outcome?.contested && !reduceEffects) {
+      const bidders = result.bids[selected.id] ?? [];
+      // A contested nomination: the user's lot is decided by the envelope the user draws.
+      if (bidders.length > 1 && bidders.includes(playerTeam)) {
+        if (reduceEffects) {
+          const key = lotteryKey(draftYear, wave, selected.id);
+          drawAndSettle(
+            { wave, result, bidders },
+            selected,
+            automaticEnvelope(bidders, key),
+            false,
+          );
+          return;
+        }
         setCeremony({
-          outcome,
+          outcome: null,
           prospect: selected,
-          beforePicks,
-          beforeBids,
-          beforeProspects,
+          beforePicks: picks,
+          beforeBids: bids,
+          beforeProspects: prospects,
           beforeRound: 1,
+          pendingDraw: { wave, result, bidders },
         });
-      } else if (outcome?.won) {
-        sound.play('stamp');
-      }
-      if (!userWon) {
-        setProspects(remaining);
-        setPicks(nextPicks);
-        setBids(nextBids);
-        setWaves(wave);
-        setPendingFirstRoundTeams(pending);
-        setSelectedId(null);
         return;
       }
-
-      while (pending.length) {
-        const cpuWave = resolveFirstRoundWave(draftTeams, remaining, pending, null, null, {
-          scoutingByTeam,
-          year: draftYear,
-        });
-        if (!cpuWave.picks.length) break;
-        wave += 1;
-        nextBids.push(...firstRoundBids(cpuWave, wave));
-        nextPicks = [...nextPicks, ...cpuWave.picks];
-        draftTeams = applyDraftPicks(draftTeams, cpuWave.picks);
-        const cpuWonIds = new Set(cpuWave.picks.map((pick) => pick.id));
-        remaining = remaining.filter((prospect) => !cpuWonIds.has(prospect.id));
-        pending = cpuWave.unresolvedTeams;
-      }
-
-      const prepared = prepareUserTurn(
-        { teams: draftTeams, prospects: remaining, picks: nextPicks },
-        order,
-        playerTeam,
-        2,
-        scoutingByTeam,
-        draftYear,
-      );
-      setProspects(prepared.prospects);
-      setPicks(prepared.picks);
-      setBids(nextBids);
-      setWaves(wave);
-      setPendingFirstRoundTeams([]);
-      setSelectedId(null);
-      setRound(2);
+      settleFirstRoundWave(result, wave, selected, undefined, false);
       return;
     }
 
@@ -617,6 +741,8 @@ export function DraftScreen({
             onPick={makePick}
             onDetail={onSelectPlayer}
             accent={accent}
+            scoutVisits={scoutVisits}
+            onScout={(playerId) => setScoutVisits((visits) => withScoutVisit(visits, playerId))}
           />
           <div className="draft-side">
             <DraftSidePanel label={`指名済み（${userPicks.length}人）`} defaultOpen={wide}>
@@ -641,8 +767,10 @@ export function DraftScreen({
       <PastDraftsPanel />
       {ceremony && (
         <DraftLotteryModal
-          key={`ceremony-${ceremony.outcome.wave}`}
+          key={`ceremony-${ceremony.pendingDraw?.wave ?? ceremony.outcome?.wave ?? 0}`}
           outcome={ceremony.outcome}
+          bidders={ceremony.pendingDraw?.bidders ?? ceremony.outcome?.bidders ?? []}
+          wave={ceremony.pendingDraw?.wave ?? ceremony.outcome?.wave ?? 1}
           prospect={ceremony.prospect}
           scouting={
             ceremony.prospect
@@ -650,12 +778,31 @@ export function DraftScreen({
                   ceremony.prospect,
                   playerTeam,
                   userScoutingPower,
-                  narrativeYear ?? 2026,
+                  draftYear,
+                  undefined,
+                  scoutVisits[ceremony.prospect.id] ?? 0,
                 )
               : null
           }
           playerTeam={playerTeam}
-          onClose={() => setCeremony(null)}
+          onDraw={(envelope) => {
+            if (ceremony.pendingDraw && ceremony.prospect)
+              drawAndSettle(ceremony.pendingDraw, ceremony.prospect, envelope, true);
+          }}
+          onClose={() => {
+            // Closed before an envelope was drawn: one is drawn for the user.
+            if (ceremony.pendingDraw && ceremony.prospect) {
+              const key = lotteryKey(draftYear, ceremony.pendingDraw.wave, ceremony.prospect.id);
+              drawAndSettle(
+                ceremony.pendingDraw,
+                ceremony.prospect,
+                automaticEnvelope(ceremony.pendingDraw.bidders, key),
+                false,
+              );
+              return;
+            }
+            setCeremony(null);
+          }}
         />
       )}
     </section>

@@ -64,17 +64,32 @@ export interface DraftProgressSnapshot {
   /** A lottery the user has still to draw (くじ引き): its result is already in the picks,
    * and the board shows the draft as it stood before it until the lot is drawn. */
   ceremony?: DraftCeremonySnapshot | null;
+  /** 8b スカウト派遣: how often the user's scouts have been sent to each prospect. */
+  scoutVisits?: Record<string, number>;
 }
 
 /** The lottery still to be drawn, and the board before it (counts of the picks and bids
  * made by then, the prospects then available). */
 export interface DraftCeremonySnapshot {
-  outcome: LotteryOutcome;
+  /** Null while the user has still to choose an envelope (`pendingDraw` holds the wave). */
+  outcome: LotteryOutcome | null;
   prospectId: string | null;
   pickCount: number;
   bidCount: number;
   prospectIds: string[];
   round: number;
+  /** 8b 抽選箱: the wave waiting on the envelope the user draws; nothing of it is in the
+   * picks yet. */
+  pendingDraw?: DraftPendingDrawSnapshot;
+}
+
+/** A first-round wave decided but for the user's own lottery: who took whom as the clubs'
+ * lots fell (the user's lot is decided by the envelope the user draws). */
+export interface DraftPendingDrawSnapshot {
+  wave: number;
+  picks: { id: string; teamKey: TeamKey }[];
+  unresolvedTeams: TeamKey[];
+  bids: Record<string, TeamKey[]>;
 }
 
 /** What the winter opened with: growth, the foreign review, MLB moves and pre-draft cuts. */
