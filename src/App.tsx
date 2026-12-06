@@ -434,9 +434,11 @@ function GameRouter() {
                 <LiveGameViewer
                   key={liveLog.gameId}
                   log={liveLog}
-                  // Another club's game (8a, watched as a spectator) has no side to take.
+                  // Another club's game or the All-Star game (8a, watched as a spectator) has no side
+                  // to take.
                   ownTeam={
                     game.playerTeam &&
+                    !liveLog.teamLabels &&
                     (liveLog.homeKey === game.playerTeam || liveLog.awayKey === game.playerTeam)
                       ? game.playerTeam
                       : null

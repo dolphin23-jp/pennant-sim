@@ -154,6 +154,19 @@
   overflow-wrap: anywhere;
 }
 
+/* 8a: watch the game (its play-by-play is kept for the rest of the season). */
+.all-star-card__live {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .all-star-card__actions,
 .all-star-game__actions,
 .all-star-history__actions {

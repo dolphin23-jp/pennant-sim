@@ -380,10 +380,16 @@ export function withPlayLogs(
   current: Record<string, GamePlayLog>,
   added: Record<string, GamePlayLog>,
 ): Record<string, GamePlayLog> {
-  const merged = Object.values({ ...current, ...added })
+  const all = Object.values({ ...current, ...added });
+  const merged = all
+    .filter((log) => !log.teamLabels)
     .sort((first, second) => first.date.localeCompare(second.date))
     .slice(-RECENT_PLAY_LOG_LIMIT);
-  return Object.fromEntries(merged.map((log) => [log.gameId, log]));
+  // 8a: the All-Star games (exhibitions, named by teamLabels) stay to be watched for the
+  // rest of their season, whatever else is played after them.
+  const year = all.reduce((latest, log) => (log.date > latest ? log.date : latest), '').slice(0, 4);
+  const exhibitions = all.filter((log) => log.teamLabels && log.date.startsWith(year));
+  return Object.fromEntries([...merged, ...exhibitions].map((log) => [log.gameId, log]));
 }
 
 let autosaveCounter = 0;
@@ -478,6 +484,8 @@ export function applySkip(
     teams: Teams;
     result: SkipResult;
     allStarRecord?: AllStarRecord | null;
+    /** 8a: the All-Star games' play-by-play, to watch them. */
+    allStarPlayLogs?: GamePlayLog[];
     reviews?: Map<TeamKey, string>;
     farm?: FarmLedger;
   },
@@ -525,6 +533,7 @@ export function applySkip(
     },
   );
   const allStarRecord = played ? (played.allStarRecord ?? null) : (allStar?.record() ?? null);
+  const allStarPlayLogs = played ? (played.allStarPlayLogs ?? []) : (allStar?.playLogs() ?? []);
   // The plan the day loop carried game to game, made playable for the next game; the
   // notices list every change the run made to it.
   const carried = advanceLineupPlan(
@@ -761,7 +770,10 @@ export function applySkip(
     allStarHistory: allStarRecord
       ? [...(current.allStarHistory ?? []), allStarRecord]
       : current.allStarHistory,
-    recentPlayLogs: withPlayLogs(current.recentPlayLogs, result.playLogs),
+    recentPlayLogs: withPlayLogs(current.recentPlayLogs, {
+      ...result.playLogs,
+      ...Object.fromEntries(allStarPlayLogs.map((log) => [log.gameId, log])),
+    }),
     matchups: withMatchups(current.matchups, current.season.year, Object.values(result.playLogs)),
     lastGame: null,
     lineup: finalRepaired.lineup,
@@ -1742,6 +1754,7 @@ export function finishSkipRun(run: SkipRun): RuntimeState {
     teams: run.teams,
     result: run.result,
     allStarRecord: run.allStar?.break.record() ?? null,
+    allStarPlayLogs: run.allStar?.break.playLogs() ?? [],
     reviews: run.reviews,
     farm: run.farm,
   });

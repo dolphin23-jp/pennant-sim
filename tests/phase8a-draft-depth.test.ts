@@ -1,6 +1,7 @@
 // 8a: 二軍の構成. A CPU club's draft weighed only its starter's need at a position, which a
 // draftee seldom fills at once, so the same position was taken year after year (a farm of
-// 19 fielders with 14 中堅手). A position already deep now weighs against another pick.
+// 19 fielders with 14 中堅手). A position already deep now weighs against another pick
+// from the second round on.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -50,7 +51,8 @@ test('a crowded position gives way to another of the same talent', () => {
   try {
     const league = initTeams();
     const prospects = twins();
-    for (const round of [1, 3]) {
+    // From the second round: the first takes the best talent wherever he plays.
+    for (const round of [2, 4]) {
       const deepInCenter = crowd(league, '中堅手');
       assert.equal(
         cpuDraftPick(deepInCenter.tigers, prospects, { teams: deepInCenter, round })?.id,

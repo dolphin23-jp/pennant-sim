@@ -1,4 +1,11 @@
-import type { AtBatResult, GamePlayLog, PlayLogPlay, TeamKey } from '../../engine';
+import { TINFO } from '../../data';
+import type {
+  AtBatResult,
+  GamePlayLog,
+  PlayLogPlay,
+  PlayLogTeamLabel,
+  TeamKey,
+} from '../../engine';
 
 /**
  * A recorded game turned into frames for the live viewer: one frame per play, with the
@@ -93,6 +100,8 @@ export interface LiveGame {
   gameId: string;
   awayKey: TeamKey;
   homeKey: TeamKey;
+  /** 8a: the All-Star teams' names and colours (see GamePlayLog.teamLabels). */
+  teamLabels?: GamePlayLog['teamLabels'];
   innings: number;
   frames: LiveFrame[];
   final: { away: number; home: number };
@@ -385,11 +394,18 @@ export function buildLiveGame(log: GamePlayLog): LiveGame {
     gameId: log.gameId,
     awayKey: log.awayKey,
     homeKey: log.homeKey,
+    ...(log.teamLabels ? { teamLabels: log.teamLabels } : {}),
     innings,
     frames,
     final: { away, home },
   };
 }
+
+/** A side's name, short name and colour: the club's, or the All-Star team's (8a). */
+export const liveTeam = (
+  game: Pick<LiveGame, 'teamLabels'> | null | undefined,
+  key: TeamKey,
+): PlayLogTeamLabel => game?.teamLabels?.[key] ?? TINFO[key];
 
 /** The line score shown before the first pitch and at the end: 'X' for a bottom half
  * that was not needed. */

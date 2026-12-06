@@ -431,8 +431,10 @@ function cachedProspectBasePlusFuture(prospect: Player): number {
 }
 
 /** Fielders at one primary position a club carries before another weighs against a pick
- * (about 35 fielders over 8 positions; catchers, who rest and warm up the bullpen, more). */
-const fielderDepthAt = (position: string | undefined) => (position === '捕手' ? 6 : 4);
+ * (about 35 fielders over 8 positions; catchers, who rest and warm up the bullpen, more).
+ * Only a crowd is held back: a tighter limit (4) spread the positions further but gave
+ * every lineup more depth, and the bullpen's busiest arm about 9 more innings a season. */
+const fielderDepthAt = (position: string | undefined) => (position === '捕手' ? 7 : 6);
 /** What each one beyond that takes off a prospect's draft score. */
 const FIELDER_CROWD_PENALTY = 6;
 
@@ -469,10 +471,13 @@ export function cpuDraftPick(
         : ((prospect.pos ?? '一塁手') as AnalysisSlotId);
       const needBonus = clamp((relativeNeeds[slot] ?? 0) * 1.1, -8, 14);
       let depthGuard = 0;
-      if (!prospect.isP) {
+      if (!prospect.isP && round >= 2) {
         // The need above is the starter's, which a draftee seldom fills at once: with
         // nothing checking depth, a club drafted the same position year after year (14 of
         // 19 farm fielders 中堅手). A position already deep weighs against another (8a).
+        // Not in the first round, which takes the best talent wherever he plays (the
+        // league's sluggers come from there: weighing it too left a third fewer 30-homer
+        // seasons).
         const crowd = team.fielders.filter((f) => f.pos === prospect.pos).length;
         depthGuard -= Math.max(0, crowd - fielderDepthAt(prospect.pos)) * FIELDER_CROWD_PENALTY;
       }

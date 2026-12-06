@@ -17,6 +17,7 @@ import {
 import { teamStrategyFor, type TeamStrategy } from './aiStrategy';
 import { buildGameBoxScore, type BatterLine } from './boxScore';
 import { assignDecisions, closeAppearance, openAppearance, simHalf } from './game';
+import { buildPlayLog, type GamePlayLog } from './playLog';
 import { seededRandom, withRandomSource } from './random';
 import { aptitudeFor } from './ratings';
 import { accumulateStatsAll } from './stats';
@@ -571,6 +572,8 @@ export interface AllStarInput extends AllStarSelectionInput {
   /** The games' own stream: the same world and year always play the same games. */
   seed: number;
   dates: [string, string];
+  /** 8a: each game's play-by-play, to watch it (the record keeps only the box score). */
+  onPlayLog?(log: GamePlayLog): void;
 }
 
 /**
@@ -593,6 +596,20 @@ export function playAllStar(input: AllStarInput): AllStarRecord {
       if (!homeSetup || !awaySetup) throw new Error('An All-Star team could not be set up.');
       const setups = { home: homeSetup, away: awaySetup };
       const gameState = playGame(homeSetup, awaySetup, venue, input.stats);
+      if (input.onPlayLog) {
+        const label = ({ team }: SideSetup) => ({ n: team.n, ab: team.ab, c: team.c });
+        input.onPlayLog({
+          ...buildPlayLog(
+            `all-star-${input.year}-${index + 1}`,
+            input.dates[index] ?? input.dates[0],
+            gameState,
+          ),
+          teamLabels: {
+            [homeSetup.team.key]: label(homeSetup),
+            [awaySetup.team.key]: label(awaySetup),
+          },
+        });
+      }
       return gameRecord(
         gameState,
         index + 1,

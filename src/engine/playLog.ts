@@ -53,12 +53,22 @@ export interface PlayLogHalfInning {
   runs: number;
 }
 
+/** A side's name, short name and colour where it is not a club (the All-Star teams). */
+export interface PlayLogTeamLabel {
+  n: string;
+  ab: string;
+  c: string;
+}
+
 export interface GamePlayLog {
   gameId: string;
   date: string;
   awayKey: TeamKey;
   homeKey: TeamKey;
   halves: PlayLogHalfInning[];
+  /** 8a: an exhibition (the All-Star game): each side's name and colour, by the club key the
+   * side borrowed, in place of the club's. */
+  teamLabels?: Partial<Record<TeamKey, PlayLogTeamLabel>>;
   /** A game the user managed (采配モード): its 勝負所, with what could be done and what was. */
   managerMoments?: ManagerMoment[];
 }

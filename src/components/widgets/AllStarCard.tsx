@@ -12,6 +12,8 @@ import {
 import { buildAllStarSelectionBlurb } from '../../presentation/prose';
 import { allStarScoreText, allStarSeriesText } from '../../state/allStarSeason';
 import { useGameState } from '../../state/gameState';
+import { sound } from '../../audio/sound';
+import { useOpenLiveViewer } from '../live/liveViewerContext';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';
 import { AllStarSheet } from './AllStarSheet';
 import {
@@ -22,6 +24,9 @@ import {
   teamGamesPlayed,
   votesShort,
 } from './allStarView';
+
+/** The All-Star game's id, as its box score and play-by-play are kept. */
+const allStarGameId = (year: number, number: number) => `all-star-${year}-${number}`;
 
 interface Standing {
   name: string;
@@ -95,6 +100,7 @@ export function AllStarCard() {
         : null,
     [phase, game.teams, game.leagueAccumulated, game.season.year, game.season.schedule],
   );
+  const openLive = useOpenLiveViewer();
   if (!phase || !ownLeague || !game.playerTeam) return null;
   const playerTeam = game.playerTeam;
   const year = game.season.year;
@@ -199,6 +205,20 @@ export function AllStarCard() {
                       </button>
                       （{TINFO[entry.mvp.teamKey].ab}）
                     </span>
+                  )}
+                  {/* 8a: the game's play-by-play, kept for the rest of the season. */}
+                  {game.recentPlayLogs[allStarGameId(year, entry.number)] && (
+                    <button
+                      type="button"
+                      className="all-star-card__live"
+                      aria-label={`オールスター第${entry.number}戦をライブで見る`}
+                      onClick={() => {
+                        sound.unlock();
+                        openLive(allStarGameId(year, entry.number));
+                      }}
+                    >
+                      ライブで見る
+                    </button>
                   )}
                 </li>
               ))}

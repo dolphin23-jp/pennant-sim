@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react';
 
-import { TINFO } from '../../data';
 import { FORM_LEVEL_LABEL, type FormLevel } from '../../engine';
 import type { Lineups, TeamLineup } from './liveLineups';
+import { liveTeam, type LiveGame } from './liveTimeline';
 
 const FORM_MARK: Record<FormLevel, string> = {
   hot: '↑↑',
@@ -41,8 +41,16 @@ const POSITION_TITLE: Record<string, string> = {
   指: '指名打者',
 };
 
-function TeamColumn({ lineup, side }: { lineup: TeamLineup; side: 'away' | 'home' }) {
-  const team = TINFO[lineup.team];
+function TeamColumn({
+  lineup,
+  side,
+  teamLabels,
+}: {
+  lineup: TeamLineup;
+  side: 'away' | 'home';
+  teamLabels?: LiveGame['teamLabels'];
+}) {
+  const team = liveTeam({ teamLabels }, lineup.team);
   return (
     <section
       className="live-lineups__team"
@@ -94,12 +102,15 @@ function TeamColumn({ lineup, side }: { lineup: TeamLineup; side: 'away' | 'home
  */
 export function LiveLineupCard({
   lineups,
+  teamLabels,
   pregame,
   skip,
   onSkipChange,
   onStart,
 }: {
   lineups: Lineups;
+  /** 8a: the All-Star teams' names and colours. */
+  teamLabels?: LiveGame['teamLabels'];
   /** Before the first pitch: the button starts the game rather than going back to it. */
   pregame: boolean;
   skip: boolean;
@@ -117,8 +128,8 @@ export function LiveLineupCard({
         </span>
       </div>
       <div className="live-lineups__teams">
-        <TeamColumn lineup={lineups.away} side="away" />
-        <TeamColumn lineup={lineups.home} side="home" />
+        <TeamColumn lineup={lineups.away} side="away" teamLabels={teamLabels} />
+        <TeamColumn lineup={lineups.home} side="home" teamLabels={teamLabels} />
       </div>
       <div className="live-lineups__footer">
         <label className="live-lineups__skip">

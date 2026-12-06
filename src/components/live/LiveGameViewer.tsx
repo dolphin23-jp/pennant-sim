@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { sound } from '../../audio/sound';
-import { ballparkFor, TINFO } from '../../data';
+import { ballparkFor } from '../../data';
 import {
   managerRule,
   type GamePlayLog,
@@ -37,6 +37,7 @@ import {
   buildLiveGame,
   finalLine,
   isRunningPlay,
+  liveTeam,
   type LiveFrame,
 } from './liveTimeline';
 import { useLiveNextGame } from './liveViewerContext';
@@ -385,11 +386,11 @@ export function LiveGameViewer({
       ]
         .filter(Boolean)
         .join(' ')}
-      label={`${TINFO[game.awayKey].ab}対${TINFO[game.homeKey].ab} ライブ観戦`}
+      label={`${liveTeam(game, game.awayKey).ab}対${liveTeam(game, game.homeKey).ab} ライブ観戦`}
       style={
         {
-          '--live-bat': TINFO[battingKey].c,
-          '--live-field': TINFO[fieldingKey].c,
+          '--live-bat': liveTeam(game, battingKey).c,
+          '--live-field': liveTeam(game, fieldingKey).c,
           '--park-grass': park.grassColor,
           '--park-dirt': park.dirtColor,
           '--park-dirt-stroke': park.dirtStroke,
@@ -615,6 +616,7 @@ export function LiveGameViewer({
         {lineupsOpen && (
           <LiveLineupCard
             lineups={record.lineups}
+            teamLabels={game.teamLabels}
             pregame={stage.frame < 0}
             skip={skipLineups}
             onSkipChange={(skip) => {
@@ -676,7 +678,7 @@ export function LiveGameViewer({
           {awaiting
             ? `勝負所 ${momentSituation(awaiting)}。采配を選んでください`
             : !shownFrame
-              ? `${TINFO[game.awayKey].n} 対 ${TINFO[game.homeKey].n}、まもなくプレイボール`
+              ? `${liveTeam(game, game.awayKey).n} 対 ${liveTeam(game, game.homeKey).n}、まもなくプレイボール`
               : stage.resolved
                 ? shownFrame.desc
                 : isRunningPlay(shownFrame.result)
@@ -694,8 +696,8 @@ export function LiveGameViewer({
         </div>
         {finished && (
           <div className="live__final">
-            試合終了 {TINFO[game.awayKey].ab} {game.final.away} - {game.final.home}{' '}
-            {TINFO[game.homeKey].ab}
+            試合終了 {liveTeam(game, game.awayKey).ab} {game.final.away} - {game.final.home}{' '}
+            {liveTeam(game, game.homeKey).ab}
           </div>
         )}
       </div>
