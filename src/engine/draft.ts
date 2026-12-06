@@ -430,6 +430,12 @@ function cachedProspectBasePlusFuture(prospect: Player): number {
   return total;
 }
 
+/** Fielders at one primary position a club carries before another weighs against a pick
+ * (about 35 fielders over 8 positions; catchers, who rest and warm up the bullpen, more). */
+const fielderDepthAt = (position: string | undefined) => (position === '捕手' ? 6 : 4);
+/** What each one beyond that takes off a prospect's draft score. */
+const FIELDER_CROWD_PENALTY = 6;
+
 export function cpuDraftPick(
   team: Team,
   prospects: Player[],
@@ -463,6 +469,13 @@ export function cpuDraftPick(
         : ((prospect.pos ?? '一塁手') as AnalysisSlotId);
       const needBonus = clamp((relativeNeeds[slot] ?? 0) * 1.1, -8, 14);
       let depthGuard = 0;
+      if (!prospect.isP) {
+        // The need above is the starter's, which a draftee seldom fills at once: with
+        // nothing checking depth, a club drafted the same position year after year (14 of
+        // 19 farm fielders 中堅手). A position already deep weighs against another (8a).
+        const crowd = team.fielders.filter((f) => f.pos === prospect.pos).length;
+        depthGuard -= Math.max(0, crowd - fielderDepthAt(prospect.pos)) * FIELDER_CROWD_PENALTY;
+      }
       if (round >= 2) {
         if (prospect.isP) {
           if (prospect.role === '先発' && starterCount < 10) depthGuard = (10 - starterCount) * 4;

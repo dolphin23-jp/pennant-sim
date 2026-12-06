@@ -1,8 +1,7 @@
 import { useOpenNewspaper } from '../../newspaper/newspaperContext';
 import { FRONT_PAGE_KINDS } from '../../newspaper/newspaperLayout';
 import { AiArticle } from './AiArticle';
-import { loadNarrativeConnection, saveNarrativeConnection } from '../../../narrative/connection';
-import { narrativeArticleService, validProxyUrl } from '../../../narrative/service';
+import { useNarrativeConnection } from '../../../narrative/connection';
 import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../../data';
@@ -212,9 +211,8 @@ function ArticleCard({
 
 export function NarrativeTab() {
   const game = useGameState();
-  const [connection, setConnection] = useState(loadNarrativeConnection);
-  const [draftConnection, setDraftConnection] = useState(connection);
-  const [connectionStatus, setConnectionStatus] = useState('');
+  // The AI articles' connection is set in 設定 → 詳細設定 (8a: not a player's setting).
+  const connection = useNarrativeConnection();
   const meeting = useMemo<MeetingSource>(
     () => ({
       season: game.season,
@@ -362,77 +360,7 @@ export function NarrativeTab() {
       <PageIntro
         title="ニュース・アーカイブ"
         lead="試合、移籍、ドラフト、選手の成長。積み重なる球界の歴史を振り返ります。"
-      >
-        <details className="disclosure news-tab__ai">
-          <summary>AI記事の設定</summary>
-          <div className="news-tab__ai-body">
-            <p>
-              日本一、大記録、引退、大型移籍など、過去のキャリアや球団史と結びつける価値がある出来事だけをOpenAIで特集化します。試合記事は常に標準記事で、AIトークンを使いません。
-            </p>
-            <label className="ui-check">
-              <input
-                type="checkbox"
-                checked={draftConnection.enabled}
-                onChange={(e) =>
-                  setDraftConnection({ ...draftConnection, enabled: e.target.checked })
-                }
-              />
-              AI記事を使う
-            </label>
-            <label className="ui-field">
-              記事サービスURL
-              <input
-                type="url"
-                className="ui-input"
-                value={draftConnection.url}
-                placeholder="https://your-worker.workers.dev/"
-                onChange={(e) => setDraftConnection({ ...draftConnection, url: e.target.value })}
-              />
-            </label>
-            <label className="ui-field">
-              記事サービス利用トークン
-              <input
-                type="password"
-                className="ui-input"
-                autoComplete="off"
-                value={draftConnection.token}
-                onChange={(e) => setDraftConnection({ ...draftConnection, token: e.target.value })}
-              />
-            </label>
-            <small>
-              OpenAI API
-              keyではありません。利用トークンはこのタブを再読み込みすると消去されます。生成済み記事はセーブに残ります。
-            </small>
-            <div className="news-tab__ai-actions">
-              <Button
-                onClick={() => {
-                  const url = draftConnection.url.trim().replace(/\/$/, '') + '/';
-                  if (draftConnection.enabled && !validProxyUrl(url)) {
-                    setConnectionStatus('HTTPSのサービスURLを入力してください。');
-                    return;
-                  }
-                  if (
-                    draftConnection.token &&
-                    (/^sk-/.test(draftConnection.token) ||
-                      !/^[A-Za-z0-9_-]{32,256}$/.test(draftConnection.token))
-                  ) {
-                    setConnectionStatus('記事サービス用のトークンを確認してください。');
-                    return;
-                  }
-                  const next = { ...draftConnection, url };
-                  narrativeArticleService.cancelQueued();
-                  saveNarrativeConnection(next);
-                  setConnection(next);
-                  setConnectionStatus('設定を適用しました。');
-                }}
-              >
-                設定を適用
-              </Button>
-              <span role="status">{connectionStatus}</span>
-            </div>
-          </div>
-        </details>
-      </PageIntro>
+      />
 
       {editorialColumns.length > 0 && category === 'all' && yearFilter === null && (
         <Card ariaLabel="スポーツ紙面・特集コラムデスク">

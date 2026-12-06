@@ -434,7 +434,13 @@ function GameRouter() {
                 <LiveGameViewer
                   key={liveLog.gameId}
                   log={liveLog}
-                  ownTeam={game.playerTeam}
+                  // Another club's game (8a, watched as a spectator) has no side to take.
+                  ownTeam={
+                    game.playerTeam &&
+                    (liveLog.homeKey === game.playerTeam || liveLog.awayKey === game.playerTeam)
+                      ? game.playerTeam
+                      : null
+                  }
                   players={livePlayers}
                   managed={game.managedGameId === liveLog.gameId}
                   onDecide={(index, choice) =>

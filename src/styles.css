@@ -548,6 +548,37 @@ input:focus-visible,
   margin-bottom: 8px;
 }
 
+/* 8a: 詳細設定, folded at the end of the sheet; its rows sit below the summary. */
+.settings-sheet__advanced > .settings-sheet__row:first-of-type {
+  margin-top: 12px;
+}
+
+.settings-sheet__row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 6px;
+}
+
+/* AI記事の設定 (AiArticleSettings), inside 詳細設定. */
+.ai-settings {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.ai-settings p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.ai-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .save-slot-controls {
   display: flex;
   flex-wrap: wrap;

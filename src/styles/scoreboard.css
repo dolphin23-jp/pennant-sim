@@ -362,6 +362,26 @@
   font-size: var(--text-sm);
 }
 
+/* 8a: another club's game (watched as a spectator), one line each under the day. */
+.game-flash__game {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--lamp-border);
+}
+
+.game-flash__score {
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+
+.game-flash__game .game-flash__link + .game-flash__link {
+  margin-left: 0;
+}
+
 /* 8a: why a skip stopped short, on its own line under the result. */
 .game-flash__stop {
   display: flex;

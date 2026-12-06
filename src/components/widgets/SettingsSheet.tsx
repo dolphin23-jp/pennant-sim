@@ -21,6 +21,7 @@ import {
 import { SOUND_PREVIEW, sound } from '../../audio/sound';
 import { storageUsage } from '../../state/storage';
 import { SKIP_STOP_KINDS, SKIP_STOP_LABEL } from '../../state/skipStops';
+import { AiArticleSettings } from './AiArticleSettings';
 import { SaveSlotControls } from './SaveSlotControls';
 import { useOpenGlossary } from '../glossaryContext';
 import { ModalShell } from './ModalShell';
@@ -321,12 +322,6 @@ export function SettingsSheet({
               ariaLabel="確認ダイアログを省略する"
             />
           </SettingRow>
-          <SettingRow
-            label="デバッグモード"
-            description="選手エディット機能（デバッグ用）の表示切替です。試合結果には影響しません。"
-          >
-            <Switch checked={debugMode} onChange={onToggleDebugMode} ariaLabel="デバッグモード" />
-          </SettingRow>
         </section>
 
         <section className="settings-sheet__section">
@@ -367,6 +362,24 @@ export function SettingsSheet({
               </label>
             ))}
           </div>
+        </section>
+
+        {/* 8a: what most players never need (the debug editor, a service of one's own for
+            AI articles), folded away at the end. */}
+        <section className="settings-sheet__section">
+          <details className="disclosure settings-sheet__advanced">
+            <summary>詳細設定（上級者向け）</summary>
+            <SettingRow
+              label="デバッグモード"
+              description="選手エディット機能（デバッグ用）の表示切替です。試合結果には影響しません。"
+            >
+              <Switch checked={debugMode} onChange={onToggleDebugMode} ariaLabel="デバッグモード" />
+            </SettingRow>
+            <div className="settings-sheet__row settings-sheet__row--stacked">
+              <div className="settings-sheet__label">AI記事</div>
+              <AiArticleSettings />
+            </div>
+          </details>
         </section>
 
         {hasActiveGame && (

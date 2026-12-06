@@ -488,7 +488,11 @@ function LineupEditor({
           players={activeFielders}
           assignments={liveEditor.assignments}
           restDate={restDate}
-          onSelect={(player) => assignPlayer(selectedSlot, player)}
+          // 8a: choosing a player is the picker's answer, so it closes (as a tap outside does).
+          onSelect={(player) => {
+            assignPlayer(selectedSlot, player);
+            closePicker();
+          }}
           onClose={closePicker}
         />
       )}

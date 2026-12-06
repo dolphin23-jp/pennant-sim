@@ -117,6 +117,46 @@ export function nextClubGame(state: PostseasonState, team: TeamKey): NextClubGam
   return { seriesId, opponent: leader, game: null };
 }
 
+/** A postseason game with the series it was played in. */
+export interface PostseasonGameEntry {
+  seriesId: PostseasonSeriesId;
+  game: SeriesGame;
+}
+
+/** Every postseason game played so far, each with its series. */
+export function postseasonGameEntries(state: PostseasonState): PostseasonGameEntry[] {
+  return (Object.keys(state.series) as PostseasonSeriesId[]).flatMap((seriesId) =>
+    (state.series[seriesId]?.games ?? []).map((game) => ({ seriesId, game })),
+  );
+}
+
+const ROUND_WEIGHT: Record<PostseasonSeriesId, number> = {
+  japanSeries: 3,
+  centralFinal: 2,
+  pacificFinal: 2,
+  centralFirst: 1,
+  pacificFirst: 1,
+};
+
+/**
+ * 8a: other clubs' games, as a spectator sees them: the one to watch first is the later
+ * round (the Japan Series, then a Final Stage), and the user's own league before the
+ * other; then by date.
+ */
+export function spectatorOrder(
+  entries: readonly PostseasonGameEntry[],
+  team: TeamKey | null,
+): PostseasonGameEntry[] {
+  const ownLeague = team ? (CENTRAL.includes(team) ? 'central' : 'pacific') : null;
+  const leagueRank = (id: PostseasonSeriesId) => (ownLeague && id.startsWith(ownLeague) ? 0 : 1);
+  return [...entries].sort(
+    (first, second) =>
+      ROUND_WEIGHT[second.seriesId] - ROUND_WEIGHT[first.seriesId] ||
+      leagueRank(first.seriesId) - leagueRank(second.seriesId) ||
+      first.game.date.localeCompare(second.game.date),
+  );
+}
+
 const involves = (played: PlayedPostseasonGame, team: TeamKey) =>
   played.game.home === team || played.game.away === team;
 
@@ -165,8 +205,12 @@ export function applyPostseasonStep(
     if (mode === 'nextGame' && day.played.some((game) => involves(game, team))) break;
     if (mode === 'series' && target && state.series[target]?.finished) break;
   }
+  // A single day keeps every game's play-by-play (two at most), so the other clubs' games
+  // can be watched as well (8a); a longer step keeps only the user's, which the other
+  // games of the same days would otherwise push out of the few logs kept.
+  const kept = mode === 'day' ? played : played.filter((game) => involves(game, team));
   const ownLogs: Record<string, GamePlayLog> = Object.fromEntries(
-    played.filter((game) => involves(game, team)).map((game) => [game.game.id, game.playLog]),
+    kept.map((game) => [game.game.id, game.playLog]),
   );
   // The next game's lineup loses anyone hurt in October, as after a regular-season day.
   const nextLineup = lineupPlan.plan.length
