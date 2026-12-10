@@ -12,6 +12,7 @@ import {
 import { useGameState } from '../../state/gameState';
 import type { HistorySource } from '../../state/history';
 import { Card, EmptyState, PageIntro, SectionTitle, SegmentedControl, teamTextColor } from '../ui';
+import { medalArtSrc } from './medalArt';
 import { PlayerPortrait } from './PlayerPortrait';
 import { TeamCrest } from './TeamCrest';
 
@@ -176,7 +177,8 @@ export function CollectionView({ source }: { source: HistorySource }) {
               </div>
               <div className="collection-badge__title">
                 <span className="collection-badge__medal" aria-hidden="true">
-                  {badge.unlocked ? (badge.rarity === 'gold' ? '🏆' : '🎖️') : '🔒'}
+                  <img src={medalArtSrc(badge.category)} alt="" loading="lazy" decoding="async" />
+                  {!badge.unlocked && <span className="collection-badge__lock">🔒</span>}
                 </span>
                 <strong>{badge.title}</strong>
               </div>

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { TINFO } from '../../../data';
 import {
   displayOVRBreakdown,
@@ -13,8 +14,8 @@ import {
 import type { ClubProspectScoutView, Player, TeamKey } from '../../../engine';
 import { Button, LampFigure } from '../../ui';
 import { AllStarTicket } from '../AllStarHistory';
+import { roleArtFor, roleArtSrc } from '../../roleArt';
 import { PlayerPortrait } from '../PlayerPortrait';
-import { PlayerRoleSilhouette } from '../PlayerRoleSilhouette';
 import { PlayerStatusBadges } from '../PlayerStatusBadges';
 import { TeamCrest } from '../TeamCrest';
 import { Term } from '../Term';
@@ -55,12 +56,17 @@ export function PlayerDetailHeader({
 }) {
   const headline = displayOVRBreakdown(player, player.isP ? undefined : player.pos);
   const teamColor = clubKey ? TINFO[clubKey].c : null;
+  const art = roleArtFor(player);
   return (
     <header
-      className="player-modal__header player-modal__header--illustrated"
-      style={{
-        borderLeft: `5px solid ${teamColor ?? 'var(--color-accent)'}`,
-      }}
+      className={`player-modal__header player-modal__header--illustrated player-modal__header--${art}`}
+      style={
+        {
+          borderLeft: `5px solid ${teamColor ?? 'var(--color-accent)'}`,
+          '--player-art': `url(${roleArtSrc(art)})`,
+          '--player-art-team': teamColor ?? 'var(--color-accent)',
+        } as CSSProperties
+      }
     >
       <div className="player-modal__identity">
         <PlayerPortrait
@@ -139,11 +145,6 @@ export function PlayerDetailHeader({
           閉じる
         </Button>
       </div>
-      <PlayerRoleSilhouette
-        isPitcher={player.isP}
-        pos={player.pos}
-        color={teamColor ?? undefined}
-      />
     </header>
   );
 }

@@ -8,6 +8,7 @@ import { GameControlBar } from '../widgets/GameControlBar';
 import { SeasonScoreboard } from '../widgets/SeasonScoreboard';
 import { useBackButton } from '../widgets/useDialog';
 import { DashboardTab } from './season/DashboardTab';
+import { SeasonTabHero } from './season/SeasonTabHero';
 import { GameResultsTab } from './season/GameResultsTab';
 import { HistoryTab } from './season/HistoryTab';
 import { LineupTab } from './season/LineupTab';
@@ -23,7 +24,7 @@ import { StatsTab } from './season/StatsTab';
 import { TeamReportTab } from './season/TeamReportTab';
 import { YearReviewTab } from './season/YearReviewTab';
 
-type SeasonTab =
+export type SeasonTab =
   | 'dashboard'
   | 'yearReview'
   | 'news'
@@ -235,6 +236,7 @@ export function SeasonScreen() {
           : { 'aria-label': activeGroup.tabs[0]!.label })}
         tabIndex={0}
       >
+        <SeasonTabHero tab={activeTab} />
         {activeTab === 'dashboard' && (
           <DashboardTab
             onSelectTeam={(teamKey) => {

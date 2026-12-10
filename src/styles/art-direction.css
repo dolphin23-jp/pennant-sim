@@ -1,0 +1,379 @@
+/* ==========================================================================
+   Art direction, wave 2: the generated pictures that give each screen its own place
+   (docs/asset-credits.md). Season tabs open under a picture band; the rest of this file
+   follows the same pictures into the player card, the live viewer and the collection.
+   Colours are tokens on :root, so the raw-colour ratchet (tests/css-raw-colors.test.ts)
+   holds this file at none.
+   ========================================================================== */
+:root {
+  --art-ink: #06090b;
+  --art-ink-soft: #0c1210;
+  --art-cream: #f6efe0;
+  --art-gold: #ffc46b;
+  --art-gold-deep: #c98a2b;
+}
+
+/* --- Season tab hero band ------------------------------------------------- */
+.season-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: clamp(96px, 11vw, 150px);
+  margin: 0 0 14px;
+  padding: 14px clamp(16px, 3vw, 30px);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--art-gold) 26%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--art-ink);
+  color: var(--art-cream);
+  box-shadow: var(--fx-hero-shadow);
+}
+
+/* The picture, pushed in slowly each time the tab opens. */
+.season-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image: var(--season-hero-image);
+  background-position: var(--season-hero-focus, center);
+  background-size: cover;
+  animation: season-hero-in 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* The left side darkens for the words; a thin gold rule runs along the foot. */
+.season-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--art-ink) 92%, transparent) 0%,
+      color-mix(in srgb, var(--art-ink) 74%, transparent) 30%,
+      color-mix(in srgb, var(--art-ink) 18%, transparent) 62%,
+      transparent 100%
+    ),
+    linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--art-gold) 70%, transparent) 0 2px,
+      transparent 2px
+    );
+}
+
+@keyframes season-hero-in {
+  from {
+    opacity: 0.4;
+    transform: scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.season-hero__eyebrow {
+  margin: 0;
+  color: var(--art-gold);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+}
+
+.season-hero__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 3.2vw, 2.4rem);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 14px color-mix(in srgb, var(--art-ink) 80%, transparent);
+}
+
+.season-hero__lead {
+  max-width: 34em;
+  margin: 2px 0 0;
+  color: color-mix(in srgb, var(--art-cream) 82%, transparent);
+  font-size: 0.9rem;
+  text-shadow: 0 1px 8px color-mix(in srgb, var(--art-ink) 90%, transparent);
+}
+
+@media (max-width: 640px) {
+  .season-hero {
+    min-height: 84px;
+    margin-bottom: 10px;
+    padding: 10px 14px;
+  }
+
+  .season-hero::after {
+    background:
+      linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--art-ink) 90%, transparent) 0%,
+        color-mix(in srgb, var(--art-ink) 55%, transparent) 60%,
+        color-mix(in srgb, var(--art-ink) 25%, transparent) 100%
+      ),
+      linear-gradient(
+        0deg,
+        color-mix(in srgb, var(--art-gold) 70%, transparent) 0 2px,
+        transparent 2px
+      );
+  }
+
+  .season-hero__eyebrow {
+    font-size: 0.7rem;
+  }
+
+  .season-hero__title {
+    font-size: 1.35rem;
+  }
+
+  .season-hero__lead {
+    overflow: hidden;
+    font-size: 0.78rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* A sideways phone keeps its height for the tab itself. */
+@media (max-height: 500px) {
+  .season-hero {
+    display: none;
+  }
+}
+
+:root[data-effects='reduced'] .season-hero::before {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-hero::before {
+    animation: none;
+  }
+}
+
+/* --- Player card header ------------------------------------------------------
+   The card opens on the player's job: a starter on the mound, a reliever leaving the
+   bullpen, a catcher behind the plate, an infielder diving, an outfielder at the wall or
+   a hitter at the plate (components/roleArt.ts). The header turns dark in both themes so
+   the picture reads the same way; the club colour glows up from the corner. */
+.player-modal__header--illustrated {
+  --color-bg: #070c09;
+  --color-surface: #142019;
+  --color-surface-raised: #1c2c22;
+  --color-surface-muted: #26392c;
+  --color-border: #33493a;
+  --color-border-strong: #5a7863;
+  --color-text: #f4f7f1;
+  --color-text-muted: #b4c6ba;
+  --color-text-faint: #93ab99;
+  --color-accent: #4fb0ff;
+  --color-accent-soft: #123049;
+  --color-success: #6ad98a;
+  --color-leader: #ffa733;
+
+  position: relative;
+  isolation: isolate;
+  min-height: 132px;
+  overflow: hidden;
+  border-bottom-color: color-mix(in srgb, var(--art-gold) 34%, transparent);
+  background: var(--art-ink);
+  color: var(--color-text);
+}
+
+/* The picture sits between the name and the buttons: a window from a third of the way in
+   to just short of the OVR lamp, faded at both ends, so the player in it stands clear of
+   both. The window is narrow enough that most of the figure fits its height. */
+.player-modal__header--illustrated::before {
+  content: '';
+  position: absolute;
+  inset: 0 18% 0 31%;
+  z-index: -2;
+  background-image: var(--player-art);
+  background-position: center var(--player-art-y, 25%);
+  background-size: cover;
+  mask-image: linear-gradient(90deg, transparent 0%, black 30%, black 80%, transparent 100%);
+  animation: player-art-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.player-modal__header--illustrated::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(
+      90% 160% at 0% 100%,
+      color-mix(in srgb, var(--player-art-team) 38%, transparent) 0%,
+      transparent 62%
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--art-ink) 72%, transparent) 0%,
+      color-mix(in srgb, var(--art-ink) 30%, transparent) 46%,
+      transparent 70%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--art-ink) 60%, transparent) 0%, transparent 50%);
+}
+
+.player-modal__header--starter {
+  --player-art-y: 21%;
+}
+
+.player-modal__header--reliever {
+  --player-art-y: 32%;
+}
+
+.player-modal__header--catcher {
+  --player-art-y: 23%;
+}
+
+.player-modal__header--infielder {
+  --player-art-y: 46%;
+}
+
+.player-modal__header--outfielder {
+  --player-art-y: 5%;
+}
+
+.player-modal__header--slugger {
+  --player-art-y: 21%;
+}
+
+@keyframes player-art-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.player-modal__header--illustrated .player-modal__title {
+  text-shadow: 0 2px 12px color-mix(in srgb, var(--art-ink) 85%, transparent);
+}
+
+.player-modal__header--illustrated .player-modal__ticket {
+  background: color-mix(in srgb, var(--art-ink) 58%, transparent);
+}
+
+.player-modal__header--illustrated .player-modal__portrait {
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--art-ink) 70%, transparent);
+}
+
+/* Phones stack the header, so the picture spans it, dimmed behind the words. */
+@media (max-width: 640px) {
+  .player-modal__header--illustrated::before {
+    inset: 0 0 0 20%;
+    opacity: 0.6;
+    mask-image: linear-gradient(90deg, transparent 0%, black 45%);
+  }
+}
+
+:root[data-effects='reduced'] .player-modal__header--illustrated::before {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-modal__header--illustrated::before {
+    animation: none;
+  }
+}
+
+/* --- Live viewer cut-ins -----------------------------------------------------
+   A home run, a walk-off, a lead change, the last out and an inning-ending strikeout
+   cut to a photograph (components/live/cutInArt.ts): a slanted band slides across the
+   stage behind the words, then the words land on it. */
+.live__banner--art {
+  isolation: isolate;
+}
+
+.live__banner--art::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -4%;
+  left: -4%;
+  z-index: -1;
+  height: clamp(118px, 46%, 250px);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--art-ink) 88%, transparent) 0%,
+      color-mix(in srgb, var(--art-ink) 22%, transparent) 26%,
+      color-mix(in srgb, var(--art-ink) 22%, transparent) 74%,
+      color-mix(in srgb, var(--art-ink) 88%, transparent) 100%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--art-ink) 40%, transparent), transparent),
+    var(--cut-in-image) center / cover;
+  clip-path: polygon(0 14%, 100% 0, 100% 86%, 0 100%);
+  transform: translateY(-50%);
+  animation: live-cut-in 1.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* A gold rim: the same slanted band, a few pixels taller, behind the picture. */
+.live__banner--art::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -4%;
+  left: -4%;
+  z-index: -2;
+  height: calc(clamp(118px, 46%, 250px) + 8px);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--art-gold) 90%, transparent) 30%,
+    color-mix(in srgb, var(--art-gold) 90%, transparent) 70%,
+    transparent 100%
+  );
+  clip-path: polygon(0 14%, 100% 0, 100% 86%, 0 100%);
+  transform: translateY(-50%);
+  animation: live-cut-in 1.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.live__banner--out::before {
+  filter: saturate(0.8) hue-rotate(-12deg);
+}
+
+@keyframes live-cut-in {
+  0% {
+    opacity: 0;
+    transform: translate(-36%, -50%) skewX(-8deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(2%, -50%) skewX(0deg);
+  }
+  26% {
+    transform: translate(0, -50%);
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.88;
+    transform: translate(0, -50%);
+  }
+}
+
+.live--calm .live__banner--art::before,
+.live--calm .live__banner--art::after,
+:root[data-effects='reduced'] .live__banner--art::before,
+:root[data-effects='reduced'] .live__banner--art::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live__banner--art::before,
+  .live__banner--art::after {
+    animation: none;
+  }
+}
