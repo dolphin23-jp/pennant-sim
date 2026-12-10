@@ -24,6 +24,16 @@
   --fx-button-shadow: var(--fx-rim-light), 0 4px 12px rgb(0 0 0 / 22%);
   --fx-button-shadow-hover: var(--fx-rim-light), 0 8px 20px rgb(0 0 0 / 32%);
   --fx-hero-shadow: 0 18px 44px rgb(0 0 0 / 48%);
+  /* The scene art added with the generated park pictures: the autumn sky's dusk, the rain
+     card's wet slate and the retirement banner's warm spotlight. */
+  --fx-autumn-glow: #ff8c3c;
+  --fx-autumn-dusk: #0a090e;
+  --fx-autumn-haze: #fff8ee;
+  --fx-rain: #8cb2d6;
+  --fx-rain-ink: #e3eefa;
+  --fx-rain-slate: #070c12;
+  --fx-farewell: #ffd696;
+  --fx-farewell-dark: #08080a;
 }
 
 :root[data-theme='light'] {
@@ -39,7 +49,7 @@
   --fx-hero-shadow: 0 12px 28px rgb(16 32 22 / 18%);
 }
 
-/* Night & Winter seasonal page backdrops. The winter scoreboard sits behind the
+/* Seasonal page backdrops (camp, interleague, night, autumn, winter). The winter scoreboard sits behind the
    postseason (whose header shows the postseason crowd) and the end-of-season screens. */
 :root:not([data-theme='light'])[data-scene='camp'] .page-shell {
   background-image:
@@ -109,6 +119,48 @@
     100% 420px,
     100% 420px,
     100% 420px;
+  background-repeat: no-repeat;
+}
+
+:root:not([data-theme='light'])[data-scene='autumn'] .page-shell {
+  background-image:
+    radial-gradient(
+      ellipse 80% 45% at 50% 0%,
+      color-mix(in srgb, var(--fx-autumn-glow) 12%, transparent),
+      transparent 68%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fx-autumn-dusk) 66%, transparent) 0%,
+      var(--color-bg) 440px
+    ),
+    url('../assets/autumn-pennant-race.webp');
+  background-position:
+    center top,
+    center top,
+    center top;
+  background-size:
+    100% 440px,
+    100% 440px,
+    100% 440px;
+  background-repeat: no-repeat;
+}
+
+/* The pennant race is the season's climax, so the light theme keeps its sky too. */
+:root[data-theme='light'][data-scene='autumn'] .page-shell {
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fx-autumn-haze) 40%, transparent) 0%,
+      var(--color-bg) 520px
+    ),
+    url('../assets/autumn-pennant-race.webp');
+  background-position:
+    center top,
+    center top;
+  background-size:
+    100% 520px,
+    100% 520px;
   background-repeat: no-repeat;
 }
 
@@ -537,17 +589,18 @@
   text-shadow: 0 1px 6px rgb(0 0 0 / 75%);
 }
 
-/* Dashboard Next-Game Matchup Hero — Twilight Dugout Perspective */
+/* Dashboard Next-Game Matchup Hero — the home park of the next game (DashboardTab sets
+   --matchup-park); the twilight dugout stays as the fallback. */
 .card.matchup-hero {
   position: relative;
   overflow: hidden;
   border-color: rgb(255 196 107 / 32%);
   background-image:
-    linear-gradient(180deg, rgb(7 13 10 / 82%) 0%, rgb(7 13 10 / 76%) 55%, rgb(7 13 10 / 90%) 100%),
-    url('../assets/dugout-matchup.webp');
+    linear-gradient(180deg, rgb(7 13 10 / 80%) 0%, rgb(7 13 10 / 72%) 55%, rgb(7 13 10 / 90%) 100%),
+    var(--matchup-park, url('../assets/dugout-matchup.webp'));
   background-position:
     center,
-    center 55%;
+    center 45%;
   background-size: cover, cover;
   box-shadow:
     inset 0 1px 0 rgb(255 232 184 / 18%),
@@ -657,6 +710,22 @@
   background-size: cover, cover;
 }
 
+/* A rained-out game, replayed: the tarp on the infield and the rain in the lights. */
+.card.matchup-hero--rain {
+  border-color: color-mix(in srgb, var(--fx-rain) 42%, transparent);
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fx-rain-slate) 80%, transparent) 0%,
+      color-mix(in srgb, var(--fx-rain-slate) 70%, transparent) 55%,
+      color-mix(in srgb, var(--fx-rain-slate) 90%, transparent) 100%
+    ),
+    url('../assets/rain-delay.webp');
+  background-position:
+    center,
+    center 50%;
+}
+
 /* Interleague & Spring Camp Matchup Hero Variants */
 .card.matchup-hero--interleague {
   border-color: rgb(79 176 255 / 45%);
@@ -694,6 +763,12 @@
   border: 1px solid rgb(106 217 138 / 55%);
   background: rgb(106 217 138 / 18%);
   color: #d8fbe2;
+}
+
+.matchup-hero__scene-pill--rain {
+  border: 1px solid color-mix(in srgb, var(--fx-rain) 60%, transparent);
+  background: color-mix(in srgb, var(--fx-rain) 20%, transparent);
+  color: var(--fx-rain-ink);
 }
 
 /* 生まれるライバル関係: 雪辱戦, 天敵, 五分の星 and the historic cards. */
@@ -762,6 +837,23 @@
   background-position:
     center,
     center 48%;
+}
+
+/* The retirement step: the last spotlight on an empty mound, flowers and a cap left on it
+   (low in the picture, so the wide banner crops to the mound rather than the stands). */
+.offseason-scene-banner--farewell {
+  border-color: color-mix(in srgb, var(--fx-farewell) 36%, transparent);
+  background-image:
+    linear-gradient(
+      96deg,
+      color-mix(in srgb, var(--fx-farewell-dark) 90%, transparent) 0%,
+      color-mix(in srgb, var(--fx-farewell-dark) 70%, transparent) 58%,
+      color-mix(in srgb, var(--fx-farewell-dark) 36%, transparent) 100%
+    ),
+    url('../assets/retirement-farewell.webp');
+  background-position:
+    center,
+    center 84%;
 }
 
 .offseason-scene-banner--negotiation {

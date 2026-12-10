@@ -1,0 +1,170 @@
+{
+  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling.",
+  "images": [
+    {
+      "file": "src/assets/park-giants.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. Inside a huge white air-supported fabric dome: the bright quilted white membrane roof curves overhead, artificial turf mowed in two-tone green stripes, light brown dirt cutouts around the bases, a blue outfield wall, several tiers of packed seats, bright even indoor lighting. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-tigers.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A historic outdoor ballpark at blue-hour twilight: the entire infield is dark black-brown soil with natural grass only in the outfield, the outfield's outer walls are covered in thick green ivy, a long weathered silver steel roof shades the infield grandstand, floodlight towers just switched on under a warm summer evening sky. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-baystars.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. An outdoor harbor-side ballpark on a summer night with a sea breeze: deep blue seats, artificial turf, and beyond the outfield stands a harbor with container cranes, a red-brick warehouse district and a generic modern skyline glittering over the water, floodlights blazing. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-dragons.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. Inside a large modern dome with a silver steel lattice roof: an unusually tall outfield wall, a wide spacious outfield, artificial turf, navy blue seats, cool even lighting. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-carp.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. An outdoor open-concourse ballpark at golden hour: natural grass, an asymmetrical outfield where one corner is deeper than the other, stands of deep red seats with red-brick-toned walls, low open stands on one side revealing a river, a city and green mountains in warm late-afternoon sunlight, long shadows across the infield. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-swallows.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A compact classic urban ballpark under the lights on a humid summer night: artificial turf, older concrete stands, rows of tall ginkgo trees and the glowing windows of high-rise office towers surrounding the park, haze glowing in the floodlights. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-hawks.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A modern retractable-roof dome with the roof fully open to a pink-and-orange sunset sky by the sea, low field-level terrace seats along the outfield, artificial turf, navy and gold seats, floodlights ringing the open roof. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-eagles.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. An outdoor natural-grass ballpark on a bright early-summer afternoon: crimson red seats, lush deep-green forested hills and tall zelkova trees around the stadium, a clear blue sky with white clouds, crisp sunlight. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-marines.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A seaside outdoor ballpark at dusk in a strong sea wind: flags along the rim of the stands whipping sideways, the open ocean and a lagoon glinting beyond the outfield, dramatic clouds racing across a purple-orange sky, white and grey seats, floodlights on. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-lions.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A semi-open dome built into a forest: a huge dome roof floats over the stands with a wide open gap between roof and stands through which a dark green forested hillside is visible, artificial turf, a hot summer night, floodlights hanging from the roof, warm humid haze. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-buffaloes.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A futuristic dome with a ring-shaped silver roof and a glowing circular ring of lights around its top, very tall padded outfield fences, artificial turf, dark navy and gold seats, sleek modern interior, dramatic lighting. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/park-fighters.webp",
+      "model": "Nano Banana Pro",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9"
+      },
+      "sourceSize": [2752, 1536],
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide establishing shot from an elevated seat behind home plate looking out toward center field, the whole diamond and outfield in view. A fictional Japanese professional baseball stadium of original architecture. A new ballpark with a retractable roof and a towering glass wall in the outfield: through the enormous glass panes a snowy northern landscape with snow-capped mountains under a pale blue sky, a natural grass field, warm wood-paneled interior trim, bright daylight streaming in. Spectators only as a distant crowd, nobody identifiable. Broadcast key-art color grading, rich contrast, crisp detail. Absolutely no text, letters, numbers, logos, mascots, advertisements or signage anywhere; video boards and scoreboards are dark or show only abstract light; no real-world landmarks."
+    },
+    {
+      "file": "src/assets/rain-delay.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "blurredSourceBoxes": [[1320, 695, 1400, 735]],
+      "prompt": "Photorealistic cinematic 16:9 photo of a rain delay at a fictional outdoor Japanese ballpark at night, elevated view from behind home plate: a huge tarp covers the entire infield, heavy rain streaks lit by the floodlights, puddles reflecting the lights on the warning track, wet glossy mostly empty seats, a few distant fans under umbrellas, tiny grounds-crew silhouettes far away, cold blue-grey color grade, moody. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements or signage anywhere; scoreboards dark; no real-world landmarks; nobody identifiable."
+    },
+    {
+      "file": "src/assets/autumn-pennant-race.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic 16:9 photo of a late-September pennant-race night game at a fictional Japanese outdoor ballpark, wide shot from the upper deck behind home plate: a sold-out crowd seen from far away holding up plain colored towels, cool autumn air, the sky at dusk deep indigo with an amber afterglow on the horizon, a few autumn-red trees beyond the outfield, floodlights blazing, tense and dramatic. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements or signage anywhere; scoreboards dark; no real-world landmarks; nobody identifiable."
+    },
+    {
+      "file": "src/assets/retirement-farewell.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "prompt": "Photorealistic cinematic 16:9 photo of a retirement ceremony after the final game at a fictional Japanese ballpark at night: an empty pitcher's mound lit by a single warm spotlight, a large bouquet of flowers resting on the mound beside a plain white cap with no logo, the rest of the stadium dim while the distant crowd holds up thousands of small phone lights like stars, emotional and quiet. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements or signage anywhere; scoreboards dark; no real-world landmarks; nobody identifiable."
+    }
+  ]
+}

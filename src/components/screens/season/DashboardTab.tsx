@@ -20,6 +20,7 @@ import type { Player, ScheduleGame, Team, TeamKey } from '../../../engine';
 import { useAdvanceProgress, useGameState, useSkipProgress } from '../../../state/gameState';
 import { meetingRivalries } from '../../../state/meetingStory';
 import { useSettings } from '../../../state/settings';
+import { ballparkImageSrc } from '../../ballparkImages';
 import { useConfirm } from '../../ConfirmDialog';
 import { useSpoilerFreeSeason } from '../../live/useSpoilerFreeSeason';
 import { Button, Card, SectionTitle, teamTextColor } from '../../ui';
@@ -169,19 +170,31 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   }
   const park = ballparkFor(nextGame.homeKey);
   const preOpening = game.season.schedule.every((scheduled) => !scheduled.played);
-  const heroVariant = nextGame.isInterleague
-    ? ' matchup-hero--interleague'
-    : preOpening
-      ? ' matchup-hero--opening'
-      : '';
+  // A rained-out game is replayed under the rain; otherwise the card shows the home park.
+  const heroVariant = nextGame.postponedFrom
+    ? ' matchup-hero--rain'
+    : nextGame.isInterleague
+      ? ' matchup-hero--interleague'
+      : preOpening
+        ? ' matchup-hero--opening'
+        : '';
   return (
-    <Card ariaLabel="次の試合" className={`matchup-hero${heroVariant}`}>
+    <Card
+      ariaLabel="次の試合"
+      className={`matchup-hero${heroVariant}`}
+      style={{ '--matchup-park': `url("${ballparkImageSrc(nextGame.homeKey)}")` } as CSSProperties}
+    >
       <div className="matchup-hero__header">
         <div className="matchup-hero__title-group">
           <SectionTitle>次の試合</SectionTitle>
           {nextGame.isInterleague && (
             <span className="matchup-hero__scene-pill matchup-hero__scene-pill--interleague">
               セ・パ交流戦
+            </span>
+          )}
+          {nextGame.postponedFrom && (
+            <span className="matchup-hero__scene-pill matchup-hero__scene-pill--rain">
+              雨天順延
             </span>
           )}
           {preOpening && !nextGame.isInterleague && (

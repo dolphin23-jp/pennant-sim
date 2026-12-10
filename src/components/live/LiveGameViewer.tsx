@@ -20,7 +20,7 @@ import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { ModalShell } from '../widgets/ModalShell';
 import { atBatCard, versusText } from './atBatCard';
-import { ballparkImageSrc } from './ballparkImages';
+import { ballparkImageSrc } from '../ballparkImages';
 import { LiveAtBatCard } from './LiveAtBatCard';
 import { LiveDecisionPanel } from './LiveDecisionPanel';
 import { LiveEndPanel } from './LiveEndPanel';
@@ -269,7 +269,7 @@ export function LiveGameViewer({
     (shownFrame.result === 'HR' || shownFrame.moments.includes('walkoff')),
   );
   const park = ballparkFor(game.homeKey);
-  const parkBackdrop = ballparkImageSrc(park.archetype);
+  const parkBackdrop = ballparkImageSrc(game.homeKey);
   const parkFlavor = useMemo(
     () => describeBallparkFlavor(game.homeKey, game.gameId),
     [game.homeKey, game.gameId],

@@ -117,14 +117,17 @@ function ScreenLoading() {
 function sceneFor(
   screen: string,
   schedule: Array<{ date: string; played: boolean; isInterleague?: boolean }>,
-): 'camp' | 'spring' | 'interleague' | 'night' | 'winter' | null {
+): 'camp' | 'spring' | 'interleague' | 'night' | 'autumn' | 'winter' | null {
   if (screen === 'postseason' || screen === 'offseason') return 'winter';
   if (screen !== 'season') return null;
   const next = schedule.find((game) => !game.played);
   if (!next) return 'winter';
   if (schedule.every((game) => !game.played)) return 'camp';
   if (next.isInterleague) return 'interleague';
-  return Number(next.date.slice(5, 7)) <= 5 ? 'spring' : 'night';
+  const month = Number(next.date.slice(5, 7));
+  // Spring days until May, summer nights, and from September the pennant race under an
+  // autumn sky.
+  return month <= 5 ? 'spring' : month >= 9 ? 'autumn' : 'night';
 }
 
 function GameRouter() {
