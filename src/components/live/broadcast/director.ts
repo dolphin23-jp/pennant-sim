@@ -376,7 +376,7 @@ export class BroadcastDirector {
         { batterSide: side, throws },
       );
       // The batter stepping in: a close-up before the first pitch's delivery.
-      const closeup = moment.index === 0 && moment.tau < -0.15 && moment.time > 0.15;
+      const closeup = moment.index === 0 && moment.tau < -0.15;
       const dip =
         moment.index > 0 && moment.tau >= 0 && moment.tau < 0.12 ? 1 - moment.tau / 0.12 : 0;
       // A foul: the flash off the bat.

@@ -611,7 +611,9 @@ export function LiveGameViewer({
       )}
 
       <div
-        key={bigMoment ? `shake-${stage.frame}` : 'stage'}
+        // The shake restarts with a fresh element, except over the broadcast: remounting it
+        // would restart its clock (and rebuild its WebGL scene) mid-play.
+        key={bigMoment && !broadcast.on ? `shake-${stage.frame}` : 'stage'}
         className={bigMoment && !reduceEffects ? 'live__stage live__stage--shake' : 'live__stage'}
       >
         {broadcast.on ? (

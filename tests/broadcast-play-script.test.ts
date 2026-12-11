@@ -423,3 +423,41 @@ test('replays come after the play, stay short, and compose into finite pictures'
     assert.ok((kinds.get(kind) ?? 0) > 0, `no ${kind} replay in ${JSON.stringify([...kinds])}`);
   assert.ok(fireworks > 0, 'fireworks after a home run');
 });
+
+test('a home run follows the ball, the seats, then the trot home, with the skip out of sight', () => {
+  const viewport = { width: 960, height: 480 };
+  let checked = 0;
+  for (const game of GAMES) {
+    const director = new BroadcastDirector({
+      gameId: game.gameId,
+      fence: fenceProfile(BALLPARKS[game.homeKey as TeamKey]),
+      home: [240, 240, 240],
+      away: [200, 30, 40],
+      homeKey: game.homeKey,
+    });
+    for (const frame of game.frames) {
+      if (frame.result !== 'HR') continue;
+      const atBat = replayAtBat(game.gameId, frame, null, null);
+      const script = director.script(frame, atBat.batterSide);
+      const timing = director.playTiming(frame, atBat.batterSide)!;
+      const stageAt = (shown: number) =>
+        director
+          .compose({ kind: 'play', shown, time: shown }, frame, atBat, viewport)
+          .cut.split(':')
+          .at(-1);
+      const stages: string[] = [];
+      for (let shown = 0.5; shown < timing.seconds; shown += 0.05) stages.push(stageAt(shown)!);
+      const trot = stages.filter((stage) => stage === 'trot').length * 0.05;
+      assert.ok(trot >= 1, `trot on screen ${trot.toFixed(2)}s in ${frame.index}`);
+      // The trot's skipped stretch happens while the camera is on the seats.
+      for (const cut of script.cuts)
+        assert.equal(
+          stageAt(onScreen(script, cut.from) + 0.01),
+          'stands',
+          `skip in ${frame.index}`,
+        );
+      checked++;
+    }
+  }
+  assert.ok(checked > 3);
+});

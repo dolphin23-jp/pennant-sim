@@ -409,9 +409,10 @@ function drawReplay(
     ctx.font = `italic 900 ${size.toFixed(1)}px system-ui, sans-serif`;
     const label = 'REPLAY';
     const textWidth = ctx.measureText(label).width;
-    const x = size * 0.8;
-    const y = size * 0.8;
     const boxWidth = textWidth + size * 1.6;
+    // Top right: the stage's chips (a cycle in the making and the like) sit top left.
+    const x = width - size * 0.8 - boxWidth;
+    const y = size * 0.8;
     const boxHeight = size * 1.6;
     ctx.fillStyle = css(deep, 0.88);
     ctx.beginPath();

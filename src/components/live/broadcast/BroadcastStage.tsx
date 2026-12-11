@@ -92,7 +92,7 @@ export function BroadcastStage(props: BroadcastStageProps) {
       raf = requestAnimationFrame(draw);
       const current = latest.current;
       const { stage } = current;
-      const dt = Math.min(0.1, (now - clock.last) / 1000);
+      const dt = Math.max(0, Math.min(0.1, (now - clock.last) / 1000));
       clock.last = now;
       const key = `${stage.frame}:${stage.pitch}:${stage.resolved}`;
       if (key !== clock.key) {

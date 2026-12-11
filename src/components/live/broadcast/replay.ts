@@ -249,6 +249,8 @@ function wallCamera(
 }
 
 const HIGH: P3 = { x: 0, y: -46, z: 27 };
+/** Seconds on screen the home-run camera stays on the stands after the ball lands. */
+const STANDS = 1.7;
 
 /**
  * A home run live: the high camera after the ball to where it lands, the stands beyond it
@@ -293,7 +295,8 @@ export function homeRunCamera(
       stage: 'ball',
     };
   }
-  if (shownSinceLanding < 2.9) {
+  // Over the fence and into the seats: long enough to hide the trot's skipped stretch.
+  if (shownSinceLanding < STANDS) {
     const angle = Math.atan2(landing.at.x, landing.at.y);
     const out = reach + 20;
     const target: P3 = { x: Math.sin(angle) * out, y: Math.cos(angle) * out, z: 22 };
