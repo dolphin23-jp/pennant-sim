@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TINFO } from '../../../data';
 import {
@@ -17,6 +17,7 @@ import {
   HALL_OF_FAME_VOTE,
   latestHallOfFameVoteYear,
   splitHallOfFame,
+  type HallOfFameEntry,
   type HistorySource,
 } from '../../../state/history';
 import type { ChampionRecord } from '../../../state/storage';
@@ -24,9 +25,11 @@ import { Button, Card, EmptyState, PageIntro, SectionTitle, teamTextColor } from
 import { AllStarHistoryView } from '../../widgets/AllStarHistory';
 import { CollectionView } from '../../widgets/CollectionView';
 import { DraftReportView } from '../../widgets/DraftReportView';
+import { hallSeenKey } from '../../widgets/firstView';
 import { HonorsHistoryView } from '../../widgets/HonorsHistoryView';
 import { SeasonPaceSections } from '../../widgets/SeasonPaceWatch';
 import { TeamCrest } from '../../widgets/TeamCrest';
+import { useFirstView } from '../../widgets/useFirstView';
 
 const ACHIEVEMENT_KIND_CLASS: Record<AchievementEvent['kind'], string> = {
   milestone: 'history-achievement__kind--milestone',
@@ -345,6 +348,34 @@ function FranchiseView({ source }: { source: HistorySource }) {
   );
 }
 
+/**
+ * One member of the hall, hung in the bronze relief frame (honours.css). A member elected in
+ * the latest vote is unveiled the first time the card is seen: a slow light runs across the bronze.
+ */
+function HallInductee({
+  entry,
+  fresh,
+  children,
+}: {
+  entry: HallOfFameEntry;
+  fresh: boolean;
+  children: ReactNode;
+}) {
+  const { worldId } = useGameState();
+  const { ref, state } = useFirstView<HTMLElement>(
+    fresh && worldId ? hallSeenKey(worldId, entry.playerId) : null,
+  );
+  return (
+    <section
+      ref={ref}
+      aria-label={`殿堂 ${entry.playerName}`}
+      className={`card history-hall__inductee history-hall__inductee--${state}`}
+    >
+      {children}
+    </section>
+  );
+}
+
 function HallView({ source }: { source: HistorySource }) {
   const lastVoteYear = latestHallOfFameVoteYear(source);
   const { inducted, latestVote, waiting, dropped } = useMemo(
@@ -390,7 +421,11 @@ function HallView({ source }: { source: HistorySource }) {
       {inducted.length ? (
         <div className="history-hall__list">
           {inducted.map((entry) => (
-            <Card key={entry.playerId} ariaLabel={`殿堂 ${entry.playerName}`}>
+            <HallInductee
+              key={entry.playerId}
+              entry={entry}
+              fresh={lastVoteYear !== null && entry.vote?.year === lastVoteYear}
+            >
               <div className="history-hall__header">
                 <span className="history-hall__name">
                   <PlayerName playerId={entry.playerId} name={entry.playerName} />{' '}
@@ -413,7 +448,7 @@ function HallView({ source }: { source: HistorySource }) {
               <div className="history-hall__career">{entry.careerLine}</div>
               <div className="history-hall__reasons">{entry.reasons.join('・')}</div>
               <blockquote className="prose-hof-plaque">{buildHallOfFamePlaque(entry)}</blockquote>
-            </Card>
+            </HallInductee>
           ))}
         </div>
       ) : (

@@ -1,7 +1,10 @@
+import { useState } from 'react';
+
 import { FOREIGN_PLAYER_BALANCE, TINFO } from '../../../data';
 import { countForeignPlayers, effectiveBudget, financeOf, teamPayroll } from '../../../engine';
 import type { TransactionNarrativeEvent } from '../../../narrative/types';
 import { useGameState } from '../../../state/gameState';
+import type { TradeOffer } from '../../../state/offseason';
 import { seasonOutcome } from '../../../state/runtime';
 import {
   countUserTradesInYear,
@@ -9,13 +12,19 @@ import {
   TRADE_INQUIRY_LIMIT,
   tradeDeadlineStatus,
 } from '../../../state/tradeProposal';
+import { useSettings } from '../../../state/settings';
 import { Card, EmptyState, PageIntro, SectionTitle } from '../../ui';
+import { TradeCrossing } from '../../widgets/TradeCrossing';
 import { TradeProposalBuilder } from '../../widgets/TradeProposalBuilder';
 import { BudgetSummary } from '../offseason/BudgetSummary';
 
 export function SeasonTradeTab() {
   const game = useGameState();
+  const { reduceEffects } = useSettings();
+  // A trade just made, played out on screen (the crests meet, the players cross over).
+  const [crossing, setCrossing] = useState<TradeOffer | null>(null);
   if (!game.teams || !game.playerTeam) return null;
+  const playerTeam = game.playerTeam;
 
   const ownTeam = game.teams[game.playerTeam];
   const finance = financeOf(ownTeam);
@@ -98,7 +107,11 @@ export function SeasonTradeTab() {
             onInquire: (partner, offerId) =>
               game.recordTradeInquiry(partner, deadline.currentDate, offerId),
           }}
-          onExecuteTrade={game.executeInSeasonTrade}
+          onExecuteTrade={(offer) => {
+            // The trade can still fall through (the deadline, the year's limit, a stale
+            // offer): only one that was made is played out.
+            if (game.executeInSeasonTrade(offer) && !reduceEffects) setCrossing(offer);
+          }}
           onSelectPlayer={game.selectPlayer}
           seasonStats={game.leagueAccumulated}
         />
@@ -110,6 +123,14 @@ export function SeasonTradeTab() {
               : `今季のトレード期限（${deadline.deadlineDate}）を過ぎたため、シーズン中の新規トレード交渉は終了しました。次の窓口はオフシーズンです。`}
           </EmptyState>
         </Card>
+      )}
+      {crossing && (
+        <TradeCrossing
+          key={crossing.id}
+          offer={crossing}
+          playerTeam={playerTeam}
+          onDone={() => setCrossing(null)}
+        />
       )}
     </div>
   );

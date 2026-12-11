@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { sound } from '../../audio/sound';
 import {
   CONTRACT_EXTENSION_BALANCE,
   extensionBudget,
@@ -72,6 +73,8 @@ export function ContractExtensionOffer({
   const submit = () => {
     const result = respondToExtension(team, player, { years, percent }, { year, winPct });
     setAnswer({ response: result.response, years, salary: result.salary });
+    // An agreement is sealed: the 合意 stamp comes down on the answer (ceremony.css).
+    if (result.response === 'accept') sound.play('stamp');
     if (result.player !== player) onUpdatePlayer(result.player);
   };
 
@@ -83,6 +86,11 @@ export function ContractExtensionOffer({
     >
       <strong>{EXTENSION_RESPONSE_TITLE[answer.response]}</strong>
       <span>{extensionResponseBody(answer.response, answer.years, answer.salary)}</span>
+      {answer.response === 'accept' && (
+        <span className="contract-offer__stamp" aria-hidden="true">
+          <span className="contract-offer__stamp-text">合意</span>
+        </span>
+      )}
     </div>
   );
 

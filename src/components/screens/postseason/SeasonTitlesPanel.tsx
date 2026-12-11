@@ -8,9 +8,12 @@ import {
   type SeasonHonorId,
   type SeasonHonorRecord,
   type SeasonTitleRecord,
+  type TeamKey,
 } from '../../../engine';
 import { TitleIcon } from '../../icons';
 import { Card, SectionTitle } from '../../ui';
+import { AwardsCeremonyButton } from './AwardsCeremony';
+import { sortByPosition } from './ceremonyAwards';
 
 const AWARD_LEAGUE_LABEL: Record<AwardLeague, string> = {
   central: 'セ・リーグ',
@@ -26,32 +29,19 @@ const MAJOR_HONOR_IDS: readonly SeasonHonorId[] = [
   'climaxMvp',
 ];
 
-const POSITION_ORDER = [
-  '投手',
-  '捕手',
-  '一塁手',
-  '二塁手',
-  '三塁手',
-  '遊撃手',
-  '外野手',
-  '指名打者',
-];
-
-function sortByPosition(records: SeasonHonorRecord[]): SeasonHonorRecord[] {
-  return [...records].sort((a, b) => {
-    const ai = POSITION_ORDER.indexOf(a.position ?? '');
-    const bi = POSITION_ORDER.indexOf(b.position ?? '');
-    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
-  });
-}
-
-/** The regular season's individual titles and major honors, one panel per league. */
+/** The regular season's individual titles and major honors, one panel per league, and the
+ * awards ceremony that hands them out one at a time (表彰式を見る). */
 export function SeasonTitlesPanel({
+  year,
+  ownTeam,
   titles,
   honors = [],
   players,
   onSelect,
 }: {
+  year: number;
+  /** The user's club: its league is called first at the ceremony. */
+  ownTeam?: TeamKey | null;
   titles: SeasonTitleRecord[];
   honors?: SeasonHonorRecord[];
   players: Map<string, Player>;
@@ -76,7 +66,10 @@ export function SeasonTitlesPanel({
 
   return (
     <section aria-label="レギュラーシーズン個人タイトル" className="card postseason-titles">
-      <SectionTitle>今季の表彰・タイトル</SectionTitle>
+      <div className="postseason-titles__head">
+        <SectionTitle>今季の表彰・タイトル</SectionTitle>
+        <AwardsCeremonyButton year={year} titles={titles} honors={honors} ownTeam={ownTeam} />
+      </div>
       {japanSeriesMvp && (
         <div
           className="postseason-titles__js-mvp"

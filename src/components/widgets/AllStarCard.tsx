@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import {
+  ALL_STAR_LEAGUE_COLOR,
   ALL_STAR_LEAGUE_LABEL,
   ALL_STAR_LEAGUES,
   allStarBallots,
@@ -12,9 +13,11 @@ import {
 import { buildAllStarSelectionBlurb } from '../../presentation/prose';
 import { allStarScoreText, allStarSeriesText } from '../../state/allStarSeason';
 import { useGameState } from '../../state/gameState';
+import { useSettings } from '../../state/settings';
 import { sound } from '../../audio/sound';
 import { useOpenLiveViewer } from '../live/liveViewerContext';
 import { Button, Card, SectionTitle, teamTextColor } from '../ui';
+import { AllStarConfetti } from './AllStarConfetti';
 import { AllStarSheet } from './AllStarSheet';
 import {
   allStarDatesText,
@@ -69,6 +72,13 @@ function standingsOf(
   );
 }
 
+/** The band across the card takes each league's scoreboard colour (the leagues have no club
+ * colour of their own), split on the diagonal where the two sides meet. */
+const BAND_STYLE = {
+  '--all-star-central': ALL_STAR_LEAGUE_COLOR.central,
+  '--all-star-pacific': ALL_STAR_LEAGUE_COLOR.pacific,
+} as CSSProperties;
+
 const standingLine = (standings: Standing[]): string =>
   standings
     .slice(0, 5)
@@ -82,6 +92,7 @@ const standingLine = (standings: Standing[]): string =>
  */
 export function AllStarCard() {
   const game = useGameState();
+  const { reduceEffects } = useSettings();
   const [open, setOpen] = useState(false);
   const phase = useMemo(
     () => allStarPhase(game.season, game.allStarHistory),
@@ -130,6 +141,9 @@ export function AllStarCard() {
   return (
     <>
       <Card ariaLabel="オールスター" className="all-star-card">
+        {/* Behind the card's words: the two leagues' band, and star confetti falling. */}
+        <span className="all-star-card__band" style={BAND_STYLE} aria-hidden="true" />
+        {!reduceEffects && <AllStarConfetti />}
         <div className="all-star-card__header">
           <SectionTitle>
             {phase.phase === 'before' ? 'オールスター ファン投票 中間発表' : 'オールスターゲーム'}

@@ -1,0 +1,605 @@
+/* ==========================================================================
+   Wave 6: signals through the season. The magic number glows on an LED board and lights
+   up once on the day it appears; a streak burns or rains; the all-star break throws star
+   confetti over a band in both leagues' colours; a month's MVP turns the calendar page.
+   Colours are tokens on :root, so the raw-colour ratchet holds this file at none.
+   ========================================================================== */
+:root {
+  /* The magic number board's lamps: amber dots with a hot core, red for the clincher. */
+  --season-signals-led: #ffa63d;
+  --season-signals-led-core: #fff0cf;
+  --season-signals-led-clincher: #ff5446;
+  --season-signals-led-clincher-core: #ffe1dc;
+  /* The monthly MVP's tear-off calendar: cream paper, a red header, dark binding rings. */
+  --season-signals-paper: #fbf6ea;
+  --season-signals-paper-edge: #d8ccb1;
+  --season-signals-ink: #2b2119;
+  --season-signals-ink-muted: #6b5c49;
+  --season-signals-calendar-red: #c4302a;
+  --season-signals-ring: #3b3833;
+}
+
+/* --- Magic number: an LED dot-matrix board (RaceCard.tsx) ------------------ */
+.race-magic-board {
+  position: relative;
+}
+
+.race-magic-board__lamp {
+  text-shadow: 0 0 8px color-mix(in srgb, var(--color-signature) 55%, transparent);
+}
+
+/* The panel: every dot of the matrix, unlit, faintly visible. The digits are seen through
+   the same grid of holes (the mask below), so a lit dot always sits on an unlit one: the
+   halo and the glyphs fill the panel's one grid cell, which has no padding to offset them. */
+.race-magic-board__digits {
+  --led: var(--season-signals-led);
+  --led-core: var(--season-signals-led-core);
+  --led-pitch: 3px;
+
+  display: inline-grid;
+  isolation: isolate;
+  border-radius: 3px;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--led) 15%, transparent) 0 0.85px,
+      transparent 1.3px
+    )
+    0 0 / var(--led-pitch) var(--led-pitch);
+  color: var(--led-core);
+  font-size: 2.05rem;
+  text-shadow: none;
+}
+
+.race-magic-board__digits--clincher {
+  --led: var(--season-signals-led-clincher);
+  --led-core: var(--season-signals-led-clincher-core);
+
+  color: var(--led-core);
+  text-shadow: none;
+}
+
+.race-magic-board__halo,
+.race-magic-board__glyphs {
+  grid-area: 1 / 1;
+  padding: 2px 6px 1px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The warm glow: a blurred copy of the digits behind the lit dots. */
+.race-magic-board__halo {
+  z-index: -1;
+  color: var(--led);
+  filter: blur(4px);
+  opacity: 0.6;
+}
+
+.race-magic-board__glyphs {
+  mask: radial-gradient(
+      circle,
+      black 0 0.8px,
+      color-mix(in srgb, black 55%, transparent) 1.1px,
+      transparent 1.45px
+    )
+    0 0 / var(--led-pitch) var(--led-pitch);
+}
+
+/* 点灯: the first time the number is shown (seasonSignals.ts magicLampStep) the lamp
+   flickers on, the dots switch on column by column and stutter, the glow swells, and a
+   「点灯」 tag pops up beside the board and fades. One pass; nothing repeats. */
+.race-magic-board--lighting .race-magic-board__lamp {
+  animation: race-magic-lamp-on 0.7s linear 0.1s backwards;
+}
+
+.race-magic-board--lighting .race-magic-board__glyphs {
+  animation: race-magic-dots-on 1s linear 0.45s backwards;
+}
+
+.race-magic-board--lighting .race-magic-board__halo {
+  animation: race-magic-halo-on 1.3s ease-out 0.95s backwards;
+}
+
+.race-magic-board__flash {
+  position: absolute;
+  top: -9px;
+  right: -10px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--season-signals-led);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--season-signals-led) 60%, transparent);
+  color: var(--lamp-bg);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  /* At rest it is gone: the tag shows only while its one pass runs. */
+  opacity: 0;
+  transform: rotate(6deg);
+  animation: race-magic-flash 2.6s ease-out 1.1s backwards;
+}
+
+@keyframes race-magic-lamp-on {
+  0% {
+    opacity: 0.2;
+    text-shadow: none;
+    animation-timing-function: steps(1, end);
+  }
+
+  30% {
+    opacity: 1;
+    animation-timing-function: steps(1, end);
+  }
+
+  45% {
+    opacity: 0.3;
+    animation-timing-function: steps(1, end);
+  }
+
+  60%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes race-magic-dots-on {
+  0% {
+    opacity: 1;
+    clip-path: inset(0 100% 0 0);
+    animation-timing-function: steps(7, end);
+  }
+
+  45% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    animation-timing-function: steps(1, end);
+  }
+
+  55% {
+    opacity: 0.25;
+    animation-timing-function: steps(1, end);
+  }
+
+  63% {
+    opacity: 1;
+    animation-timing-function: steps(1, end);
+  }
+
+  72% {
+    opacity: 0.5;
+    animation-timing-function: steps(1, end);
+  }
+
+  80%,
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes race-magic-halo-on {
+  0% {
+    opacity: 0;
+  }
+
+  35% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes race-magic-flash {
+  0% {
+    opacity: 0;
+    transform: rotate(6deg) scale(0.4);
+  }
+
+  12% {
+    opacity: 1;
+    transform: rotate(6deg) scale(1.15);
+  }
+
+  20%,
+  78% {
+    opacity: 1;
+    transform: rotate(6deg) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: rotate(6deg) translateY(-4px);
+  }
+}
+
+/* --- Streaks: a flame from three straight wins, rain from three losses ----- */
+.streak-icon {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: url('../assets/streak-icons.webp') calc(var(--streak-cell, 0) * 33.333%) 0 / 400% 100%
+    no-repeat;
+  vertical-align: -0.14em;
+  pointer-events: none;
+}
+
+.streak-icon--fire {
+  --streak-cell: 0;
+
+  transform-origin: 50% 92%;
+  animation: streak-icon-flicker 1.3s ease-in-out infinite;
+}
+
+.streak-icon--rain {
+  --streak-cell: 1;
+
+  animation: streak-icon-drift 3.8s ease-in-out infinite;
+}
+
+/* The grey cloud lifts off a dark surface with a faint rim of light. */
+:root:not([data-theme='light']) .streak-icon--rain,
+.season-board .streak-icon--rain {
+  filter: drop-shadow(0 0 1.5px color-mix(in srgb, white 40%, transparent));
+}
+
+/* On the scoreboard the icon sits before the figure. */
+.season-board__value .streak-icon {
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.1em;
+  vertical-align: -0.04em;
+}
+
+/* On a phone the six cells share one row with little to spare, so the icon takes no width:
+   it moves up beside the cell's 連続 label, which is narrower than the figure under it. */
+@media (max-width: 760px) {
+  .season-board__cell {
+    position: relative;
+  }
+
+  .season-board__value .streak-icon {
+    position: absolute;
+    top: 2px;
+    left: 50%;
+    width: 13px;
+    height: 13px;
+    margin: 0 0 0 -29px;
+  }
+}
+
+/* In the standings it takes no width at all: it hangs just before the streak's text, in the
+   cell's padding when the text is the column's widest, so the table on a phone still fits
+   without scrolling sideways. */
+.standings-table__streak-mark {
+  position: relative;
+}
+
+.standings-table__streak-mark .streak-icon {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 12px;
+  height: 12px;
+  margin: -7px 1px 0 0;
+}
+
+@keyframes streak-icon-flicker {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1, 1) skewX(0deg);
+  }
+
+  25% {
+    opacity: 0.88;
+    transform: scale(0.95, 1.07) skewX(-3deg);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.04, 0.95) skewX(2deg);
+  }
+
+  75% {
+    opacity: 0.92;
+    transform: scale(0.97, 1.04) skewX(-1deg);
+  }
+}
+
+@keyframes streak-icon-drift {
+  0%,
+  100% {
+    transform: translateX(-1.5px);
+  }
+
+  50% {
+    transform: translate(1.5px, 0.5px);
+  }
+}
+
+/* --- All-Star: the two leagues' band and star confetti (AllStarCard.tsx) --- */
+/* The card's own stacking context, so the band and the confetti (z-index -1) sit over its
+   backdrop and under its words. */
+.card.all-star-card {
+  isolation: isolate;
+}
+
+/* The card is a night scene in either theme (graphics-upgrade.css), so its gold (the series
+   score over the band, the edge) stays the bright gold the light theme would darken. */
+:root[data-theme='light'] .all-star-card {
+  --color-gold: var(--showpiece-gold);
+}
+
+/* A sash across the top of the card in the two leagues' colours (ALL_STAR_LEAGUE_COLOR,
+   set on the element), split on a diagonal with a gold seam where they meet. It opens
+   out from the seam once. */
+.all-star-card__band {
+  position: absolute;
+  top: 8px;
+  left: -12%;
+  z-index: -1;
+  width: 124%;
+  height: 42px;
+  background: linear-gradient(
+    115deg,
+    var(--all-star-central) 0 49.4%,
+    var(--showpiece-gold) 49.4% 50.6%,
+    var(--all-star-pacific) 50.6% 100%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--showpiece-gold) 60%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--showpiece-gold) 60%, transparent);
+  opacity: 0.45;
+  transform: rotate(-2.5deg);
+  pointer-events: none;
+  animation: all-star-band-open 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s backwards;
+}
+
+.all-star-confetti {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  container-type: size;
+  /* Thinning out towards the foot of the card, where the buttons are. */
+  mask-image: linear-gradient(180deg, black 0%, black 60%, transparent 94%);
+}
+
+.all-star-confetti i {
+  position: absolute;
+  top: -32px;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  background: url('../assets/confetti-stars.webp') calc(var(--piece) * 100% / 29) 0 / 3000% 100%
+    no-repeat;
+  opacity: 0.85;
+  animation: all-star-confetti-fall var(--dur) linear var(--delay) infinite;
+}
+
+@keyframes all-star-band-open {
+  from {
+    clip-path: inset(0 50% 0 50%);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* A star tumbles as it falls: it narrows edge-on and back while it turns and sways. */
+@keyframes all-star-confetti-fall {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scaleX(1);
+  }
+
+  25% {
+    transform: translate3d(calc(var(--drift) * 0.5), 25cqh, 0) rotate(calc(var(--spin) * 90deg))
+      scaleX(0.35);
+  }
+
+  50% {
+    transform: translate3d(calc(var(--drift) * -0.4), 50cqh, 0) rotate(calc(var(--spin) * 180deg))
+      scaleX(1);
+  }
+
+  75% {
+    transform: translate3d(calc(var(--drift) * 0.2), 75cqh, 0) rotate(calc(var(--spin) * 270deg))
+      scaleX(0.35);
+  }
+
+  100% {
+    transform: translate3d(var(--drift), calc(100cqh + 40px), 0) rotate(calc(var(--spin) * 360deg))
+      scaleX(1);
+  }
+}
+
+/* --- Monthly MVP: a tear-off calendar page (NoticeCenter.tsx) -------------- */
+.notice-card--mmvp {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.mvp-calendar {
+  display: grid;
+  grid-template-rows: auto auto;
+  align-self: start;
+  min-width: 46px;
+  margin-top: 3px;
+  border-radius: 5px;
+  background: var(--season-signals-paper);
+  box-shadow:
+    0 2px 0 -1px var(--season-signals-paper-edge),
+    0 4px 10px color-mix(in srgb, black 24%, transparent);
+  color: var(--season-signals-ink);
+  text-align: center;
+  perspective: 220px;
+}
+
+.mvp-calendar__head {
+  position: relative;
+  padding: 5px 4px 2px;
+  border-radius: 5px 5px 0 0;
+  background: var(--season-signals-calendar-red);
+  color: white;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+/* The two binding rings over the header. */
+.mvp-calendar__head::before,
+.mvp-calendar__head::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--season-signals-ring);
+}
+
+.mvp-calendar__head::before {
+  left: 9px;
+}
+
+.mvp-calendar__head::after {
+  right: 9px;
+}
+
+/* The month's page, and over it on the first showing the blank page that tears away. */
+.mvp-calendar__page,
+.mvp-calendar__torn {
+  grid-area: 2 / 1;
+  transform-origin: 50% 0;
+}
+
+.mvp-calendar__page {
+  display: grid;
+  justify-items: center;
+  padding: 3px 4px 4px;
+}
+
+.mvp-calendar__month {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.mvp-calendar__dot {
+  margin-inline: -0.32em;
+}
+
+.mvp-calendar__month small {
+  margin-left: 1px;
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.mvp-calendar__kind {
+  margin-top: 2px;
+  color: var(--season-signals-ink-muted);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mvp-calendar__torn {
+  z-index: 1;
+  border-radius: 0 0 5px 5px;
+  background: var(--season-signals-paper);
+  box-shadow: 0 3px 6px color-mix(in srgb, black 22%, transparent);
+  /* At rest it is gone: it shows only while it tears away. */
+  opacity: 0;
+  animation: mvp-calendar-tear 0.75s cubic-bezier(0.5, 0, 0.75, 0) 0.2s backwards;
+}
+
+.mvp-calendar--turning .mvp-calendar__page {
+  animation: mvp-calendar-flip 0.6s cubic-bezier(0.3, 1.35, 0.5, 1) 0.5s backwards;
+}
+
+@keyframes mvp-calendar-tear {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+
+  35% {
+    opacity: 1;
+    transform: rotateX(30deg) rotate(-3deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-6px, -18px) rotateX(85deg) rotate(-16deg);
+  }
+}
+
+@keyframes mvp-calendar-flip {
+  0% {
+    opacity: 0;
+    transform: rotateX(-95deg);
+  }
+
+  60% {
+    opacity: 1;
+    transform: rotateX(12deg);
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+/* --- Fewer effects: everything above holds still --------------------------- */
+:root[data-effects='reduced'] .race-magic-board--lighting .race-magic-board__lamp,
+:root[data-effects='reduced'] .race-magic-board--lighting .race-magic-board__glyphs,
+:root[data-effects='reduced'] .race-magic-board--lighting .race-magic-board__halo,
+:root[data-effects='reduced'] .race-magic-board__flash,
+:root[data-effects='reduced'] .streak-icon--fire,
+:root[data-effects='reduced'] .streak-icon--rain,
+:root[data-effects='reduced'] .all-star-card__band,
+:root[data-effects='reduced'] .all-star-confetti i,
+:root[data-effects='reduced'] .mvp-calendar--turning .mvp-calendar__page,
+:root[data-effects='reduced'] .mvp-calendar__torn {
+  animation: none;
+  transition: none;
+}
+
+:root[data-effects='reduced'] .race-magic-board__flash,
+:root[data-effects='reduced'] .all-star-confetti,
+:root[data-effects='reduced'] .mvp-calendar__torn {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .race-magic-board--lighting .race-magic-board__lamp,
+  .race-magic-board--lighting .race-magic-board__glyphs,
+  .race-magic-board--lighting .race-magic-board__halo,
+  .race-magic-board__flash,
+  .streak-icon--fire,
+  .streak-icon--rain,
+  .all-star-card__band,
+  .all-star-confetti i,
+  .mvp-calendar--turning .mvp-calendar__page,
+  .mvp-calendar__torn {
+    animation: none;
+    transition: none;
+  }
+
+  .race-magic-board__flash,
+  .all-star-confetti,
+  .mvp-calendar__torn {
+    display: none;
+  }
+}

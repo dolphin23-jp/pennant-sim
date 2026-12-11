@@ -41,6 +41,22 @@ import {
 } from './liveScoreboard';
 import { LiveScoreboard } from './LiveScoreboard';
 import {
+  cycleProgress,
+  homeRunLift,
+  parkLight,
+  reliefAt,
+  showerFalls,
+  startsInDaylight,
+} from './liveStage';
+import {
+  BaseHelmets,
+  CycleWatch,
+  HomeRunArc,
+  LiveReliefCar,
+  ParkSkyLayers,
+  RunBurst,
+} from './LiveStageEffects';
+import {
   BASE_POINTS,
   FIELDER_POINTS,
   HOME_PLATE,
@@ -55,6 +71,7 @@ import { momentSituation } from './managerMoment';
 import { StrikeZoneView } from './StrikeZoneView';
 import { useLiveGameRecord } from './useLiveGameRecord';
 import {
+  RELIEF_HOLD_MS,
   bannerFor,
   flightMs,
   onField,
@@ -70,12 +87,20 @@ const FIREWORK_BURSTS = [
   { cx: 76, cy: -2.5, delay: '520ms', radius: 7.5 },
 ] as const;
 
-function ballPath(frame: LiveFrame): string {
+function ballPath(frame: LiveFrame, gameId: string): string {
   const ball = frame.ball!;
   const { x, y } = ball.to;
   const start = `M ${HOME_PLATE.x} ${HOME_PLATE.y - 1}`;
   if (ball.kind === 'ground') return `${start} L ${x} ${y}`;
-  const lift = ball.kind === 'line' ? 6 : ball.kind === 'popup' ? 34 : 22;
+  // A home run climbs higher than any other fly, each to its own height.
+  const lift =
+    frame.result === 'HR'
+      ? homeRunLift(gameId, frame.index)
+      : ball.kind === 'line'
+        ? 6
+        : ball.kind === 'popup'
+          ? 34
+          : 22;
   const controlX = (HOME_PLATE.x + x) / 2;
   const controlY = Math.min(HOME_PLATE.y, y) - lift;
   return `${start} Q ${controlX} ${controlY} ${x} ${y}`;
@@ -306,6 +331,42 @@ export function LiveGameViewer({
   );
   const park = ballparkFor(game.homeKey);
   const parkBackdrop = ballparkImageSrc(game.homeKey);
+  // The sky over an open park: a weekend game starts in daylight and is lit by the 9th; a
+  // dome keeps its own light. Scenery only: the record keeps no start time or weather.
+  const daylight = useMemo(
+    () =>
+      startsInDaylight(
+        log.date,
+        state.season.schedule.find((scheduled) => scheduled.id === log.gameId)?.doubleHeaderGame,
+      ),
+    [log.date, log.gameId, state.season.schedule],
+  );
+  const light = parkLight(park.archetype, daylight, shownFrame?.inning ?? 1);
+  const shower = showerFalls(park.archetype, log.date, game.gameId);
+  // サイクル安打: the batter in view, counting the plays shown so far.
+  const cycle = useMemo(() => {
+    if (!card) return null;
+    const shownFrames = game.frames.slice(0, stage.frame + (stage.resolved ? 1 : 0));
+    const progress = cycleProgress(shownFrames, card.batter.id);
+    return progress.stage ? { name: card.batter.name, progress } : null;
+  }, [card, game.frames, stage.frame, stage.resolved]);
+  // 投手交代: the bullpen car, when the replay moves on to a play with a new pitcher (not
+  // after a jump, and not with effects reduced). The replay holds the first pitch for it.
+  const [relief, setRelief] = useState<{ frame: number; name: string } | null>(null);
+  const reliefFrom = useRef(stage.frame);
+  useEffect(() => {
+    const from = reliefFrom.current;
+    reliefFrom.current = stage.frame;
+    if (reduceEffects || stage.frame !== from + 1) return;
+    const change = reliefAt(game, stage.frame);
+    if (!change) return;
+    setRelief({ frame: stage.frame, name: change.name });
+    const timer = window.setTimeout(() => setRelief(null), RELIEF_HOLD_MS / speed);
+    return () => window.clearTimeout(timer);
+  }, [stage.frame, game, reduceEffects, speed]);
+  const runBurst = Boolean(
+    !reduceEffects && shownFrame && stage.resolved && fieldView && shownFrame.runs > 0,
+  );
   const parkFlavor = useMemo(
     () => describeBallparkFlavor(game.homeKey, game.gameId),
     [game.homeKey, game.gameId],
@@ -512,6 +573,7 @@ export function LiveGameViewer({
         key={bigMoment ? `shake-${stage.frame}` : 'stage'}
         className={bigMoment && !reduceEffects ? 'live__stage live__stage--shake' : 'live__stage'}
       >
+        <ParkSkyLayers light={light} shower={shower && !reduceEffects} />
         <div className={zoneActive ? 'live__view' : 'live__view live__view--on'}>
           <svg className="live__field" viewBox="0 -12 100 104" aria-hidden="true">
             <defs>
@@ -590,9 +652,25 @@ export function LiveGameViewer({
               />
             ))}
             <circle cx={HOME_PLATE.x} cy={HOME_PLATE.y} r="1.9" className="live__batter" />
+            <BaseHelmets bases={board.bases} points={BASE_POINTS} />
+            {runBurst && shownFrame && (
+              <RunBurst key={`run-${stage.frame}`} at={HOME_PLATE} runs={shownFrame.runs} />
+            )}
             {shownFrame && stage.resolved && fieldView && shownFrame.ball && (
               <g key={`ball-${stage.frame}`}>
-                <path d={ballPath(shownFrame)} className="live__trail" pathLength={1} />
+                {shownFrame.result === 'HR' && !reduceEffects ? (
+                  <HomeRunArc
+                    path={ballPath(shownFrame, game.gameId)}
+                    to={shownFrame.ball.to}
+                    ms={Math.round(flightMs(shownFrame) / speed)}
+                  />
+                ) : (
+                  <path
+                    d={ballPath(shownFrame, game.gameId)}
+                    className="live__trail"
+                    pathLength={1}
+                  />
+                )}
                 {reduceEffects ? (
                   <circle
                     cx={shownFrame.ball.to.x}
@@ -605,7 +683,7 @@ export function LiveGameViewer({
                     <animateMotion
                       dur={`${flightMs(shownFrame) / speed}ms`}
                       fill="freeze"
-                      path={ballPath(shownFrame)}
+                      path={ballPath(shownFrame, game.gameId)}
                     />
                   </circle>
                 )}
@@ -652,6 +730,16 @@ export function LiveGameViewer({
               <span className="live__banner-main">{banner.text}</span>
             </div>
           </div>
+        )}
+        {relief && relief.frame === stage.frame && !lineupsOpen && (
+          <LiveReliefCar
+            key={`relief-${relief.frame}`}
+            name={relief.name}
+            durationMs={Math.round(RELIEF_HOLD_MS / speed)}
+          />
+        )}
+        {cycle && !lineupsOpen && !awaiting && (
+          <CycleWatch name={cycle.name} progress={cycle.progress} />
         )}
         {confetti && (
           <div className="live__confetti" aria-hidden="true">

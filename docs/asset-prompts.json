@@ -1,5 +1,5 @@
 {
-  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling. The second set (2026-12, wave 2: screen-*, role-*, cut-*, medal-*, paper-texture) records its own processing, output size and number of candidates per entry. The fourth set (2026-12, wave 4: celebration-*, draft-stage, sprite-*, ribbon-*, stamp-ring, confetti-atlas, nav-icons, fx-*, frame-gold) was generated whole and then cut, trimmed, re-coloured or packed; each entry says how.",
+  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling. The second set (2026-12, wave 2: screen-*, role-*, cut-*, medal-*, paper-texture) records its own processing, output size and number of candidates per entry. The fourth set (2026-12, wave 4: celebration-*, draft-stage, sprite-*, ribbon-*, stamp-ring, confetti-atlas, nav-icons, fx-*, frame-gold) was generated whole and then cut, trimmed, re-coloured or packed; each entry says how. The sixth set (2026-12, wave 6: relief-car-*, runner-helmet, rain-streaks, trophy-atlas, award-stage, frame-bronze, shadow-box, uniform-back, contract-paper, fountain-pen, press-room, streak-icons, confetti-stars) was generated one candidate each and then cut, split or re-encoded; each entry says how, and the three relief-car files and the two icon files share the prompt of the one image they were cut from.",
   "images": [
     {
       "file": "src/assets/park-giants.webp",
@@ -1266,6 +1266,231 @@
       "candidates": 1,
       "processing": "the floodlights only: luminance to alpha with a floor of 150 and a 1.4 power curve, the lower half cleared; the CSS clips it into twelve banks that come on one by one; 1600x900, WebP with alpha",
       "prompt": "Photorealistic cinematic wide shot, 16:9, of a fictional modern baseball stadium at night seen from high above and behind home plate, composed so it can be cut into parallax layers: the top third of the image is a clear deep navy night sky full of fine stars with a faint warm glow along the horizon and no clouds; below it the crisp dark silhouette of the upper stand roof line runs across the whole width; tall floodlight towers blaze along the roof; the curved stands are packed with a softly lit crowd; the bottom half is a vivid green outfield and infield with a brown dirt diamond under bright white light, home plate near the bottom center. Rich contrast, broadcast key-art grading. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/relief-car-body.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [640, 285],
+      "candidates": 1,
+      "processing": "cut out on transparency; the two wheels (radius 159 px around their centres) cleared from the body and saved separately so CSS can turn them; body cropped and scaled to 640 px wide",
+      "prompt": "A fictional baseball stadium relief car (a bullpen cart that drives a relief pitcher in from the bullpen), seen exactly from the side, facing right: a small open two-seat electric cart whose front half is a glossy oversized baseball cap shape with a short brim over the bonnet, cream white and deep navy two-tone paint, chrome trim, a small curved windshield, an empty seat, four round black tyres with polished silver hub caps, all four wheels clearly visible and not hidden by the body; crisp studio product photography, even soft lighting. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no driver. Absolutely no text, letters, numbers, logos, team names or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/relief-car-wheel-rear.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [128, 128],
+      "candidates": 1,
+      "processing": "the rear wheel: a 322 px square around its centre with an anti-aliased round mask, scaled to 128 px",
+      "prompt": "A fictional baseball stadium relief car (a bullpen cart that drives a relief pitcher in from the bullpen), seen exactly from the side, facing right: a small open two-seat electric cart whose front half is a glossy oversized baseball cap shape with a short brim over the bonnet, cream white and deep navy two-tone paint, chrome trim, a small curved windshield, an empty seat, four round black tyres with polished silver hub caps, all four wheels clearly visible and not hidden by the body; crisp studio product photography, even soft lighting. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no driver. Absolutely no text, letters, numbers, logos, team names or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/relief-car-wheel-front.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [128, 128],
+      "candidates": 1,
+      "processing": "the front wheel, cut the same way",
+      "prompt": "A fictional baseball stadium relief car (a bullpen cart that drives a relief pitcher in from the bullpen), seen exactly from the side, facing right: a small open two-seat electric cart whose front half is a glossy oversized baseball cap shape with a short brim over the bonnet, cream white and deep navy two-tone paint, chrome trim, a small curved windshield, an empty seat, four round black tyres with polished silver hub caps, all four wheels clearly visible and not hidden by the body; crisp studio product photography, even soft lighting. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no driver. Absolutely no text, letters, numbers, logos, team names or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/trophy-atlas.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1440, 300],
+      "candidates": 1,
+      "processing": "the six trophies split by connected regions of alpha, each trimmed and fitted bottom-aligned into a 240x300 cell, left to right as generated",
+      "prompt": "Six different sports award trophies for a baseball league's year-end awards, standing in one row with clear empty space between every trophy, front view, premium studio product lighting: a tall polished gold two-handled cup on a black base; a gold baseball on a slim gold column; a silver five-pointed star on a crystal pedestal; a gold baseball glove sculpture on a walnut base; a crystal obelisk with a small gold baseball at its top; a gold pitcher's hand gripping a ball on a marble base. Every trophy plain with no engraving and no plaques. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no reflection. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/award-stage.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "opaque"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 1,
+      "processing": "scaled to 1376x774, WebP q72",
+      "prompt": "Photorealistic cinematic photography, 16:9 wide shot used as a full-screen backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. A grand year-end awards ceremony stage in a hotel ballroom at night: an empty polished wooden lectern at center stage, several white spotlight beams slanting down through light haze onto it, a deep crimson velvet curtain behind, a few gold confetti pieces drifting in the air, the dark heads of a seated audience seen from behind in the lower foreground. Rich contrast, warm gold and crimson grading. Absolutely no text, letters, numbers, logos, banners, advertisements, signage or watermarks anywhere; any screens are dark or blank; nobody identifiable."
+    },
+    {
+      "file": "src/assets/fountain-pen.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [520, 281],
+      "candidates": 1,
+      "processing": "trimmed and scaled to 520 px wide; the nib tip sits at the bottom-left corner (0%, 98.9%)",
+      "prompt": "A single luxurious fountain pen with its cap off, lying diagonally with the gold nib pointing to the lower left as if about to write: a glossy black lacquer barrel with polished gold bands and a gold clip-less section, the nib detailed and sharp; crisp studio product photography, soft highlight along the barrel. Isolated on a fully transparent background: no backdrop, no paper, no cast shadow, no cap. Absolutely no text, letters, numbers, logos, brand markings or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/contract-paper.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1100, 751],
+      "candidates": 1,
+      "processing": "trimmed and scaled to 1100 px wide",
+      "prompt": "A single sheet of thick cream-coloured certificate paper lying perfectly flat, landscape orientation, seen straight from above: a fine engraved double border in deep green and gold running around the edge with small guilloche rosettes in the four corners, a faint watermark-like engraved wave pattern in the paper, and a completely blank empty field inside the border; soft even lighting, subtle paper fibre texture. Isolated on a fully transparent background: no table, no cast shadow. Absolutely no text, letters, numbers, signatures, seals, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/press-room.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "opaque"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 1,
+      "processing": "scaled to 1376x774, WebP q72",
+      "prompt": "Photorealistic cinematic photography, 16:9 wide shot used as a full-screen backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. An empty press conference stage for a professional baseball club's new signing: a long table with a white tablecloth, a dense cluster of broadcast microphones on stands at its center, one empty chair behind it, and behind that a large plain deep-navy backdrop panel with a subtle repeating pattern of small abstract stars and diagonal stripes, bright television lights, and the dark silhouettes of photographers' cameras raised in the lower foreground. Absolutely no text, letters, numbers, logos, team names, advertisements, signage or watermarks anywhere; nobody identifiable."
+    },
+    {
+      "file": "src/assets/streak-icons.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [512, 128],
+      "candidates": 1,
+      "processing": "the 2x2 sheet split into quarters, each trimmed and fitted into a 128 px cell: flame, rain cloud, helmet, star",
+      "prompt": "Four separate glossy game UI icons laid out in a 2 by 2 grid with clear empty space around every icon, each icon centered in its quarter: top-left a bright burning flame in orange and gold (a hot streak); top-right a dark grey storm rain cloud with a few blue raindrops falling (a losing streak); bottom-left a glossy deep-navy baseball batting helmet with an ear flap seen from the side; bottom-right a shining gold five-pointed star with a soft glow. Polished semi-realistic mobile game icon style, soft studio lighting. Isolated on a fully transparent background: no backdrop, no frames, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/runner-helmet.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [96, 96],
+      "candidates": 1,
+      "processing": "the helmet cell of streak-icons.webp alone, scaled to 96 px",
+      "prompt": "Four separate glossy game UI icons laid out in a 2 by 2 grid with clear empty space around every icon, each icon centered in its quarter: top-left a bright burning flame in orange and gold (a hot streak); top-right a dark grey storm rain cloud with a few blue raindrops falling (a losing streak); bottom-left a glossy deep-navy baseball batting helmet with an ear flap seen from the side; bottom-right a shining gold five-pointed star with a soft glow. Polished semi-realistic mobile game icon style, soft studio lighting. Isolated on a fully transparent background: no backdrop, no frames, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/rain-streaks.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "opaque"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [512, 512],
+      "candidates": 1,
+      "processing": "the faint streaks boosted into light lines on black (level 10-100 stretched, gamma 0.8), opaque and blended with screen in CSS; scaled to 512 px, WebP q60",
+      "prompt": "Heavy rain falling at night photographed against pure black: hundreds of thin straight white rain streaks of varied lengths and brightness, all slanting at the same slight angle from upper right to lower left, slight motion blur, evenly spread over the whole frame edge to edge; nothing else in the frame, no ground, no splashes, no lights. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/uniform-back.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [825, 720],
+      "candidates": 1,
+      "processing": "trimmed and scaled to 720 px high; the name and number are laid over it as text",
+      "prompt": "The back of a plain professional baseball jersey laid perfectly flat and symmetrical, seen straight from behind, short sleeves spread out: crisp white fabric with thin navy pinstripes, navy and gold piping around the collar and sleeve ends, a completely plain empty back with no name and no number, subtle fabric folds and stitching detail; soft even studio lighting. Isolated on a fully transparent background: no hanger, no mannequin, no backdrop, no cast shadow. Absolutely no text, letters, numbers, logos, patches or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/shadow-box.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [720, 721],
+      "candidates": 1,
+      "processing": "trimmed and scaled to 720 px wide; the velvet opening spans 7.3%-92.9% on both axes",
+      "prompt": "An empty sports memorabilia shadow box display frame for hanging a retired jersey, square, seen straight from the front: a thick dark walnut wood outer frame with a thin polished gold inner liner, a deep recessed interior lined with dark navy velvet, a faint diagonal glass reflection across the front, the inside completely empty; soft museum lighting from above. Isolated on a fully transparent background outside the frame: no wall, no cast shadow. Absolutely no text, letters, numbers, logos, plaques or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/frame-bronze.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [302, 302],
+      "candidates": 1,
+      "processing": "nine-slice: the four 370 px corners kept with their laurels, each side rebuilt from one 120 px slice of its band at the middle, packed and scaled so each slice is 130 px (the bronze band is the outer 78 px)",
+      "prompt": "An ornate rectangular hall of fame plaque border cast in aged bronze, landscape orientation, front view, flat on: a raised bronze frame band with a fine bead-and-reel moulding, small laurel-leaf relief ornaments in the four corners only, warm polished highlights on the raised edges and dark green-brown patina in the recesses; the frame band is even all the way around with no ornament in the middle of each side, and the whole center inside the frame is completely empty and transparent; perfectly symmetrical. Isolated on a fully transparent background: no wall, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/confetti-stars.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [1440, 48],
+      "candidates": 1,
+      "processing": "about thirty pieces split by connected regions, the 30 largest each fitted into a 48 px cell in one row",
+      "prompt": "About thirty separate pieces of star-shaped celebration confetti laid flat with clear empty space around every piece: five-pointed stars of different sizes in shiny metallic gold, silver, bright red and royal blue foil, a few with a small sparkle highlight, plus four short curled gold streamers; top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
     }
   ]
 }

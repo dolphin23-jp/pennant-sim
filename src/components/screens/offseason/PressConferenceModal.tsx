@@ -10,6 +10,7 @@ import { Button, teamTextColor } from '../../ui';
 import { PlayerPortrait } from '../../widgets/PlayerPortrait';
 import { TeamCrest } from '../../widgets/TeamCrest';
 import { ModalShell } from '../../widgets/ModalShell';
+import { UniformBack } from '../../widgets/UniformBack';
 
 export interface PressConferenceSigning {
   player: Player;
@@ -17,9 +18,30 @@ export interface PressConferenceSigning {
   compensationLost: Player | null;
 }
 
+/** The photographers' flashes in the press room, by where each camera stands in
+ * press-room.webp (x, y in %), when it first fires (ms) and how often it fires again (ms):
+ * staggered and uneven, so they read as a volley rather than a beat. */
+const FLASHES: ReadonlyArray<readonly [x: number, y: number, delay: number, every: number]> = [
+  [12, 80, 120, 2300],
+  [27, 77, 210, 3100],
+  [52, 73, 260, 2700],
+  [69, 74, 330, 3500],
+  [37, 83, 390, 2900],
+  [82, 78, 450, 2500],
+  [94, 75, 520, 3300],
+  [21, 88, 610, 3700],
+  [61, 86, 680, 2600],
+  [76, 90, 760, 3900],
+  [45, 91, 900, 3400],
+  [8, 92, 1040, 2800],
+];
+
 /**
  * 入団発表記者会見モーダル
- * Press-backdrop spotlight with camera shutter flashes when signing an FA or foreign player.
+ * The press room (press-room.webp): the new number held up and unfolded in front of the
+ * table while the photographers' flashes go off in an uneven volley (ceremony.css), when
+ * signing an FA or foreign player. Under reduced effects the room and the uniform stand
+ * still and there are no flashes.
  */
 export function PressConferenceModal({
   signing,
@@ -65,14 +87,39 @@ export function PressConferenceModal({
       closeOnBackdrop="click"
       autoFocus={false}
     >
-      {!reduceEffects && <div className="press-conf__flashes" aria-hidden="true" />}
-
       <div className="press-conf__backdrop" aria-hidden="true">
-        {Array.from({ length: 12 }, (_, idx) => (
-          <span key={idx} className="press-conf__logo">
-            {idx % 2 === 0 ? info.ab : 'NPB'}
-          </span>
-        ))}
+        <div className="press-conf__panel">
+          {Array.from({ length: 12 }, (_, idx) => (
+            <span key={idx} className="press-conf__logo">
+              {idx % 2 === 0 ? info.ab : 'NPB'}
+            </span>
+          ))}
+        </div>
+        {player.jerseyNumber !== undefined && (
+          <UniformBack
+            number={player.jerseyNumber}
+            name={player.name}
+            size={150}
+            className="press-conf__uniform"
+          />
+        )}
+        {!reduceEffects && (
+          <div className="press-conf__volley">
+            {FLASHES.map(([x, y, delay, every]) => (
+              <i
+                key={`${x}:${y}`}
+                style={
+                  {
+                    '--x': `${x}%`,
+                    '--y': `${y}%`,
+                    '--delay': `${delay}ms`,
+                    '--every': `${every}ms`,
+                  } as CSSProperties
+                }
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="press-conf__content">
@@ -104,6 +151,7 @@ export function PressConferenceModal({
             <div className="press-conf__meta">
               <span>{roleLabel(player)}</span>
               <span>{player.age}歳</span>
+              {player.jerseyNumber !== undefined && <span>背番号{player.jerseyNumber}</span>}
               {former && <span>旧所属：{former.ab}</span>}
               {terms && <strong>契約条件：{terms}</strong>}
             </div>

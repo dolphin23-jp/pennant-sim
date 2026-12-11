@@ -256,6 +256,8 @@ export function PostseasonScreen() {
             />
           )}
           <SeasonTitlesPanel
+            year={year}
+            ownTeam={ownTeam}
             titles={titles}
             honors={honors}
             players={players}
