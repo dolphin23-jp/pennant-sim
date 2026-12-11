@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { sound } from '../../../audio/sound';
 import {
@@ -23,9 +23,11 @@ import {
   describeJerseyInheritancePress,
 } from '../../../presentation/prose';
 import type { MentorshipSessionLog, SkillLabSessionLog } from '../../../state/offseasonProgress';
+import { useSettings } from '../../../state/settings';
 import { uiPlayerOverall, signedNumber } from '../../../state/offseasonView';
 import type { Notice } from '../../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
+import { AwakeningBurst } from '../../widgets/AwakeningBurst';
 
 type LabFilter = 'all' | 'pitcher' | 'fielder' | 'young' | 'first';
 
@@ -172,6 +174,17 @@ export function GrowthStep({
       sound.play('chime');
     }
   }, [awakenings.length]);
+  // The winter's awakenings open with lightning, once, as the step is first shown.
+  const { reduceEffects } = useSettings();
+  const [burstOpen, setBurstOpen] = useState(() => awakenings.length > 0);
+  const closeBurst = useCallback(() => setBurstOpen(false), []);
+  const awakenedNames = useMemo(
+    () =>
+      awakenings
+        .map((notice) => (notice.playerId ? players.get(notice.playerId)?.name : undefined))
+        .filter((name): name is string => Boolean(name)),
+    [awakenings, players],
+  );
 
   // #2 Mentorship state
   const mentors = useMemo(() => (team ? eligibleMentors(team) : []), [team]);
@@ -278,6 +291,9 @@ export function GrowthStep({
         )}
       </Card>
 
+      {burstOpen && !reduceEffects && awakenedNames.length > 0 && (
+        <AwakeningBurst names={awakenedNames} onDone={closeBurst} />
+      )}
       <Card className={awakenings.length ? 'awakening-card' : undefined}>
         <SectionTitle>覚醒イベント</SectionTitle>
         {awakenings.length ? (

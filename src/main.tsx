@@ -47,10 +47,12 @@ import './styles/jerseys-retirement.css';
 import './styles/draft-scouting.css';
 import './styles/graphics-upgrade.css';
 import './styles/art-direction.css';
+import './styles/spectacle.css';
 import './styles/presentation.css';
 import './styles/pitch-arsenal.css';
 import './styles/save-status.css';
 import './styles/help.css';
+import './styles/showpiece.css';
 // Last: the rules for screens with little height override the layouts above.
 import './styles/short-screen.css';
 

@@ -29,7 +29,16 @@ import { matchupText } from './liveEndSummary';
 import { readSkipLineups, storeSkipLineups } from './liveLineups';
 import { readManagerGuideSeen, storeManagerGuideSeen } from './livePreferences';
 import { LiveLineupCard } from './LiveLineupCard';
-import { boardAt, noHitCaption, noHitWatch, pitchCountAt, type LiveBoard } from './liveScoreboard';
+import {
+  boardAt,
+  featAtEnd,
+  noHitCaption,
+  noHitStage,
+  noHitWatch,
+  pitchCountAt,
+  type LiveBoard,
+  type LiveFeat,
+} from './liveScoreboard';
 import { LiveScoreboard } from './LiveScoreboard';
 import {
   BASE_POINTS,
@@ -45,7 +54,13 @@ import { useLiveNextGame } from './liveViewerContext';
 import { momentSituation } from './managerMoment';
 import { StrikeZoneView } from './StrikeZoneView';
 import { useLiveGameRecord } from './useLiveGameRecord';
-import { bannerFor, flightMs, onField, useLivePlayback } from './useLivePlayback';
+import {
+  bannerFor,
+  flightMs,
+  onField,
+  useLivePlayback,
+  type LiveBannerInfo,
+} from './useLivePlayback';
 
 const HOME_RUN_TROT_PATH = `M ${HOME_PLATE.x} ${HOME_PLATE.y} L ${BASE_POINTS[0].x} ${BASE_POINTS[0].y} L ${BASE_POINTS[1].x} ${BASE_POINTS[1].y} L ${BASE_POINTS[2].x} ${BASE_POINTS[2].y} L ${HOME_PLATE.x} ${HOME_PLATE.y}`;
 
@@ -69,6 +84,21 @@ function ballPath(frame: LiveFrame): string {
 function halfLabel(frame: LiveFrame | undefined): string {
   if (!frame) return 'プレイボール前';
   return `${frame.inning}回${frame.isBot ? '裏' : '表'}`;
+}
+
+/** The last banner of a no-hitter or a perfect game, over the battery running to each other. */
+function featBanner(feat: LiveFeat): LiveBannerInfo {
+  if (feat.perfect)
+    return {
+      text: feat.combined ? '継投で完全試合！' : '完全試合達成！',
+      sub: 'PERFECT GAME',
+      tone: 'feat',
+    };
+  return {
+    text: feat.combined ? '継投ノーヒットノーラン！' : 'ノーヒットノーラン達成！',
+    sub: 'NO-HITTER',
+    tone: 'feat',
+  };
 }
 
 export function LiveGameViewer({
@@ -208,10 +238,13 @@ export function LiveGameViewer({
       : stage.resolved
         ? shownFrame.desc
         : (card?.announcement ?? '');
-  const banner =
+  const playBanner =
     shownFrame && stage.resolved && (fieldView || !onField(shownFrame))
       ? bannerFor(shownFrame)
       : null;
+  const feat = useMemo(() => featAtEnd(game), [game]);
+  // The game's last out of a no-hitter gets its own banner and picture.
+  const banner = playBanner?.tone === 'final' && feat ? featBanner(feat) : playBanner;
   const bigMoment =
     shownFrame &&
     stage.resolved &&
@@ -230,6 +263,8 @@ export function LiveGameViewer({
   const fieldingKey = battingKey === game.homeKey ? game.awayKey : game.homeKey;
   const ending = finalLine(game);
   const noHit = noHitWatch(game, stage.frame, stage.resolved);
+  // The screen tightens around a hitless game from the 7th: darker edges, then a heartbeat.
+  const noHitLevel = finished ? null : noHitStage(game, stage.frame, stage.resolved, noHit);
   const next =
     playNextGame && record.nextGame && ownTeam
       ? { matchup: matchupText(record.nextGame, ownTeam), watch: autoLiveWatch }
@@ -405,6 +440,7 @@ export function LiveGameViewer({
         endOpen && 'live--ended',
         awaiting && !lineupsOpen && 'live--awaiting',
         lineupsOpen && 'live--lineups',
+        noHitLevel && `live--nohit live--nohit-${noHitLevel}`,
       ]
         .filter(Boolean)
         .join(' ')}
@@ -436,6 +472,8 @@ export function LiveGameViewer({
           shownFrame && !finished ? pitchCountAt(shownFrame, shownCount, stage.resolved) : undefined
         }
       />
+
+      {noHitLevel && !reduceEffects && <div className="live__pressure" aria-hidden="true" />}
 
       {tension && (
         <div className={`live__tension live__tension--${tension.kind}`} aria-live="polite">
@@ -605,7 +643,7 @@ export function LiveGameViewer({
             style={{ '--cut-in-image': `url(${cutInArtSrc(banner.tone)})` } as CSSProperties}
           >
             {/* Speed lines and a white flash under the words (art-direction.css). */}
-            {(banner.tone === 'hr' || banner.tone === 'walkoff') && (
+            {(banner.tone === 'hr' || banner.tone === 'walkoff' || banner.tone === 'feat') && (
               <span className="live__banner-lines" aria-hidden="true" />
             )}
             <span className="live__banner-flash" aria-hidden="true" />
@@ -695,6 +733,7 @@ export function LiveGameViewer({
         {noHit && (
           <div className={noHit.perfect ? 'live__watch live__watch--perfect' : 'live__watch'}>
             {noHitCaption(noHit)}
+            {noHitLevel === 'last' && <strong className="live__watch-last">あと1人</strong>}
           </div>
         )}
         {(awaiting ? [] : (shownFrame?.notes ?? [])).map((note) => (

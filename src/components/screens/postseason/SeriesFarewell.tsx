@@ -5,13 +5,16 @@ import type { PostseasonSeries, TeamKey } from '../../../engine';
 import { sound } from '../../../audio/sound';
 import { seriesRecordText } from '../../../state/postseasonView';
 import type { SeasonRecap } from '../../../state/seasonRecap';
+import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
+import { CelebrationStage } from '../../widgets/CelebrationStage';
 import { useDialog } from '../../widgets/useDialog';
 
 /**
  * 8a: the moment October ends for the user's club in defeat: where it went out and to whom,
  * the owner's word on the season, and the line to next season. Quieter than the celebration
- * of a series won: no confetti, and it waits to be closed. The full summary stays on the
+ * of a series won: the team bowing to the stands at dusk behind it, no confetti or
+ * fireworks, and it waits to be closed. The full summary stays on the
  * postseason screen below it.
  */
 export function SeriesFarewell({
@@ -29,6 +32,7 @@ export function SeriesFarewell({
   suspended?: boolean;
   onClose(): void;
 }) {
+  const { reduceEffects } = useSettings();
   const cardRef = useRef<HTMLDivElement>(null);
   const played = useRef(false);
   const info = TINFO[team];
@@ -52,6 +56,7 @@ export function SeriesFarewell({
 
   return (
     <div className="series-celebration series-farewell" role="presentation" onClick={onClose}>
+      <CelebrationStage scene="farewell" festive={false} still={reduceEffects} />
       <div
         ref={cardRef}
         tabIndex={-1}

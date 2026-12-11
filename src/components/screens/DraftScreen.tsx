@@ -1,5 +1,5 @@
 import type { NarrativeEvent, NarrativeEventContext } from '../../narrative/types';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { sound } from '../../audio/sound';
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
@@ -50,6 +50,7 @@ import { DraftBoard } from './draft/DraftBoard';
 import { DraftClassSummary } from './draft/DraftClassSummary';
 import { DraftLotteryModal } from './draft/DraftLotteryModal';
 import { LotteryBanner } from './draft/LotteryBanner';
+import { DraftPickReveal } from './draft/DraftPickReveal';
 import { PastDraftsPanel } from './draft/PastDraftsPanel';
 import { ProspectPanel } from './draft/ProspectPanel';
 
@@ -309,6 +310,13 @@ export function DraftScreen({
   const [firstRoundMessage, setFirstRoundMessage] = useState('');
   // Every pick made: shown as the class summary until the user moves on to the season.
   const [finished, setFinished] = useState<DraftPick[] | null>(resume?.finished ?? null);
+  /** The pick being announced on the hall's screen (DraftPickReveal); `seq` keys each one. */
+  const [reveal, setReveal] = useState<{ player: Player; round: number; seq: number } | null>(null);
+  const clearReveal = useCallback(() => setReveal(null), []);
+  const announce = (player: Player, pickRound: number) => {
+    if (reduceEffects) return;
+    setReveal((current) => ({ player, round: pickRound, seq: (current?.seq ?? 0) + 1 }));
+  };
   useEffect(() => {
     onProgress?.({
       round,
@@ -419,7 +427,10 @@ export function DraftScreen({
       });
     } else {
       setCeremony(null);
-      if (outcome?.won) sound.play('stamp');
+      if (outcome?.won) {
+        sound.play('stamp');
+        announce(nominated, 1);
+      }
     }
     if (!userWon) {
       setProspects(remaining);
@@ -523,6 +534,7 @@ export function DraftScreen({
     }
 
     sound.play('chime');
+    announce(selected, round);
 
     const draftTeams = applyDraftPicks(teams, picks);
     const userPick: DraftPick = { ...selected, teamKey: playerTeam, round };
@@ -765,6 +777,15 @@ export function DraftScreen({
         </div>
       )}
       <PastDraftsPanel />
+      {reveal && (
+        <DraftPickReveal
+          key={reveal.seq}
+          player={reveal.player}
+          round={reveal.round}
+          team={playerTeam}
+          onDone={clearReveal}
+        />
+      )}
       {ceremony && (
         <DraftLotteryModal
           key={`ceremony-${ceremony.pendingDraw?.wave ?? ceremony.outcome?.wave ?? 0}`}

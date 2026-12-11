@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import { TINFO } from '../../../data';
 import {
   displayOVRBreakdown,
@@ -14,6 +14,7 @@ import {
 import type { ClubProspectScoutView, Player, TeamKey } from '../../../engine';
 import { Button, LampFigure } from '../../ui';
 import { AllStarTicket } from '../AllStarHistory';
+import { CARD_RARITY_LABEL, cardRarity, cardRarityNote } from '../cardRarity';
 import { roleArtFor, roleArtSrc } from '../../roleArt';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { PlayerStatusBadges } from '../PlayerStatusBadges';
@@ -32,6 +33,16 @@ function FormTicket({ player }: { player: Player }) {
       <Term id="form">調子</Term> {FORM_LEVEL_LABEL[level]}（{signed}）
     </span>
   );
+}
+
+/** The light on a gold or legend frame follows the pointer across the card. */
+function trackCardLight(event: PointerEvent<HTMLElement>) {
+  const box = event.currentTarget.getBoundingClientRect();
+  if (box.width === 0 || box.height === 0) return;
+  const x = ((event.clientX - box.left) / box.width) * 100;
+  const y = ((event.clientY - box.top) / box.height) * 100;
+  event.currentTarget.style.setProperty('--card-light-x', `${x.toFixed(1)}%`);
+  event.currentTarget.style.setProperty('--card-light-y', `${y.toFixed(1)}%`);
 }
 
 /** The player's card at the top of 選手詳細: portrait, tickets, OVR lamp and the actions. */
@@ -57,9 +68,13 @@ export function PlayerDetailHeader({
   const headline = displayOVRBreakdown(player, player.isP ? undefined : player.pos);
   const teamColor = clubKey ? TINFO[clubKey].c : null;
   const art = roleArtFor(player);
+  // A prospect's OVR is only an estimate, so the card has no frame yet.
+  const rarity = scouting ? null : cardRarity(headline.total);
+  const shining = rarity === 'gold' || rarity === 'legend';
   return (
     <header
-      className={`player-modal__header player-modal__header--illustrated player-modal__header--${art}`}
+      className={`player-modal__header player-modal__header--illustrated player-modal__header--${art}${rarity ? ` card-rarity card-rarity--${rarity}` : ''}`}
+      onPointerMove={shining ? trackCardLight : undefined}
       style={
         {
           borderLeft: `5px solid ${teamColor ?? 'var(--color-accent)'}`,
@@ -68,6 +83,14 @@ export function PlayerDetailHeader({
         } as CSSProperties
       }
     >
+      {rarity && (
+        <>
+          {/* The frame cut from the generated card borders, and for gold and legend the
+              foil that catches the light (showpiece.css). */}
+          <span className="card-rarity__frame" aria-hidden="true" />
+          {shining && <span className="card-rarity__foil" aria-hidden="true" />}
+        </>
+      )}
       <div className="player-modal__identity">
         <PlayerPortrait
           player={player}
@@ -84,6 +107,14 @@ export function PlayerDetailHeader({
             <h1 className="player-modal__title" id="player-modal-title">
               {player.name}
             </h1>
+            {rarity && (
+              <span
+                className={`card-rarity-badge card-rarity-badge--${rarity}`}
+                title={cardRarityNote(rarity)}
+              >
+                {CARD_RARITY_LABEL[rarity]}
+              </span>
+            )}
           </div>
           <div className="player-modal__meta" id="player-modal-description">
             <span className="player-modal__ticket" style={{ borderColor: teamColor ?? undefined }}>

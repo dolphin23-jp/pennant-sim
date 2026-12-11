@@ -1,6 +1,8 @@
 import type { OffseasonPhase } from '../../../state/offseasonProgress';
+import { useSettings } from '../../../state/settings';
 import { BackToTitleButton, NewGameButton } from '../../ui';
 import { HeaderMenu } from '../../widgets/HeaderMenu';
+import { SeasonDrift } from '../../widgets/SeasonDrift';
 
 export type { OffseasonPhase };
 
@@ -60,6 +62,7 @@ export function OffseasonHero({
   /** Why leaving for the title could lose progress now (asked first), or null. */
   atRisk?: string | null;
 }) {
+  const { reduceEffects } = useSettings();
   return (
     <header className="offseason-hero">
       {/* The step's own picture: a new key per step fades the next one in (art-direction.css). */}
@@ -68,6 +71,8 @@ export function OffseasonHero({
         className={`offseason-hero__art offseason-hero__art--${phase}`}
         aria-hidden="true"
       />
+      {/* Snow over the winter's steps; the last leaves of autumn over the draft in October. */}
+      {!reduceEffects && <SeasonDrift season={phase === 'draft' ? 'autumn' : 'snow'} />}
       <div className="offseason-hero__top">
         <div>
           <h1 className="offseason-hero__title">{year}年オフシーズン</h1>
