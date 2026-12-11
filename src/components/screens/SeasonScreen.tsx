@@ -18,6 +18,7 @@ import { RosterTab } from './season/RosterTab';
 import { RotationTab } from './season/RotationTab';
 import { ScheduleTab } from './season/ScheduleTab';
 import { SeasonTradeTab } from './season/SeasonTradeTab';
+import { SpringOpeningGate } from './season/SpringOpening';
 import { SquadTab } from './season/SquadTab';
 import { StandingsTab } from './season/StandingsTab';
 import { StatsTab } from './season/StatsTab';
@@ -281,6 +282,8 @@ export function SeasonScreen() {
         {activeTab === 'history' && <HistoryTab />}
       </section>
       <GameControlBar beforeAdvance={confirmUnsavedBeforeGame} />
+      {/* 球春到来: once, as a season opens after a winter completed on the offseason screen. */}
+      <SpringOpeningGate />
     </PageShell>
   );
 }

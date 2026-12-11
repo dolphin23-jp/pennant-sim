@@ -30,6 +30,7 @@ import {
   teamTextColor,
 } from '../ui';
 import { ballparkImageSrc } from '../ballparkImages';
+import { requestInauguration } from '../widgets/inauguration';
 import { TeamCrest } from '../widgets/TeamCrest';
 
 /** The meter's ends, in teamStrength points (the average OVR of the lineup and staff):
@@ -243,7 +244,7 @@ function LeagueChoices({
   /** The opening rosters, once built (null while they are). */
   world: Teams | null;
 }) {
-  const { chooseTeam } = useGameState();
+  const { chooseTeam, worldId } = useGameState();
   return (
     <section className="team-select__league" aria-label={`${title}の球団選択`}>
       <SectionTitle>{title}</SectionTitle>
@@ -283,7 +284,11 @@ function LeagueChoices({
               <StrengthMeter value={world ? teamStrength(world[teamKey]) : null} />
               <ClubFacts teamKey={teamKey} teams={world} difficulty={difficulty} />
               <Button
-                onClick={() => chooseTeam(teamKey, difficulty)}
+                onClick={() => {
+                  // The new manager is introduced once the season screen is up (K1).
+                  requestInauguration(worldId, teamKey);
+                  chooseTeam(teamKey, difficulty);
+                }}
                 disabled={!world}
                 color={team.c}
                 ariaLabel={`${team.n}で新規ゲームを開始（難易度 ${DIFFICULTY_RULES[difficulty].label}）`}

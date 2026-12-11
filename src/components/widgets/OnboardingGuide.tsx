@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { GUIDE_STEPS, guideActions, useGuide, type GuideStep } from '../../state/onboarding';
 import { useOpenGlossary } from '../glossaryContext';
 import { Button, Card } from '../ui';
+import { useInaugurationPhase } from './inauguration';
 
 export type GuideTarget = 'lineup' | 'squad' | 'news';
 
@@ -44,7 +45,8 @@ const STEPS: Record<
  * はじめてのガイド: five steps on the home tab for a first season — play a game, set the
  * order, move players between the 一軍 and the farm, read the news, look up a word. Each
  * step opens its screen, and doing it ticks it too (a played game, opening the screen or the
- * glossary). Its progress is kept per save. Closed for good with ×.
+ * glossary). Its progress is kept per save. Closed for good with ×. On a new game it waits
+ * for the new manager's press conference (InaugurationCeremony) to close, then appears.
  */
 export function OnboardingGuide({
   userHasPlayed,
@@ -56,13 +58,15 @@ export function OnboardingGuide({
 }) {
   const guide = useGuide();
   const openGlossary = useOpenGlossary();
+  const inauguration = useInaugurationPhase();
 
   useEffect(() => {
     if (userHasPlayed) guideActions.complete('game');
   }, [userHasPlayed]);
 
   const remaining = GUIDE_STEPS.filter((step) => !guide.done.includes(step));
-  if (guide.dismissed || remaining.length === 0) return null;
+  // The press conference first: the guide never stands beside it.
+  if (inauguration !== 'idle' || guide.dismissed || remaining.length === 0) return null;
   const next = remaining[0]!;
 
   return (

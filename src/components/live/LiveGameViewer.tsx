@@ -548,6 +548,8 @@ export function LiveGameViewer({
           game={game}
           end={record.end}
           ownTeam={ownTeam}
+          podium={record.podium}
+          animate={!reduceEffects}
           next={next}
           onNext={() => {
             sound.unlock();

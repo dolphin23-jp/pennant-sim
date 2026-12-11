@@ -57,6 +57,9 @@ import './styles/live-stage.css';
 import './styles/ceremony.css';
 import './styles/honours.css';
 import './styles/season-signals.css';
+import './styles/live-moments.css';
+import './styles/season-moments.css';
+import './styles/career-moments.css';
 // Last: the rules for screens with little height override the layouts above.
 import './styles/short-screen.css';
 

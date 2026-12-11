@@ -40,6 +40,8 @@ import { LeagueTable } from '../../widgets/StandingsTable';
 import { SeasonEndCard } from './SeasonEndCard';
 import { TacticsSummary } from '../../widgets/TacticsCard';
 import { TeamCrest } from '../../widgets/TeamCrest';
+import { imminentShowdown, showdownSeenKey, type Showdown } from '../../widgets/showdown';
+import { ShowdownBanner } from '../../widgets/ShowdownBanner';
 
 const shortDate = (date: string) => {
   const [, month, day] = date.split('-').map(Number);
@@ -101,7 +103,14 @@ function MatchupSide({
 }
 
 /** Tonight's game as the page's lead: who plays whom, where, and the probable starters. */
-function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
+function MatchupHero({
+  nextGame,
+  showdown = null,
+}: {
+  nextGame: ScheduleGame | null;
+  /** The 天王山 the game belongs to, if it does: the card says so. */
+  showdown?: Showdown | null;
+}) {
   const game = useGameState();
   const { reduceEffects } = useSettings();
   const { schedule: visibleSchedule } = useSpoilerFreeSeason();
@@ -203,6 +212,9 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
             <span className="matchup-hero__scene-pill matchup-hero__scene-pill--rain">
               雨天順延
             </span>
+          )}
+          {showdown?.games.some((game) => game.id === nextGame.id) && (
+            <span className="matchup-hero__scene-pill showdown-pill">天王山</span>
           )}
           {preOpening && !nextGame.isInterleague && (
             <span className="matchup-hero__scene-pill matchup-hero__scene-pill--camp">
@@ -466,6 +478,19 @@ export function DashboardTab({
       ) ?? null,
     [game.season.schedule, game.playerTeam],
   );
+  // 天王山: the user's league's top two meeting late in the season, announced over the
+  // next game (showdown.ts has the thresholds).
+  const showdown = useMemo(
+    () =>
+      game.playerTeam
+        ? imminentShowdown(
+            spoilerFree.schedule,
+            spoilerFree.standings,
+            CENTRAL.includes(game.playerTeam) ? CENTRAL : PACIFIC,
+          )
+        : null,
+    [spoilerFree.schedule, spoilerFree.standings, game.playerTeam],
+  );
 
   if (!game.teams || !game.playerTeam) return null;
   const playerTeam = game.teams[game.playerTeam];
@@ -500,8 +525,16 @@ export function DashboardTab({
     <div className="stack">
       <ExtraBanner />
       {seasonOver && <SeasonEndCard onSelectTeam={onSelectTeam} />}
+      {!seasonOver && showdown && (
+        <ShowdownBanner
+          key={showdownSeenKey(game.worldId, showdown) ?? showdown.nextDate}
+          showdown={showdown}
+          ownTeam={game.playerTeam}
+          worldId={game.worldId}
+        />
+      )}
       <div className={`dashboard-lead${seasonOver ? ' dashboard-lead--season-over' : ''}`}>
-        {!seasonOver && <MatchupHero nextGame={nextGame} />}
+        {!seasonOver && <MatchupHero nextGame={nextGame} showdown={showdown} />}
         <LatestGameCard />
       </div>
       {onOpenGuideTarget && (

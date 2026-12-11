@@ -10,6 +10,7 @@ import type { NarrativeArticle } from '../../narrative/types';
 import { useGameState } from '../../state/gameState';
 import { ArticleDateLine } from './ArticleDateLine';
 import { Button, Card, SectionTitle } from '../ui';
+import { RetirementCeremony, type RetirementCeremonySubject } from './RetirementCeremony';
 
 function retrospectiveAsOfDate(
   year: number,
@@ -115,6 +116,8 @@ export function CareerRetrospective({ player }: { player: Player }) {
     };
   }, [retrospective, connection, worldId, stored, request, recordNarrativeArticle]);
 
+  const [ceremonyOpen, setCeremonyOpen] = useState(false);
+
   const farewell = useMemo(() => {
     if (!retrospective?.retired) return null;
     const path = careerPath(player, game.yearlyStats[player.id]);
@@ -132,6 +135,25 @@ export function CareerRetrospective({ player }: { player: Player }) {
       mlbSeasons: path.mlbSeasons,
     });
   }, [retrospective?.retired, game.yearlyStats, game.honorHistory, game.awardHistory, player]);
+
+  // J3: the farewell of a player who retired from the user's club can be watched again.
+  const ceremony: RetirementCeremonySubject | null = (() => {
+    if (!farewell || !game.playerTeam) return null;
+    const path = careerPath(player, game.yearlyStats[player.id]);
+    if (path.clubs.at(-1) !== game.playerTeam) return null;
+    const record = game.retiredNumbers.find(
+      (entry) => entry.playerId === player.id && entry.teamKey === game.playerTeam,
+    );
+    return {
+      player,
+      teamKey: game.playerTeam,
+      career: game.leagueCareerAccumulated[player.id] ?? game.careerAccumulated[player.id],
+      seasons: path.seasons,
+      clubs: path.clubs,
+      quote: farewell.quote,
+      honour: record ? { kind: 'retired', number: record.number, reason: record.reason } : null,
+    };
+  })();
 
   if (!retrospective || !rendered) return null;
 
@@ -156,7 +178,21 @@ export function CareerRetrospective({ player }: { player: Player }) {
         <div className="prose-farewell-box">
           <p className="prose-farewell-box__narrative">{farewell.narrative}</p>
           <blockquote className="prose-quote-card__text">{farewell.quote}</blockquote>
+          {ceremony && (
+            <div className="retire-ceremony-replay">
+              <Button
+                onClick={() => setCeremonyOpen(true)}
+                color="var(--color-surface-muted)"
+                ariaLabel={`${player.name}の引退セレモニーをもう一度見る`}
+              >
+                引退セレモニーを見る
+              </Button>
+            </div>
+          )}
         </div>
+      )}
+      {ceremony && ceremonyOpen && (
+        <RetirementCeremony subject={ceremony} onClose={() => setCeremonyOpen(false)} />
       )}
       <div style={{ display: 'grid', gap: 8 }}>
         <ArticleDateLine article={rendered} />

@@ -1,5 +1,5 @@
 {
-  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling. The second set (2026-12, wave 2: screen-*, role-*, cut-*, medal-*, paper-texture) records its own processing, output size and number of candidates per entry. The fourth set (2026-12, wave 4: celebration-*, draft-stage, sprite-*, ribbon-*, stamp-ring, confetti-atlas, nav-icons, fx-*, frame-gold) was generated whole and then cut, trimmed, re-coloured or packed; each entry says how. The sixth set (2026-12, wave 6: relief-car-*, runner-helmet, rain-streaks, trophy-atlas, award-stage, frame-bronze, shadow-box, uniform-back, contract-paper, fountain-pen, press-room, streak-icons, confetti-stars) was generated one candidate each and then cut, split or re-encoded; each entry says how, and the three relief-car files and the two icon files share the prompt of the one image they were cut from.",
+  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling. The second set (2026-12, wave 2: screen-*, role-*, cut-*, medal-*, paper-texture) records its own processing, output size and number of candidates per entry. The fourth set (2026-12, wave 4: celebration-*, draft-stage, sprite-*, ribbon-*, stamp-ring, confetti-atlas, nav-icons, fx-*, frame-gold) was generated whole and then cut, trimmed, re-coloured or packed; each entry says how. The sixth set (2026-12, wave 6: relief-car-*, runner-helmet, rain-streaks, trophy-atlas, award-stage, frame-bronze, shadow-box, uniform-back, contract-paper, fountain-pen, press-room, streak-icons, confetti-stars) was generated one candidate each and then cut, split or re-encoded; each entry says how, and the three relief-car files and the two icon files share the prompt of the one image they were cut from. The seventh set (2026-12, wave 7: hero-podium, retirement-ceremony, spring-arrival, postseason-opening, keepsake-ball, offer-envelope) records the thinking level the service reported (medium); the four scenes had two candidates each (postseason-opening four, over two prompts: the first prompt's candidates were set aside for flag-like bunting and close faces), the two props one each.",
   "images": [
     {
       "file": "src/assets/park-giants.webp",
@@ -1491,6 +1491,96 @@
       "candidates": 1,
       "processing": "about thirty pieces split by connected regions, the 30 largest each fitted into a 48 px cell in one row",
       "prompt": "About thirty separate pieces of star-shaped celebration confetti laid flat with clear empty space around every piece: five-pointed stars of different sizes in shiny metallic gold, silver, bright red and royal blue foil, a few with a small sparkle highlight, plus four short curled gold streamers; top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/hero-podium.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "medium",
+        "background": "opaque"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "scaled to 1376x774, WebP q72; the blank backdrop board measured by eye on a 2% grid at 39.2%-60.8% across and 34.4%-66.7% down, the microphone head at (50%, 46.5%): the hero's name is laid over the board as text",
+      "prompt": "Photorealistic cinematic photo, 16:9, of a fictional Japanese professional baseball stadium at night just after a home win, seen from the infield grass looking toward a small raised hero-interview podium in front of the home dugout: a sturdy low stage of two steps covered in dark carpet, a single microphone on a stand at its center, a large plain blank backdrop board behind it, warm spotlights from above making the podium glow, the packed stands rising behind into the night softly out of focus with a warm crowd glow, two photographers as dark silhouettes kneeling at the side with cameras, the podium itself empty. The podium sits in the center third; the left and right thirds are calmer and darker. Rich contrast, broadcast key-art grading. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards, banners or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/retirement-ceremony.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "medium",
+        "background": "opaque"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "scaled to 1376x774, WebP q72",
+      "prompt": "Photorealistic cinematic photo, 16:9, of a farewell ceremony for a retiring player in a fictional Japanese baseball stadium at night: the stadium floodlights are dimmed, one bright spotlight from high above falls on a single player standing alone on the pitcher's mound, seen from behind, holding a large bouquet of white and pale yellow flowers in one arm and raising a cap toward the stands with the other hand, wearing a plain white uniform with no number, no name and no logo; the stands beyond are dark with only a faint warm glow, the infield dirt and grass catch the spotlight, a gentle haze in the beam. Emotional and quiet, broadcast key-art grading. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards, banners or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/spring-arrival.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "medium",
+        "background": "opaque"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "scaled to 1376x774, WebP q72",
+      "prompt": "Photorealistic photo, 16:9, of a fictional Japanese professional baseball team's spring training camp on a bright, warm February morning in the far south: a sunlit open-air bullpen with four pitching mounds in a row under a simple roof, players in plain white practice uniforms seen from behind throwing to catchers, two coaches watching with arms folded, beyond it a green practice field, tall palm trees, low green hills and a clear blue sky with a few white clouds, a handful of spectators in sun hats along a low fence far away. Fresh, hopeful early-spring light. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards, banners or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/postseason-opening.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "medium",
+        "background": "opaque"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 4,
+      "processing": "scaled to 1376x774, WebP q72. The first prompt (high in the stands, 'red-and-white festive bunting') gave two candidates with flag-like striped bunting and close faces in the foreground, both set aside; this prompt was written instead and the second of its two candidates kept",
+      "prompt": "Photorealistic cinematic wide photo, 16:9, of the pre-game ceremony before a championship series game in a fictional Japanese baseball stadium on a cool autumn night, seen from a raised camera platform just behind home plate with no spectators in the foreground: both teams lined up along the first-base and third-base foul lines as small figures in plain white and plain gray uniforms, red-and-white vertically striped Japanese festive curtains (kohaku-maku) hung along the infield railings, the packed stands glowing warmly in the distance, a few golden fireworks bursting above the outfield roof into the dark sky, crisp bright floodlights, a festive and solemn mood. No flags of any kind, no stars, no stars-and-stripes, no bunting with stars. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards, banners or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/keepsake-ball.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "medium",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [289, 360],
+      "candidates": 1,
+      "processing": "trimmed to the ball and stand and scaled to 360 px high, WebP q82",
+      "prompt": "A single white leather baseball with red stitching resting on a small round polished dark wooden display stand with a thin brass collar, three-quarter view from slightly above, a large clean white panel of the ball facing the camera, studio product photography, soft even lighting. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos, signatures or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/offer-envelope.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "4:3",
+        "thinkingLevel": "medium",
+        "background": "transparent"
+      },
+      "sourceSize": [2336, 1752],
+      "outputSize": [640, 446],
+      "candidates": 1,
+      "processing": "trimmed and scaled to 640 px wide, WebP q82; the wax seal's centre measured at (50.07%, 66.61%), its diameter 19.22% of the width",
+      "prompt": "The back of a single closed premium cream-coloured paper envelope, horizontal, its pointed flap closed and sealed at the tip with a round deep red wax seal whose face is completely smooth and blank, fine laid-paper texture, seen straight on, studio product photography, soft even lighting. Isolated on a fully transparent background: no backdrop, no table, no cast shadow. Absolutely no text, letters, numbers, logos, crests, stamps or watermarks anywhere; the wax seal is plain."
     }
   ]
 }

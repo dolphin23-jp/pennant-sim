@@ -14,6 +14,8 @@ import { isGameDigestNotice, isInjuryNotice, isLeagueNotice } from '../../state/
 import { useSettings } from '../../state/settings';
 import type { Notice } from '../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+import { keepsakeFromNotice } from './careerMoments';
+import { NoticeKeepsake } from './Keepsake';
 import { MonthlyMvpCalendar } from './MonthlyMvpCalendar';
 import { monthlyMvpCalendar } from './seasonSignals';
 
@@ -182,12 +184,15 @@ export function NoticeCenter({
               const league = isLeague(notice);
               // A monthly MVP turns a calendar page to its month beside the notice.
               const calendar = monthlyMvpCalendar(notice.id);
+              // A career first sets its keepsake ball down beside the notice, tagged.
+              const keepsake = calendar ? null : keepsakeFromNotice(notice);
               return (
                 <article
                   key={notice.id}
-                  className={`notice-card notice-card--${toneOf(notice, league)}${calendar ? ' notice-card--mmvp' : ''}`}
+                  className={`notice-card notice-card--${toneOf(notice, league)}${calendar ? ' notice-card--mmvp' : ''}${keepsake ? ' notice-card--keepsake' : ''}`}
                 >
                   {calendar && <MonthlyMvpCalendar noticeId={notice.id} calendar={calendar} />}
+                  {keepsake && <NoticeKeepsake noticeId={notice.id} writing={keepsake} />}
                   <div className="notice-card__main">
                     <div className="notice-card__head">
                       <span className="notice-card__kind">

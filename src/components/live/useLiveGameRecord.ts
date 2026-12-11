@@ -13,6 +13,7 @@ import { useGameState } from '../../state/gameState';
 import { matchupBefore, type MatchupLine } from '../../state/matchups';
 import { recordedBoxScore } from '../../state/postseasonFlow';
 import { recentOutingsBefore, type RecentOuting } from './decisionLines';
+import { heroPodiumFor, type HeroPodium } from './heroPodium';
 import { endSummary, type EndSummary } from './liveEndSummary';
 import {
   lineupsFor,
@@ -44,6 +45,8 @@ export interface LiveGameRecord {
   matchup(batterId: string, pitcherId: string): MatchupLine | null;
   /** A pitcher's outings in the three days before this game (for the 勝負所 panel). */
   recentOutings(pitcherId: string): readonly RecentOuting[];
+  /** The win's hero on the お立ち台; null after a loss, a tie, or without a box score. */
+  podium: HeroPodium | null;
 }
 
 const involves = (game: ScheduleGame, team: TeamKey) =>
@@ -160,6 +163,8 @@ export function useLiveGameRecord(
     };
   }, [summary]);
 
+  const podium = useMemo(() => heroPodiumFor(box, ownTeam, players), [box, ownTeam, players]);
+
   const nextGame = useMemo(() => {
     if (!ownTeam) return null;
     const own = schedule.filter((scheduled) => involves(scheduled, ownTeam));
@@ -182,5 +187,6 @@ export function useLiveGameRecord(
     slots,
     matchup,
     recentOutings,
+    podium,
   };
 }

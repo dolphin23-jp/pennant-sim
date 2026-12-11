@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
@@ -27,6 +27,7 @@ import { useLiveGameId } from '../live/liveViewerContext';
 import { Card, SectionTitle } from '../ui';
 import { Term } from './Term';
 import { RaceChart } from './RaceChart';
+import { RaceReplay } from './RaceReplay';
 import { magicLampKey, magicLampStep, parseMagicLamp } from './seasonSignals';
 
 /** How many games left before a series against a close rival is called out. */
@@ -121,6 +122,13 @@ export function RaceCard({
   const form = useMemo(() => deriveTeamForm(schedule, team), [schedule, team]);
   const status = race[team];
   const record = standings[team];
+  // 順位の推移を再生: the chart's place is taken by the replay while it is open.
+  const [replaying, setReplaying] = useState(false);
+  const replayButton = useRef<HTMLButtonElement>(null);
+  const closeReplay = () => {
+    setReplaying(false);
+    window.requestAnimationFrame(() => replayButton.current?.focus({ preventScroll: true }));
+  };
   const ordered = [...league].sort(
     (first, second) => (standings[first].rank ?? 9) - (standings[second].rank ?? 9),
   );
@@ -330,7 +338,26 @@ export function RaceCard({
           </span>
         )}
       </div>
-      <RaceChart timeline={timeline} teams={league} ownTeam={team} />
+      {replaying ? (
+        <RaceReplay schedule={schedule} league={league} ownTeam={team} onClose={closeReplay} />
+      ) : (
+        <>
+          {timeline.length >= 2 && (
+            <div className="race-replay-open">
+              <button
+                ref={replayButton}
+                type="button"
+                className="race-replay-open__button"
+                onClick={() => setReplaying(true)}
+              >
+                <span className="race-replay-open__icon" aria-hidden="true" />
+                順位の推移を再生
+              </button>
+            </div>
+          )}
+          <RaceChart timeline={timeline} teams={league} ownTeam={team} />
+        </>
+      )}
     </Card>
   );
 }

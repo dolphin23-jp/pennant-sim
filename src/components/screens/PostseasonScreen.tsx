@@ -10,7 +10,7 @@ import {
 } from '../../engine';
 import { describePostseasonStageOutlook } from '../../presentation/prose';
 import type { Player, PostseasonSeriesId, PostseasonState, TeamKey } from '../../engine';
-import { useGameState } from '../../state/gameState';
+import { useAdvanceProgress, useGameState } from '../../state/gameState';
 import {
   clubSeriesId,
   currentPostseason,
@@ -30,6 +30,9 @@ import { PostseasonHeader } from './postseason/PostseasonHeader';
 import { SeasonTitlesPanel } from './postseason/SeasonTitlesPanel';
 import { SeriesCelebration } from './postseason/SeriesCelebration';
 import { SeriesFarewell } from './postseason/SeriesFarewell';
+import { SeriesOpening } from './postseason/SeriesOpening';
+import { seriesOpeningCopy } from './postseason/seriesOpening';
+import { useSeriesOpening } from './postseason/useSeriesOpening';
 import { SeasonRecapPanel } from '../widgets/SeasonRecapPanel';
 import { OpenGameContext } from './postseason/openGameContext';
 
@@ -112,6 +115,25 @@ export function PostseasonScreen() {
       )
     : null;
   const exit = useClubExit(october);
+  const advancing = useAdvanceProgress() !== null;
+  // The opening card waits for whatever else is over the screen (the series just won or
+  // lost, the live viewer, a game or player opened) and never plays under おまかせ進行.
+  const opening = useSeriesOpening(
+    visible,
+    ownTeam,
+    game.worldId,
+    Boolean(
+      liveGameId ||
+      celebrating ||
+      exit.exited ||
+      game.selectedGameId ||
+      game.selectedPlayer ||
+      advancing ||
+      // A postseason recorded without its bracket (an old save) has nothing to open.
+      (game.championHistory.some((record) => record.year === season.year) &&
+        postseason?.year !== season.year),
+    ),
+  );
   const {
     playerTeam,
     manager,
@@ -279,6 +301,14 @@ export function PostseasonScreen() {
           recap={recap}
           suspended={Boolean(game.selectedGameId || game.selectedPlayer)}
           onClose={exit.close}
+        />
+      )}
+      {opening.series && !recordedOnly && !celebrated && (
+        <SeriesOpening
+          key={opening.series.id}
+          copy={seriesOpeningCopy(opening.series, visible, ownTeam)}
+          ownTeam={ownTeam}
+          onDone={opening.close}
         />
       )}
       {celebrated && ownTeam && (

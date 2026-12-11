@@ -123,6 +123,7 @@ import { useConfirm } from '../ConfirmDialog';
 import { PageShell } from '../ui';
 import { ReadOnlyFence } from '../widgets/ReadOnlyFence';
 import { TradeCrossing } from '../widgets/TradeCrossing';
+import { queueSpringOpening, springRisers } from '../widgets/seasonMoments';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
 import { TradeScreen } from './TradeScreen';
@@ -1449,6 +1450,12 @@ function OffseasonContent({
                   game.season.year,
                 ),
               ];
+              // 球春到来 on the season screen: the club's players who grew most this winter.
+              queueSpringOpening({
+                worldId: game.worldId,
+                year: game.season.year + 1,
+                risers: springRisers(beforeWinter.values(), finalized.teams[playerTeam]),
+              });
               game.completeOffseason(
                 renewContracts(finalized.teams, game.leagueAccumulated),
                 offseasonNotices,

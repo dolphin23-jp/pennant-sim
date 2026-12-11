@@ -25,6 +25,7 @@ import { describeFirstMarkMemorial } from '../../../presentation/prose';
 import { TitleIcon } from '../../icons';
 import { Card, EmptyState, SectionTitle } from '../../ui';
 import { CareerDualChart } from '../CareerDualChart';
+import { KeepsakeShelf } from '../Keepsake';
 import { PeerComparisonCard } from '../PeerComparisonCard';
 import { YearByYearTable } from '../YearByYearTable';
 import { StatGrid } from './StatGrid';
@@ -108,6 +109,9 @@ export function CareerTab({
                 </div>
               )}
             </div>
+          )}
+          {(player.firstCareerMarks?.length ?? 0) > 0 && (
+            <KeepsakeShelf playerId={player.id} marks={player.firstCareerMarks ?? []} />
           )}
           {(player.firstCareerMarks?.length ?? 0) > 0 && (
             <div className="first-marks-list">

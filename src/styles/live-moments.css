@@ -1,0 +1,445 @@
+/* ==========================================================================
+   Wave 7: live-moments. Colours are tokens on :root, so the raw-colour ratchet holds.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   F1 投球の軌道 (StrikeZoneView, pitchPath.ts): the newest pitch flies in from the
+   pitcher's hand along a curve shaped by its type, a trail drawn behind it. The ball and
+   the trail are animated from script (Web Animations), only with effects on; without
+   them the trail stands still behind the ball at its spot.
+   -------------------------------------------------------------------------- */
+.zone__trail {
+  --trail: var(--color-text);
+  fill: none;
+  stroke: color-mix(in srgb, var(--trail) 62%, transparent);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 1.4px color-mix(in srgb, var(--trail) 70%, transparent));
+  pointer-events: none;
+}
+
+.zone__trail--ball {
+  --trail: var(--color-success);
+}
+
+.zone__trail--strike {
+  --trail: var(--color-danger);
+}
+
+.zone__trail--foul {
+  --trail: var(--color-gold);
+}
+
+.zone__trail--play {
+  --trail: var(--color-accent);
+}
+
+.zone__trail--hbp {
+  --trail: var(--color-growth);
+}
+
+/* The mitt's pop: a ring that opens where the pitch arrives. */
+/* Scoped under .zone__pitch to outrank the pitch marker's own fill and stroke. */
+.zone__pitch .zone__pop {
+  fill: none;
+  stroke: white;
+  stroke-width: 0.6;
+  opacity: 0;
+  animation: zone-pop 0.46s ease-out var(--flight, 0.5s) forwards;
+  pointer-events: none;
+}
+
+@keyframes zone-pop {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+/* The bat coming through: drawn across the plate as the ball arrives, then gone. */
+.zone__swing {
+  fill: none;
+  stroke: color-mix(in srgb, white 80%, transparent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  animation: zone-swing 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) var(--flight, 0.5s) forwards;
+  pointer-events: none;
+}
+
+@keyframes zone-swing {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0.95;
+  }
+  45% {
+    stroke-dashoffset: 0;
+    opacity: 0.85;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+:root[data-effects='reduced'] .zone__pop,
+:root[data-effects='reduced'] .zone__swing,
+.live--calm .zone__pop,
+.live--calm .zone__swing {
+  display: none;
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone__pop,
+  .zone__swing {
+    display: none;
+    animation: none;
+    transition: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   F3 お立ち台 (HeroPodiumCard, heroPodium.ts): the win's hero named on the blank
+   backdrop of hero-podium.webp. The stage shows the picture at 140%, from 14.3% across
+   and 16% down, so the backdrop sits at 34.9-65.1% across and 25.8-71% down, the
+   microphone's head at 42.7% down: the name goes above it.
+   -------------------------------------------------------------------------- */
+.hero-podium {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0;
+}
+
+.hero-podium__stage {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid color-mix(in srgb, var(--art-gold) 36%, transparent);
+  border-radius: var(--radius-md);
+  background: url('../assets/hero-podium.webp') 50% 56% / 140% auto no-repeat var(--art-ink);
+  box-shadow: 0 8px 24px color-mix(in srgb, black 45%, transparent);
+  container-type: inline-size;
+}
+
+/* Lights on the podium from the front. */
+.hero-podium__stage::before {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 34% 42% at 50% 48%,
+      color-mix(in srgb, var(--art-cream) 12%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--art-ink) 50%, transparent), transparent 30%);
+  content: '';
+  pointer-events: none;
+}
+
+.hero-podium__board {
+  position: absolute;
+  top: 27%;
+  left: 34.9%;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.6cqi;
+  width: 30.2%;
+  height: 14.5%;
+  color: var(--art-cream);
+  font-family: var(--font-display);
+  line-height: 1.05;
+  text-align: center;
+}
+
+.hero-podium__badge {
+  padding: 0.25cqi 1cqi;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--art-gold) 88%, transparent);
+  color: var(--art-ink);
+  font-size: max(8px, 1.45cqi);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.hero-podium__name {
+  max-width: 100%;
+  min-height: 1.05em;
+  overflow: hidden;
+  font-size: max(13px, 4cqi);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 1.4cqi color-mix(in srgb, var(--art-gold) 45%, transparent);
+  white-space: nowrap;
+}
+
+.hero-podium__name[data-long] {
+  font-size: max(11px, 2.9cqi);
+}
+
+.hero-podium__team {
+  padding: 0.15cqi 1.2cqi;
+  border-bottom: 0.35cqi solid var(--hero-team);
+  font-size: max(8px, 1.5cqi);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+/* A narrow stage has room on the backdrop for the badge and the name only. */
+@container (max-width: 460px) {
+  .hero-podium__team {
+    display: none;
+  }
+}
+
+.hero-podium__kicker {
+  position: absolute;
+  top: 3.2cqi;
+  left: 3.2cqi;
+  padding: 0.6cqi 1.6cqi;
+  border-left: 0.6cqi solid var(--hero-team);
+  background: color-mix(in srgb, var(--art-ink) 72%, transparent);
+  color: var(--art-cream);
+  font-family: var(--font-display);
+  font-size: max(9px, 1.7cqi);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.hero-podium__seal {
+  position: absolute;
+  top: 3cqi;
+  right: 3.4cqi;
+  display: grid;
+  place-items: center;
+  width: max(46px, 11cqi);
+  aspect-ratio: 1;
+  border: 0.5cqi double var(--color-danger);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--art-cream) 90%, transparent);
+  color: var(--color-danger);
+  font-family: var(--font-display);
+  font-size: max(10px, 2.2cqi);
+  font-weight: 900;
+  transform: rotate(-12deg);
+}
+
+/* Camera flashes at the photographers' lenses, each lighting the whole stage a moment. */
+.hero-podium__flash {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 110cqi;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    white 0%,
+    color-mix(in srgb, white 90%, transparent) 1.6%,
+    color-mix(in srgb, white 42%, transparent) 6%,
+    color-mix(in srgb, white 16%, transparent) 18%,
+    color-mix(in srgb, white 5%, transparent) 34%,
+    transparent 56%
+  );
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+  animation: hero-podium-flash 0.42s ease-out var(--delay) both;
+  pointer-events: none;
+}
+
+@keyframes hero-podium-flash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+}
+
+/* A walk-off: paper falls across the podium. */
+.hero-podium__confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hero-podium__confetti i {
+  --c: var(--hero-team);
+  position: absolute;
+  top: -6%;
+  left: var(--x);
+  width: 1.1cqi;
+  height: 1.8cqi;
+  border-radius: 1px;
+  background: var(--c);
+  opacity: 0;
+  animation: hero-podium-confetti 2.6s cubic-bezier(0.3, 0.2, 0.6, 1) var(--delay) both;
+}
+
+.hero-podium__confetti i:nth-child(3n + 1) {
+  --c: var(--color-gold);
+}
+
+.hero-podium__confetti i:nth-child(3n + 2) {
+  --c: white;
+}
+
+@keyframes hero-podium-confetti {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(3cqi, 62cqi, 0) rotate(var(--spin));
+  }
+}
+
+.hero-podium__caption {
+  display: grid;
+  gap: 6px;
+}
+
+.hero-podium__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  margin: 0;
+  color: var(--lamp-text-muted);
+  font-size: var(--text-sm);
+}
+
+.hero-podium__line strong {
+  color: var(--lamp-text);
+  font-size: var(--text-base);
+}
+
+/* What the hero said, as a speech bubble pointing up at the podium. */
+.hero-podium__quote {
+  position: relative;
+  margin: 4px 0 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--art-gold) 32%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--art-cream) 94%, transparent);
+  color: var(--art-ink);
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.hero-podium__quote::before {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--art-gold) 32%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--art-gold) 32%, transparent);
+  background: inherit;
+  content: '';
+  transform: translateX(-50%) rotate(45deg);
+}
+
+/* On the way in: the name steps up onto the backdrop, the seal lands, then the hero
+   speaks. */
+.hero-podium--live .hero-podium__board > * {
+  animation: hero-podium-rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.hero-podium--live .hero-podium__board > :nth-child(1) {
+  animation-delay: 0.25s;
+}
+
+.hero-podium--live .hero-podium__board > :nth-child(2) {
+  animation-delay: 0.4s;
+}
+
+.hero-podium--live .hero-podium__board > :nth-child(3) {
+  animation-delay: 0.55s;
+}
+
+.hero-podium--live .hero-podium__seal {
+  animation: hero-podium-seal 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 1.1s both;
+}
+
+.hero-podium--live .hero-podium__quote {
+  animation: hero-podium-say 0.45s ease-out 1.3s both;
+}
+
+@keyframes hero-podium-rise {
+  from {
+    opacity: 0;
+    transform: translateY(40%);
+  }
+}
+
+@keyframes hero-podium-seal {
+  from {
+    opacity: 0;
+    transform: rotate(-12deg) scale(2.2);
+  }
+}
+
+@keyframes hero-podium-say {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+:root[data-effects='reduced'] .hero-podium__flash,
+:root[data-effects='reduced'] .hero-podium__confetti,
+.live--calm .hero-podium__flash,
+.live--calm .hero-podium__confetti {
+  display: none;
+}
+
+:root[data-effects='reduced'] .hero-podium--live .hero-podium__board > *,
+:root[data-effects='reduced'] .hero-podium--live .hero-podium__seal,
+:root[data-effects='reduced'] .hero-podium--live .hero-podium__quote,
+.live--calm .hero-podium--live .hero-podium__board > *,
+.live--calm .hero-podium--live .hero-podium__seal,
+.live--calm .hero-podium--live .hero-podium__quote {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-podium__flash,
+  .hero-podium__confetti {
+    display: none;
+  }
+
+  .hero-podium--live .hero-podium__board > *,
+  .hero-podium--live .hero-podium__seal,
+  .hero-podium--live .hero-podium__quote {
+    animation: none;
+    transition: none;
+  }
+}

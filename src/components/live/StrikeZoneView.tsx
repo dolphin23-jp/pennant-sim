@@ -1,11 +1,15 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 
+import { flightFrames, pitchPath } from './pitchPath';
 import { PITCH_CALL_LABEL, type PitchCall, type ReplayAtBat } from './pitchReplay';
 
 /** Zone units to the drawing: the zone is 36 wide and 44 tall, centered at (50, 46). */
 const ZONE = { cx: 50, cz: 46, halfWidth: 18, halfHeight: 22 };
 const toX = (x: number) => ZONE.cx + x * ZONE.halfWidth;
 const toY = (z: number) => ZONE.cz - z * ZONE.halfHeight;
+
+/** The ball speeds up on screen as it comes toward the camera; the trail keeps pace. */
+const FLIGHT_EASING = 'cubic-bezier(0.42, 0, 0.86, 0.72)';
 
 const CALL_TONE: Record<PitchCall, string> = {
   ball: 'ball',
@@ -35,6 +39,25 @@ function BatterSilhouette({ side }: { side: 'R' | 'L' }) {
   );
 }
 
+/**
+ * The bat coming through on a swing and a miss or a foul: an arc across the plate at the
+ * pitch's height, from the batter's side, once the ball has arrived.
+ */
+function SwingArc({ side, y, delay }: { side: 'R' | 'L'; y: number; delay: number }) {
+  const from = side === 'R' ? 22 : 78;
+  const to = side === 'R' ? 80 : 20;
+  const level = Math.min(76, Math.max(18, y));
+  return (
+    <path
+      d={`M ${from} ${level - 9} Q 50 ${level + 7} ${to} ${level - 5}`}
+      pathLength={1}
+      className="zone__swing"
+      style={{ '--flight': `${Math.round(delay * 0.92)}ms` } as CSSProperties}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function StrikeZoneView({
   atBat,
   shown,
@@ -52,11 +75,39 @@ export function StrikeZoneView({
   const pitches = atBat.pitches.slice(0, shown);
   const latest = pitches.at(-1);
   const listRef = useRef<HTMLOListElement>(null);
+  const ballRef = useRef<SVGGElement>(null);
+  const trailRef = useRef<SVGPathElement>(null);
   // Keep the newest pitch in view when the list scrolls (phones).
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [shown]);
+  /** The newest pitch's flight, from the pitcher's hand to where it crossed the plate. */
+  const flight = useMemo(
+    () => (latest ? pitchPath(latest, atBat.throws, { x: toX(latest.x), y: toY(latest.z) }) : null),
+    [latest, atBat.throws],
+  );
+  // Fly the newest pitch in along its path, the trail drawn behind it. Played once per
+  // pitch; a still picture (the trail and the ball at its spot) without effects.
+  useEffect(() => {
+    const ball = ballRef.current;
+    const trail = trailRef.current;
+    if (!animate || !flight || !ball || typeof ball.animate !== 'function') return;
+    const timing = { duration: flight.ms, easing: FLIGHT_EASING, fill: 'backwards' as const };
+    const running = [
+      ball.animate(
+        flightFrames(flight).map((frame) => ({
+          offset: frame.offset,
+          opacity: frame.offset < 0.1 ? 0.5 : 1,
+          transform: `translate(${frame.dx}px, ${frame.dy}px) scale(${frame.scale})`,
+        })),
+        timing,
+      ),
+    ];
+    if (trail && typeof trail.animate === 'function')
+      running.push(trail.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], timing));
+    return () => running.forEach((animation) => animation.cancel());
+  }, [animate, flight]);
   return (
     <div className="zone">
       <div className="zone__header">
@@ -94,6 +145,24 @@ export function StrikeZoneView({
               <line x1={toX(-1)} y1={toY(split)} x2={toX(1)} y2={toY(split)} />
             </g>
           ))}
+          {flight && latest && (
+            <path
+              key={`trail-${latest.n}`}
+              ref={trailRef}
+              d={flight.d}
+              pathLength={1}
+              className={`zone__trail zone__trail--${CALL_TONE[latest.call]}`}
+              aria-hidden="true"
+            />
+          )}
+          {animate && latest && (latest.call === 'swingingStrike' || latest.call === 'foul') && (
+            <SwingArc
+              key={`swing-${latest.n}`}
+              side={atBat.batterSide}
+              y={toY(latest.z)}
+              delay={flight?.ms ?? 0}
+            />
+          )}
           {pitches.map((pitch) => {
             const isLatest = pitch === latest;
             return (
@@ -103,19 +172,24 @@ export function StrikeZoneView({
                   'zone__pitch',
                   `zone__pitch--${CALL_TONE[pitch.call]}`,
                   isLatest ? 'zone__pitch--latest' : '',
-                  isLatest && animate ? 'zone__pitch--incoming' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
                 style={
-                  {
-                    '--dx': `${ZONE.cx - toX(pitch.x)}px`,
-                    '--dy': `${ZONE.cz - 18 - toY(pitch.z)}px`,
-                  } as CSSProperties
+                  isLatest && flight
+                    ? ({ '--flight': `${flight.ms}ms` } as CSSProperties)
+                    : undefined
                 }
                 transform={`translate(${toX(pitch.x)} ${toY(pitch.z)})`}
               >
-                <g className="zone__pitch-body">
+                {isLatest && animate && (
+                  <circle key={`pop-${pitch.n}`} r="3.4" className="zone__pop" aria-hidden="true" />
+                )}
+                <g
+                  key={isLatest ? `ball-${pitch.n}` : undefined}
+                  ref={isLatest ? ballRef : undefined}
+                  className="zone__pitch-body"
+                >
                   <circle r="3.4" />
                   <text y="1.3">{pitch.n}</text>
                 </g>
