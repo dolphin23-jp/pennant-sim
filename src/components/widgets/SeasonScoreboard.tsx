@@ -8,6 +8,7 @@ import { useOpenGlossary } from '../glossaryContext';
 import { useOpenSettings } from '../settingsSheetContext';
 import { BackToTitleButton, Button, NewGameButton } from '../ui';
 import { HeaderMenu } from './HeaderMenu';
+import { StreakIcon } from './StreakIcon';
 import { TeamCrest } from './TeamCrest';
 import { canWrite } from '../../state/tabLock';
 
@@ -54,7 +55,8 @@ export function SeasonScoreboard() {
 
   // Before the club's first game there is no rank or gap to show, only the opener ahead.
   const opened = record.w + record.l + record.d > 0;
-  const cells: Array<{ label: string; value: string; className?: string }> = [
+  // The streak cell burns (or rains) from three in a row: `streak` puts its icon beside it.
+  const cells: Array<{ label: string; value: string; className?: string; streak?: boolean }> = [
     {
       label: '順位',
       value: !opened ? '開幕前' : record.rank ? `${record.rank}位` : '-',
@@ -69,7 +71,7 @@ export function SeasonScoreboard() {
         : magicLit(race)
           ? { label: 'マジック', value: `M${race.magic}`, className: 'season-board__value--magic' }
           : { label: '差', value: record.gb && record.gb !== '-' ? record.gb : '首位' },
-    { label: '連続', value: form.streak, className: streakTone },
+    { label: '連続', value: form.streak, className: streakTone, streak: true },
     { label: '残り', value: `${remaining}` },
   ];
 
@@ -93,6 +95,7 @@ export function SeasonScoreboard() {
           <div key={cell.label} className="season-board__cell">
             <dt>{cell.label}</dt>
             <dd className={`season-board__value ${cell.className ?? ''}`.trim()}>
+              {cell.streak && <StreakIcon streak={cell.value} />}
               {/* Keyed by the value, so a changed figure flips in (art-direction.css). */}
               <span key={String(cell.value)} className="season-board__flip">
                 {cell.value}

@@ -2,6 +2,7 @@ import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import { deriveTeamForm } from '../../engine';
 import type { ScheduleGame, StandingRecord, TeamKey } from '../../engine';
 import { Card, SectionTitle, TermTooltip, teamTextColor } from '../ui';
+import { StreakIcon } from './StreakIcon';
 
 function recordText(record: { w: number; l: number; d: number }): string {
   return `${record.w}-${record.l}-${record.d}`;
@@ -150,7 +151,10 @@ export function LeagueTable({
                               : ''
                         }`}
                       >
-                        {form.streak}
+                        <span className="standings-table__streak-mark">
+                          <StreakIcon streak={form.streak} />
+                          {form.streak}
+                        </span>
                       </td>
                       <td className="standings-table__optional">
                         <TermTooltip

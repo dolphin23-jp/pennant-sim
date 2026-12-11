@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { CENTRAL, PACIFIC, TINFO } from '../../data';
 import {
@@ -18,10 +18,16 @@ import {
   type StandingRecord,
   type TeamKey,
 } from '../../engine';
+import { sound } from '../../audio/sound';
 import { describeRaceCardCommentary } from '../../presentation/prose';
+import { useAdvanceProgress, useGameState, useSkipRunning } from '../../state/gameState';
+import { readPreference, writePreference } from '../../state/preferenceStore';
+import { useSettings } from '../../state/settings';
+import { useLiveGameId } from '../live/liveViewerContext';
 import { Card, SectionTitle } from '../ui';
 import { Term } from './Term';
 import { RaceChart } from './RaceChart';
+import { magicLampKey, magicLampStep, parseMagicLamp } from './seasonSignals';
 
 /** How many games left before a series against a close rival is called out. */
 const KEY_SERIES_FROM_REMAINING = 45;
@@ -51,6 +57,36 @@ function nextSeries(schedule: ScheduleGame[], team: TeamKey, league: readonly Te
     return { opponent, length, date: game.date };
   }
   return null;
+}
+
+/**
+ * The magic number board's 点灯: true once this mount has decided to play the light-up (the
+ * CSS runs it a single time). It plays the first time the number is shown for this world,
+ * season and club, and again if it went out and lit once more (magicLampStep), as long as a
+ * board saw it go out. The decision waits while the live viewer, a skip or おまかせ進行 is
+ * running, so it is never spent behind them; a re-render or a remount after it has played
+ * does not play it again.
+ */
+function useMagicLightUp(team: TeamKey, year: number, shown: boolean): boolean {
+  const game = useGameState();
+  const { reduceEffects } = useSettings();
+  const liveGameId = useLiveGameId();
+  const skipRunning = useSkipRunning();
+  const advancing = useAdvanceProgress() !== null;
+  const key = magicLampKey(game.worldId, year, team);
+  const [lightingKey, setLightingKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!key || liveGameId || skipRunning || advancing) return;
+    // Kept with the browser's other preferences: where it can keep nothing, the board only
+    // lights up again on a later visit.
+    const before = parseMagicLamp(readPreference(key));
+    const step = magicLampStep(before, shown);
+    if (step.memory && step.memory !== before) writePreference(key, step.memory);
+    if (!step.lightUp) return;
+    setLightingKey(key);
+    if (!reduceEffects) sound.play('chime');
+  }, [key, shown, liveGameId, skipRunning, advancing, reduceEffects]);
+  return shown && key !== null && lightingKey === key && !reduceEffects;
 }
 
 /**
@@ -167,6 +203,7 @@ export function RaceCard({
 
   const isMagic = !status.clinchedPennant && magicLit(status);
   const seasonYear = Number(schedule[0]?.date.slice(0, 4) || 2026);
+  const lightingUp = useMagicLightUp(team, seasonYear, isMagic);
   const raceCommentary = narration
     ? null
     : describeRaceCardCommentary({
@@ -196,14 +233,24 @@ export function RaceCard({
             <span>{headline}</span>
           </span>
         ) : isMagic ? (
-          <span className="race-magic-board">
+          <span className={`race-magic-board${lightingUp ? ' race-magic-board--lighting' : ''}`}>
             <span className="race-magic-board__lamp">MAGIC</span>
+            {/* An LED dot-matrix panel (season-signals.css): the lit dots are the digits
+                seen through a grid of holes, the halo a blurred copy glowing behind them. */}
             <strong
               className={`race-magic-board__digits${status.magic === 1 ? ' race-magic-board__digits--clincher' : ''}`}
             >
-              {status.magic}
+              <span className="race-magic-board__halo" aria-hidden="true">
+                {status.magic}
+              </span>
+              <span className="race-magic-board__glyphs">{status.magic}</span>
             </strong>
             {status.magic === 1 && <span className="race-magic-board__ote">王手！</span>}
+            {lightingUp && (
+              <span className="race-magic-board__flash" aria-hidden="true">
+                点灯
+              </span>
+            )}
           </span>
         ) : (
           headline

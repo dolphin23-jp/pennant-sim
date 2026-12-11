@@ -8,11 +8,12 @@ import {
   type Player,
   type TeamKey,
 } from '../../engine';
-import { buildRetiredNumberPlaque, describeCoachAppointmentQuote } from '../../presentation/prose';
+import { describeCoachAppointmentQuote } from '../../presentation/prose';
 import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { useConfirm } from '../ConfirmDialog';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+import { RetiredJerseyPlaque } from './RetiredJerseyPlaque';
 
 const ROLES: CoachRole[] = ['batting', 'pitching', 'farm'];
 
@@ -212,29 +213,15 @@ export function ClubCoachingStaffCard({
       <div className="club-label club-label--spaced">球団永久欠番</div>
       {clubRetiredNumbers.length > 0 ? (
         <div className="retired-jerseys-grid">
-          {clubRetiredNumbers.map((rec) => {
+          {clubRetiredNumbers.map((rec, index) => {
             const pObj = game.retiredPlayers.find((p) => p.id === rec.playerId);
             return (
-              <div key={`${rec.teamKey}:${rec.number}`} className="retired-jersey-plaque">
-                <div className="retired-jersey-plaque__num">#{rec.number}</div>
-                <div className="retired-jersey-plaque__info">
-                  {pObj ? (
-                    <button
-                      type="button"
-                      className="roster-player-button"
-                      onClick={() => onSelectPlayer(pObj)}
-                    >
-                      {rec.playerName}
-                    </button>
-                  ) : (
-                    <strong>{rec.playerName}</strong>
-                  )}
-                  <span className="retired-jersey-plaque__meta">
-                    {rec.honoredYear}年制定 ・ {rec.reason}
-                  </span>
-                  <p className="retired-jersey-plaque__prose">{buildRetiredNumberPlaque(rec)}</p>
-                </div>
-              </div>
+              <RetiredJerseyPlaque
+                key={`${rec.teamKey}:${rec.number}`}
+                record={rec}
+                order={index}
+                onSelect={pObj ? () => onSelectPlayer(pObj) : undefined}
+              />
             );
           })}
         </div>

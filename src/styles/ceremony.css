@@ -1,0 +1,1037 @@
+/* ==========================================================================
+   Wave 6: ceremonies off the field. The uniform seen from the back carries any player's
+   name and number as text over one generated picture; a signing is written with a
+   fountain pen on a contract and sealed; a trade crosses two crests; a renewal rolls the
+   salary like a slot machine; the press conference gets its own room and flashes.
+   Colours are tokens on :root, so the raw-colour ratchet holds this file at none.
+   ========================================================================== */
+:root {
+  --uniform-ink: #14234a;
+  --uniform-trim: #c9a24a;
+  /* The contract is always cream paper, so its type keeps one dark ink in both themes. */
+  --ceremony-paper-ink: #2b2419;
+  --ceremony-paper-faint: #6b5c43;
+  /* Fountain-pen ink: a blue-black, as a real signature is written. */
+  --ceremony-pen-ink: #1c2a5c;
+  /* The 合意 seal on a page of the app's own colours: the seal red, deeper in the light theme. */
+  --ceremony-seal: var(--spectacle-seal);
+}
+
+:root[data-theme='light'] {
+  --ceremony-seal: var(--spectacle-seal-ink);
+}
+
+/* --- The uniform from the back (B3) -------------------------------------
+   uniform-back.webp is 825x720; the name sits across the shoulders and the number fills
+   the middle of the back. */
+.uniform-back {
+  position: relative;
+  width: var(--uniform-w, 200px);
+  aspect-ratio: 825 / 720;
+  flex: 0 0 auto;
+  background: url('../assets/uniform-back.webp') center / contain no-repeat;
+  container-type: inline-size;
+  pointer-events: none;
+  user-select: none;
+}
+
+.uniform-back__name,
+.uniform-back__number {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  color: var(--uniform-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow:
+    0 0 1px var(--uniform-trim),
+    1px 1px 0 var(--uniform-trim),
+    -1px -1px 0 var(--uniform-trim),
+    1px -1px 0 var(--uniform-trim),
+    -1px 1px 0 var(--uniform-trim);
+}
+
+.uniform-back__name {
+  top: 17%;
+  font-size: 9.5cqi;
+  letter-spacing: 0.18em;
+  padding-left: 0.18em;
+}
+
+.uniform-back__name[data-long] {
+  font-size: 7cqi;
+  letter-spacing: 0.06em;
+  padding-left: 0.06em;
+}
+
+.uniform-back__number {
+  top: 29%;
+  font-size: 36cqi;
+  letter-spacing: -0.04em;
+  transform: scaleY(1.12);
+  transform-origin: top;
+}
+
+.uniform-back__number[data-digits='3'] {
+  font-size: 28cqi;
+}
+
+/* --- Shared: the overlays come up and go away ----------------------------- */
+@keyframes ceremony-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ceremony-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ceremony-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* --- 契約調印: the contract signed with a fountain pen and sealed (D1) -------
+   contract-paper.webp is 1100x751 with its engraved border about 5% in; the type sits
+   inside it. The paper is the size container, so the type keeps its place on it at any
+   width. Timeline: the paper rises (0-0.6 s), the terms are set (0.3-0.8 s), the pen comes
+   in at 0.85 s, writes from 1.08 s for 1.4 s and lifts away, the seal slams at 2.75 s
+   (SigningCeremony plays the stamp then) and everything fades from 3.25 s. */
+.signing-ceremony {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--art-ink) 78%, transparent);
+  cursor: pointer;
+  animation:
+    ceremony-fade-in 0.3s ease-out backwards,
+    ceremony-fade-out 0.35s ease 3.25s forwards;
+}
+
+.signing-ceremony__paper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 580px);
+  aspect-ratio: 1100 / 751;
+  container-type: inline-size;
+  background: url('../assets/contract-paper.webp') center / 100% 100% no-repeat;
+  box-shadow: 0 28px 70px color-mix(in srgb, var(--art-ink) 75%, transparent);
+  color: var(--ceremony-paper-ink);
+  font-family: 'Shippori Mincho B1', 'Noto Serif JP', 'Yu Mincho', serif;
+  animation:
+    signing-paper-in 0.6s cubic-bezier(0.2, 0.9, 0.25, 1.05) backwards,
+    signing-paper-thud 0.32s ease-out 2.8s;
+}
+
+@keyframes signing-paper-in {
+  from {
+    opacity: 0;
+    transform: translateY(46px) rotate(-3deg) scale(0.94);
+  }
+}
+
+/* The seal's weight comes through the desk. */
+@keyframes signing-paper-thud {
+  30% {
+    transform: translateY(3px) scale(0.992);
+  }
+}
+
+.signing-ceremony__text {
+  display: grid;
+  justify-items: center;
+  margin: 7.2cqi 11cqi 0;
+}
+
+.signing-ceremony__eyebrow {
+  margin: 0;
+  color: var(--ceremony-paper-faint);
+  font-size: 2.3cqi;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  animation: ceremony-line-in 0.4s ease-out 0.3s backwards;
+}
+
+.signing-ceremony__title {
+  margin: 0.4cqi 0 2.2cqi;
+  padding-left: 0.5em;
+  color: var(--ceremony-paper-ink);
+  font-size: 5.6cqi;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: 0.5em;
+  animation: ceremony-line-in 0.45s ease-out 0.38s backwards;
+}
+
+.signing-ceremony__terms {
+  display: grid;
+  gap: 0.6cqi;
+  width: 100%;
+  margin: 0;
+  font-size: 3.2cqi;
+}
+
+.signing-ceremony__terms > div {
+  display: grid;
+  grid-template-columns: 12cqi minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2cqi;
+  padding-bottom: 0.4cqi;
+  border-bottom: 1px dotted color-mix(in srgb, var(--ceremony-paper-faint) 55%, transparent);
+  animation: ceremony-line-in 0.4s ease-out 0.5s backwards;
+}
+
+.signing-ceremony__terms > div:nth-child(2) {
+  animation-delay: 0.6s;
+}
+
+.signing-ceremony__terms > div:nth-child(3) {
+  animation-delay: 0.7s;
+}
+
+.signing-ceremony__terms dt {
+  color: var(--ceremony-paper-faint);
+  font-size: 0.82em;
+  letter-spacing: 0.12em;
+}
+
+.signing-ceremony__terms dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* The signature line: the name is written on it at about the size of the title, smaller
+   only when a long name would run past the seal. */
+.signing-ceremony__sign {
+  --sig-size: 6.6cqi;
+
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2.4cqi;
+  margin: auto 11cqi 7.2cqi;
+  animation: ceremony-line-in 0.4s ease-out 0.8s backwards;
+}
+
+.signing-ceremony__sign-label {
+  flex: none;
+  padding-bottom: 0.8cqi;
+  color: var(--ceremony-paper-faint);
+  font-size: 2.8cqi;
+  letter-spacing: 0.2em;
+}
+
+.signing-ceremony__line {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0 14cqi 0.4cqi 1cqi;
+  border-bottom: 1px solid color-mix(in srgb, var(--ceremony-paper-ink) 70%, transparent);
+}
+
+/* The SVG's height follows its viewBox; the pen inside it reaches out over the paper. */
+.signing-ceremony__signature {
+  display: block;
+  width: min(100%, calc((var(--sig-len) + 0.3) * var(--sig-size)));
+  height: auto;
+  overflow: visible;
+}
+
+/* Each character is traced as the pen reaches it (--start and --span are its place in the
+   name), then the ink fills in behind the stroke. */
+.signing-ceremony__glyph {
+  fill: var(--ceremony-pen-ink);
+  stroke: var(--ceremony-pen-ink);
+  stroke-width: 0.7px;
+  stroke-linejoin: round;
+  stroke-dasharray: 240;
+  font-family: 'Shippori Mincho B1', 'Noto Serif JP', 'Yu Mincho', serif;
+  font-size: 40px;
+  font-weight: 700;
+  animation:
+    signing-stroke calc(var(--span) * 1.4s + 0.3s) ease-out calc(1.08s + var(--start) * 1.4s)
+      backwards,
+    signing-fill 0.35s ease-in calc(1.3s + (var(--start) + var(--span)) * 1.4s) backwards;
+}
+
+@keyframes signing-stroke {
+  from {
+    stroke-dashoffset: 240;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes signing-fill {
+  from {
+    fill-opacity: 0;
+  }
+}
+
+/* The pen, in the signature's own units: it comes down at the first character, slides
+   along the name (--travel) as it is written, and lifts away to the right. */
+.signing-ceremony__pen {
+  opacity: 0;
+  animation: signing-pen 1.92s linear 0.85s both;
+}
+
+.signing-ceremony__pen image {
+  filter: drop-shadow(6px 10px 5px color-mix(in srgb, var(--art-ink) 35%, transparent));
+}
+
+@keyframes signing-pen {
+  0% {
+    opacity: 0;
+    transform: translate(80px, -60px);
+    animation-timing-function: ease-out;
+  }
+  12% {
+    opacity: 1;
+    transform: translate(0, 0);
+    animation-timing-function: linear;
+  }
+  85% {
+    opacity: 1;
+    transform: translate(var(--travel), 0);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--travel) + 70px), -80px);
+  }
+}
+
+/* One small up-and-down stroke per character as the nib moves along. */
+.signing-ceremony__pen-bob {
+  animation: signing-pen-bob calc(1.4s / var(--strokes)) ease-in-out 1.08s var(--strokes);
+}
+
+@keyframes signing-pen-bob {
+  35% {
+    transform: translate(4px, -9px);
+  }
+  70% {
+    transform: translate(-2px, 3px);
+  }
+}
+
+/* The club's seal, the look of the celebration seal (spectacle.css): its ring is a mask
+   in the seal red, pressed into the paper. */
+.signing-ceremony__stamp {
+  position: absolute;
+  right: -2cqi;
+  bottom: -3cqi;
+  display: grid;
+  width: 15cqi;
+  aspect-ratio: 1;
+  place-items: center;
+  mix-blend-mode: multiply;
+  transform: rotate(-12deg);
+  animation: celebration-seal-slam 0.42s cubic-bezier(0.2, 1.45, 0.4, 1) 2.75s backwards;
+}
+
+.signing-ceremony__stamp::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--spectacle-seal);
+  mask: url('../assets/stamp-ring.webp') center / contain no-repeat;
+}
+
+.signing-ceremony__stamp-text {
+  position: relative;
+  color: var(--spectacle-seal);
+  font-size: 4.9cqi;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+/* --- 合意: the seal on an accepted contract extension (D1) ------------------ */
+.contract-offer__answer--accept {
+  position: relative;
+  padding-right: 66px;
+}
+
+.contract-offer__stamp {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: grid;
+  width: 48px;
+  aspect-ratio: 1;
+  margin-top: -24px;
+  place-items: center;
+  pointer-events: none;
+  transform: rotate(-12deg);
+  animation: celebration-seal-slam 0.42s cubic-bezier(0.2, 1.45, 0.4, 1) 0.12s backwards;
+}
+
+.contract-offer__stamp::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ceremony-seal);
+  mask: url('../assets/stamp-ring.webp') center / contain no-repeat;
+}
+
+.contract-offer__stamp-text {
+  position: relative;
+  color: var(--ceremony-seal);
+  font-family: 'Shippori Mincho B1', 'Noto Serif JP', 'Yu Mincho', serif;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* --- トレード成立: two crests collide, the players cross over (D2) -----------
+   The clubs fly in and meet in the middle at 0.45 s (the flash and the spark ring go off
+   there), bounce back to their sides, the name chips cross from 1 s, and the words land at
+   1.75 s; it fades from 2.25 s. Each side's colour comes from the club (--own-color,
+   --partner-color, set by TradeCrossing). */
+.trade-crossing {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: hidden;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--own-color) 24%, transparent) 0%,
+      transparent 42%,
+      transparent 58%,
+      color-mix(in srgb, var(--partner-color) 24%, transparent) 100%
+    ),
+    radial-gradient(
+      ellipse at 50% 42%,
+      color-mix(in srgb, var(--art-ink-soft) 72%, transparent) 0%,
+      color-mix(in srgb, var(--art-ink) 94%, transparent) 75%
+    );
+  color: var(--art-cream);
+  cursor: pointer;
+  animation:
+    ceremony-fade-in 0.25s ease-out backwards,
+    ceremony-fade-out 0.35s ease 2.25s forwards;
+}
+
+.trade-crossing__stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    'own partner'
+    'out out'
+    'in in'
+    'word word';
+  row-gap: 14px;
+  width: min(100%, 620px);
+  animation: trade-crossing-shake 0.32s ease-out 0.45s;
+}
+
+.trade-crossing__club {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  animation: 0.95s linear 0.05s backwards;
+}
+
+.trade-crossing__club--own {
+  grid-area: own;
+  justify-self: end;
+  margin-right: 30px;
+  animation-name: trade-crossing-own;
+}
+
+.trade-crossing__club--partner {
+  grid-area: partner;
+  justify-self: start;
+  margin-left: 30px;
+  animation-name: trade-crossing-partner;
+}
+
+.trade-crossing__crest {
+  filter: drop-shadow(0 8px 16px color-mix(in srgb, var(--art-ink) 80%, transparent));
+}
+
+.trade-crossing__club-name {
+  padding: 0 10px 2px;
+  border-bottom: 3px solid var(--own-color);
+  font-size: var(--text-lg);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.trade-crossing__club--partner .trade-crossing__club-name {
+  border-bottom-color: var(--partner-color);
+}
+
+/* In fast from off screen, past each other's edge at the impact, a bounce back and settle. */
+@keyframes trade-crossing-own {
+  0% {
+    opacity: 0;
+    transform: translateX(-70vw) rotate(-20deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  42% {
+    opacity: 1;
+    transform: translateX(36px) scale(1.05);
+    animation-timing-function: ease-out;
+  }
+  62% {
+    transform: translateX(-12px) rotate(-4deg);
+    animation-timing-function: ease-in-out;
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes trade-crossing-partner {
+  0% {
+    opacity: 0;
+    transform: translateX(70vw) rotate(20deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  42% {
+    opacity: 1;
+    transform: translateX(-36px) scale(1.05);
+    animation-timing-function: ease-out;
+  }
+  62% {
+    transform: translateX(12px) rotate(4deg);
+    animation-timing-function: ease-in-out;
+  }
+  80% {
+    transform: translateX(-4px);
+  }
+}
+
+@keyframes trade-crossing-shake {
+  25% {
+    transform: translate(-5px, 3px);
+  }
+  50% {
+    transform: translate(4px, -3px);
+  }
+  75% {
+    transform: translate(-2px, 1px);
+  }
+}
+
+/* The flash and the spark ring sit where the crests meet: the middle of the crest row. */
+.trade-crossing__flash,
+.trade-crossing__burst {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  aspect-ratio: 1;
+  opacity: 0;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.trade-crossing__flash {
+  width: 240px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    white 0%,
+    color-mix(in srgb, var(--art-gold) 70%, transparent) 24%,
+    transparent 64%
+  );
+  animation: trade-crossing-flash 0.55s ease-out 0.44s;
+}
+
+.trade-crossing__burst {
+  width: 320px;
+  background: url('../assets/fx-spark.webp') center / contain no-repeat;
+  mix-blend-mode: screen;
+  animation: trade-crossing-burst 0.8s cubic-bezier(0.1, 0.8, 0.2, 1) 0.44s;
+}
+
+@keyframes trade-crossing-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+@keyframes trade-crossing-burst {
+  0% {
+    opacity: 1;
+    transform: scale(0.3) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5) rotate(40deg);
+  }
+}
+
+/* Each lane is a size container: a chip set on its destination half starts half the lane
+   away, on the side it leaves, and slides across. The outgoing lane ends under the
+   partner's crest, the incoming one under the user's. A lane's chips travel together (one
+   behind another they would pass over each other); the incoming lane follows a beat later. */
+.trade-crossing__lane {
+  display: flex;
+  min-height: 32px;
+  container-type: inline-size;
+}
+
+.trade-crossing__lane--out {
+  --chip-from: var(--own-color);
+  --chip-to: var(--partner-color);
+  --chip-shift: -50cqi;
+  --lane-delay: 0.95s;
+
+  grid-area: out;
+  justify-content: flex-end;
+}
+
+.trade-crossing__lane--in {
+  --chip-from: var(--partner-color);
+  --chip-to: var(--own-color);
+  --chip-shift: 50cqi;
+  --lane-delay: 1.07s;
+
+  grid-area: in;
+  justify-content: flex-start;
+}
+
+.trade-crossing__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 6px;
+  width: 50%;
+  padding: 0 6px;
+}
+
+.trade-crossing__chip {
+  padding: 4px 10px 4px 8px;
+  border-left: 4px solid var(--chip-to);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--art-ink-soft) 88%, transparent);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--art-ink) 60%, transparent);
+  color: var(--art-cream);
+  font-size: var(--text-base);
+  font-weight: 800;
+  white-space: nowrap;
+  animation: trade-crossing-chip 1s cubic-bezier(0.55, 0, 0.25, 1) var(--lane-delay) backwards;
+}
+
+.trade-crossing__chip--cash {
+  color: var(--art-gold);
+}
+
+.trade-crossing__chip--none {
+  color: color-mix(in srgb, var(--art-cream) 60%, transparent);
+  font-weight: 600;
+}
+
+@keyframes trade-crossing-chip {
+  0% {
+    opacity: 0;
+    transform: translateX(var(--chip-shift));
+    border-left-color: var(--chip-from);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(var(--chip-shift));
+    border-left-color: var(--chip-from);
+  }
+  75% {
+    border-left-color: var(--chip-from);
+  }
+}
+
+.trade-crossing__word {
+  grid-area: word;
+  justify-self: center;
+  margin-top: 6px;
+}
+
+.trade-crossing__word strong {
+  display: block;
+  color: var(--art-gold);
+  font-family: 'Shippori Mincho B1', 'Noto Serif JP', 'Yu Mincho', serif;
+  font-size: clamp(34px, 9vw, 60px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.12em;
+  text-shadow:
+    0 0 18px color-mix(in srgb, var(--art-gold) 60%, transparent),
+    0 4px 0 var(--art-ink);
+  white-space: nowrap;
+  animation: trade-crossing-word 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 1.75s backwards;
+}
+
+@keyframes trade-crossing-word {
+  from {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+/* --- 契約更改: next season's salary rolls like a slot machine (D3) -----------
+   Every glyph sits in one 1.3em line; a digit is a window onto its reel (SalaryRoll), the
+   reel's strip ends on the digit it stops at (--stop cells down). The reels stop one after
+   another from the left (--col) and the rows follow each other (--row); once the last reel
+   has stopped (--reels) the amount takes its colour: gold for a raise, blue for a cut. */
+.salary-roll {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.salary-roll--up {
+  color: var(--color-gold);
+  font-weight: 700;
+}
+
+.salary-roll--down {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.salary-roll--rolling.salary-roll--up,
+.salary-roll--rolling.salary-roll--down {
+  animation: salary-roll-tint 0.6s ease-out
+    calc(0.95s + var(--row) * 0.12s + (var(--reels) - 1) * 0.2s) backwards;
+}
+
+@keyframes salary-roll-tint {
+  from {
+    color: var(--color-text);
+  }
+  40% {
+    text-shadow: 0 0 10px currentColor;
+  }
+}
+
+/* The reels' line has the cells' own height, so its baseline is theirs: on the baseline of
+   the cell, the rolled figure lines up with this season's beside it. */
+.salary-roll__glyphs {
+  display: inline-block;
+  height: 1.3em;
+  line-height: 1.3em;
+  vertical-align: baseline;
+}
+
+.salary-roll__reel,
+.salary-roll__unit {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.salary-roll__reel {
+  height: 1.3em;
+  overflow: hidden;
+}
+
+.salary-roll__strip {
+  display: block;
+  text-align: center;
+  white-space: pre;
+  transform: translateY(calc(var(--stop) * -1.3em));
+  animation: salary-roll-spin calc(0.65s + var(--col) * 0.2s) cubic-bezier(0.25, 0.6, 0.3, 1)
+    calc(0.3s + var(--row) * 0.12s) backwards;
+}
+
+@keyframes salary-roll-spin {
+  from {
+    transform: translateY(0);
+  }
+}
+
+/* --- The press conference: its own room, the volley of flashes, the number (D4) --
+   press-room.webp is 1376x774: the navy backdrop panel spans 23-77% across and 20-72% down,
+   the table's top edge is at about 59%, the photographers stand along the foot. The stage
+   keeps the picture's shape so those places hold at any width. */
+.press-conf__backdrop {
+  position: relative;
+  display: block;
+  min-height: 0;
+  aspect-ratio: 1376 / 774;
+  padding: 0;
+  overflow: hidden;
+  background:
+    linear-gradient(
+      180deg,
+      transparent 70%,
+      color-mix(in srgb, var(--color-surface) 70%, transparent) 100%
+    ),
+    url('../assets/press-room.webp') center / cover no-repeat;
+}
+
+/* The room is night in both themes (presentation.css re-themes its surfaces): its gold
+   stays the bright one too, for the eyebrow and the OVR. */
+.press-conf {
+  --color-gold: var(--art-gold);
+}
+
+/* The club's step-and-repeat on the blank panel. */
+.press-conf__panel {
+  position: absolute;
+  top: 22%;
+  right: 24%;
+  bottom: 30%;
+  left: 24%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  place-items: center;
+}
+
+.press-conf__panel .press-conf__logo {
+  padding: 0;
+  background: none;
+  color: color-mix(in srgb, white 30%, transparent);
+  font-size: clamp(8px, 2.2vw, 11px);
+}
+
+/* The new number, held up in front of the table: it rises folded and opens out from the
+   bottom, then sways a little in the hands that hold it. */
+.press-conf__uniform.uniform-back {
+  position: absolute;
+  bottom: 30%;
+  left: 50%;
+  width: 30%;
+  filter: drop-shadow(0 10px 14px color-mix(in srgb, black 55%, transparent));
+  transform-origin: 50% 100%;
+  translate: -50% 0;
+  animation:
+    press-uniform-reveal 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.1) 0.35s backwards,
+    press-uniform-sway 4.5s ease-in-out 1.25s infinite alternate;
+}
+
+@keyframes press-uniform-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(40%) perspective(500px) rotateX(70deg) scaleY(0.2);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-4%) perspective(500px) rotateX(-12deg) scaleY(1.04);
+  }
+  70% {
+    transform: translateY(1%) perspective(500px) rotateX(5deg) scaleY(0.99);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes press-uniform-sway {
+  from {
+    transform: rotate(-1.2deg);
+  }
+  to {
+    transform: rotate(1.2deg) translateY(-1.5%);
+  }
+}
+
+/* The volley: each camera fires on its own uneven beat (--delay, --every; see FLASHES in
+   PressConferenceModal), a handful of times, and the room is lit by the first burst. */
+.press-conf__volley {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.press-conf__volley::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: white;
+  opacity: 0;
+  animation: press-room-wash 1.3s linear 0.1s;
+}
+
+.press-conf__volley i {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 22%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    white 0 6%,
+    color-mix(in srgb, white 70%, transparent) 14%,
+    color-mix(in srgb, white 18%, transparent) 34%,
+    transparent 62%
+  );
+  opacity: 0;
+  translate: -50% -50%;
+  animation: press-flash var(--every) linear var(--delay) 4;
+}
+
+/* A four-point glint across the brightest flash. */
+.press-conf__volley i::after {
+  content: '';
+  position: absolute;
+  inset: 18%;
+  background:
+    linear-gradient(90deg, transparent 47%, white 50%, transparent 53%),
+    linear-gradient(0deg, transparent 47%, white 50%, transparent 53%);
+}
+
+@keyframes press-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  2% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  7%,
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes press-room-wash {
+  0%,
+  9%,
+  19%,
+  31%,
+  48%,
+  67%,
+  86%,
+  100% {
+    opacity: 0;
+  }
+  4% {
+    opacity: 0.3;
+  }
+  15% {
+    opacity: 0.22;
+  }
+  27% {
+    opacity: 0.28;
+  }
+  44% {
+    opacity: 0.16;
+  }
+  63% {
+    opacity: 0.2;
+  }
+  82% {
+    opacity: 0.1;
+  }
+}
+
+@media (max-width: 480px) {
+  .trade-crossing__club--own {
+    margin-right: 20px;
+  }
+
+  .trade-crossing__club--partner {
+    margin-left: 20px;
+  }
+
+  .trade-crossing__chip {
+    font-size: var(--text-sm);
+  }
+}
+
+/* --- Fewer effects: the ceremonies hold still ------------------------------
+   The overlays (signing, trade) are left out by their callers; these rules keep anything
+   that still shows (the 合意 seal, the rolled salary as plain text, the press room and its
+   uniform) where it ends, and hide the pure decoration. */
+:root[data-effects='reduced'] .signing-ceremony,
+:root[data-effects='reduced'] .signing-ceremony__paper,
+:root[data-effects='reduced'] .signing-ceremony__eyebrow,
+:root[data-effects='reduced'] .signing-ceremony__title,
+:root[data-effects='reduced'] .signing-ceremony__terms > div,
+:root[data-effects='reduced'] .signing-ceremony__sign,
+:root[data-effects='reduced'] .signing-ceremony__glyph,
+:root[data-effects='reduced'] .signing-ceremony__pen,
+:root[data-effects='reduced'] .signing-ceremony__pen-bob,
+:root[data-effects='reduced'] .signing-ceremony__stamp,
+:root[data-effects='reduced'] .contract-offer__stamp,
+:root[data-effects='reduced'] .trade-crossing,
+:root[data-effects='reduced'] .trade-crossing__stage,
+:root[data-effects='reduced'] .trade-crossing__club,
+:root[data-effects='reduced'] .trade-crossing__chip,
+:root[data-effects='reduced'] .trade-crossing__word strong,
+:root[data-effects='reduced'] .salary-roll--rolling.salary-roll--up,
+:root[data-effects='reduced'] .salary-roll--rolling.salary-roll--down,
+:root[data-effects='reduced'] .salary-roll__strip,
+:root[data-effects='reduced'] .press-conf__uniform.uniform-back,
+:root[data-effects='reduced'] .press-conf__volley,
+:root[data-effects='reduced'] .press-conf__volley::before,
+:root[data-effects='reduced'] .press-conf__volley i {
+  animation: none;
+  transition: none;
+}
+
+:root[data-effects='reduced'] .signing-ceremony__pen,
+:root[data-effects='reduced'] .trade-crossing__flash,
+:root[data-effects='reduced'] .trade-crossing__burst,
+:root[data-effects='reduced'] .press-conf__volley {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signing-ceremony,
+  .signing-ceremony__paper,
+  .signing-ceremony__eyebrow,
+  .signing-ceremony__title,
+  .signing-ceremony__terms > div,
+  .signing-ceremony__sign,
+  .signing-ceremony__glyph,
+  .signing-ceremony__pen,
+  .signing-ceremony__pen-bob,
+  .signing-ceremony__stamp,
+  .contract-offer__stamp,
+  .trade-crossing,
+  .trade-crossing__stage,
+  .trade-crossing__club,
+  .trade-crossing__chip,
+  .trade-crossing__word strong,
+  .salary-roll--rolling.salary-roll--up,
+  .salary-roll--rolling.salary-roll--down,
+  .salary-roll__strip,
+  .press-conf__uniform.uniform-back,
+  .press-conf__volley,
+  .press-conf__volley::before,
+  .press-conf__volley i {
+    animation: none;
+    transition: none;
+  }
+
+  .signing-ceremony__pen,
+  .trade-crossing__flash,
+  .trade-crossing__burst,
+  .press-conf__volley {
+    display: none;
+  }
+}

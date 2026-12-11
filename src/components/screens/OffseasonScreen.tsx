@@ -122,6 +122,7 @@ import { useSettings } from '../../state/settings';
 import { useConfirm } from '../ConfirmDialog';
 import { PageShell } from '../ui';
 import { ReadOnlyFence } from '../widgets/ReadOnlyFence';
+import { TradeCrossing } from '../widgets/TradeCrossing';
 import { DraftScreen } from './DraftScreen';
 import { MarketScreen } from './MarketScreen';
 import { TradeScreen } from './TradeScreen';
@@ -133,6 +134,7 @@ import {
   type PressConferenceSigning,
 } from './offseason/PressConferenceModal';
 import { CompensationChoiceModal } from './offseason/CompensationChoiceModal';
+import { SigningCeremony } from './offseason/SigningCeremony';
 import { PostingRequestsPanel } from './offseason/PostingRequestsPanel';
 import { ProtectionListPanel } from './offseason/ProtectionListPanel';
 import { RetirementStep } from './offseason/RetirementStep';
@@ -593,6 +595,14 @@ function OffseasonContent({
   const { reduceEffects, skipConfirmations } = useSettings();
   const confirm = useConfirm();
   const [pressConf, setPressConf] = useState<PressConferenceSigning | null>(null);
+  // The contract is signed and sealed on screen first; the press conference follows it.
+  const [ceremony, setCeremony] = useState<PressConferenceSigning | null>(null);
+  const finishCeremony = () => {
+    setPressConf(ceremony);
+    setCeremony(null);
+  };
+  // A trade just made, played out on screen (the crests meet, the players cross over).
+  const [crossing, setCrossing] = useState<TradeOffer | null>(null);
 
   // A player is out of reach when even the lowest offer is over budget, or has already
   // turned the user down.
@@ -726,7 +736,7 @@ function OffseasonContent({
     setSigned((current) => ({ ...current, fa: [...current.fa, joined.player] }));
     setToast(signingMessage(joined.player, playerTeam, lost));
     if (!reduceEffects) {
-      setPressConf({ player: joined.player, kind: 'fa', compensationLost: lost[0] ?? null });
+      setCeremony({ player: joined.player, kind: 'fa', compensationLost: lost[0] ?? null });
     }
   };
   const signForeignPlayer = (player: Player, offer: SigningOffer) => {
@@ -742,7 +752,7 @@ function OffseasonContent({
     setSigned((current) => ({ ...current, foreign: [...current.foreign, joined.player] }));
     setToast(signingMessage(joined.player, playerTeam, []));
     if (!reduceEffects) {
-      setPressConf({ player: joined.player, kind: 'foreign', compensationLost: null });
+      setCeremony({ player: joined.player, kind: 'foreign', compensationLost: null });
     }
   };
   // The protected list: the user's own, kept to the domestic players still on the roster.
@@ -961,6 +971,7 @@ function OffseasonContent({
         ...others.filter((candidate) => !open.includes(candidate)),
       ],
     });
+    if (made && !reduceEffects) setCrossing(offer);
   };
   // 8b: take back a trade made this winter. The ledger forgets it, the club's offer stands
   // again, and the offers it had called off come back if they still fit.
@@ -1449,6 +1460,22 @@ function OffseasonContent({
           />
         )}
       </ReadOnlyFence>
+      {ceremony && (
+        <SigningCeremony
+          key={ceremony.player.id}
+          signing={ceremony}
+          playerTeam={playerTeam}
+          onDone={finishCeremony}
+        />
+      )}
+      {crossing && (
+        <TradeCrossing
+          key={crossing.id}
+          offer={crossing}
+          playerTeam={playerTeam}
+          onDone={() => setCrossing(null)}
+        />
+      )}
       {pressConf && (
         <PressConferenceModal
           key={pressConf.player.id}
@@ -1457,7 +1484,7 @@ function OffseasonContent({
           onClose={() => setPressConf(null)}
         />
       )}
-      {owedCompensation && !pressConf && (
+      {owedCompensation && !pressConf && !ceremony && (
         <CompensationChoiceModal
           key={owedCompensation.freeAgent.id}
           pending={owedCompensation}

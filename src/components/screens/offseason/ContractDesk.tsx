@@ -7,6 +7,7 @@ import type {
 import { roleLabel, roomText, uiPlayerOverall } from '../../../state/offseasonView';
 import { Button, Card, SectionTitle } from '../../ui';
 import { ForeignRecallList, type ForeignRecall } from './ForeignRecallList';
+import { SalaryRoll } from './SalaryRoll';
 
 const GROUPS: ReadonlyArray<{ id: ContractDeskGroup; label: string; lead: string; open: boolean }> =
   [
@@ -171,10 +172,11 @@ export function ContractDesk({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
+                  {rows.map((row, index) => (
                     <DeskRow
                       key={row.player.id}
                       row={row}
+                      index={index}
                       retiring={retireIds.includes(row.player.id)}
                       cut={releaseIds.includes(row.player.id)}
                       canRetire={retireCandidateIds.has(row.player.id)}
@@ -197,6 +199,7 @@ export function ContractDesk({
 
 function DeskRow({
   row,
+  index,
   retiring,
   cut,
   canRetire,
@@ -207,6 +210,8 @@ function DeskRow({
   onSelectPlayer,
 }: {
   row: ContractDeskRow;
+  /** The row's place in its group, which staggers the 契約更改 rolls. */
+  index: number;
   retiring: boolean;
   cut: boolean;
   canRetire: boolean;
@@ -241,7 +246,11 @@ function DeskRow({
           <span className="contract-desk__leaving">{retiring ? '引退予定' : '戦力外予定'}</span>
         ) : (
           <>
-            {formatManYen(row.nextSeason)}
+            {row.group === 'renewal' ? (
+              <SalaryRoll value={row.nextSeason} previous={row.thisSeason} row={index} />
+            ) : (
+              formatManYen(row.nextSeason)
+            )}
             <span className="contract-desk__change">{change(row)}</span>
           </>
         )}

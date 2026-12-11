@@ -11,6 +11,7 @@ import {
 } from '../../../engine';
 import { describeCareerHighBreakout } from '../../../presentation/prose';
 import { AllStarReviewSection } from '../../widgets/AllStarHistory';
+import { AwardsCeremonyButton } from '../postseason/AwardsCeremony';
 import { ManagerSeasonCard } from '../../widgets/ManagerReport';
 import { useGameState } from '../../../state/gameState';
 import {
@@ -302,7 +303,17 @@ export function YearReviewTab({ initialYear }: { initialYear?: number }) {
         if (!majorHonors.length && !review.japanSeriesMvp) return null;
         return (
           <Card ariaLabel={`${year}年 特別表彰ショーケース`} className="honor-showcase">
-            <SectionTitle>特別表彰ショーケース</SectionTitle>
+            <div className="honor-showcase__head">
+              <SectionTitle>特別表彰ショーケース</SectionTitle>
+              <AwardsCeremonyButton
+                year={year}
+                titles={[...review.titles.central, ...review.titles.pacific]}
+                honors={
+                  review.japanSeriesMvp ? [...review.honors, review.japanSeriesMvp] : review.honors
+                }
+                ownTeam={playerTeam}
+              />
+            </div>
             <div className="honor-showcase__grid">
               {review.japanSeriesMvp && (
                 <div

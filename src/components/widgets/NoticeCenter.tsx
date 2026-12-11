@@ -14,6 +14,8 @@ import { isGameDigestNotice, isInjuryNotice, isLeagueNotice } from '../../state/
 import { useSettings } from '../../state/settings';
 import type { Notice } from '../../state/storage';
 import { Button, Card, EmptyState, SectionTitle } from '../ui';
+import { MonthlyMvpCalendar } from './MonthlyMvpCalendar';
+import { monthlyMvpCalendar } from './seasonSignals';
 
 /** Notices listed before 「ほかn件」; the rest open on request. */
 const NOTICES_SHOWN = 10;
@@ -178,11 +180,14 @@ export function NoticeCenter({
               const digest = isGameDigestNotice(notice);
               const story = player !== null && isCareerMoment(notice);
               const league = isLeague(notice);
+              // A monthly MVP turns a calendar page to its month beside the notice.
+              const calendar = monthlyMvpCalendar(notice.id);
               return (
                 <article
                   key={notice.id}
-                  className={`notice-card notice-card--${toneOf(notice, league)}`}
+                  className={`notice-card notice-card--${toneOf(notice, league)}${calendar ? ' notice-card--mmvp' : ''}`}
                 >
+                  {calendar && <MonthlyMvpCalendar noticeId={notice.id} calendar={calendar} />}
                   <div className="notice-card__main">
                     <div className="notice-card__head">
                       <span className="notice-card__kind">

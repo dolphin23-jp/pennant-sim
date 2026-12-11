@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { sound } from '../../audio/sound';
 import type { GamePlayLog, ManagerChoice, ManagerMoment, Player, TeamKey } from '../../engine';
 import { isRunningPlay, type LiveFrame, type LiveGame, type LiveMoment } from './liveTimeline';
+import { reliefAt } from './liveStage';
 import { readLiveSpeed, storeLiveSpeed } from './livePreferences';
 import { replayAtBat, type ReplayPitch } from './pitchReplay';
 
@@ -60,6 +61,8 @@ export function flightMs(frame: LiveFrame): number {
 
 /** The last pitch stays on the zone this long before the view cuts to the field. */
 const CONTACT_MS = 500;
+/** How long the first pitch waits after a pitching change, for the bullpen car. */
+export const RELIEF_HOLD_MS = 2600;
 
 /** How long a resolved play stays up before the next batter. */
 function holdMs(frame: LiveFrame): number {
@@ -281,7 +284,14 @@ export function useLivePlayback({
     else if (!stage.resolved) {
       // One pitch at a time; the last one is the play itself.
       const beforeLast = Math.max(0, pitches.length - 1);
-      delay = stage.pitch === 0 ? 900 : 720;
+      // A pitching change holds the first pitch while the reliever's car comes in
+      // (LiveReliefCar); with effects reduced there is no car to wait for.
+      delay =
+        stage.pitch === 0
+          ? !reduceEffects && reliefAt(game, stage.frame)
+            ? RELIEF_HOLD_MS
+            : 900
+          : 720;
       next =
         stage.pitch < beforeLast
           ? { ...stage, pitch: stage.pitch + 1 }
@@ -302,6 +312,8 @@ export function useLivePlayback({
     upcomingMoment,
     frame,
     pitches.length,
+    reduceEffects,
+    game,
   ]);
 
   const decide = (choice: ManagerChoice) => {

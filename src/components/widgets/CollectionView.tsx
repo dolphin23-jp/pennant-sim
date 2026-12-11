@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import { formatWar, managerTenures, type Player, type TeamKey } from '../../engine';
-import { buildDreamNineCaption, buildRetiredNumberPlaque } from '../../presentation/prose';
+import { buildDreamNineCaption } from '../../presentation/prose';
 import {
   BADGE_CATEGORY_LABEL,
   buildCollectionBadges,
@@ -14,9 +14,14 @@ import type { HistorySource } from '../../state/history';
 import { Card, EmptyState, PageIntro, SectionTitle, SegmentedControl, teamTextColor } from '../ui';
 import { medalArtSrc } from './medalArt';
 import { PlayerPortrait } from './PlayerPortrait';
+import { RetiredJerseyPlaque } from './RetiredJerseyPlaque';
 import { TeamCrest } from './TeamCrest';
 
 type CategoryFilter = 'all' | BadgeCategory;
+
+/** The earned medals catch the light one after another, this many apart, then all wait for
+ * the next round (honours.css). */
+const MEDAL_SHINE_TURNS = 8;
 
 const CATEGORY_OPTIONS: Array<{ id: CategoryFilter; label: string }> = [
   { id: 'all', label: 'すべて' },
@@ -158,10 +163,11 @@ export function CollectionView({ source }: { source: HistorySource }) {
           />
         </div>
         <div className="collection-grid">
-          {shownBadges.map((badge) => (
+          {shownBadges.map((badge, index) => (
             <article
               key={badge.id}
               className={`collection-badge collection-badge--${badge.rarity}${badge.unlocked ? ' collection-badge--unlocked' : ' collection-badge--locked'}`}
+              style={{ '--medal-i': index % MEDAL_SHINE_TURNS } as CSSProperties}
             >
               <div className="collection-badge__top">
                 <span className="collection-badge__cat">
@@ -176,9 +182,19 @@ export function CollectionView({ source }: { source: HistorySource }) {
                 </span>
               </div>
               <div className="collection-badge__title">
-                <span className="collection-badge__medal" aria-hidden="true">
+                <span
+                  className="collection-badge__medal"
+                  aria-hidden="true"
+                  style={
+                    { '--medal-art': `url("${medalArtSrc(badge.category)}")` } as CSSProperties
+                  }
+                >
                   <img src={medalArtSrc(badge.category)} alt="" loading="lazy" decoding="async" />
-                  {!badge.unlocked && <span className="collection-badge__lock">🔒</span>}
+                  {badge.unlocked ? (
+                    <span className="collection-badge__shine" />
+                  ) : (
+                    <span className="collection-badge__lock">🔒</span>
+                  )}
                 </span>
                 <strong>{badge.title}</strong>
               </div>
@@ -279,29 +295,15 @@ export function CollectionView({ source }: { source: HistorySource }) {
         <SectionTitle>{dreamClub.n} 永久欠番レリーフ棚</SectionTitle>
         {clubRetiredJerseys.length > 0 ? (
           <div className="retired-jerseys-grid">
-            {clubRetiredJerseys.map((rec) => {
+            {clubRetiredJerseys.map((rec, index) => {
               const pObj = playerLookup.get(rec.playerId);
               return (
-                <div key={`${rec.teamKey}:${rec.number}`} className="retired-jersey-plaque">
-                  <div className="retired-jersey-plaque__num">#{rec.number}</div>
-                  <div className="retired-jersey-plaque__info">
-                    {pObj ? (
-                      <button
-                        type="button"
-                        className="roster-player-button"
-                        onClick={() => game.selectPlayer(pObj)}
-                      >
-                        {rec.playerName}
-                      </button>
-                    ) : (
-                      <strong>{rec.playerName}</strong>
-                    )}
-                    <span className="retired-jersey-plaque__meta">
-                      {rec.honoredYear}年制定 ・ {rec.reason}
-                    </span>
-                    <p className="retired-jersey-plaque__prose">{buildRetiredNumberPlaque(rec)}</p>
-                  </div>
-                </div>
+                <RetiredJerseyPlaque
+                  key={`${rec.teamKey}:${rec.number}`}
+                  record={rec}
+                  order={index}
+                  onSelect={pObj ? () => game.selectPlayer(pObj) : undefined}
+                />
               );
             })}
           </div>
