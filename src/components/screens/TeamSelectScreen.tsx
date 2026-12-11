@@ -29,6 +29,7 @@ import {
   SegmentedControl,
   teamTextColor,
 } from '../ui';
+import { ballparkImageSrc } from '../ballparkImages';
 import { TeamCrest } from '../widgets/TeamCrest';
 
 /** The meter's ends, in teamStrength points (the average OVR of the lineup and staff):
@@ -258,6 +259,13 @@ function LeagueChoices({
               style={{ '--team-choice-color': team.c } as CSSProperties}
               aria-label={team.n}
             >
+              <img
+                className="team-choice__park"
+                src={ballparkImageSrc(teamKey)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
               <div className="team-choice__head">
                 <TeamCrest teamKey={teamKey} size={42} className="team-choice__crest" />
                 <div className="team-choice__names">

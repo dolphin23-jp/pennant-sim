@@ -3,6 +3,7 @@ import noHitter from '../../assets/news-nohitter.webp';
 import pennantToss from '../../assets/news-pennant-toss.webp';
 import walkoff from '../../assets/news-walkoff.webp';
 import scoreboard from '../../assets/scoreboard-night.webp';
+import trophy from '../../assets/hall-of-fame-trophy.webp';
 import stadium from '../../assets/stadium-lights.webp';
 import type { FrontImage } from './newspaperLayout';
 
@@ -12,6 +13,7 @@ const FRONT_IMAGES: Record<FrontImage, string> = {
   pennantToss,
   noHitter,
   walkoff,
+  trophy,
   stadium,
   scoreboard,
 };

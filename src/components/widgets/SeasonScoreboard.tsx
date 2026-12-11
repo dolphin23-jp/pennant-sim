@@ -92,7 +92,12 @@ export function SeasonScoreboard() {
         {cells.map((cell) => (
           <div key={cell.label} className="season-board__cell">
             <dt>{cell.label}</dt>
-            <dd className={`season-board__value ${cell.className ?? ''}`.trim()}>{cell.value}</dd>
+            <dd className={`season-board__value ${cell.className ?? ''}`.trim()}>
+              {/* Keyed by the value, so a changed figure flips in (art-direction.css). */}
+              <span key={String(cell.value)} className="season-board__flip">
+                {cell.value}
+              </span>
+            </dd>
           </div>
         ))}
       </dl>

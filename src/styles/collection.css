@@ -109,12 +109,62 @@
 .collection-badge__title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   font-size: var(--text-base);
 }
 
+/* The struck medal of the badge's category (components/widgets/medalArt.ts): gold as
+   drawn, silver and emerald tinted by rarity, and a locked one dark with a padlock. */
 .collection-badge__medal {
-  font-size: var(--text-lg);
+  position: relative;
+  isolation: isolate;
+  display: block;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 66px;
+}
+
+.collection-badge__medal img {
+  display: block;
+  width: 46px;
+  height: 66px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 6px color-mix(in srgb, var(--art-ink) 45%, transparent));
+}
+
+.collection-badge--unlocked.collection-badge--gold .collection-badge__medal::before {
+  content: '';
+  position: absolute;
+  inset: 4px -10px 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 62%,
+    color-mix(in srgb, var(--color-gold) 38%, transparent) 0%,
+    transparent 68%
+  );
+}
+
+.collection-badge--silver .collection-badge__medal img {
+  filter: grayscale(1) brightness(1.18) contrast(1.06)
+    drop-shadow(0 4px 6px color-mix(in srgb, var(--art-ink) 45%, transparent));
+}
+
+.collection-badge--emerald .collection-badge__medal img {
+  filter: hue-rotate(95deg) saturate(1.15)
+    drop-shadow(0 4px 6px color-mix(in srgb, var(--art-ink) 45%, transparent));
+}
+
+.collection-badge--locked .collection-badge__medal img {
+  opacity: 0.62;
+  filter: grayscale(1) brightness(0.72) contrast(0.92);
+}
+
+.collection-badge__lock {
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+  font-size: 0.95rem;
   line-height: 1;
 }
 

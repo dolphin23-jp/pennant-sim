@@ -147,6 +147,20 @@
   transform: translateY(-2px);
 }
 
+/* The club's home park across the top of its card, fading into the card. */
+.team-choice__park {
+  display: block;
+  width: calc(100% + 2 * var(--space-4));
+  max-width: none;
+  height: 104px;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 10px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  object-fit: cover;
+  object-position: center 42%;
+  /* A mask reads only the alpha, so the colour here stands for nothing. */
+  mask-image: linear-gradient(180deg, black 50%, transparent 100%);
+}
+
 .team-choice__head {
   display: flex;
   align-items: center;

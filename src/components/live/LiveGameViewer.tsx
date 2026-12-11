@@ -20,7 +20,8 @@ import { useGameState } from '../../state/gameState';
 import { useSettings } from '../../state/settings';
 import { ModalShell } from '../widgets/ModalShell';
 import { atBatCard, versusText } from './atBatCard';
-import { ballparkImageSrc } from './ballparkImages';
+import { cutInArtSrc } from './cutInArt';
+import { ballparkImageSrc } from '../ballparkImages';
 import { LiveAtBatCard } from './LiveAtBatCard';
 import { LiveDecisionPanel } from './LiveDecisionPanel';
 import { LiveEndPanel } from './LiveEndPanel';
@@ -269,7 +270,7 @@ export function LiveGameViewer({
     (shownFrame.result === 'HR' || shownFrame.moments.includes('walkoff')),
   );
   const park = ballparkFor(game.homeKey);
-  const parkBackdrop = ballparkImageSrc(park.archetype);
+  const parkBackdrop = ballparkImageSrc(game.homeKey);
   const parkFlavor = useMemo(
     () => describeBallparkFlavor(game.homeKey, game.gameId),
     [game.homeKey, game.gameId],
@@ -599,9 +600,15 @@ export function LiveGameViewer({
         {banner && !lineupsOpen && (
           <div
             key={`banner-${stage.frame}`}
-            className={`live__banner live__banner--${banner.tone}`}
+            className={`live__banner live__banner--${banner.tone} live__banner--art`}
             role="status"
+            style={{ '--cut-in-image': `url(${cutInArtSrc(banner.tone)})` } as CSSProperties}
           >
+            {/* Speed lines and a white flash under the words (art-direction.css). */}
+            {(banner.tone === 'hr' || banner.tone === 'walkoff') && (
+              <span className="live__banner-lines" aria-hidden="true" />
+            )}
+            <span className="live__banner-flash" aria-hidden="true" />
             <div className="live__banner-inner">
               <span className="live__banner-sub">{banner.sub}</span>
               <span className="live__banner-main">{banner.text}</span>

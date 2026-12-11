@@ -19,7 +19,7 @@ export const FRONT_PAGE_KINDS: ReadonlySet<NarrativeArticleKind> = new Set([
 ]);
 
 export type FrontImage =
-  'celebration' | 'pennantToss' | 'noHitter' | 'walkoff' | 'stadium' | 'scoreboard';
+  'celebration' | 'pennantToss' | 'noHitter' | 'walkoff' | 'trophy' | 'stadium' | 'scoreboard';
 
 export interface NewspaperFront {
   articleId: string;
@@ -84,6 +84,7 @@ function bannerFor(article: NarrativeArticle, news: string): string {
 function frontImageFor(article: NarrativeArticle): FrontImage {
   if (article.kind === 'championship') return 'celebration';
   if (article.kind === 'pennantClinch') return 'pennantToss';
+  if (article.kind === 'seasonAwards') return 'trophy';
   if (article.kind === 'achievement') {
     if (/ノーヒットノーラン|完全試合|奪三振|セーブ|勝/.test(article.headline)) return 'noHitter';
     if (/本塁打|安打|打点|三冠|サイクル|サヨナラ/.test(article.headline)) return 'walkoff';

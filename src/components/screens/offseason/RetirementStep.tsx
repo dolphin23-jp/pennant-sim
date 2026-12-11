@@ -224,7 +224,7 @@ export function RetirementStep({
   return (
     <div className="offseason-step">
       <Card ariaLabel="引退管理">
-        <div className="offseason-scene-banner offseason-scene-banner--negotiation">
+        <div className="offseason-scene-banner offseason-scene-banner--farewell">
           <p className="offseason-scene-banner__eyebrow">CONTRACT &amp; ROSTER REVIEW</p>
           <SectionTitle>引退管理</SectionTitle>
           <p className="offseason-step__note">

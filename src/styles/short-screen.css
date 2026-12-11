@@ -41,10 +41,6 @@
     height: 46px;
   }
 
-  .player-modal__silhouette {
-    display: none;
-  }
-
   .player-modal__tabs {
     padding: 2px 14px 0;
   }
