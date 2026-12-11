@@ -9,6 +9,9 @@ import { FormMark } from './LiveLineupCard';
  * little height there is). */
 const PHONE_QUERY = '(max-width: 640px)';
 const LANDSCAPE_PHONE_QUERY = '(max-height: 500px) and (orientation: landscape)';
+/** With the animated broadcast on, a screen short of height folds the card too: the
+ * broadcast takes the room. */
+const SHORT_QUERY = '(max-height: 1000px)';
 
 function Ratings({ ratings }: { ratings: readonly CardRating[] }) {
   return (
@@ -192,8 +195,15 @@ function PitcherSide({ pitcher }: { pitcher: PitcherCard }) {
  * Always open on a wide screen; on a phone folded to one line until tapped (the choice is
  * remembered), and folded whenever the phone is held sideways.
  */
-export function LiveAtBatCard({ card }: { card: AtBatCardData }) {
-  const phone = useMediaQuery(PHONE_QUERY);
+export function LiveAtBatCard({
+  card,
+  broadcast = false,
+}: {
+  card: AtBatCardData;
+  broadcast?: boolean;
+}) {
+  const short = useMediaQuery(SHORT_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY) || (broadcast && short);
   const sideways = useMediaQuery(LANDSCAPE_PHONE_QUERY);
   const [open, setOpen] = useState(readCardOpen);
   const bodyId = useId();

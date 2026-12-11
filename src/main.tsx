@@ -54,6 +54,7 @@ import './styles/save-status.css';
 import './styles/help.css';
 import './styles/showpiece.css';
 import './styles/live-stage.css';
+import './styles/live-broadcast.css';
 import './styles/ceremony.css';
 import './styles/honours.css';
 import './styles/season-signals.css';

@@ -69,6 +69,10 @@ import {
 import { useLiveNextGame } from './liveViewerContext';
 import { momentSituation } from './managerMoment';
 import { StrikeZoneView } from './StrikeZoneView';
+import { BroadcastStage } from './broadcast/BroadcastStage';
+import { parkSetup } from './broadcast/parkSetup';
+import { useBroadcast } from './broadcast/useBroadcast';
+import { BROADCAST_TIMING } from './broadcast/director';
 import { useLiveGameRecord } from './useLiveGameRecord';
 import {
   RELIEF_HOLD_MS,
@@ -164,6 +168,10 @@ export function LiveGameViewer({
     return () => sound.stopCrowd();
   }, []);
 
+  const park = ballparkFor(game.homeKey);
+  // The animated broadcast (WebGL), unless effects are reduced or the browser cannot.
+  const broadcast = useBroadcast({ game, players, park, reduceEffects });
+
   const {
     stage,
     frame,
@@ -171,6 +179,7 @@ export function LiveGameViewer({
     pitches,
     finished,
     fieldView,
+    stageDelay,
     playing,
     togglePlaying,
     speed,
@@ -195,6 +204,7 @@ export function LiveGameViewer({
     lineupsAtStart: hasLineups && !skipLineups,
     onDecide,
     dialogRef,
+    broadcast: broadcast.pacing,
   });
 
   const shownFrame = frame;
@@ -263,8 +273,26 @@ export function LiveGameViewer({
       : stage.resolved
         ? shownFrame.desc
         : (card?.announcement ?? '');
+  // With the broadcast on, a play's banner (and the shake and confetti with it) waits for
+  // its moment in the play: the ball leaving the park, the last run home, the last out.
+  const [bannerFrame, setBannerFrame] = useState(-1);
+  const running = playing && !lineupsOpen && !awaiting && !endOpen;
+  useEffect(() => {
+    if (!broadcast.on || !shownFrame || !stage.resolved) return;
+    const timing = broadcast.director.playTiming(shownFrame, broadcast.sideOf(shownFrame));
+    const shownBefore = isRunningPlay(shownFrame.result) ? BROADCAST_TIMING.firstPitchMs : 0;
+    const wait =
+      timing?.banner != null ? Math.max(0, timing.banner * 1000 - shownBefore) / speed : 0;
+    if (wait <= 0 || !running) {
+      if (wait <= 0) setBannerFrame(stage.frame);
+      return;
+    }
+    const timer = window.setTimeout(() => setBannerFrame(stage.frame), wait);
+    return () => window.clearTimeout(timer);
+  }, [broadcast, shownFrame, stage.resolved, stage.frame, speed, running]);
+  const playShown = stage.resolved && (!broadcast.on || bannerFrame === stage.frame);
   const playBanner =
-    shownFrame && stage.resolved && (fieldView || !onField(shownFrame))
+    shownFrame && playShown && (broadcast.on || fieldView || !onField(shownFrame))
       ? bannerFor(shownFrame)
       : null;
   const feat = useMemo(() => featAtEnd(game), [game]);
@@ -272,7 +300,7 @@ export function LiveGameViewer({
   const banner = playBanner?.tone === 'final' && feat ? featBanner(feat) : playBanner;
   const bigMoment =
     shownFrame &&
-    stage.resolved &&
+    playShown &&
     (shownFrame.result === 'HR' || shownFrame.moments.includes('walkoff'));
   const ownWon =
     finished &&
@@ -282,7 +310,7 @@ export function LiveGameViewer({
   const confetti =
     !reduceEffects &&
     shownFrame &&
-    stage.resolved &&
+    playShown &&
     (shownFrame.moments.includes('walkoff') || Boolean(ownWon));
   const battingKey = shownFrame?.battingTeam ?? game.awayKey;
   const fieldingKey = battingKey === game.homeKey ? game.awayKey : game.homeKey;
@@ -329,7 +357,6 @@ export function LiveGameViewer({
     fieldView &&
     (shownFrame.result === 'HR' || shownFrame.moments.includes('walkoff')),
   );
-  const park = ballparkFor(game.homeKey);
   const parkBackdrop = ballparkImageSrc(game.homeKey);
   // The sky over an open park: a weekend game starts in daylight and is lit by the 9th; a
   // dome keeps its own light. Scenery only: the record keeps no start time or weather.
@@ -342,6 +369,17 @@ export function LiveGameViewer({
     [log.date, log.gameId, state.season.schedule],
   );
   const light = parkLight(park.archetype, daylight, shownFrame?.inning ?? 1);
+  const broadcastSetup = useMemo(
+    () =>
+      parkSetup(
+        park,
+        liveTeam(game, game.homeKey).c,
+        liveTeam(game, game.awayKey).c,
+        light,
+        game.gameId,
+      ),
+    [park, game, light],
+  );
   const shower = showerFalls(park.archetype, log.date, game.gameId);
   // サイクル安打: the batter in view, counting the plays shown so far.
   const cycle = useMemo(() => {
@@ -498,6 +536,7 @@ export function LiveGameViewer({
         'live',
         `live--park-${park.archetype}`,
         reduceEffects && 'live--calm',
+        broadcast.on && 'live--broadcast',
         endOpen && 'live--ended',
         awaiting && !lineupsOpen && 'live--awaiting',
         lineupsOpen && 'live--lineups',
@@ -575,145 +614,182 @@ export function LiveGameViewer({
         key={bigMoment ? `shake-${stage.frame}` : 'stage'}
         className={bigMoment && !reduceEffects ? 'live__stage live__stage--shake' : 'live__stage'}
       >
-        <ParkSkyLayers light={light} shower={shower && !reduceEffects} />
-        <div className={zoneActive ? 'live__view' : 'live__view live__view--on'}>
-          <svg className="live__field" viewBox="0 -12 100 104" aria-hidden="true">
-            <defs>
-              <pattern
-                id="live-mow"
-                width="9"
-                height="9"
-                patternUnits="userSpaceOnUse"
-                patternTransform="rotate(28)"
-              >
-                <rect width="4.5" height="9" fill="var(--field-mow-line)" />
-              </pattern>
-            </defs>
-            <rect x="0" y="-12" width="100" height="104" className="live__stands" />
-            <g className="live__crowd">
-              {Array.from({ length: 70 }, (_, index) => (
-                <circle
-                  key={index}
-                  cx={(index * 37) % 100}
-                  cy={-10 + ((index * 53) % 11)}
-                  r={0.9}
-                />
-              ))}
-            </g>
-            {showFireworks && (
-              <g key={`fw-${stage.frame}`} className="live__fireworks">
-                {FIREWORK_BURSTS.map((burst, burstIdx) => (
-                  <g
-                    key={burstIdx}
-                    transform={`translate(${burst.cx} ${burst.cy})`}
-                    className="live__firework"
-                    style={{ '--fw-delay': burst.delay } as CSSProperties}
-                  >
-                    {Array.from({ length: 12 }, (_, ray) => {
-                      const angle = (ray * Math.PI * 2) / 12;
-                      const x2 = Math.cos(angle) * burst.radius;
-                      const y2 = Math.sin(angle) * burst.radius;
-                      return (
-                        <line
-                          key={ray}
-                          x1={0}
-                          y1={0}
-                          x2={x2}
-                          y2={y2}
-                          className={
-                            ray % 2 === 0
-                              ? 'live__firework-ray live__firework-ray--gold'
-                              : 'live__firework-ray live__firework-ray--club'
-                          }
-                        />
-                      );
-                    })}
-                  </g>
-                ))}
-              </g>
-            )}
-            <path d={park.fairPath} className="live__grass" />
-            <path d={park.fairPath} fill="url(#live-mow)" />
-            <path d={park.fencePath} className="live__fence" />
-            <polygon points="50,88 74,65 50,49 26,65" className="live__dirt" />
-            <circle cx="50" cy="71" r="4" className="live__dirt" />
-            <line x1="50" y1="88" x2="0" y2="4" className="live__chalk" />
-            <line x1="50" y1="88" x2="100" y2="4" className="live__chalk" />
-            {Object.entries(FIELDER_POINTS).map(([slot, point]) => (
-              <circle key={slot} cx={point.x} cy={point.y} r="1.7" className="live__fielder" />
-            ))}
-            {BASE_POINTS.map((point, index) => (
-              <rect
-                key={index}
-                x={point.x - 1.8}
-                y={point.y - 1.8}
-                width="3.6"
-                height="3.6"
-                transform={`rotate(45 ${point.x} ${point.y})`}
-                className={board.bases[index] ? 'live__base live__base--on' : 'live__base'}
-              />
-            ))}
-            <circle cx={HOME_PLATE.x} cy={HOME_PLATE.y} r="1.9" className="live__batter" />
-            <BaseHelmets bases={board.bases} points={BASE_POINTS} />
-            {runBurst && shownFrame && (
-              <RunBurst key={`run-${stage.frame}`} at={HOME_PLATE} runs={shownFrame.runs} />
-            )}
-            {shownFrame && stage.resolved && fieldView && shownFrame.ball && (
-              <g key={`ball-${stage.frame}`}>
-                {shownFrame.result === 'HR' && !reduceEffects ? (
-                  <HomeRunArc
-                    path={ballPath(shownFrame, game.gameId)}
-                    to={shownFrame.ball.to}
-                    ms={Math.round(flightMs(shownFrame) / speed)}
-                  />
-                ) : (
-                  <path
-                    d={ballPath(shownFrame, game.gameId)}
-                    className="live__trail"
-                    pathLength={1}
-                  />
-                )}
-                {reduceEffects ? (
-                  <circle
-                    cx={shownFrame.ball.to.x}
-                    cy={shownFrame.ball.to.y}
-                    r="1.3"
-                    className="live__ball"
-                  />
-                ) : (
-                  <circle r="1.3" className="live__ball">
-                    <animateMotion
-                      dur={`${flightMs(shownFrame) / speed}ms`}
-                      fill="freeze"
-                      path={ballPath(shownFrame, game.gameId)}
-                    />
-                  </circle>
-                )}
-                {shownFrame.result === 'HR' && !reduceEffects && (
-                  <circle r="2.1" className="live__hr-runner">
-                    <animateMotion
-                      begin={`${Math.round((flightMs(shownFrame) * 0.55) / speed)}ms`}
-                      dur={`${Math.round(1650 / speed)}ms`}
-                      fill="freeze"
-                      path={HOME_RUN_TROT_PATH}
-                    />
-                  </circle>
-                )}
-              </g>
-            )}
-          </svg>
-        </div>
-        {shownFrame && atBat && (
-          <div className={zoneActive ? 'live__view live__view--on' : 'live__view'}>
-            <StrikeZoneView
-              key={shownFrame.index}
+        {broadcast.on ? (
+          <>
+            <BroadcastStage
+              setup={broadcastSetup}
+              director={broadcast.director}
+              stage={stage}
+              frame={shownFrame}
               atBat={atBat}
-              shown={shownCount}
-              batter={shownFrame.batter}
-              pitcher={shownFrame.pitcher}
-              animate={!reduceEffects}
+              delayMs={stageDelay}
+              speed={speed}
+              running={running}
+              onUnavailable={broadcast.onUnavailable}
             />
-          </div>
+            <ParkSkyLayers light={null} shower={shower} />
+            {shownFrame && atBat && (
+              <div
+                className={
+                  zoneActive
+                    ? 'live-broadcast__zone live-broadcast__zone--on'
+                    : 'live-broadcast__zone'
+                }
+              >
+                <StrikeZoneView
+                  key={shownFrame.index}
+                  atBat={atBat}
+                  shown={shownCount}
+                  batter={shownFrame.batter}
+                  pitcher={shownFrame.pitcher}
+                  animate
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <ParkSkyLayers light={light} shower={shower && !reduceEffects} />
+            <div className={zoneActive ? 'live__view' : 'live__view live__view--on'}>
+              <svg className="live__field" viewBox="0 -12 100 104" aria-hidden="true">
+                <defs>
+                  <pattern
+                    id="live-mow"
+                    width="9"
+                    height="9"
+                    patternUnits="userSpaceOnUse"
+                    patternTransform="rotate(28)"
+                  >
+                    <rect width="4.5" height="9" fill="var(--field-mow-line)" />
+                  </pattern>
+                </defs>
+                <rect x="0" y="-12" width="100" height="104" className="live__stands" />
+                <g className="live__crowd">
+                  {Array.from({ length: 70 }, (_, index) => (
+                    <circle
+                      key={index}
+                      cx={(index * 37) % 100}
+                      cy={-10 + ((index * 53) % 11)}
+                      r={0.9}
+                    />
+                  ))}
+                </g>
+                {showFireworks && (
+                  <g key={`fw-${stage.frame}`} className="live__fireworks">
+                    {FIREWORK_BURSTS.map((burst, burstIdx) => (
+                      <g
+                        key={burstIdx}
+                        transform={`translate(${burst.cx} ${burst.cy})`}
+                        className="live__firework"
+                        style={{ '--fw-delay': burst.delay } as CSSProperties}
+                      >
+                        {Array.from({ length: 12 }, (_, ray) => {
+                          const angle = (ray * Math.PI * 2) / 12;
+                          const x2 = Math.cos(angle) * burst.radius;
+                          const y2 = Math.sin(angle) * burst.radius;
+                          return (
+                            <line
+                              key={ray}
+                              x1={0}
+                              y1={0}
+                              x2={x2}
+                              y2={y2}
+                              className={
+                                ray % 2 === 0
+                                  ? 'live__firework-ray live__firework-ray--gold'
+                                  : 'live__firework-ray live__firework-ray--club'
+                              }
+                            />
+                          );
+                        })}
+                      </g>
+                    ))}
+                  </g>
+                )}
+                <path d={park.fairPath} className="live__grass" />
+                <path d={park.fairPath} fill="url(#live-mow)" />
+                <path d={park.fencePath} className="live__fence" />
+                <polygon points="50,88 74,65 50,49 26,65" className="live__dirt" />
+                <circle cx="50" cy="71" r="4" className="live__dirt" />
+                <line x1="50" y1="88" x2="0" y2="4" className="live__chalk" />
+                <line x1="50" y1="88" x2="100" y2="4" className="live__chalk" />
+                {Object.entries(FIELDER_POINTS).map(([slot, point]) => (
+                  <circle key={slot} cx={point.x} cy={point.y} r="1.7" className="live__fielder" />
+                ))}
+                {BASE_POINTS.map((point, index) => (
+                  <rect
+                    key={index}
+                    x={point.x - 1.8}
+                    y={point.y - 1.8}
+                    width="3.6"
+                    height="3.6"
+                    transform={`rotate(45 ${point.x} ${point.y})`}
+                    className={board.bases[index] ? 'live__base live__base--on' : 'live__base'}
+                  />
+                ))}
+                <circle cx={HOME_PLATE.x} cy={HOME_PLATE.y} r="1.9" className="live__batter" />
+                <BaseHelmets bases={board.bases} points={BASE_POINTS} />
+                {runBurst && shownFrame && (
+                  <RunBurst key={`run-${stage.frame}`} at={HOME_PLATE} runs={shownFrame.runs} />
+                )}
+                {shownFrame && stage.resolved && fieldView && shownFrame.ball && (
+                  <g key={`ball-${stage.frame}`}>
+                    {shownFrame.result === 'HR' && !reduceEffects ? (
+                      <HomeRunArc
+                        path={ballPath(shownFrame, game.gameId)}
+                        to={shownFrame.ball.to}
+                        ms={Math.round(flightMs(shownFrame) / speed)}
+                      />
+                    ) : (
+                      <path
+                        d={ballPath(shownFrame, game.gameId)}
+                        className="live__trail"
+                        pathLength={1}
+                      />
+                    )}
+                    {reduceEffects ? (
+                      <circle
+                        cx={shownFrame.ball.to.x}
+                        cy={shownFrame.ball.to.y}
+                        r="1.3"
+                        className="live__ball"
+                      />
+                    ) : (
+                      <circle r="1.3" className="live__ball">
+                        <animateMotion
+                          dur={`${flightMs(shownFrame) / speed}ms`}
+                          fill="freeze"
+                          path={ballPath(shownFrame, game.gameId)}
+                        />
+                      </circle>
+                    )}
+                    {shownFrame.result === 'HR' && !reduceEffects && (
+                      <circle r="2.1" className="live__hr-runner">
+                        <animateMotion
+                          begin={`${Math.round((flightMs(shownFrame) * 0.55) / speed)}ms`}
+                          dur={`${Math.round(1650 / speed)}ms`}
+                          fill="freeze"
+                          path={HOME_RUN_TROT_PATH}
+                        />
+                      </circle>
+                    )}
+                  </g>
+                )}
+              </svg>
+            </div>
+            {shownFrame && atBat && (
+              <div className={zoneActive ? 'live__view live__view--on' : 'live__view'}>
+                <StrikeZoneView
+                  key={shownFrame.index}
+                  atBat={atBat}
+                  shown={shownCount}
+                  batter={shownFrame.batter}
+                  pitcher={shownFrame.pitcher}
+                  animate={!reduceEffects}
+                />
+              </div>
+            )}
+          </>
         )}
         {banner && !lineupsOpen && (
           <div
@@ -784,7 +860,7 @@ export function LiveGameViewer({
         )}
       </div>
 
-      {card && <LiveAtBatCard card={card} />}
+      {card && <LiveAtBatCard card={card} broadcast={broadcast.on} />}
 
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
