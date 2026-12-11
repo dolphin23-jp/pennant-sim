@@ -2,6 +2,8 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { TINFO } from '../../data';
 import type { TeamKey } from '../../engine';
+import { HeroPodiumCard } from './HeroPodiumCard';
+import type { HeroPodium } from './heroPodium';
 import type { EndRecord, EndSummary, GameOutcome } from './liveEndSummary';
 import { liveTeam, type LiveGame } from './liveTimeline';
 
@@ -31,6 +33,8 @@ export function LiveEndPanel({
   game,
   end,
   ownTeam,
+  podium,
+  animate,
   next,
   onNext,
   onDetail,
@@ -39,6 +43,10 @@ export function LiveEndPanel({
 }: {
   game: LiveGame;
   end: EndSummary;
+  /** The win's hero, for the お立ち台 (F3). */
+  podium: HeroPodium | null;
+  /** Effects on: the podium's flashes and confetti play. */
+  animate: boolean;
   /** The user's club: its color leads the panel's main button. */
   ownTeam: TeamKey | null;
   /** The next game and how it will be played, when 次の試合へ can play it. */
@@ -94,6 +102,9 @@ export function LiveEndPanel({
             {feat}
           </p>
         ))}
+        {podium && end.outcome !== 'loss' && end.outcome !== 'tie' && (
+          <HeroPodiumCard podium={podium} animate={animate} />
+        )}
         {end.decisions.length > 0 && (
           <dl className="live-end__decisions" aria-label="責任投手">
             {end.decisions.map((decision) => (

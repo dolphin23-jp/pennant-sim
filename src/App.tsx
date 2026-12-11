@@ -15,6 +15,7 @@ import { OpenGlossaryContext } from './components/glossaryContext';
 import { OpenSettingsContext } from './components/settingsSheetContext';
 import { PageShell, SettingsButton } from './components/ui';
 import { BackToTop } from './components/widgets/BackToTop';
+import { useInauguration } from './components/widgets/inauguration';
 import { SaveStatusBanner } from './components/widgets/SaveStatusBanner';
 import { TouchTitleTips } from './components/widgets/TouchTitleTips';
 import { lazyNamed, whenIdle } from './lazyLoad';
@@ -83,6 +84,10 @@ const NewspaperFrontModal = lazyNamed(
   () => import('./components/newspaper/NewspaperFront'),
   'NewspaperFrontModal',
 );
+const InaugurationCeremony = lazyNamed(
+  () => import('./components/widgets/InaugurationCeremony'),
+  'InaugurationCeremony',
+);
 // The screen a returning player most likely opens next goes first.
 const PRELOAD_ORDER = [
   SeasonScreen,
@@ -92,6 +97,7 @@ const PRELOAD_ORDER = [
   SettingsSheet,
   GlossarySheet,
   TeamSelectScreen,
+  InaugurationCeremony,
   PostseasonScreen,
   OffseasonScreen,
   NewspaperFrontModal,
@@ -155,6 +161,8 @@ function GameRouter() {
     event: AchievementEvent;
     extraCount: number;
   } | null>(null);
+  // K1: a new game opens on the new manager's press conference, once per world.
+  const inauguration = useInauguration(game);
   const pennantRef = useRef<{ key: string; clinched: boolean } | null>(null);
   const seenAchievementsRef = useRef<{ worldId: string; ids: Set<string> } | null>(null);
 
@@ -546,6 +554,14 @@ function GameRouter() {
                 />
               )}
               {frontPage && <NewspaperFrontModal article={frontPage} onClose={closeFrontPage} />}
+              {inauguration.team && game.screen === 'season' && (
+                <InaugurationCeremony
+                  team={inauguration.team}
+                  year={game.season.year}
+                  goal={game.manager.expectation?.label ?? null}
+                  onClose={inauguration.close}
+                />
+              )}
             </Suspense>
           </OpenNewspaperContext.Provider>
         </OpenLiveViewerContext.Provider>

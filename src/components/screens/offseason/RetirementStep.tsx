@@ -32,7 +32,12 @@ import {
   uiPlayerOverall,
 } from '../../../state/offseasonView';
 import { Button, Card, EmptyState, SectionTitle } from '../../ui';
+import type { JerseyHonour } from '../../widgets/careerMoments';
 import { PlayerStatusBadges } from '../../widgets/PlayerStatusBadges';
+import {
+  RetirementCeremony,
+  type RetirementCeremonySubject,
+} from '../../widgets/RetirementCeremony';
 import { BatterStatLine, PitcherStatLine } from '../../widgets/StatLine';
 
 function RetirementRow({
@@ -198,6 +203,9 @@ export function RetirementStep({
   const [releaseOpen, setReleaseOpen] = useState(() =>
     rosterCounts ? rosterCounts.pitchers + rosterCounts.fielders > 63 : false,
   );
+  /** J3: the retiree whose 引退セレモニー is on screen. Offered per retiree, not on 次へ: the
+   * list can still change until then, and 次へ moves straight on to the FA market. */
+  const [ceremony, setCeremony] = useState<RetirementCeremonySubject | null>(null);
 
   const pitchersAfter = rosterCounts
     ? rosterCounts.pitchers -
@@ -311,6 +319,27 @@ export function RetirementStep({
                 const hp = holdPoints(careerLineObj);
                 return `${careerLineObj.g}登板 ${careerLineObj.w}勝${careerLineObj.l}敗${careerLineObj.sv > 0 ? ` ${careerLineObj.sv}S` : ''}${hp > 0 ? ` ${hp}HP` : ''} 防御率${era !== null ? era.toFixed(2) : '-.--'} ${careerLineObj.k}奪三振`;
               })();
+              const ceremonyTeam = playerTeam ?? tk;
+              const retiredRecord = retiredNumbers.find(
+                (r) => r.playerId === player.id && r.teamKey === ceremonyTeam,
+              );
+              const honour: JerseyHonour | null = retiredRecord
+                ? { kind: 'retired', number: retiredRecord.number, reason: retiredRecord.reason }
+                : eligibility.eligible && !alreadyRetiredNum && player.jerseyNumber !== undefined
+                  ? { kind: 'eligible', number: jerseyNum, reason: eligibility.reason }
+                  : null;
+              const openCeremony = ceremonyTeam
+                ? () =>
+                    setCeremony({
+                      player,
+                      teamKey: ceremonyTeam,
+                      career: careerLineObj,
+                      seasons,
+                      clubs: path.clubs,
+                      quote: speech.quote,
+                      honour,
+                    })
+                : null;
               const memorial =
                 isLegendMemorial && (tk ?? playerTeam)
                   ? describeLegendRetirementMemorial({
@@ -341,8 +370,18 @@ export function RetirementStep({
                     {player.name}
                   </strong>
                   <span>{speech.quote}</span>
-                  {(onAppointCoach || (onRetireJersey && eligibility.eligible)) && (
+                  {(openCeremony || onAppointCoach || (onRetireJersey && eligibility.eligible)) && (
                     <div className="retire-honor-actions">
+                      {openCeremony && (
+                        <Button
+                          color={accent}
+                          onClick={openCeremony}
+                          ariaLabel={`${player.name}の引退セレモニーを見る`}
+                          className="retire-ceremony-open"
+                        >
+                          引退セレモニー
+                        </Button>
+                      )}
                       {onAppointCoach && !alreadyCoach && (
                         <>
                           <Button
@@ -483,6 +522,7 @@ export function RetirementStep({
           {confirmLabel}
         </Button>
       </div>
+      {ceremony && <RetirementCeremony subject={ceremony} onClose={() => setCeremony(null)} />}
     </div>
   );
 }

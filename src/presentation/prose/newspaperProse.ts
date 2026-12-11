@@ -540,7 +540,11 @@ function scorePitcherHero(line: PitcherLine): number {
   let s = (line.ip3 / 3) * 2.2 + line.k * 0.9 - line.er * 3.5;
   if (line.decision === 'W') s += 8;
   if (line.decision === 'S') s += 5;
-  if (line.ip3 >= 27 && line.er === 0) s += 14;
+  // A complete-game shutout is the starter's win; nine scoreless innings in a game won
+  // later in extra innings are not.
+  if (line.ip3 >= 27 && line.er === 0 && line.decision === 'W') s += 14;
+  // Without the win or the save, a pitcher rarely stands alone on the podium.
+  if (line.decision !== 'W' && line.decision !== 'S') s -= 6;
   return s;
 }
 
@@ -589,14 +593,17 @@ export function buildHeroInterview(
     const ipWhole = Math.floor(bestPitcher.ip3 / 3);
     const ipRem = bestPitcher.ip3 % 3;
     const ipStr = ipRem === 0 ? `${ipWhole}回` : `${ipWhole}回${ipRem}/3`;
-    const statSummary =
+    const season =
       bestPitcher.decision === 'S'
-        ? `${ipStr} ${bestPitcher.er}自責点 ${bestPitcher.k}奪三振（今季${bestPitcher.seasonSvAfter}S）`
-        : `${ipStr} ${bestPitcher.er}自責点 ${bestPitcher.k}奪三振（今季${bestPitcher.seasonWAfter}勝目）`;
+        ? `（今季${bestPitcher.seasonSvAfter}S）`
+        : bestPitcher.decision === 'W'
+          ? `（今季${bestPitcher.seasonWAfter}勝目）`
+          : '';
+    const statSummary = `${ipStr} ${bestPitcher.er}自責点 ${bestPitcher.k}奪三振${season}`;
     const key = `hero:pit:${box.gameId}:${bestPitcher.playerId}`;
 
     let quote: string;
-    if (bestPitcher.ip3 >= 27 && bestPitcher.er === 0) {
+    if (bestPitcher.ip3 >= 27 && bestPitcher.er === 0 && bestPitcher.decision === 'W') {
       quote = pickVariant(`${key}:cgso`, [
         '「最後までマウンドを譲らないつもりで投げました。捕手のリードとバックの守備に感謝したいです！」',
         '「9回のマウンドに上がった時の歓声で疲れが吹き飛びました。最高に気持ちいい完封です！」',
@@ -657,7 +664,12 @@ export function buildHeroInterview(
       heroId: bestPitcher.playerId,
       heroName: bestPitcher.name,
       teamKey: winnerKey,
-      roleBadge: bestPitcher.decision === 'S' ? '守護神・お立ち台' : '勝利投手・お立ち台',
+      roleBadge:
+        bestPitcher.decision === 'S'
+          ? '守護神・お立ち台'
+          : bestPitcher.decision === 'W'
+            ? '勝利投手・お立ち台'
+            : '好投・お立ち台',
       statSummary,
       quote,
     };

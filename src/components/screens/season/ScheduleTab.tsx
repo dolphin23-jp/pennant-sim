@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 
-import { TINFO } from '../../../data';
+import { CENTRAL, PACIFIC, TINFO } from '../../../data';
 import type { ScheduleGame, TeamKey } from '../../../engine';
 import { useGameState } from '../../../state/gameState';
 import { Card, EmptyState, SectionTitle, SegmentedControl, teamTextColor } from '../../ui';
+import { showdownGameIds } from '../../widgets/showdown';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -49,6 +50,20 @@ export function ScheduleTab() {
   const months = useMemo(
     () => [...new Set(ownGames.map((entry) => entry.date.slice(0, 7)))],
     [ownGames],
+  );
+  // 天王山: the club's games still to play against the other of the league's top two, late in
+  // the season and close (showdown.ts), by the standings as they are now.
+  const showdownIds = useMemo(
+    () =>
+      team
+        ? showdownGameIds(
+            game.season.schedule,
+            game.standings,
+            CENTRAL.includes(team) ? CENTRAL : PACIFIC,
+            team,
+          )
+        : new Set<string>(),
+    [game.season.schedule, game.standings, team],
   );
   const nextGame = ownGames.find((entry) => !entry.played);
   const currentMonth = (nextGame ?? ownGames.at(-1))?.date.slice(0, 7) ?? months[0];
@@ -113,6 +128,7 @@ export function ScheduleTab() {
                 game.gameSummaries[entry.id] ?? game.gameBoxScores[entry.id],
               );
               const isNext = entry.id === nextGame?.id;
+              const showdown = showdownIds.has(entry.id);
               const notes = [
                 entry.isInterleague && '交流戦',
                 entry.postponedFrom && `${dayLabel(entry.postponedFrom)}から振替`,
@@ -121,7 +137,11 @@ export function ScheduleTab() {
               return (
                 <tr
                   key={entry.id}
-                  className={isNext ? 'schedule-table__next' : undefined}
+                  className={
+                    [isNext && 'schedule-table__next', showdown && 'schedule-table__showdown']
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
                   aria-current={isNext ? 'date' : undefined}
                 >
                   <td>{dayLabel(entry.date)}</td>
@@ -153,7 +173,17 @@ export function ScheduleTab() {
                       <span className="schedule-table__upcoming">—</span>
                     )}
                   </td>
-                  <td className="schedule-table__notes">{notes.join('・')}</td>
+                  <td className="schedule-table__notes">
+                    {showdown && (
+                      <span
+                        className="showdown-pill showdown-pill--small"
+                        title="首位と2位の直接対決（現在の順位）"
+                      >
+                        天王山
+                      </span>
+                    )}
+                    {notes.join('・')}
+                  </td>
                 </tr>
               );
             })}
