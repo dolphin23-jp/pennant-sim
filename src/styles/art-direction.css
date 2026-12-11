@@ -11,6 +11,8 @@
   --art-cream: #f6efe0;
   --art-gold: #ffc46b;
   --art-gold-deep: #c98a2b;
+  --art-night: #7fa8d2;
+  --art-mist: #c4ccd0;
 }
 
 /* --- Season tab hero band ------------------------------------------------- */
@@ -375,5 +377,709 @@
   .live__banner--art::before,
   .live__banner--art::after {
     animation: none;
+  }
+}
+
+/* ==========================================================================
+   Art direction, wave 3: motion. Screens arrive instead of appearing: a tab's contents
+   rise in turn, the picture band drifts and catches the light, changed figures on the
+   scoreboard flip like a stadium board, the two clubs of the next game meet at the VS,
+   and the title's floodlights sway over flashing stands. Every entrance uses
+   animation-fill-mode: backwards, so once it ends no transform is left behind to trap
+   a fixed dialog; every one stops under 演出を控えめに, the OS reduced-motion setting and,
+   in the live viewer, the calm mode.
+   ========================================================================== */
+
+/* --- A tab's contents rise in turn ---------------------------------------- */
+[id^='season-panel-'] > :not(.season-hero):not(.stack),
+[id^='season-panel-'] > .stack > * {
+  animation: art-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+[id^='season-panel-'] > .stack > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+[id^='season-panel-'] > .stack > :nth-child(3) {
+  animation-delay: 100ms;
+}
+
+[id^='season-panel-'] > .stack > :nth-child(4) {
+  animation-delay: 150ms;
+}
+
+[id^='season-panel-'] > .stack > :nth-child(5) {
+  animation-delay: 200ms;
+}
+
+[id^='season-panel-'] > .stack > :nth-child(n + 6) {
+  animation-delay: 240ms;
+}
+
+@keyframes art-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- The picture band: a slow drift after the push-in, a sheen, the words in turn --- */
+.season-hero::before {
+  animation:
+    season-hero-in 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both,
+    season-hero-drift 26s ease-in-out 1.4s infinite alternate;
+}
+
+@keyframes season-hero-drift {
+  from {
+    transform: none;
+  }
+  to {
+    transform: scale(1.06) translateX(-1.6%);
+  }
+}
+
+.season-hero__sheen {
+  position: absolute;
+  inset: -20% auto -20% 0;
+  z-index: 0;
+  width: 34%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    color-mix(in srgb, var(--art-cream) 36%, transparent) 46%,
+    color-mix(in srgb, var(--art-gold) 46%, transparent) 52%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-120%) skewX(-18deg);
+  animation: season-hero-sheen 1.9s cubic-bezier(0.45, 0, 0.25, 1) 0.45s;
+}
+
+@keyframes season-hero-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(360%) skewX(-18deg);
+  }
+}
+
+.season-hero__eyebrow,
+.season-hero__title,
+.season-hero__lead {
+  position: relative;
+  z-index: 1;
+  animation: art-slide-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.season-hero__title {
+  animation-delay: 90ms;
+}
+
+.season-hero__lead {
+  animation-delay: 180ms;
+}
+
+@keyframes art-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- Scoreboard: a changed figure flips in -------------------------------- */
+.season-board__flip {
+  display: inline-block;
+  transform-origin: 50% 62%;
+  animation: board-flip 0.55s cubic-bezier(0.3, 1.35, 0.5, 1) backwards;
+}
+
+@keyframes board-flip {
+  0% {
+    opacity: 0;
+    filter: brightness(2.4);
+    transform: perspective(260px) rotateX(-95deg);
+  }
+  55% {
+    opacity: 1;
+    filter: brightness(1.6);
+    transform: perspective(260px) rotateX(14deg);
+  }
+  100% {
+    filter: none;
+    transform: none;
+  }
+}
+
+/* --- The next game: the visitors from the left, the home club from the right --- */
+.matchup-hero__body > .matchup-side--away {
+  animation: matchup-from-left 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.matchup-hero__body > .matchup-side--home {
+  animation: matchup-from-right 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.matchup-hero .matchup-hero__vs {
+  color: var(--art-gold);
+  text-shadow:
+    0 0 14px color-mix(in srgb, var(--art-gold) 62%, transparent),
+    0 2px 0 var(--art-ink);
+  animation: matchup-vs-pop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) 0.32s backwards;
+}
+
+@keyframes matchup-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-42px) skewX(6deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes matchup-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(42px) skewX(-6deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes matchup-vs-pop {
+  0% {
+    opacity: 0;
+    filter: brightness(2.6);
+    transform: scale(2.6) rotate(-8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.9) rotate(2deg);
+  }
+  100% {
+    filter: none;
+    transform: none;
+  }
+}
+
+/* --- Title: floodlight beams and camera flashes --------------------------- */
+.title-beam {
+  position: absolute;
+  top: 7%;
+  width: 64%;
+  height: 100%;
+  pointer-events: none;
+  /* A soft cone from the lamp downwards: a narrow conic wedge, faded with distance. */
+  background: conic-gradient(
+    from 167deg at 50% 0%,
+    transparent 0deg,
+    color-mix(in srgb, var(--art-cream) 7%, transparent) 7deg,
+    color-mix(in srgb, var(--art-cream) 15%, transparent) 13deg,
+    color-mix(in srgb, var(--art-cream) 7%, transparent) 19deg,
+    transparent 26deg
+  );
+  mask-image: linear-gradient(180deg, black 0%, black 24%, transparent 78%);
+  mix-blend-mode: screen;
+  transform-origin: 50% 0;
+}
+
+/* The lamps of stadium-night.webp sit about a quarter in from either side. */
+.title-beam--left {
+  left: calc(24% - 32%);
+  transform: rotate(-18deg);
+  animation: title-beam-left 9s ease-in-out infinite alternate;
+}
+
+.title-beam--right {
+  left: calc(77% - 32%);
+  transform: rotate(16deg);
+  animation: title-beam-right 11s ease-in-out infinite alternate;
+}
+
+@keyframes title-beam-left {
+  from {
+    transform: rotate(-30deg);
+  }
+  to {
+    transform: rotate(-6deg);
+  }
+}
+
+@keyframes title-beam-right {
+  from {
+    transform: rotate(28deg);
+  }
+  to {
+    transform: rotate(5deg);
+  }
+}
+
+.title-flashes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.title-flashes i {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    var(--art-cream) 0 22%,
+    color-mix(in srgb, var(--art-cream) 40%, transparent) 40%,
+    transparent 72%
+  );
+  opacity: 0;
+  animation: title-flash 6.4s linear var(--delay) infinite;
+}
+
+@keyframes title-flash {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  1.5% {
+    opacity: 1;
+    transform: scale(1.6);
+  }
+  5% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+/* On a tall screen the picture is cropped to its middle: the lights are off-screen. */
+@media (max-aspect-ratio: 1/1) {
+  .title-beam,
+  .title-flashes {
+    display: none;
+  }
+}
+
+/* --- Team select: the twelve clubs take the field in turn ------------------ */
+.team-select__grid > .team-choice {
+  animation: art-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.team-select__grid > .team-choice:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.team-select__grid > .team-choice:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.team-select__grid > .team-choice:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.team-select__grid > .team-choice:nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.team-select__grid > .team-choice:nth-child(6) {
+  animation-delay: 200ms;
+}
+
+.team-select__grid > .team-choice:nth-child(n + 7) {
+  animation-delay: 240ms;
+}
+
+/* The park pans up a little when the card is pointed at. */
+.team-choice__park {
+  transition:
+    object-position 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 0.4s ease;
+}
+
+.team-choice:hover .team-choice__park,
+.team-choice:focus-within .team-choice__park {
+  object-position: center 30%;
+  filter: brightness(1.12) saturate(1.1);
+}
+
+/* --- Live cut-ins: a white flash, speed lines, and the words slammed down --- */
+.live__banner-flash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse 70% 60% at 50% 50%,
+    var(--art-cream) 0%,
+    color-mix(in srgb, var(--art-cream) 40%, transparent) 46%,
+    transparent 80%
+  );
+  opacity: 0;
+  pointer-events: none;
+  animation: live-flash 0.5s ease-out;
+}
+
+@keyframes live-flash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.live__banner-lines {
+  position: absolute;
+  inset: -40%;
+  z-index: -3;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    transparent 0deg 3.2deg,
+    color-mix(in srgb, var(--art-cream) 34%, transparent) 3.2deg 4deg,
+    transparent 4deg 7.4deg
+  );
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 14%,
+    black 34%,
+    black 58%,
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  animation: live-lines 1.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes live-lines {
+  0% {
+    opacity: 0;
+    transform: scale(1.5) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1) rotate(8deg);
+  }
+}
+
+.live__banner--art .live__banner-sub {
+  animation: art-slide-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s backwards;
+}
+
+.live__banner--art .live__banner-main {
+  animation: live-slam 0.62s cubic-bezier(0.2, 1.3, 0.4, 1) 0.24s backwards;
+}
+
+@keyframes live-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  62% {
+    transform: scale(1.03) translateX(-2px);
+  }
+  78% {
+    transform: translateX(2px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* --- Guards --------------------------------------------------------------- */
+:root[data-effects='reduced'] .season-hero::before,
+:root[data-effects='reduced'] [id^='season-panel-'] > *,
+:root[data-effects='reduced'] [id^='season-panel-'] > .stack > *,
+:root[data-effects='reduced'] .season-hero__eyebrow,
+:root[data-effects='reduced'] .season-hero__title,
+:root[data-effects='reduced'] .season-hero__lead,
+:root[data-effects='reduced'] .season-board__flip,
+:root[data-effects='reduced'] .matchup-hero__body > .matchup-side,
+:root[data-effects='reduced'] .matchup-hero .matchup-hero__vs,
+:root[data-effects='reduced'] .title-beam,
+:root[data-effects='reduced'] .team-select__grid > .team-choice,
+:root[data-effects='reduced'] .live__banner--art .live__banner-sub,
+:root[data-effects='reduced'] .live__banner--art .live__banner-main,
+.live--calm .live__banner--art .live__banner-sub,
+.live--calm .live__banner--art .live__banner-main {
+  animation: none;
+}
+
+:root[data-effects='reduced'] .season-hero__sheen,
+:root[data-effects='reduced'] .title-flashes,
+:root[data-effects='reduced'] .live__banner-flash,
+:root[data-effects='reduced'] .live__banner-lines,
+.live--calm .live__banner-flash,
+.live--calm .live__banner-lines {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-hero::before,
+  [id^='season-panel-'] > *,
+  [id^='season-panel-'] > .stack > *,
+  .season-hero__eyebrow,
+  .season-hero__title,
+  .season-hero__lead,
+  .season-board__flip,
+  .matchup-hero__body > .matchup-side,
+  .matchup-hero .matchup-hero__vs,
+  .title-beam,
+  .team-select__grid > .team-choice,
+  .live__banner--art .live__banner-sub,
+  .live__banner--art .live__banner-main {
+    animation: none;
+  }
+
+  .team-choice__park {
+    transition: none;
+  }
+
+  .season-hero__sheen,
+  .title-flashes,
+  .live__banner-flash,
+  .live__banner-lines {
+    display: none;
+  }
+}
+
+/* --- Offseason: each step under its own picture ---------------------------
+   OffseasonHero keys a layer by the step, so moving on fades the next picture in over
+   the last. The pictures differ from the step banners below them (the camp, the
+   farewell, the press room, the draft hall), so the two never repeat each other. The
+   layer sits under the title and the stepper, which take position: relative to stay on
+   top; the hero keeps overflow: visible for its メニュー, so the layer only fades. */
+.offseason-hero__art {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      96deg,
+      color-mix(in srgb, var(--art-ink) 92%, transparent) 0%,
+      color-mix(in srgb, var(--art-ink) 70%, transparent) 52%,
+      color-mix(in srgb, var(--art-ink) 36%, transparent) 100%
+    ),
+    var(--offseason-art) var(--offseason-focus, center 46%) / cover no-repeat;
+  animation: offseason-art-in 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.offseason-hero__top,
+.offseason-hero .offseason-stepper {
+  position: relative;
+}
+
+.offseason-hero__art--growth {
+  --offseason-art: url('../assets/offseason-growth.webp');
+  --offseason-focus: center 30%;
+}
+
+.offseason-hero__art--retire {
+  --offseason-art: url('../assets/offseason-retire.webp');
+  --offseason-focus: center 42%;
+}
+
+.offseason-hero__art--fa {
+  --offseason-art: url('../assets/offseason-fa.webp');
+  --offseason-focus: center 52%;
+}
+
+.offseason-hero__art--foreign {
+  --offseason-art: url('../assets/offseason-foreign.webp');
+  --offseason-focus: center 42%;
+}
+
+.offseason-hero__art--trade {
+  --offseason-art: url('../assets/offseason-trade.webp');
+  --offseason-focus: center 50%;
+}
+
+.offseason-hero__art--draft {
+  --offseason-art: url('../assets/offseason-draft.webp');
+  --offseason-focus: center 30%;
+}
+
+@keyframes offseason-art-in {
+  from {
+    opacity: 0;
+    filter: brightness(1.8) saturate(0.6);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+/* The current step breathes; a ring goes out from it now and then. */
+.offseason-stepper__step--current {
+  position: relative;
+}
+
+.offseason-stepper__step--current::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--color-accent);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  animation: offseason-step-ring 2.8s ease-out 0.6s infinite;
+}
+
+@keyframes offseason-step-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.18, 1.5);
+  }
+}
+
+.offseason-stepper__step--current .offseason-stepper__dot {
+  animation: offseason-dot 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes offseason-dot {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* --- The end of a watched game: the result under its own picture ---------
+   A win ends at the high-five line under streamers, a loss on the empty bench, a tie
+   with the tarp going on (live-end-*.webp). The picture stays put while the panel
+   scrolls; the left, where the score and the notes are, is the darkest. */
+.live-end--win {
+  --live-end-image: url('../assets/live-end-win.webp');
+  --live-end-focus: center 58%;
+  --live-end-glow: var(--art-gold);
+}
+
+.live-end--loss {
+  --live-end-image: url('../assets/live-end-loss.webp');
+  --live-end-focus: center 62%;
+  --live-end-glow: var(--art-night);
+}
+
+.live-end--tie {
+  --live-end-image: url('../assets/live-end-tie.webp');
+  --live-end-focus: center 60%;
+  --live-end-glow: var(--art-mist);
+}
+
+.live-end--win .live-end__body,
+.live-end--loss .live-end__body,
+.live-end--tie .live-end__body {
+  border: 1px solid color-mix(in srgb, var(--live-end-glow) 30%, transparent);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--art-ink) 90%, transparent) 0%,
+      color-mix(in srgb, var(--art-ink) 74%, transparent) 48%,
+      color-mix(in srgb, var(--art-ink) 52%, transparent) 100%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--art-ink) 82%, transparent) 0%, transparent 58%),
+    var(--live-end-image) var(--live-end-focus) / cover no-repeat,
+    var(--art-ink);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--live-end-glow) 24%, transparent),
+    0 0 28px color-mix(in srgb, var(--live-end-glow) 14%, transparent);
+}
+
+/* The outcome is stamped down, then the two scores land. */
+.live-end__outcome {
+  display: inline-block;
+  animation: live-end-stamp 0.62s cubic-bezier(0.3, 1.5, 0.5, 1) 0.18s backwards;
+}
+
+.live-end__runs {
+  display: inline-block;
+  animation: live-end-runs 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) 0.4s backwards;
+}
+
+@keyframes live-end-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-7deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.92) rotate(1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes live-end-runs {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.3);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.live--calm .live-end__outcome,
+.live--calm .live-end__runs,
+:root[data-effects='reduced'] .offseason-hero__art,
+:root[data-effects='reduced'] .offseason-stepper__step--current .offseason-stepper__dot,
+:root[data-effects='reduced'] .live-end__outcome,
+:root[data-effects='reduced'] .live-end__runs {
+  animation: none;
+}
+
+:root[data-effects='reduced'] .offseason-stepper__step--current::after {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offseason-hero__art,
+  .offseason-stepper__step--current .offseason-stepper__dot,
+  .live-end__outcome,
+  .live-end__runs {
+    animation: none;
+  }
+
+  .offseason-stepper__step--current::after {
+    display: none;
   }
 }

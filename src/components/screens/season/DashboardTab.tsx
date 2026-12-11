@@ -217,7 +217,10 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
           {nextGame.doubleHeaderGame ? ` ・ ダブルヘッダー第${nextGame.doubleHeaderGame}試合` : ''}
         </span>
       </div>
-      <div className="matchup-hero__body">
+      <div
+        key={`${nextGame.date}-${nextGame.awayKey}-${nextGame.homeKey}-${nextGame.doubleHeaderGame ?? 0}`}
+        className="matchup-hero__body"
+      >
         <MatchupSide teamKey={nextGame.awayKey} starter={starters?.away ?? null} side="away" />
         <div className="matchup-hero__vs" aria-hidden="true">
           VS

@@ -604,6 +604,132 @@
       "candidates": 2,
       "processing": "a 384x384 crop of the 1K source mirrored into a 768x768 seamless tile, WebP quality 82",
       "prompt": "Seamless flat texture of aged Japanese newsprint paper: off-white cream paper with fine fibers, light grain and very faint warm foxing, evenly lit from straight above, no folds, no print, no text, no marks."
+    },
+    {
+      "file": "src/assets/offseason-growth.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. Early on a winter morning inside the indoor training hall of a fictional Japanese ball club: a lone player in a plain grey sweatshirt, seen from behind, swings a bat in a netted batting cage; his breath shows in the cold air; low sun streams through high windows in dusty golden beams across racks of bats and empty training machines; quiet determination. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/offseason-retire.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. A quiet clubhouse locker room on a late autumn evening: one open wooden locker with a plain white home jersey without any number hanging inside, a worn leather glove and a cap on its shelf, a bouquet of flowers resting on the bench in front; warm lamplight against the cool dusk from a small window; nostalgic and dignified, nobody present. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/offseason-fa.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. A hotel suite negotiation room at night above a fictional city: a polished table with two leather chairs facing each other, a closed blank contract folder, a fountain pen and two glasses of water under a warm table lamp; the city lights blur beyond the tall window; tense but elegant, nobody present. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/offseason-foreign.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. A foreign scout's view of a winter-league night game at a small tropical ballpark: palm trees beyond a low outfield fence, humid haze glowing around old light towers, warm tropical night air. In the foreground on the railing, a radar gun and a closed leather notebook; the players are distant figures on the field. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/offseason-trade.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. Late at night in a ball club's front office war room: a long desk scattered with blank player cards and scouting folders, two desk phones and a laptop with a blank glowing screen; on the wall a large magnetic depth-chart board with blank name plates; a warm desk lamp against blue night windows that look down on a dark, empty stadium. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/offseason-draft.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. A professional scout in the cold autumn stands of a small amateur ballpark at dusk, seen from behind in a heavy coat, a stopwatch and a clipboard with blank pages on his lap; young players in plain practice uniforms are distant figures on the field; long golden shadows and fallen leaves on the old bleachers. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/live-end-win.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. Moments after a home win at a fictional Japanese ballpark at night: players in plain white uniforms with no numbers, seen from behind, form a high-five line in front of the dugout; the packed crowd behind stands with raised arms; streamers and confetti drift through the floodlights; warm golden celebratory light. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/live-end-loss.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. Moments after a defeat at night at a fictional Japanese ballpark: an empty dugout bench with a single plain cap and a glove left on it, the field beyond dim as half the floodlights have switched off, a few distant fans leaving the upper stands, cool blue melancholic light, quiet and still. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/live-end-tie.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. Late at night after a tied game that ran into extra innings: the empty infield under half-dimmed floodlights with a thin mist, both dugouts quiet, the grounds crew in the far distance starting to unroll a tarp, muted neutral tones, a sense of unfinished business. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
     }
   ]
 }

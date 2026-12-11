@@ -604,6 +604,11 @@ export function LiveGameViewer({
             role="status"
             style={{ '--cut-in-image': `url(${cutInArtSrc(banner.tone)})` } as CSSProperties}
           >
+            {/* Speed lines and a white flash under the words (art-direction.css). */}
+            {(banner.tone === 'hr' || banner.tone === 'walkoff') && (
+              <span className="live__banner-lines" aria-hidden="true" />
+            )}
+            <span className="live__banner-flash" aria-hidden="true" />
             <div className="live__banner-inner">
               <span className="live__banner-sub">{banner.sub}</span>
               <span className="live__banner-main">{banner.text}</span>

@@ -138,6 +138,8 @@ export function SeasonTabHero({ tab }: { tab: SeasonTab }) {
         {hero.title}
       </p>
       <p className="season-hero__lead">{hero.lead}</p>
+      {/* A band of light that crosses the picture once as the tab opens (art-direction.css). */}
+      <span className="season-hero__sheen" aria-hidden="true" />
     </header>
   );
 }

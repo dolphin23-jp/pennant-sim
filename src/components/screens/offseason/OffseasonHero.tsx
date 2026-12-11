@@ -62,6 +62,12 @@ export function OffseasonHero({
 }) {
   return (
     <header className="offseason-hero">
+      {/* The step's own picture: a new key per step fades the next one in (art-direction.css). */}
+      <div
+        key={phase}
+        className={`offseason-hero__art offseason-hero__art--${phase}`}
+        aria-hidden="true"
+      />
       <div className="offseason-hero__top">
         <div>
           <h1 className="offseason-hero__title">{year}年オフシーズン</h1>

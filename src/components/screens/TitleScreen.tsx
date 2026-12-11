@@ -16,6 +16,20 @@ import { Button } from '../ui';
 import { SaveSlotControls } from '../widgets/SaveSlotControls';
 import { TeamCrest } from '../widgets/TeamCrest';
 
+/** Camera flashes in the stands of stadium-night.webp: x %, y %, delay in seconds. */
+const TITLE_FLASHES: readonly (readonly [number, number, number])[] = [
+  [8, 39, 0.4],
+  [17, 35, 3.1],
+  [27, 41, 1.7],
+  [36, 36, 5.2],
+  [42, 40, 2.6],
+  [58, 37, 4.4],
+  [66, 41, 0.9],
+  [74, 35, 3.8],
+  [83, 40, 2.1],
+  [92, 37, 5.8],
+];
+
 const updatedText = (time: number | null): string =>
   time
     ? new Date(time).toLocaleString('ja-JP', {
@@ -149,7 +163,19 @@ export function TitleScreen() {
 
   return (
     <main className="title-screen" aria-label="スタート画面">
-      <div className="stadium-backdrop" aria-hidden="true" />
+      <div className="stadium-backdrop" aria-hidden="true">
+        {/* Two floodlight beams that sway, and camera flashes in the stands (art-direction.css). */}
+        <span className="title-beam title-beam--left" />
+        <span className="title-beam title-beam--right" />
+        <span className="title-flashes">
+          {TITLE_FLASHES.map(([x, y, delay], index) => (
+            <i
+              key={index}
+              style={{ '--x': `${x}%`, '--y': `${y}%`, '--delay': `${delay}s` } as CSSProperties}
+            />
+          ))}
+        </span>
+      </div>
       <div className="title-screen__inner">
         <header className="title-board">
           <p className="title-board__eyebrow">NPB PENNANT SIMULATOR</p>
