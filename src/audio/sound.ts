@@ -13,6 +13,16 @@ export type SoundCue =
   | 'roar'
   | 'groan'
   | 'homeRun'
+  /** The crowd's answer to a home run once the ball is gone: the roar and the organ. */
+  | 'homeRunCrowd'
+  /** A ball into a glove out on the field (softer than the catcher's mitt). */
+  | 'glove'
+  /** The crowd rising with a ball in the air. */
+  | 'rise'
+  /** A firework bursting over the stands. */
+  | 'firework'
+  /** The replay's wipe going across. */
+  | 'swoosh'
   | 'chance'
   | 'fanfare'
   | 'win'
@@ -243,6 +253,9 @@ class SoundEngine {
         break;
       case 'homeRun':
         this.play('bat');
+        this.play('homeRunCrowd');
+        break;
+      case 'homeRunCrowd':
         this.play('roar');
         this.melody(
           [
@@ -255,6 +268,22 @@ class SoundEngine {
           0.1,
           0.6,
         );
+        break;
+      case 'glove':
+        this.burst(0, 0.05, 0.32, { type: 'lowpass', frequency: 1100 }, 0.002);
+        this.tone(0, 160, 0.05, 0.12, 'sine', 90);
+        break;
+      case 'rise':
+        // A murmur swelling as the ball climbs, cut off by what happens to it.
+        this.burst(0, 1.8, 0.09, { type: 'bandpass', frequency: 760, q: 0.5 }, 1.2);
+        break;
+      case 'firework':
+        // The thump of the burst, then its crackle.
+        this.burst(0, 0.35, 0.3, { type: 'lowpass', frequency: 260 }, 0.004);
+        this.burst(0.12, 0.7, 0.05, { type: 'highpass', frequency: 4200 }, 0.05);
+        break;
+      case 'swoosh':
+        this.burst(0, 0.42, 0.14, { type: 'bandpass', frequency: 1800, q: 0.7 }, 0.16);
         break;
       case 'chance':
         // An original rising organ call, twice.

@@ -1,7 +1,7 @@
-import { hashSeed, seededRandom } from '../../../engine/random';
 import { project, type CameraBasis } from './camera';
 import { css, mixRgb, type Rgb } from './colors';
 import type { Composition } from './director';
+import { BURST_LIFE, burstsFor } from './fireworks';
 import {
   buildSkeleton,
   drawContactShadow,
@@ -10,7 +10,7 @@ import {
   type Kit,
   type Skeleton,
 } from './figures';
-import { polar, type P3 } from './fieldGeometry';
+import type { P3 } from './fieldGeometry';
 import { SCENE_LIGHT, type ParkSetup } from './parkScene';
 
 /*
@@ -264,52 +264,6 @@ function drawImpact(
     ctx.stroke();
   }
   ctx.restore();
-}
-
-interface Burst {
-  launch: number;
-  center: P3;
-  color: Rgb;
-  sparks: Array<{ x: number; y: number; z: number; speed: number }>;
-}
-
-const BURST_LIFE = 1.9;
-const bursts = new Map<string, Burst[]>();
-
-/** The fireworks of a home run: a few bursts over the stands beyond where it landed. */
-function burstsFor(fireworks: NonNullable<Composition['fireworks']>): Burst[] {
-  const key = `${fireworks.seed}:${fireworks.angle.toFixed(1)}`;
-  const known = bursts.get(key);
-  if (known) return known;
-  const random = seededRandom(hashSeed(key));
-  const made: Burst[] = [];
-  for (let k = 0; k < 7; k++) {
-    const angle = Math.max(-46, Math.min(46, fireworks.angle + (random() - 0.5) * 56));
-    const ground = polar(angle, fireworks.reach + 14 + random() * 22);
-    const sparks = [];
-    const count = 56;
-    for (let index = 0; index < count; index++) {
-      // Spread evenly over a sphere, a little at random.
-      const z = 1 - (2 * (index + 0.5)) / count;
-      const ring = Math.sqrt(1 - z * z);
-      const turn = index * 2.39996 + random() * 0.3;
-      sparks.push({
-        x: Math.cos(turn) * ring,
-        y: Math.sin(turn) * ring,
-        z,
-        speed: 14 + random() * 5,
-      });
-    }
-    made.push({
-      launch: k * 0.55 + random() * 0.25,
-      center: { x: ground.x, y: ground.y, z: 28 + random() * 18 },
-      color: fireworks.colors[k % fireworks.colors.length]!,
-      sparks,
-    });
-  }
-  if (bursts.size > 24) bursts.clear();
-  bursts.set(key, made);
-  return made;
 }
 
 function drawFireworks(

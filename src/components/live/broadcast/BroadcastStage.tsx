@@ -4,7 +4,7 @@ import type { LiveFrame } from '../liveTimeline';
 import type { ReplayAtBat } from '../pitchReplay';
 import { replaysAt } from '../useLivePlayback';
 import { cameraBasis } from './camera';
-import { BroadcastDirector, momentFor, type StageClock } from './director';
+import { BroadcastDirector, momentFor, type PlayCue, type StageClock } from './director';
 import { drawOverlay } from './overlay';
 import { createParkScene, type ParkScene, type ParkSetup } from './parkScene';
 
@@ -27,6 +27,8 @@ export interface BroadcastStageProps {
   running: boolean;
   /** WebGL could not start: the viewer goes back to the drawn field. */
   onUnavailable(): void;
+  /** A sound of the play, at its moment in the picture. */
+  onCue?(cue: PlayCue, frame: LiveFrame): void;
 }
 
 const MAX_PIXELS = 2_600_000;
@@ -85,14 +87,24 @@ export function BroadcastStage(props: BroadcastStageProps) {
       elapsed: 0,
       frameElapsed: 0,
       last: performance.now(),
+      /** The play whose sounds are going, and how far into it they have gone. */
+      cueFrame: -1,
+      cued: -1,
     };
+    // Time away from the page is not play time (the replay waits too).
+    const handleVisibility = () => {
+      clock.last = performance.now();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     const trail: Array<{ x: number; y: number }> = [];
     let raf = 0;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       const current = latest.current;
       const { stage } = current;
-      const dt = Math.max(0, Math.min(0.1, (now - clock.last) / 1000));
+      // The replay moves on by the wall clock, so the picture does too: a slow device drops
+      // frames rather than falling behind (and having the play cut off).
+      const dt = Math.max(0, Math.min(1, (now - clock.last) / 1000));
       clock.last = now;
       const key = `${stage.frame}:${stage.pitch}:${stage.resolved}`;
       if (key !== clock.key) {
@@ -141,9 +153,29 @@ export function BroadcastStage(props: BroadcastStageProps) {
         atBat?.throws ?? 'R',
       );
       const viewport = { width: pixelWidth, height: pixelHeight };
+      const replays = replaysAt(current.speed);
       const composition = current.director.compose(moment, current.frame, atBat, viewport, {
-        replays: replaysAt(current.speed),
+        replays,
       });
+      // The play's sounds as the picture reaches them.
+      if (moment.kind === 'play' && current.frame && current.onCue) {
+        const playFrame = current.frame;
+        if (clock.cueFrame !== playFrame.index) {
+          clock.cueFrame = playFrame.index;
+          clock.cued = -1;
+        }
+        if (moment.shown > clock.cued) {
+          const cues = current.director.cues(
+            playFrame,
+            atBat?.batterSide ?? 'R',
+            atBat?.throws ?? 'R',
+          );
+          for (const cue of cues)
+            if (cue.shown > clock.cued && cue.shown <= moment.shown && (replays || !cue.replay))
+              current.onCue(cue.cue, playFrame);
+          clock.cued = moment.shown;
+        }
+      }
       const basis = cameraBasis(composition.camera, viewport);
       // A cut: the ball's streak starts again in the new picture.
       if (composition.cut !== clock.cut) {
@@ -156,6 +188,7 @@ export function BroadcastStage(props: BroadcastStageProps) {
     raf = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', handleVisibility);
       glCanvas.removeEventListener('webglcontextlost', handleLost);
       glCanvas.removeEventListener('webglcontextrestored', handleRestored);
       scene?.dispose();

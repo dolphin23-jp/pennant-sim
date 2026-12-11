@@ -11,27 +11,32 @@ import {
 } from './broadcastScene';
 import { fitFov, type CameraPose, type Viewport } from './camera';
 import type { Rgb } from './colors';
-import { buildSkeleton, type Kit } from './figures';
+import type { Kit } from './figures';
 import { CONTACT, angleOf, batterSpot, type FenceProfile, type P2, type P3 } from './fieldGeometry';
+import { fireworkBursts } from './fireworks';
 import { pitchPath } from './pitchFlight';
 import { arrival, pitchScene } from './pitchScene';
 import {
   WIPE,
   baseCamera,
+  chooseLens,
   homeRunCamera,
   replayCamera,
   replayLength,
   replayPlan,
   type ReplayPlan,
 } from './replay';
+import { fitContacts } from './contacts';
 import {
   buildPlayScript,
   hasFieldPlay,
   scriptTime,
   screenSeconds,
+  type Call,
   type PlayScript,
+  type ScriptFrame,
 } from './playScript';
-import { PITCHER_FIELDING, STAND, mixPose } from './poses';
+import { playFrame } from './playFrame';
 
 /*
  * The broadcast's direction: what the picture shows at a moment of the replay. The
@@ -73,6 +78,24 @@ export interface StageClock {
   delay: number;
 }
 
+/** A play's script, built and fitted to the figures (contacts.ts). */
+export function fittedScript(
+  gameId: string,
+  frame: ScriptFrame,
+  side: 'R' | 'L',
+  fence: FenceProfile,
+  { battingHome, throws }: { battingHome: boolean; throws: 'R' | 'L' },
+): PlayScript {
+  const script = buildPlayScript(gameId, frame, side, fence, battingHome);
+  return fitContacts(script, {
+    batterSide: side,
+    throws,
+    ballGround: null,
+    batted: Boolean(frame.ball),
+    bunt: frame.result === 'SH' || /バント/.test(frame.desc),
+  });
+}
+
 /** A time of the play on screen at 1× (the inverse of scriptTime). */
 export function onScreen(script: Pick<PlayScript, 'pace' | 'cuts'>, t: number): number {
   let skipped = 0;
@@ -111,6 +134,34 @@ export function momentFor(
   const previous = Math.min(k, pitches.length) - 1;
   if (previous < 0) return { kind: 'pitch', index: 0, tau: -1, time };
   return { kind: 'pitch', index: previous, tau: arrivalOf(previous) + clock.elapsed, time };
+}
+
+/** The sounds of a play: a ball into a glove, the crowd rising with a ball in the air,
+ * the crowd's answer to what happened, a firework, the replay's wipe. */
+export type PlayCue = 'glove' | 'rise' | 'reaction' | 'firework' | 'swoosh';
+
+export interface TimedCue {
+  /** When, in seconds of the play on screen at 1×. */
+  shown: number;
+  cue: PlayCue;
+  /** Part of the replay (only with replays on). */
+  replay?: true;
+}
+
+/** When the crowd learns what happened: the ball gone, the first run in, the ball landing
+ * for a hit, the call. */
+function reactionTime(script: PlayScript, frame: ScriptFrame): number | null {
+  if (frame.result === 'HR') return script.landing?.t ?? null;
+  if (script.scores.length) return script.scores[0]!;
+  const firstCall = (kind: 'out' | 'safe') =>
+    script.calls.find((call) => call.kind === kind)?.t ?? null;
+  if (['1B', '2B', '3B', 'E'].includes(frame.result)) {
+    const landing = script.landing;
+    if (landing && Math.hypot(landing.at.x, landing.at.y) > 40) return landing.t;
+    return firstCall('safe') ?? landing?.t ?? null;
+  }
+  if (frame.result === 'SB') return firstCall('safe');
+  return firstCall('out') ?? script.landing?.t ?? null;
 }
 
 export type ShotKind = 'battery' | 'closeup' | 'wide' | 'establish' | 'base' | 'replay';
@@ -259,8 +310,10 @@ interface AtBat {
 
 /** The broadcast's director for one game: builds and keeps each play's script. */
 export class BroadcastDirector {
-  private readonly scripts = new Map<number, PlayScript>();
+  private readonly scripts = new Map<string, PlayScript>();
   private readonly replays = new Map<number, ReplayPlan | null>();
+  private readonly cueLists = new Map<string, TimedCue[]>();
+  private readonly lenses = new Map<string, P2>();
   constructor(private readonly setup: DirectorSetup) {}
 
   teams(frame: LiveFrame, throws: 'R' | 'L'): Teams {
@@ -273,17 +326,17 @@ export class BroadcastDirector {
     };
   }
 
-  script(frame: LiveFrame, side: 'R' | 'L'): PlayScript {
-    let script = this.scripts.get(frame.index);
+  /** A play's script, fitted to the bodies acting it out (the pitcher's arm decides which
+   * hand the pitcher's glove is on; the times are the same either way). */
+  script(frame: LiveFrame, side: 'R' | 'L', throws: 'R' | 'L' = 'R'): PlayScript {
+    const key = `${frame.index}:${side}:${throws}`;
+    let script = this.scripts.get(key);
     if (!script) {
-      script = buildPlayScript(
-        this.setup.gameId,
-        frame,
-        side,
-        this.setup.fence,
-        frame.battingTeam === this.setup.homeKey,
-      );
-      this.scripts.set(frame.index, script);
+      script = fittedScript(this.setup.gameId, frame, side, this.setup.fence, {
+        battingHome: frame.battingTeam === this.setup.homeKey,
+        throws,
+      });
+      this.scripts.set(key, script);
     }
     return script;
   }
@@ -310,12 +363,92 @@ export class BroadcastDirector {
     return { seconds, banner, replay };
   }
 
+  /** The sounds of a play at their moments on screen. */
+  cues(frame: LiveFrame, side: 'R' | 'L', throws: 'R' | 'L' = 'R'): TimedCue[] {
+    if (!hasFieldPlay(frame)) return [];
+    const key = `${frame.index}:${side}:${throws}`;
+    const known = this.cueLists.get(key);
+    if (known) return known;
+    const script = this.script(frame, side, throws);
+    const shown = (t: number) => onScreen(script, t);
+    const seen = (t: number) => !script.cuts.some((cut) => t > cut.from && t < cut.to);
+    const cues: TimedCue[] = [];
+    script.ball.forEach((segment, index) => {
+      const before = script.ball[index - 1];
+      if (
+        segment.kind === 'held' &&
+        (before?.kind === 'fly' || before?.kind === 'roll') &&
+        seen(segment.t0)
+      )
+        cues.push({ shown: shown(segment.t0), cue: 'glove' });
+    });
+    if (frame.ball && (frame.result === 'HR' || frame.ball.kind === 'fly'))
+      cues.push({ shown: 0.2, cue: 'rise' });
+    const reaction = reactionTime(script, frame);
+    if (reaction !== null) cues.push({ shown: shown(reaction), cue: 'reaction' });
+    const landing = script.landing;
+    if (frame.result === 'HR' && landing) {
+      const angle = angleOf(landing.at);
+      const launches = fireworkBursts({
+        time: 0,
+        seed: `${this.setup.gameId}:${frame.index}`,
+        angle,
+        reach: this.setup.fence.at(angle),
+        colors: [],
+      });
+      for (const launch of launches)
+        cues.push({ shown: shown(landing.t) + launch, cue: 'firework' });
+    }
+    const replay = this.playTiming(frame, side)?.replay;
+    if (replay) {
+      cues.push({ shown: replay.start, cue: 'swoosh', replay: true });
+      cues.push({ shown: replay.start + replay.length - WIPE, cue: 'swoosh', replay: true });
+    }
+    cues.sort((a, b) => a.shown - b.shown);
+    this.cueLists.set(key, cues);
+    return cues;
+  }
+
+  private envFor(frame: LiveFrame, side: 'R' | 'L', throws: 'R' | 'L' = 'R'): SceneEnv {
+    return {
+      batterSide: side,
+      throws,
+      ballGround: null,
+      batted: Boolean(frame.ball),
+      bunt: frame.result === 'SH' || /バント/.test(frame.desc),
+    };
+  }
+
+  /** The low camera's angle on a bang-bang play at a base (chosen once for the shot). */
+  private baseLens(frame: LiveFrame, side: 'R' | 'L', close: Call): P2 {
+    const key = `${frame.index}:${side}:${close.t}`;
+    let lens = this.lenses.get(key);
+    if (!lens) {
+      lens = chooseLens(
+        this.script(frame, side),
+        close.at,
+        { from: close.t - 0.95, to: close.t + 0.75 },
+        this.envFor(frame, side),
+        this.setup.fence,
+      );
+      this.lenses.set(key, lens);
+    }
+    return lens;
+  }
+
   /** The slow-motion replay of the play's best moment, or null. */
   replay(frame: LiveFrame, side: 'R' | 'L'): ReplayPlan | null {
     if (!hasFieldPlay(frame)) return null;
     let plan = this.replays.get(frame.index);
     if (plan === undefined) {
-      plan = replayPlan(this.script(frame, side), frame);
+      const script = this.script(frame, side);
+      plan = replayPlan(script, frame);
+      // A low camera on a spot: the angle where the play there is seen best.
+      if (plan && plan.kind !== 'homeRun' && plan.kind !== 'wall' && plan.kind !== 'doublePlay')
+        plan = {
+          ...plan,
+          lens: chooseLens(script, plan.focus, plan, this.envFor(frame, side), this.setup.fence),
+        };
       this.replays.set(frame.index, plan);
     }
     return plan;
@@ -345,7 +478,7 @@ export class BroadcastDirector {
     const side = atBat?.batterSide ?? 'R';
     const throws = atBat?.throws ?? 'R';
     const teams = this.teams(frame, throws);
-    const script = this.script(frame, side);
+    const script = this.script(frame, side, throws);
     const bunt = frame.result === 'SH' || /バント/.test(frame.desc);
     const env: SceneEnv = {
       batterSide: side,
@@ -448,7 +581,7 @@ export class BroadcastDirector {
       );
       return {
         shot: 'replay',
-        camera: replayCamera(plan, script, t, env, viewport),
+        camera: replayCamera(plan, script, t, env, viewport, this.setup.fence),
         figures: dress(scene.figures),
         ball: scene.ball,
         bat: null,
@@ -460,36 +593,8 @@ export class BroadcastDirector {
         cut: `replay:${frame.index}`,
       };
     }
-    const ball = ballAt(script.ball, Math.max(0, t));
+    const { figures, ball } = playFrame(script, t, env);
     env.ballGround = { x: ball.at.x, y: ball.at.y };
-    const figures = script.actors.map((actor) => {
-      const figure = figureAt(actor, t, env);
-      // The pitcher holds the delivery's finish a moment before standing.
-      if (actor.slot === '投手' && actor.moves.length > 0 && t < actor.moves[0]!.t0 && frame.ball) {
-        const pose =
-          t < 0.3
-            ? PITCHER_FIELDING
-            : mixPose(PITCHER_FIELDING, STAND, Math.min(1, (t - 0.3) / 0.4));
-        return { ...figure, pose };
-      }
-      if (actor.slot === '投手' && actor.moves.length === 0 && frame.ball) {
-        const pose =
-          t < 0.3
-            ? PITCHER_FIELDING
-            : mixPose(PITCHER_FIELDING, STAND, Math.min(1, (t - 0.3) / 0.4));
-        return { ...figure, pose };
-      }
-      return figure;
-    });
-    // The ball in someone's glove (or throwing hand) goes with it.
-    if (ball.holder) {
-      const holder = figures.find((figure) => figure.id === ball.holder);
-      if (holder) {
-        const skeleton = buildSkeleton(holder.pose, holder.at, holder.facing);
-        const glove = holder.ballInHand ? skeleton.handR : skeleton.handL;
-        ball.at = glove;
-      }
-    }
     let bat: Composition['bat'] = null;
     if (frame.ball && !bunt && t > 0.42) {
       const box = batterSpot(side);
@@ -509,7 +614,7 @@ export class BroadcastDirector {
     let shot: ShotKind;
     let cut: string;
     if (replaying && plan) {
-      camera = replayCamera(plan, script, t, env, viewport);
+      camera = replayCamera(plan, script, t, env, viewport, this.setup.fence);
       shot = 'replay';
       cut = `replay:${frame.index}`;
     } else if (atContact) {
@@ -524,7 +629,7 @@ export class BroadcastDirector {
       shot = 'wide';
       cut = `hr:${frame.index}:${homeRun.stage}`;
     } else if (close) {
-      camera = baseCamera(close.at);
+      camera = baseCamera(close.at, this.baseLens(frame, side, close), this.setup.fence);
       shot = 'base';
       cut = `base:${frame.index}:${close.t}`;
     } else {
