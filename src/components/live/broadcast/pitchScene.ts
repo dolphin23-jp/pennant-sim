@@ -1,0 +1,215 @@
+import type { ReplayPitch } from '../pitchReplay';
+import type { BallFrame, FigureFrame, SceneEnv } from './broadcastScene';
+import { buildSkeleton } from './figures';
+import { BASES, OUTFIELD_SLOTS, toward, type P2, type P3 } from './fieldGeometry';
+import {
+  DELIVERY,
+  RELEASE_TIME,
+  RUBBER,
+  TO_PLATE,
+  alongPitch,
+  pitchPath,
+  type PitchPath,
+} from './pitchFlight';
+import type { Actor } from './playScript';
+import {
+  BUNT,
+  CROUCH,
+  LEAD,
+  PITCHER_FIELDING,
+  PITCHER_SET,
+  READY,
+  READY_OUTFIELD,
+  STAND,
+  UMPIRE_SET,
+  callOutPose,
+  mirrorPose,
+  mixPose,
+  pitchPose,
+  strikeCallPose,
+  swingPose,
+  takePose,
+  type Pose,
+} from './poses';
+
+/*
+ * A pitch as the center-field camera sees it: the delivery, the ball to the plate, the
+ * catcher's mitt going to meet it, the batter's swing or take, the plate umpire's call.
+ * `tau` is seconds (at 1×) from the start of the delivery; the ball reaches the plate at
+ * `arrival(pitch)`.
+ */
+
+export interface PitchMoment {
+  pitch: ReplayPitch;
+  /** The pitch before it in the at-bat (the pitcher comes back to the set from it). */
+  follows: boolean;
+  /** The last pitch of the at-bat, and how the at-bat ended (for the call). */
+  last: boolean;
+  result: string;
+  bunt: boolean;
+  tau: number;
+}
+
+export const arrival = (path: PitchPath) => RELEASE_TIME + path.flight;
+
+const CATCHER_AT: P2 = { x: 0, y: -1.1 };
+const UMPIRE_AT: P2 = { x: 0.25, y: -2.2 };
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/** The pitch scene's figures and ball. `cast` is the play's actors (for who is on the
+ * field and where they stand). */
+export function pitchScene(
+  moment: PitchMoment,
+  cast: readonly Actor[],
+  env: Pick<SceneEnv, 'batterSide' | 'throws'>,
+): { figures: FigureFrame[]; ball: BallFrame; path: PitchPath } {
+  const { pitch, tau } = moment;
+  const path = pitchPath(pitch, env.throws, pitch.call === 'inPlay');
+  const arrive = arrival(path);
+  const since = tau - arrive;
+  const lefty = env.throws === 'L';
+  const batterLeft = env.batterSide === 'L';
+  const figures: FigureFrame[] = [];
+  let catcherMitt: P3 | null = null;
+  let pitcherHand: P3 | null = null;
+  const live = tau > 0.2 && since < 0.6;
+
+  for (const actor of cast) {
+    let at = actor.start;
+    let facing: P2 = { x: 0, y: -1 };
+    let pose: Pose = STAND;
+    let smear: Pose[] | undefined;
+    if (actor.slot === '投手') {
+      at = RUBBER;
+      facing = TO_PLATE;
+      if (tau < 0) pose = PITCHER_SET;
+      else if (tau < DELIVERY) {
+        pose = pitchPose(tau / DELIVERY);
+        // Back from the last pitch's follow-through: a quick reset to the set.
+        if (moment.follows && tau < 0.14) pose = mixPose(PITCHER_FIELDING, PITCHER_SET, tau / 0.14);
+      } else pose = PITCHER_FIELDING;
+      if (lefty) pose = mirrorPose(pose);
+      const skeleton = buildSkeleton(pose, at, facing);
+      pitcherHand = lefty ? skeleton.handL : skeleton.handR;
+    } else if (actor.slot === '捕手') {
+      at = CATCHER_AT;
+      facing = { x: 0, y: 1 };
+      // The mitt goes to where the pitch is coming, from the release on.
+      const reach = clamp01((tau - RELEASE_TIME + 0.1) / Math.max(0.2, path.flight));
+      // The catcher faces up the field, so the mitt's frame is the field's, from the catcher.
+      const target = {
+        u: path.plate.x,
+        v: -0.4 - CATCHER_AT.y,
+        w: Math.max(0.35, path.plate.z - 0.05),
+      };
+      const glove = {
+        u: CROUCH.handL.u + (target.u - CROUCH.handL.u) * reach,
+        v: CROUCH.handL.v + (target.v - CROUCH.handL.v) * reach,
+        w: CROUCH.handL.w + (target.w - CROUCH.handL.w) * reach,
+      };
+      pose = { ...CROUCH, handL: glove };
+      // After the last pitch the catcher comes up out of the crouch.
+      if (moment.last && since > 0.5) pose = mixPose(pose, STAND, clamp01((since - 0.5) / 0.4));
+      const skeleton = buildSkeleton(pose, at, facing);
+      catcherMitt = skeleton.handL;
+    } else if (actor.id === 'u:home') {
+      at = UMPIRE_AT;
+      facing = { x: 0, y: 1 };
+      const set = clamp01((tau - (RELEASE_TIME - 0.55)) / 0.3);
+      pose = mixPose(STAND, UMPIRE_SET, set);
+      const strike = pitch.call === 'calledStrike' || pitch.call === 'swingingStrike';
+      if (strike && since > 0.08) {
+        const punchOut = moment.last && moment.result === 'K' && pitch.call === 'calledStrike';
+        pose = punchOut
+          ? callOutPose(clamp01((since - 0.08) / 1.1))
+          : strikeCallPose(clamp01((since - 0.08) / 0.9));
+      } else if (since > 0.35) pose = mixPose(UMPIRE_SET, STAND, clamp01((since - 0.35) / 0.4));
+    } else if (actor.role === 'batter') {
+      facing = { x: batterLeft ? -1 : 1, y: 0 };
+      const phase = 0.5 + since / 0.9;
+      if (moment.bunt)
+        pose = mixPose(swingPose(0), BUNT, clamp01((tau - RELEASE_TIME + 0.5) / 0.3));
+      else if (pitch.call === 'swingingStrike' || pitch.call === 'foul' || pitch.call === 'inPlay')
+        pose =
+          phase <= 0
+            ? swingPose(0)
+            : phase >= 1
+              ? mixPose(swingPose(1), swingPose(0), clamp01((since - 0.45) / 0.5))
+              : swingPose(phase);
+      else if (pitch.call === 'hitByPitch')
+        pose =
+          since > 0
+            ? mixPose(
+                swingPose(0),
+                { ...STAND, hipYaw: -0.9, twist: -0.4, lean: 0.3 },
+                clamp01(since / 0.15),
+              )
+            : takePose(clamp01(phase));
+      else pose = takePose(clamp01(phase));
+      if (batterLeft) pose = mirrorPose(pose);
+      const swinging =
+        !moment.bunt &&
+        (pitch.call === 'swingingStrike' || pitch.call === 'foul' || pitch.call === 'inPlay');
+      if (swinging && phase > 0.36 && phase < 0.8)
+        smear = [0.15, 0.1, 0.05].map((back) => {
+          const earlier = swingPose(Math.max(0.3, phase - back));
+          return batterLeft ? mirrorPose(earlier) : earlier;
+        });
+    } else if (actor.role === 'runner') {
+      // A secondary lead as the pitch goes in, then back.
+      const out = clamp01((tau - RELEASE_TIME + 0.2) / 0.5) * (1 - clamp01((since - 0.2) / 0.6));
+      const from = Number(actor.id.slice(1));
+      at = toward(actor.start, BASES[(from + 1) % 4]!, out * 1.6);
+      facing = { x: -at.x, y: 18 - at.y };
+      const size = Math.hypot(facing.x, facing.y) || 1;
+      facing = { x: facing.x / size, y: facing.y / size };
+      pose = LEAD;
+    } else if (actor.role === 'fielder') {
+      const toHome = Math.hypot(at.x, at.y) || 1;
+      facing = { x: -at.x / toHome, y: -at.y / toHome };
+      const set = actor.slot && OUTFIELD_SLOTS.has(actor.slot) ? READY_OUTFIELD : READY;
+      pose = live ? set : mixPose(STAND, set, 0.35);
+    } else {
+      // Coaches and the base umpires watch the plate.
+      const toHome = Math.hypot(at.x, at.y) || 1;
+      facing = { x: -at.x / toHome, y: -at.y / toHome };
+      pose =
+        actor.side === 'ump' && live
+          ? { ...READY, lean: 0.35, pelvis: { u: 0, v: 0, w: 0.86 } }
+          : STAND;
+    }
+    figures.push({ id: actor.id, at, facing, pose, alpha: 1, ballInHand: false, smear });
+  }
+
+  // The ball: in the pitcher's hand, on its way, then where the pitch ends up.
+  let ball: BallFrame;
+  if (tau < RELEASE_TIME) {
+    ball = { at: pitcherHand ?? path.release, holder: null, visible: tau > 0.1, speed: 0 };
+  } else if (since < 0) {
+    const s = (tau - RELEASE_TIME) / path.flight;
+    ball = { at: alongPitch(path, s), holder: null, visible: true, speed: 16.8 / path.flight };
+  } else if (pitch.call === 'foul') {
+    const s = clamp01(since / 0.9);
+    const side = path.plate.x >= 0 ? 1 : -1;
+    const at = {
+      x: path.plate.x + side * 7 * s,
+      y: path.plate.y - 26 * s,
+      z: path.plate.z + 16 * s - 4 * s * s,
+    };
+    ball = { at, holder: null, visible: s < 1, speed: 30 };
+  } else if (pitch.call === 'hitByPitch') {
+    const s = clamp01(since / 0.5);
+    const at = {
+      x: path.plate.x - (batterLeft ? -1 : 1) * 0.5 * s,
+      y: path.plate.y + 0.6 * s,
+      z: Math.max(0.04, path.plate.z * (1 - s)),
+    };
+    ball = { at, holder: null, visible: true, speed: 0 };
+  } else if (pitch.call === 'inPlay') {
+    ball = { at: path.plate, holder: null, visible: since < 0.05, speed: 0 };
+  } else {
+    ball = { at: catcherMitt ?? path.plate, holder: 'f:捕手', visible: since < 1.2, speed: 0 };
+  }
+  return { figures, ball, path };
+}

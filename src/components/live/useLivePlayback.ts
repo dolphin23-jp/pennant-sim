@@ -64,6 +64,45 @@ const CONTACT_MS = 500;
 /** How long the first pitch waits after a pitching change, for the bullpen car. */
 export const RELIEF_HOLD_MS = 2600;
 
+/** The replay's timing when the animated broadcast plays it (useLivePlayback's `broadcast`). */
+export interface BroadcastPacing {
+  firstPitchMs: number;
+  pitchMs: number;
+  /** How long a play runs and when its banner comes up, in seconds on screen at 1× (null
+   * for a play with nothing on the field). */
+  play(frame: LiveFrame): {
+    seconds: number;
+    banner: number | null;
+    /** The slow-motion replay after the play: when it rolls and how long it runs. */
+    replay?: { start: number; length: number } | null;
+  } | null;
+  playTailMs: number;
+  plateHoldMs: number;
+}
+
+/** The fastest speed skips the slow-motion replays. */
+export const replaysAt = (speed: number) => speed <= 2;
+
+/** How long a resolved play stays up with the broadcast on: the play itself, its banner,
+ * its replay (below the fastest speed). */
+function broadcastHoldMs(
+  frame: LiveFrame,
+  pacing: BroadcastPacing,
+  shownBefore: number,
+  speed: number,
+): number {
+  const play = pacing.play(frame);
+  const banner = bannerFor(frame);
+  const notes = frame.notes.length ? 400 : 0;
+  if (!play) return pacing.plateHoldMs + (banner ? 1300 : 0) + notes;
+  const end = Math.max(
+    play.seconds * 1000,
+    banner ? (play.banner ?? play.seconds) * 1000 + 1700 : 0,
+    play.replay && replaysAt(speed) ? (play.replay.start + play.replay.length) * 1000 : 0,
+  );
+  return Math.max(1200, end + pacing.playTailMs + notes - shownBefore);
+}
+
 /** How long a resolved play stays up before the next batter. */
 function holdMs(frame: LiveFrame): number {
   let hold = 1300 + flightMs(frame) + (frame.ball ? CONTACT_MS : 0);
@@ -119,6 +158,7 @@ export function useLivePlayback({
   lineupsAtStart,
   onDecide,
   dialogRef,
+  broadcast = null,
 }: {
   log: GamePlayLog;
   game: LiveGame;
@@ -131,6 +171,8 @@ export function useLivePlayback({
   onDecide?(index: number, choice: ManagerChoice): void;
   /** The viewer itself: it takes focus back when play resumes, and Space works on it. */
   dialogRef: RefObject<HTMLElement | null>;
+  /** The animated broadcast's pacing, when it is on. */
+  broadcast?: BroadcastPacing | null;
 }) {
   // 采配モード: the moments not yet reached stop the replay just before their play; once
   // answered (or passed by a jump) they are left as they are.
@@ -265,42 +307,48 @@ export function useLivePlayback({
     return () => window.clearTimeout(timer);
   }, [frame, stage.resolved, reduceEffects, speed]);
 
+  // How long the replay waits at this stage before moving on (ms at 1×).
+  const stageDelay = useMemo(() => {
+    if (stage.frame < 0) return 1400;
+    if (!frame) return 0;
+    if (!stage.resolved) {
+      if (stage.pitch === 0) {
+        const relief = !reduceEffects && reliefAt(game, stage.frame) ? RELIEF_HOLD_MS : 0;
+        return Math.max(relief, broadcast ? broadcast.firstPitchMs : 900);
+      }
+      return broadcast ? broadcast.pitchMs : 720;
+    }
+    if (!broadcast) return holdMs(frame);
+    // A steal runs from the start of its frame: what was shown before the tick counts.
+    const shownBefore = isRunningPlay(frame.result) ? Math.max(broadcast.firstPitchMs, 900) : 0;
+    return broadcastHoldMs(frame, broadcast, shownBefore, speed);
+  }, [stage, frame, reduceEffects, game, broadcast, speed]);
+
   // The replay clock.
   useEffect(() => {
     if (!playing || finished || lineupsOpen || awaiting) return;
-    let delay: number;
     let next: Stage;
     // A 勝負所 just ahead: the play stays up for its moment, then the game waits for the
     // user's call.
     const ahead = stage.resolved ? upcomingMoment(stage.frame + 1) : null;
     if (ahead && frame) {
-      const timer = window.setTimeout(() => setAwaiting(ahead), holdMs(frame) / speed);
+      const timer = window.setTimeout(() => setAwaiting(ahead), stageDelay / speed);
       return () => window.clearTimeout(timer);
     }
     if (stage.frame < 0) {
-      delay = 1400;
       next = { frame: 0, pitch: 0, resolved: false };
     } else if (!frame) return;
     else if (!stage.resolved) {
       // One pitch at a time; the last one is the play itself.
       const beforeLast = Math.max(0, pitches.length - 1);
-      // A pitching change holds the first pitch while the reliever's car comes in
-      // (LiveReliefCar); with effects reduced there is no car to wait for.
-      delay =
-        stage.pitch === 0
-          ? !reduceEffects && reliefAt(game, stage.frame)
-            ? RELIEF_HOLD_MS
-            : 900
-          : 720;
       next =
         stage.pitch < beforeLast
           ? { ...stage, pitch: stage.pitch + 1 }
           : { ...stage, pitch: pitches.length, resolved: true };
     } else {
-      delay = holdMs(frame);
       next = { frame: stage.frame + 1, pitch: 0, resolved: false };
     }
-    const timer = window.setTimeout(() => setStage(next), delay / speed);
+    const timer = window.setTimeout(() => setStage(next), stageDelay / speed);
     return () => window.clearTimeout(timer);
   }, [
     stage,
@@ -312,8 +360,7 @@ export function useLivePlayback({
     upcomingMoment,
     frame,
     pitches.length,
-    reduceEffects,
-    game,
+    stageDelay,
   ]);
 
   const decide = (choice: ManagerChoice) => {
@@ -402,5 +449,6 @@ export function useLivePlayback({
     replay,
     nextHalf,
     toEnd,
+    stageDelay,
   };
 }
