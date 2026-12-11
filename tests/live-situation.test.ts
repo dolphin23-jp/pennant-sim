@@ -40,7 +40,9 @@ import {
 import {
   basesLabel,
   boardAt,
+  featAtEnd,
   noHitCaption,
+  noHitStage,
   noHitWatch,
   pitchCountAt,
 } from '../src/components/live/liveScoreboard';
@@ -331,6 +333,72 @@ test('a no-hitter shared by relievers is captioned as one', () => {
   const watch = noHitWatch(live, seventh, false)!;
   assert.equal(watch.pitcher, null);
   assert.equal(noHitCaption(watch), '継投で完全試合ペース');
+});
+
+test('a hitless game tightens by stage: the 7th and 8th, the 9th, then two out in it', () => {
+  const live = noHitGame(() => threeUp());
+  const stageAt = (inning: number, play: number, resolved: boolean) => {
+    const index = live.frames.findIndex((frame) => frame.isBot && frame.inning === inning) + play;
+    return noHitStage(live, index, resolved, noHitWatch(live, index, resolved));
+  };
+  assert.equal(stageAt(6, 0, false), null);
+  assert.equal(stageAt(7, 0, false), 'late');
+  assert.equal(stageAt(8, 2, true), 'late');
+  assert.equal(stageAt(9, 0, false), 'ninth');
+  // The second out is "あと1人" only once it is in.
+  assert.equal(stageAt(9, 1, false), 'ninth');
+  assert.equal(stageAt(9, 1, true), 'last');
+  assert.equal(stageAt(9, 2, false), 'last');
+  // The last out ends the game, and the pressure with it.
+  assert.equal(stageAt(9, 2, true), null);
+});
+
+test('the game ends on the feat only when the beaten side never got a hit', () => {
+  assert.deepEqual(featAtEnd(noHitGame(() => threeUp())), { perfect: true, combined: false });
+  const walked = noHitGame((inning) => (inning === 3 ? [['BB'], ...threeUp()] : threeUp()));
+  assert.deepEqual(featAtEnd(walked), { perfect: false, combined: false });
+  const broken = noHitGame((inning) => (inning === 9 ? [['1B'], ...threeUp()] : threeUp()));
+  assert.equal(featAtEnd(broken), null);
+
+  // Shared by a reliever.
+  const halves = [];
+  for (let inning = 1; inning <= 9; inning += 1) {
+    halves.push({
+      inning,
+      isBot: false,
+      plays: inning === 1 ? [['HR', 1], ...threeUp()] : threeUp(),
+    });
+    halves.push({
+      inning,
+      isBot: true,
+      plays: threeUp(),
+      pitcher: inning >= 8 ? '抑えC' : undefined,
+    });
+  }
+  assert.deepEqual(featAtEnd(buildLiveGame(handLog(halves as never))), {
+    perfect: true,
+    combined: true,
+  });
+
+  // Hitless for ten innings and beaten on a walk-off: the home club's pitchers threw it.
+  const walkOff = [];
+  for (let inning = 1; inning <= 10; inning += 1) {
+    walkOff.push({ inning, isBot: false, plays: threeUp() });
+    walkOff.push({ inning, isBot: true, plays: inning === 10 ? [['HR', 1]] : threeUp() });
+  }
+  assert.deepEqual(featAtEnd(buildLiveGame(handLog(walkOff as never))), {
+    perfect: true,
+    combined: false,
+  });
+
+  // A scoreless tie is not one, nor is a game called before the 9th.
+  const tie = [];
+  for (let inning = 1; inning <= 9; inning += 1) {
+    tie.push({ inning, isBot: false, plays: threeUp() });
+    tie.push({ inning, isBot: true, plays: threeUp() });
+  }
+  assert.equal(featAtEnd(buildLiveGame(handLog(tie as never))), null);
+  assert.equal(featAtEnd(noHitGame(() => threeUp(), 7)), null);
 });
 
 // ---- Lineups ------------------------------------------------------------------------------

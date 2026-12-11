@@ -150,3 +150,45 @@ export function noHitCaption(watch: NoHitWatch): string {
   const feat = watch.perfect ? '完全試合ペース' : 'ノーヒットノーラン継続中';
   return watch.pitcher ? `${watch.pitcher}、${feat}` : `継投で${feat}`;
 }
+
+/**
+ * How close a hitless game is to the end, for the screen's mounting pressure: the 7th and
+ * 8th, the 9th (or later), and two out in it (あと1人). Counted from the outs before the
+ * play until it is resolved, so the last out is never announced early.
+ */
+export type NoHitStage = 'late' | 'ninth' | 'last';
+
+export function noHitStage(
+  game: LiveGame,
+  frameIndex: number,
+  resolved: boolean,
+  watch: NoHitWatch | null,
+): NoHitStage | null {
+  const frame = game.frames[frameIndex];
+  if (!watch || !frame) return null;
+  if (frame.inning < 9) return 'late';
+  return (resolved ? frame.outs : frame.outsBefore) >= 2 ? 'last' : 'ninth';
+}
+
+/** The no-hitter (or perfect game) a finished game ended on, for the last banner. */
+export interface LiveFeat {
+  perfect: boolean;
+  /** More than one pitcher shared it (継投). */
+  combined: boolean;
+}
+
+export function featAtEnd(game: LiveGame): LiveFeat | null {
+  const last = game.frames[game.frames.length - 1];
+  if (!last || last.inning < 9) return null;
+  // The beaten side, whichever half the game ended in: a walk-off can end a no-hitter
+  // that the home club's pitchers threw. A scoreless tie is not a no-hitter.
+  const side = last.home < last.away ? 'home' : last.away < last.home ? 'away' : null;
+  if (!side || last.hits[side] > 0 || last[side] > 0) return null;
+  const batting = side === 'home' ? game.homeKey : game.awayKey;
+  const pitchers = new Set(
+    game.frames
+      .filter((frame) => frame.battingTeam === batting)
+      .map((frame) => frame.pitcherId ?? frame.pitcher),
+  );
+  return { perfect: last.reached[side] === 0, combined: pitchers.size > 1 };
+}

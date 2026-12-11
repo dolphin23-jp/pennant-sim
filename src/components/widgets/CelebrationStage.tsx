@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
 
-/** Which picture stands behind the moment (spectacle.css). */
-export type CelebrationScene = 'pennant' | 'firstStage' | 'finalStage' | 'japan' | 'farewell';
+/** Which picture stands behind the moment (spectacle.css, showpiece.css): a feat is the
+ * battery running to each other, a record or a career milestone the commemorative ball. */
+export type CelebrationScene =
+  'pennant' | 'firstStage' | 'finalStage' | 'japan' | 'farewell' | 'feat' | 'milestone';
 
 /** Where each firework opens, as [x%, y%, delay ms, size px, colour]. */
 const FIREWORKS: ReadonlyArray<readonly [number, number, number, number, 'gold' | 'red' | 'blue']> =

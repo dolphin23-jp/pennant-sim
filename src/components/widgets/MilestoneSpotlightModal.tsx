@@ -11,9 +11,14 @@ import {
 } from '../../engine';
 import { useSettings } from '../../state/settings';
 import { Button, teamTextColor } from '../ui';
+import { CelebrationStage } from './CelebrationStage';
 import { Confetti } from './Confetti';
 import { TeamCrest } from './TeamCrest';
+import { useCountUp } from './useCountUp';
 import { useDialog } from './useDialog';
+
+/** A whole-number figure counts up on the plate; 「史上初」 or a rate is shown as it is. */
+const WHOLE_NUMBER = /^\d+$/;
 
 function shortJapaneseDate(date: string): string {
   const parts = date.split('-').map(Number);
@@ -45,6 +50,14 @@ export function MilestoneSpotlightModal({
   const playedRef = useRef(false);
   const info = TINFO[event.teamKey];
   const valueText = achievementValueText(event);
+  const countable = WHOLE_NUMBER.test(valueText);
+  const counted = useCountUp(
+    countable ? Number(valueText) : 0,
+    countable && !reduceEffects && !suspended,
+    1150,
+    380,
+  );
+  const figureText = countable ? String(counted) : valueText;
   const kindBadge = ACHIEVEMENT_KIND_LABEL[event.kind];
   const headline =
     event.kind === 'feat'
@@ -76,7 +89,13 @@ export function MilestoneSpotlightModal({
   }, [event.kind, onClose, suspended]);
 
   return (
-    <div className="ceremony-backdrop" role="presentation" onClick={onClose}>
+    <div className="ceremony-backdrop milestone-stage" role="presentation" onClick={onClose}>
+      {/* The battery's embrace behind a feat, the commemorative ball behind a record or a
+          milestone (showpiece.css). */}
+      <CelebrationStage
+        scene={event.kind === 'feat' ? 'feat' : 'milestone'}
+        still={reduceEffects}
+      />
       {!reduceEffects && <Confetti pieces={44} />}
       <div
         ref={cardRef}
@@ -84,23 +103,31 @@ export function MilestoneSpotlightModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="milestone-plaque-title"
-        className="milestone-plaque"
+        className={`milestone-plaque milestone-plaque--${event.kind === 'feat' ? 'feat' : 'record'}`}
         style={{ '--team-color': info.c } as CSSProperties}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="milestone-plaque__frame">
-          <div className="milestone-plaque__crest">
-            <span className="milestone-plaque__kind">{kindBadge}</span>
-            <span className="milestone-plaque__date">{shortJapaneseDate(event.date)}</span>
+          {/* The brass plate, cut from the generated plaque: the figure and the headline are
+              engraved on it, and a glint crosses it once it has landed. */}
+          <div className="milestone-plaque__brass">
+            <div className="milestone-plaque__crest">
+              <span className="milestone-plaque__kind">{kindBadge}</span>
+              <span className="milestone-plaque__date">{shortJapaneseDate(event.date)}</span>
+            </div>
+
+            <p
+              className={`milestone-plaque__figure${countable ? ' milestone-plaque__figure--count' : ''}`}
+              aria-hidden="true"
+            >
+              {figureText}
+            </p>
+
+            <h2 id="milestone-plaque-title" className="milestone-plaque__headline">
+              {headline}
+            </h2>
+            <span className="milestone-plaque__glint" aria-hidden="true" />
           </div>
-
-          <p className="milestone-plaque__figure" aria-hidden="true">
-            {valueText}
-          </p>
-
-          <h2 id="milestone-plaque-title" className="milestone-plaque__headline">
-            {headline}
-          </h2>
 
           <div className="milestone-plaque__player">
             <TeamCrest teamKey={event.teamKey} size={28} />

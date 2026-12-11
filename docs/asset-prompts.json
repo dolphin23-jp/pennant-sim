@@ -1005,6 +1005,267 @@
       "candidates": 1,
       "processing": "cropped to the frame; every edge between the corners replaced by one clean line of its band, repeated (the middle ornaments removed), so a CSS border-image with 130 px slices stretches it to any card; scaled to half, WebP quality 86 with alpha",
       "prompt": "An ornate rectangular picture frame border for a game menu panel: polished gold art-deco frame with stepped corners, fine engraved lines and small diamond ornaments at each corner and the middle of each side, the frame band is thin and even, the whole center inside the frame is completely empty and transparent; perfectly symmetrical, front view, flat on. Isolated on a fully transparent background: no backdrop, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/card-frame-bronze.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [273, 273],
+      "candidates": 1,
+      "processing": "cropped to the frame; the corners kept whole and each edge rebuilt from one clean slice of its band taken 40% along it (48 px), so the middle packs to a compact nine-slice tile with 120 px corners that a CSS border-image repeats with 'round'; WebP quality 86 with alpha",
+      "prompt": "An ornate rectangular trading-card border for a baseball game's player card: a bronze and dark copper frame with a bevelled edge, fine engraved lines along the band and small riveted square caps at the four corners; the frame band is thin and even all the way around with no ornament in the middle of each side, and the whole center inside the frame is completely empty and transparent; perfectly symmetrical, front view, flat on. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/card-frame-silver.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [283, 283],
+      "candidates": 1,
+      "processing": "cropped to the frame; the corners kept whole and each edge rebuilt from one clean slice of its band taken 40% along it (48 px), so the middle packs to a compact nine-slice tile with 120 px corners that a CSS border-image repeats with 'round'; WebP quality 86 with alpha",
+      "prompt": "An ornate rectangular trading-card border for a baseball game's player card: a polished sterling silver frame with a bright double bevel, fine guilloche engraving along the band and a small faceted silver star stud at each of the four corners; the frame band is thin and even all the way around with no ornament in the middle of each side, and the whole center inside the frame is completely empty and transparent; perfectly symmetrical, front view, flat on. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/card-frame-gold.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [262, 262],
+      "candidates": 1,
+      "processing": "cropped to the frame; the corners kept whole and each edge rebuilt from one clean slice of its band taken 40% along it (48 px), so the middle packs to a compact nine-slice tile with 120 px corners that a CSS border-image repeats with 'round'; WebP quality 86 with alpha",
+      "prompt": "An ornate rectangular trading-card border for a baseball game's player card: a rich polished gold frame with a double bevel, fine laurel-leaf engraving along the band and ornate gold corner pieces each set with a small red gem; the frame band is thin and even all the way around with no ornament in the middle of each side, and the whole center inside the frame is completely empty and transparent; perfectly symmetrical, front view, flat on. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/card-frame-legend.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [255, 255],
+      "candidates": 1,
+      "processing": "cropped to the frame; the corners kept whole and each edge rebuilt from one clean slice of its band taken 40% along it (48 px), so the middle packs to a compact nine-slice tile with 120 px corners that a CSS border-image repeats with 'round'; WebP quality 86 with alpha",
+      "prompt": "An ornate rectangular trading-card border for a baseball game's player card: an iridescent holographic chrome frame that shifts from violet through cyan to gold, a crisp bevel, fine radiant line engraving along the band and sharp geometric corner pieces each set with a faceted clear crystal; the frame band is thin and even all the way around with no ornament in the middle of each side, and the whole center inside the frame is completely empty and transparent; perfectly symmetrical, front view, flat on. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/plaque-brass.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1100, 594],
+      "candidates": 1,
+      "processing": "cropped to the plaque and scaled to 1100 px wide; used as a CSS border-image with 98 px slices (the rivets inside the corners) and 'fill' for the brushed middle; WebP quality 86 with alpha",
+      "prompt": "A commemorative brass plaque for a sports hall of fame, a landscape rectangle with gently rounded corners: a thick bevelled border of polished brass with a fine engraved double line just inside it, a small round dome-head rivet in each corner, and a wide plain field of brushed brass in the middle with even horizontal brushing, completely blank; front view, flat on, soft studio lighting with a gentle highlight along the top bevel. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/feat-nohitter.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 1,
+      "processing": "scaled to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. The final out of a no-hitter at night: the pitcher on the mound raises both arms to the sky while the catcher sprints out from home plate toward him and infielders rush in from every side, all in plain white uniforms, seen from behind home plate at a distance; white floodlight glare, a stunned roaring crowd on its feet, a few camera flashes in the stands. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/milestone-ball.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 1,
+      "processing": "scaled to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic still-life photography, 16:9 wide shot used as a full-screen backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. A commemorative baseball resting on a small polished wooden stand on a dark velvet table, lit by a single warm gold spotlight from above, a soft bokeh of distant stadium floodlights and a blurred bouquet of white and red flowers behind it; quiet, proud and ceremonial; the ball is clean white with red stitches and bears no writing. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/awakening-storm.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 1,
+      "processing": "scaled to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. A lone baseball player in a plain dark practice uniform, seen from behind as a silhouette, stands at home plate of an empty dark stadium at night gripping a bat, while crackling blue-white electricity swirls around him and a single lightning bolt splits the sky above the outfield; dramatic, the moment of an awakening. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/fx-lightning.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "9:16",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [756, 1344],
+      "outputSize": [300, 533],
+      "candidates": 1,
+      "processing": "black keyed out: alpha from the brightest channel (luminance to alpha, colour restored), the top and bottom edges faded, scaled to 300x533; WebP quality 80 with alpha",
+      "prompt": "A single jagged branching lightning bolt striking straight down through the frame from the top edge to the bottom edge, an electric white core with a violet-blue glow, the rest of the frame pure black, photorealistic, no clouds, no ground, no rain. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/fx-spark.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [384, 384],
+      "candidates": 1,
+      "processing": "black keyed out the same way, scaled to 384 px; WebP quality 58 with alpha",
+      "prompt": "A circular burst of electric energy: crackling blue-white electric arcs radiating out from a small bright center in all directions like a shockwave ring, the rest of the frame pure black, photorealistic, no smoke, no ground. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/particles-sakura.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [1440, 48],
+      "candidates": 1,
+      "processing": "split into its separate pieces by connected regions of the alpha (on a 4x reduced mask), 30 pieces each trimmed and fitted into a 48 px cell, packed in one row; WebP quality 86 with alpha",
+      "prompt": "About twenty-five separate cherry blossom petals and four small whole pale-pink sakura flowers scattered flat with clear empty space around every piece, soft pink with delicate veins and a slightly deeper pink notch, top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/particles-green.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [1440, 48],
+      "candidates": 1,
+      "processing": "split the same way, 30 pieces in 48 px cells, one row",
+      "prompt": "About twenty-five separate small fresh spring-green leaves (young maple, zelkova and cherry leaves) of different sizes scattered flat with clear empty space around every piece, translucent bright green with fine veins, top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/particles-autumn.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [1392, 48],
+      "candidates": 1,
+      "processing": "split the same way, 29 pieces in 48 px cells, one row",
+      "prompt": "About twenty-five separate autumn leaves scattered flat with clear empty space around every piece: crimson and orange Japanese maple leaves and golden-yellow ginkgo leaves of different sizes, top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/particles-snow.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [1440, 48],
+      "candidates": 1,
+      "processing": "split the same way, 30 pieces in 48 px cells, one row",
+      "prompt": "About twenty-five separate snowflakes of different sizes scattered flat with clear empty space around every piece: crisp six-armed white ice crystals with a faint icy-blue edge, and a few soft round snow puffs, top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/holo-foil.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [512, 512],
+      "candidates": 1,
+      "processing": "scaled to 512 px, WebP quality 70; laid over the legend card with color-dodge",
+      "prompt": "A seamless holographic foil texture filling the entire frame: a rainbow iridescent diffraction pattern with fine diagonal light streaks and tiny sparkle stars, smooth flowing gradients of violet, cyan, green, gold and pink, flat front view, no object, no border, no vignette. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/title-sky.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1600, 900],
+      "candidates": 1,
+      "processing": "one picture cut into three layers at its skyline (found per column against a sky colour model taken from three anchors): the sky, with everything below the skyline filled column by column with the sky just above it; 1600x900, WebP quality 72",
+      "prompt": "Photorealistic cinematic wide shot, 16:9, of a fictional modern baseball stadium at night seen from high above and behind home plate, composed so it can be cut into parallax layers: the top third of the image is a clear deep navy night sky full of fine stars with a faint warm glow along the horizon and no clouds; below it the crisp dark silhouette of the upper stand roof line runs across the whole width; tall floodlight towers blaze along the roof; the curved stands are packed with a softly lit crowd; the bottom half is a vivid green outfield and infield with a brown dirt diamond under bright white light, home plate near the bottom center. Rich contrast, broadcast key-art grading. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/title-stands.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1600, 900],
+      "candidates": 1,
+      "processing": "the stands and field: the same picture with the alpha cleared above the skyline and a 30 px feather starting 16 px above it, so the layer can shift against the sky without a seam; 1600x900, WebP with alpha",
+      "prompt": "Photorealistic cinematic wide shot, 16:9, of a fictional modern baseball stadium at night seen from high above and behind home plate, composed so it can be cut into parallax layers: the top third of the image is a clear deep navy night sky full of fine stars with a faint warm glow along the horizon and no clouds; below it the crisp dark silhouette of the upper stand roof line runs across the whole width; tall floodlight towers blaze along the roof; the curved stands are packed with a softly lit crowd; the bottom half is a vivid green outfield and infield with a brown dirt diamond under bright white light, home plate near the bottom center. Rich contrast, broadcast key-art grading. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/title-lights.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1600, 900],
+      "candidates": 1,
+      "processing": "the floodlights only: luminance to alpha with a floor of 150 and a 1.4 power curve, the lower half cleared; the CSS clips it into twelve banks that come on one by one; 1600x900, WebP with alpha",
+      "prompt": "Photorealistic cinematic wide shot, 16:9, of a fictional modern baseball stadium at night seen from high above and behind home plate, composed so it can be cut into parallax layers: the top third of the image is a clear deep navy night sky full of fine stars with a faint warm glow along the horizon and no clouds; below it the crisp dark silhouette of the upper stand roof line runs across the whole width; tall floodlight towers blaze along the roof; the curved stands are packed with a softly lit crowd; the bottom half is a vivid green outfield and infield with a brown dirt diamond under bright white light, home plate near the bottom center. Rich contrast, broadcast key-art grading. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
     }
   ]
 }

@@ -27,7 +27,7 @@ const MOMENT_TEXT: Record<Exclude<LiveMoment, 'final'>, string> = {
 export interface LiveBannerInfo {
   text: string;
   sub: string;
-  tone: 'hr' | 'walkoff' | 'clutch' | 'out' | 'final';
+  tone: 'hr' | 'walkoff' | 'clutch' | 'out' | 'final' | 'feat';
 }
 
 export function bannerFor(frame: LiveFrame): LiveBannerInfo | null {

@@ -1,0 +1,935 @@
+/* ==========================================================================
+   Wave 5: showpieces. A player's card wears a frame for its rarity (bronze, silver, gold,
+   and a holographic legend frame); a record is engraved on a brass plate and counted up; a
+   hitless game tightens the live screen and ends on its own cut-in; an awakening strikes
+   with lightning; the title's ballpark is one picture cut into layers whose floodlights
+   come on bank by bank; and petals, leaves or snow drift across the cards for the time of
+   year. Every picture was generated and then cut: frames and plaque rebuilt as nine-slice
+   borders, the lightning and the spark keyed off black, the particle sheets split into
+   atlases, the ballpark split at its skyline (docs/asset-credits.md). Colours are tokens
+   on :root, so the raw-colour ratchet holds this file at none.
+   ========================================================================== */
+:root {
+  --showpiece-engrave: #3b2709;
+  --showpiece-engrave-hi: #fff4d6;
+  --showpiece-bronze: #d08a55;
+  --showpiece-bronze-deep: #7a4520;
+  --showpiece-silver: #e6ecf2;
+  --showpiece-silver-deep: #8d99a6;
+  --showpiece-gold: #ffd27a;
+  --showpiece-gold-deep: #b07a1e;
+  --showpiece-legend-a: #c39bff;
+  --showpiece-legend-b: #72e6ff;
+  --showpiece-legend-c: #ffe28a;
+  --showpiece-volt: #8fb8ff;
+  --showpiece-volt-core: #f1f6ff;
+  --showpiece-pressure: #5c0711;
+  --showpiece-alarm: #ff4b4b;
+  --showpiece-summer: #fff3b8;
+}
+
+/* --- Player card: the rarity frame, the foil and the badge ---------------- */
+.player-modal__header.card-rarity {
+  padding: calc(var(--space-5) + 4px) calc(var(--space-5) + 6px);
+}
+
+.card-rarity--bronze {
+  --card-frame: url('../assets/card-frame-bronze.webp');
+  --card-frame-w: 16px;
+}
+
+.card-rarity--silver {
+  --card-frame: url('../assets/card-frame-silver.webp');
+  --card-frame-w: 16px;
+}
+
+.card-rarity--gold {
+  --card-frame: url('../assets/card-frame-gold.webp');
+  --card-frame-w: 28px;
+}
+
+.card-rarity--legend {
+  --card-frame: url('../assets/card-frame-legend.webp');
+  --card-frame-w: 34px;
+}
+
+/* The frame is drawn over the header's edge: corners kept whole, sides tiled from one clean
+   slice of each band (120 px corners in every frame file). */
+.card-rarity__frame {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-style: solid;
+  border-width: var(--card-frame-w);
+  border-color: transparent;
+  border-image: var(--card-frame) 120 / var(--card-frame-w) round;
+  pointer-events: none;
+}
+
+/* Gold: a warm light that follows the pointer. Legend: the generated holographic foil as
+   well, shifting with it. Both carry a slow band of light across, for touch screens. */
+.card-rarity__foil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--card-light-x, 26%) var(--card-light-y, 22%),
+    color-mix(in srgb, var(--showpiece-gold) 30%, transparent) 0%,
+    transparent 46%
+  );
+  mix-blend-mode: screen;
+}
+
+.card-rarity--legend .card-rarity__foil {
+  background:
+    radial-gradient(
+      circle at var(--card-light-x, 26%) var(--card-light-y, 22%),
+      color-mix(in srgb, white 26%, transparent) 0%,
+      transparent 40%
+    ),
+    url('../assets/holo-foil.webp') calc(var(--card-light-x, 26%) * 0.7)
+      calc(var(--card-light-y, 22%) * 0.7) / 240% auto;
+  mix-blend-mode: color-dodge;
+  opacity: 0.34;
+}
+
+.card-rarity__foil::after {
+  content: '';
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(
+    105deg,
+    transparent 42%,
+    color-mix(in srgb, white 30%, transparent) 50%,
+    transparent 58%
+  );
+  transform: translateX(-60%);
+  animation: card-foil-sweep 6.5s ease-in-out 0.8s infinite;
+}
+
+@keyframes card-foil-sweep {
+  0% {
+    transform: translateX(-60%);
+  }
+
+  30%,
+  100% {
+    transform: translateX(60%);
+  }
+}
+
+.card-rarity-badge {
+  position: relative;
+  overflow: hidden;
+  align-self: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  color: var(--art-ink);
+  font-size: var(--text-2xs);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 60%, transparent),
+    0 2px 6px color-mix(in srgb, black 40%, transparent);
+}
+
+.card-rarity-badge--bronze {
+  background: linear-gradient(
+    135deg,
+    var(--showpiece-bronze) 0%,
+    var(--showpiece-bronze-deep) 100%
+  );
+  color: var(--art-cream);
+}
+
+.card-rarity-badge--silver {
+  background: linear-gradient(
+    135deg,
+    var(--showpiece-silver) 0%,
+    var(--showpiece-silver-deep) 100%
+  );
+}
+
+.card-rarity-badge--gold {
+  background: linear-gradient(135deg, var(--showpiece-gold) 0%, var(--showpiece-gold-deep) 100%);
+}
+
+.card-rarity-badge--legend {
+  background: linear-gradient(
+    110deg,
+    var(--showpiece-legend-a) 0%,
+    var(--showpiece-legend-b) 50%,
+    var(--showpiece-legend-c) 100%
+  );
+}
+
+.card-rarity-badge--gold::after,
+.card-rarity-badge--legend::after {
+  content: '';
+  position: absolute;
+  inset: 0 -60%;
+  background: linear-gradient(
+    105deg,
+    transparent 40%,
+    color-mix(in srgb, white 70%, transparent) 50%,
+    transparent 60%
+  );
+  transform: translateX(-70%);
+  animation: card-foil-sweep 3.6s ease-in-out 1s infinite;
+}
+
+@media (max-width: 640px) {
+  .player-modal__header.card-rarity {
+    padding: 16px 18px;
+  }
+
+  .card-rarity--bronze,
+  .card-rarity--silver {
+    --card-frame-w: 12px;
+  }
+
+  .card-rarity--gold {
+    --card-frame-w: 20px;
+  }
+
+  .card-rarity--legend {
+    --card-frame-w: 24px;
+  }
+}
+
+@media (max-height: 500px) {
+  .player-modal__header.card-rarity {
+    padding: 12px 16px;
+  }
+}
+
+/* --- Milestones: the brass plate over the picture of the moment ----------- */
+.milestone-stage {
+  isolation: isolate;
+  background: color-mix(in srgb, var(--art-ink) 42%, transparent);
+}
+
+.celebration-stage--feat {
+  --celebration-image: url('../assets/feat-nohitter.webp');
+  --celebration-focus: center 58%;
+}
+
+.celebration-stage--milestone {
+  --celebration-image: url('../assets/milestone-ball.webp');
+  --celebration-focus: center 50%;
+}
+
+.milestone-plaque {
+  animation: plaque-land 0.75s cubic-bezier(0.2, 0.9, 0.25, 1.12) backwards;
+}
+
+@keyframes plaque-land {
+  0% {
+    opacity: 0;
+    transform: translateY(-48px) scale(1.08) rotate(-1.5deg);
+  }
+
+  70% {
+    opacity: 1;
+    transform: translateY(4px) scale(0.99) rotate(0.3deg);
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+/* The plate: the generated plaque as a nine-slice border with its brushed middle as the
+   fill, rivets in the corners. */
+.milestone-plaque__brass {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  overflow: hidden;
+  padding: clamp(24px, 6vw, 34px) clamp(28px, 7vw, 46px) clamp(20px, 5vw, 28px);
+  border: 1px solid transparent;
+  border-image: url('../assets/plaque-brass.webp') 98 fill / 44px stretch;
+  border-radius: 16px;
+  color: var(--showpiece-engrave);
+  filter: drop-shadow(0 14px 22px color-mix(in srgb, black 55%, transparent));
+}
+
+/* Letters cut into the brass: dark, with the lit lower lip of the cut under them. */
+.milestone-plaque__brass .milestone-plaque__figure,
+.milestone-plaque__brass .milestone-plaque__headline {
+  color: var(--showpiece-engrave);
+  text-shadow:
+    0 1px 0 color-mix(in srgb, var(--showpiece-engrave-hi) 78%, transparent),
+    0 -1px 0 color-mix(in srgb, black 30%, transparent);
+}
+
+.milestone-plaque__brass .milestone-plaque__figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.milestone-plaque--feat .milestone-plaque__brass .milestone-plaque__figure {
+  font-size: clamp(1.6rem, 6vw, 2.4rem);
+}
+
+.milestone-plaque__brass .milestone-plaque__kind {
+  border-color: color-mix(in srgb, var(--showpiece-engrave) 70%, transparent);
+  background: color-mix(in srgb, var(--showpiece-engrave) 12%, transparent);
+  color: var(--showpiece-engrave);
+}
+
+.milestone-plaque__brass .milestone-plaque__date {
+  color: color-mix(in srgb, var(--showpiece-engrave) 80%, transparent);
+  font-weight: 700;
+}
+
+.milestone-plaque__glint {
+  position: absolute;
+  inset: -30% -50%;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 42%,
+    color-mix(in srgb, white 46%, transparent) 50%,
+    transparent 58%
+  );
+  mix-blend-mode: overlay;
+  transform: translateX(-70%);
+  animation: plaque-glint 5.5s ease-in-out 1.5s infinite;
+}
+
+@keyframes plaque-glint {
+  0% {
+    transform: translateX(-70%);
+  }
+
+  26%,
+  100% {
+    transform: translateX(70%);
+  }
+}
+
+@media (max-width: 640px) {
+  .milestone-plaque__brass {
+    border-image-width: 32px;
+  }
+}
+
+/* --- Live: the pressure of a hitless game, and its cut-in ----------------- */
+.live--nohit {
+  position: relative;
+}
+
+.live__pressure {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 82% 78% at 50% 46%,
+    transparent 46%,
+    color-mix(in srgb, var(--showpiece-pressure) 34%, transparent) 76%,
+    color-mix(in srgb, var(--showpiece-pressure) 80%, transparent) 100%
+  );
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--showpiece-alarm) 22%, transparent),
+    inset 0 0 46px color-mix(in srgb, var(--showpiece-alarm) 16%, transparent);
+  opacity: 0.45;
+  animation: live-pressure-in 1.4s ease backwards;
+}
+
+/* The 9th beats like a heart; with two out it races. Only opacity moves. */
+.live--nohit-ninth .live__pressure {
+  --pressure-low: 0.62;
+  opacity: var(--pressure-low);
+  animation: live-heartbeat 1.6s ease-in-out infinite;
+}
+
+.live--nohit-last .live__pressure {
+  --pressure-low: 0.78;
+  opacity: var(--pressure-low);
+  box-shadow:
+    inset 0 0 0 3px color-mix(in srgb, var(--showpiece-alarm) 42%, transparent),
+    inset 0 0 70px color-mix(in srgb, var(--showpiece-alarm) 28%, transparent);
+  animation: live-heartbeat 0.9s ease-in-out infinite;
+}
+
+@keyframes live-pressure-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes live-heartbeat {
+  0%,
+  30%,
+  100% {
+    opacity: var(--pressure-low);
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  20% {
+    opacity: calc(var(--pressure-low) + 0.12);
+  }
+}
+
+.live__watch-last {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--showpiece-alarm);
+  color: white;
+  letter-spacing: 0.08em;
+  animation: live-last-pulse 0.95s ease-in-out infinite;
+}
+
+.live--nohit-last .live__watch {
+  border-color: color-mix(in srgb, var(--showpiece-alarm) 70%, transparent);
+}
+
+@keyframes live-last-pulse {
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.live__banner--feat {
+  color: var(--showpiece-gold);
+}
+
+.live__banner--feat .live__banner-main {
+  font-size: clamp(1.7rem, 7vw, 3.4rem);
+  white-space: nowrap;
+}
+
+/* --- Awakening: lightning over the storm-lit park ------------------------- */
+.awakening-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  animation: awakening-fade 0.35s ease 2.45s forwards;
+}
+
+.awakening-burst__storm {
+  position: absolute;
+  inset: -4%;
+  background:
+    radial-gradient(
+      ellipse at 50% 50%,
+      transparent 30%,
+      color-mix(in srgb, var(--art-ink) 86%, transparent) 100%
+    ),
+    url('../assets/awakening-storm.webp') center 40% / cover no-repeat;
+  animation:
+    awakening-storm-in 0.45s ease backwards,
+    awakening-shake 0.5s ease 0.12s;
+}
+
+.awakening-burst__bolt {
+  position: absolute;
+  top: -6%;
+  width: clamp(110px, 20vw, 240px);
+  aspect-ratio: 300 / 533;
+  background: url('../assets/fx-lightning.webp') center / 100% 100% no-repeat;
+  mix-blend-mode: screen;
+  opacity: 0;
+  scale: 1 1.7;
+  transform-origin: top center;
+  animation: awakening-bolt 0.9s linear 0.08s;
+}
+
+.awakening-burst__bolt--left {
+  left: 10%;
+  rotate: -9deg;
+}
+
+.awakening-burst__bolt--right {
+  right: 9%;
+  rotate: 11deg;
+  scale: -1 1.6;
+  animation-delay: 0.42s;
+}
+
+.awakening-burst__ring {
+  position: absolute;
+  width: min(92vmin, 760px);
+  aspect-ratio: 1;
+  background: url('../assets/fx-spark.webp') center / contain no-repeat;
+  mix-blend-mode: screen;
+  animation:
+    awakening-ring 1.1s cubic-bezier(0.1, 0.8, 0.2, 1) 0.22s backwards,
+    awakening-spin 9s linear 1.3s infinite;
+}
+
+.awakening-burst__flash {
+  position: absolute;
+  inset: 0;
+  background: var(--showpiece-volt-core);
+  opacity: 0;
+  pointer-events: none;
+  animation: awakening-flash 0.7s ease 0.08s;
+}
+
+.awakening-burst__text {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.awakening-burst__eyebrow {
+  color: var(--showpiece-volt);
+  font-size: var(--text-sm);
+  text-shadow: 0 1px 8px var(--art-ink);
+  font-weight: 900;
+  letter-spacing: 0.5em;
+  animation: art-rise 0.5s ease 0.5s backwards;
+}
+
+.awakening-burst__word {
+  color: var(--showpiece-volt-core);
+  font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+  font-size: clamp(72px, 18vw, 168px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-shadow:
+    0 0 16px var(--showpiece-volt),
+    0 0 52px color-mix(in srgb, var(--showpiece-volt) 70%, transparent),
+    0 5px 0 var(--art-ink);
+  animation: awakening-slam 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) 0.3s backwards;
+}
+
+.awakening-burst__names {
+  max-width: min(90vw, 560px);
+  padding: 4px 16px;
+  border: 1px solid color-mix(in srgb, var(--showpiece-volt) 60%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--art-ink) 72%, transparent);
+  color: var(--art-cream);
+  font-weight: 800;
+  animation: art-rise 0.5s ease 0.75s backwards;
+}
+
+@keyframes awakening-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes awakening-storm-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes awakening-shake {
+  20% {
+    transform: translate(-10px, 6px);
+  }
+
+  40% {
+    transform: translate(8px, -6px);
+  }
+
+  60% {
+    transform: translate(-6px, 3px);
+  }
+
+  80% {
+    transform: translate(4px, -2px);
+  }
+}
+
+@keyframes awakening-bolt {
+  0% {
+    opacity: 0;
+  }
+
+  6% {
+    opacity: 1;
+  }
+
+  14% {
+    opacity: 0.15;
+  }
+
+  22% {
+    opacity: 1;
+  }
+
+  64% {
+    opacity: 0.75;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes awakening-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+
+  30% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+}
+
+@keyframes awakening-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes awakening-flash {
+  0% {
+    opacity: 0;
+  }
+
+  8% {
+    opacity: 0.85;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes awakening-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.4);
+    filter: blur(6px);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(0.94);
+    filter: none;
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+/* The awakenings card keeps a bolt in its corner. */
+.card.awakening-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.card.awakening-card::after {
+  content: '';
+  position: absolute;
+  top: -24px;
+  right: 4px;
+  width: 64px;
+  height: 120px;
+  background: url('../assets/fx-lightning.webp') center / contain no-repeat;
+  opacity: 0.5;
+  rotate: 12deg;
+  pointer-events: none;
+  animation: awakening-card-flicker 5s linear infinite;
+}
+
+:root:not([data-theme='light']) .card.awakening-card::after {
+  mix-blend-mode: screen;
+  opacity: 0.75;
+}
+
+/* On a light card the bolt is drawn darker, the way ink would be. */
+:root[data-theme='light'] .card.awakening-card::after {
+  filter: brightness(0.62) saturate(2.4);
+}
+
+@keyframes awakening-card-flicker {
+  0%,
+  86%,
+  100% {
+    opacity: 0.5;
+  }
+
+  88% {
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 0.3;
+  }
+
+  92% {
+    opacity: 0.95;
+  }
+}
+
+/* --- Title: the ballpark in layers, lit bank by bank ---------------------- */
+.title-screen .stadium-backdrop.title-stage {
+  overflow: hidden;
+  background: var(--art-ink);
+  animation: none;
+  container-type: size;
+}
+
+/* The picture's box covers the screen the way background-size: cover would (focused 30%
+   down), a little larger so the layers can drift without showing an edge. */
+.title-stage__picture {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  width: max(100cqw, 177.78cqh);
+  aspect-ratio: 16 / 9;
+  translate: -50% -30%;
+  scale: 1.06;
+}
+
+.title-stage__layer,
+.title-stage__near,
+.title-stage__lights,
+.title-stage__lights i {
+  position: absolute;
+  inset: 0;
+}
+
+.title-stage__layer--sky {
+  background: url('../assets/title-sky.webp') center / 100% 100% no-repeat;
+  transform: translate3d(calc(var(--title-px, 0) * -6px), calc(var(--title-py, 0) * -4px), 0);
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: title-park-on 1.9s ease 0.35s backwards;
+}
+
+.title-stage__near {
+  transform: translate3d(calc(var(--title-px, 0) * -18px), calc(var(--title-py, 0) * -10px), 0);
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.title-stage__layer--stands {
+  background: url('../assets/title-stands.webp') center / 100% 100% no-repeat;
+  animation: title-park-on 1.9s ease 0.35s backwards;
+}
+
+.title-stage__lights i {
+  background: url('../assets/title-lights.webp') center / 100% 100% no-repeat;
+  clip-path: var(--light-clip);
+  mix-blend-mode: screen;
+  opacity: 0.9;
+  animation: title-light-on 0.6s ease-out var(--delay) backwards;
+}
+
+.title-stage__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--art-ink) 8%, transparent) 0%,
+    color-mix(in srgb, var(--art-ink) 26%, transparent) 42%,
+    color-mix(in srgb, var(--art-ink) 86%, transparent) 84%,
+    color-mix(in srgb, var(--art-ink) 97%, transparent) 100%
+  );
+}
+
+/* Sky and stands come up together, so the seam between the layers never shows. */
+@keyframes title-park-on {
+  from {
+    filter: brightness(0.28) saturate(0.7);
+  }
+}
+
+@keyframes title-light-on {
+  0% {
+    opacity: 0;
+  }
+
+  35% {
+    opacity: 1;
+    filter: brightness(1.9);
+  }
+
+  55% {
+    opacity: 0.45;
+  }
+
+  100% {
+    opacity: 0.9;
+  }
+}
+
+/* --- Seasonal drift: petals, leaves, light or snow across a card ---------- */
+.card.matchup-hero {
+  isolation: isolate;
+}
+
+.season-drift {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  container-type: size;
+  /* Gone before the small print at the foot of the card, so it never sits behind it. */
+  mask-image: linear-gradient(180deg, black 0%, black 52%, transparent 80%);
+}
+
+.matchup-hero > .season-drift {
+  z-index: -1;
+}
+
+.season-drift--sakura {
+  --drift-atlas: url('../assets/particles-sakura.webp');
+}
+
+.season-drift--green {
+  --drift-atlas: url('../assets/particles-green.webp');
+}
+
+.season-drift--autumn {
+  --drift-atlas: url('../assets/particles-autumn.webp');
+}
+
+.season-drift--snow {
+  --drift-atlas: url('../assets/particles-snow.webp');
+}
+
+.season-drift i {
+  position: absolute;
+  top: -40px;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  background: var(--drift-atlas) var(--piece) 0 / auto 100% no-repeat;
+  opacity: 0.85;
+  animation: season-drift-fall var(--dur) linear var(--delay) infinite;
+}
+
+.season-drift--snow i {
+  opacity: 0.9;
+  animation-duration: calc(var(--dur) * 1.4);
+}
+
+/* Summer: specks of warm light rising instead of anything falling. */
+.season-drift--summer i {
+  top: auto;
+  bottom: -20px;
+  width: calc(var(--size) * 0.55);
+  height: calc(var(--size) * 0.55);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--showpiece-summer) 95%, transparent) 0 22%,
+    color-mix(in srgb, var(--showpiece-summer) 30%, transparent) 46%,
+    transparent 72%
+  );
+  animation-name: season-drift-rise;
+}
+
+@keyframes season-drift-fall {
+  0% {
+    transform: translate3d(0, 0, 0) rotate3d(0.4, 1, 0.2, 0deg);
+  }
+
+  50% {
+    transform: translate3d(calc(var(--drift) * -0.6), 50cqh, 0)
+      rotate3d(0.4, 1, 0.2, calc(var(--spin) * 200deg));
+  }
+
+  100% {
+    transform: translate3d(var(--drift), calc(100cqh + 60px), 0)
+      rotate3d(0.4, 1, 0.2, calc(var(--spin) * 400deg));
+  }
+}
+
+@keyframes season-drift-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+
+  20%,
+  70% {
+    opacity: 0.75;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), calc(-100cqh - 30px), 0);
+  }
+}
+
+/* --- Fewer effects: everything above holds still ----------------------- */
+:root[data-effects='reduced'] .card-rarity__foil::after,
+:root[data-effects='reduced'] .card-rarity-badge::after,
+:root[data-effects='reduced'] .milestone-plaque,
+:root[data-effects='reduced'] .milestone-plaque__glint,
+:root[data-effects='reduced'] .live__pressure,
+:root[data-effects='reduced'] .live__watch-last,
+:root[data-effects='reduced'] .card.awakening-card::after,
+:root[data-effects='reduced'] .title-stage__layer--sky,
+:root[data-effects='reduced'] .title-stage__near,
+:root[data-effects='reduced'] .title-stage__layer--stands,
+:root[data-effects='reduced'] .title-stage__lights i {
+  animation: none;
+  transition: none;
+}
+
+:root[data-effects='reduced'] .season-drift,
+:root[data-effects='reduced'] .card-rarity__foil::after,
+:root[data-effects='reduced'] .card-rarity-badge::after,
+:root[data-effects='reduced'] .milestone-plaque__glint {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-rarity__foil::after,
+  .card-rarity-badge::after,
+  .milestone-plaque,
+  .milestone-plaque__glint,
+  .live__pressure,
+  .live__watch-last,
+  .card.awakening-card::after,
+  .awakening-burst,
+  .awakening-burst__storm,
+  .awakening-burst__bolt,
+  .awakening-burst__ring,
+  .awakening-burst__flash,
+  .awakening-burst__eyebrow,
+  .awakening-burst__word,
+  .awakening-burst__names,
+  .title-stage__layer--sky,
+  .title-stage__near,
+  .title-stage__layer--stands,
+  .title-stage__lights i {
+    animation: none;
+    transition: none;
+  }
+
+  .season-drift,
+  .card-rarity__foil::after,
+  .card-rarity-badge::after,
+  .milestone-plaque__glint,
+  .awakening-burst__bolt,
+  .awakening-burst__flash {
+    display: none;
+  }
+}

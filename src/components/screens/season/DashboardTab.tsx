@@ -32,6 +32,8 @@ import { ColorTag } from '../../widgets/PaperDeck';
 import { FavoritesCard } from '../../widgets/FavoritesCard';
 import { RaceCard } from '../../widgets/RaceCard';
 import { RecordPaceBand } from '../../widgets/RecordPaceBand';
+import { driftSeasonFor } from '../../widgets/driftSeason';
+import { SeasonDrift } from '../../widgets/SeasonDrift';
 import { OnboardingGuide, type GuideTarget } from '../../widgets/OnboardingGuide';
 import { StoryDeskCard } from '../../widgets/StoryDeskCard';
 import { LeagueTable } from '../../widgets/StandingsTable';
@@ -101,6 +103,7 @@ function MatchupSide({
 /** Tonight's game as the page's lead: who plays whom, where, and the probable starters. */
 function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
   const game = useGameState();
+  const { reduceEffects } = useSettings();
   const { schedule: visibleSchedule } = useSpoilerFreeSeason();
   // Last October, the season series, the historic cards: counted from the games the user has
   // seen, so an unwatched result is not given away.
@@ -184,6 +187,10 @@ function MatchupHero({ nextGame }: { nextGame: ScheduleGame | null }) {
       className={`matchup-hero${heroVariant}`}
       style={{ '--matchup-park': `url("${ballparkImageSrc(nextGame.homeKey)}")` } as CSSProperties}
     >
+      {/* Petals, leaves or snow for the time of year, between the park and the words. */}
+      {!reduceEffects && !nextGame.postponedFrom && (
+        <SeasonDrift season={driftSeasonFor(nextGame.date)} />
+      )}
       <div className="matchup-hero__header">
         <div className="matchup-hero__title-group">
           <SectionTitle>次の試合</SectionTitle>
