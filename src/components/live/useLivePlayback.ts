@@ -70,13 +70,27 @@ export interface BroadcastPacing {
   pitchMs: number;
   /** How long a play runs and when its banner comes up, in seconds on screen at 1× (null
    * for a play with nothing on the field). */
-  play(frame: LiveFrame): { seconds: number; banner: number | null } | null;
+  play(frame: LiveFrame): {
+    seconds: number;
+    banner: number | null;
+    /** The slow-motion replay after the play: when it rolls and how long it runs. */
+    replay?: { start: number; length: number } | null;
+  } | null;
   playTailMs: number;
   plateHoldMs: number;
 }
 
-/** How long a resolved play stays up with the broadcast on: the play itself, its banner. */
-function broadcastHoldMs(frame: LiveFrame, pacing: BroadcastPacing, shownBefore: number): number {
+/** The fastest speed skips the slow-motion replays. */
+export const replaysAt = (speed: number) => speed <= 2;
+
+/** How long a resolved play stays up with the broadcast on: the play itself, its banner,
+ * its replay (below the fastest speed). */
+function broadcastHoldMs(
+  frame: LiveFrame,
+  pacing: BroadcastPacing,
+  shownBefore: number,
+  speed: number,
+): number {
   const play = pacing.play(frame);
   const banner = bannerFor(frame);
   const notes = frame.notes.length ? 400 : 0;
@@ -84,6 +98,7 @@ function broadcastHoldMs(frame: LiveFrame, pacing: BroadcastPacing, shownBefore:
   const end = Math.max(
     play.seconds * 1000,
     banner ? (play.banner ?? play.seconds) * 1000 + 1700 : 0,
+    play.replay && replaysAt(speed) ? (play.replay.start + play.replay.length) * 1000 : 0,
   );
   return Math.max(1200, end + pacing.playTailMs + notes - shownBefore);
 }
@@ -306,8 +321,8 @@ export function useLivePlayback({
     if (!broadcast) return holdMs(frame);
     // A steal runs from the start of its frame: what was shown before the tick counts.
     const shownBefore = isRunningPlay(frame.result) ? Math.max(broadcast.firstPitchMs, 900) : 0;
-    return broadcastHoldMs(frame, broadcast, shownBefore);
-  }, [stage, frame, reduceEffects, game, broadcast]);
+    return broadcastHoldMs(frame, broadcast, shownBefore, speed);
+  }, [stage, frame, reduceEffects, game, broadcast, speed]);
 
   // The replay clock.
   useEffect(() => {

@@ -47,6 +47,7 @@ import {
   swingPose,
   throwPose,
 } from '../src/components/live/broadcast/poses';
+import { WIPE } from '../src/components/live/broadcast/replay';
 import { buildLiveGame, type LiveGame } from '../src/components/live/liveTimeline';
 import { replayAtBat } from '../src/components/live/pitchReplay';
 
@@ -322,4 +323,103 @@ test('the director composes every moment of a game into a finite picture', () =>
         assert.ok(finite(figure.at) && finite(figure.pose), `${figure.id} ${frame.index}`);
     }
   }
+});
+
+test('replays come after the play, stay short, and compose into finite pictures', () => {
+  const viewport = { width: 960, height: 480 };
+  const kinds = new Map<string, number>();
+  let fireworks = 0;
+  for (const game of GAMES.slice(0, 8)) {
+    const director = new BroadcastDirector({
+      gameId: game.gameId,
+      fence: fenceProfile(BALLPARKS[game.homeKey as TeamKey]),
+      home: [240, 240, 240],
+      away: [200, 30, 40],
+      homeKey: game.homeKey,
+    });
+    for (const frame of game.frames) {
+      const atBat = replayAtBat(game.gameId, frame, null, null);
+      const timing = director.playTiming(frame, atBat.batterSide);
+      const plan = director.replay(frame, atBat.batterSide);
+      if (!timing || !plan || !timing.replay) {
+        assert.equal(timing?.replay ?? null, null, `replay without a plan ${frame.index}`);
+        continue;
+      }
+      kinds.set(plan.kind, (kinds.get(plan.kind) ?? 0) + 1);
+      const script = director.script(frame, atBat.batterSide);
+      assert.ok(plan.from < plan.to && plan.to - plan.from <= 2.4 + 1e-9, `window ${frame.index}`);
+      assert.ok(plan.from >= (plan.kind === 'homeRun' ? -0.5 : 0) - 1e-9, `start ${frame.index}`);
+      assert.ok(plan.to <= script.duration + 1e-9, `end ${frame.index}`);
+      assert.ok(plan.pace > 0.2 && plan.pace < 1, `pace ${frame.index}`);
+      if (plan.kind === 'homeRun') assert.equal(frame.result, 'HR');
+      assert.ok(
+        timing.replay.start >= timing.seconds + 0.4 - 1e-9,
+        `after the play ${frame.index}`,
+      );
+      assert.ok(
+        timing.replay.length > WIPE * 2 && timing.replay.length < 8,
+        `length ${frame.index}`,
+      );
+      const { start, length } = timing.replay;
+      for (const into of [
+        0,
+        WIPE * 0.4,
+        WIPE * 0.6,
+        WIPE + 0.05,
+        length / 2,
+        length - WIPE - 0.05,
+        length - 0.1,
+      ]) {
+        const picture = director.compose(
+          { kind: 'play', shown: start + into, time: start + into },
+          frame,
+          atBat,
+          viewport,
+        );
+        assert.ok(
+          finite(picture.camera) && picture.camera.fov > 0,
+          `camera ${frame.index} +${into}`,
+        );
+        assert.ok(finite(picture.ball.at), `ball ${frame.index} +${into}`);
+        for (const { figure } of picture.figures)
+          assert.ok(
+            finite(figure.at) && finite(figure.pose),
+            `${figure.id} ${frame.index} +${into}`,
+          );
+        assert.ok(picture.replay, `replay layer ${frame.index} +${into}`);
+        if (into > WIPE && into < length - WIPE) assert.equal(picture.shot, 'replay');
+      }
+      // At the fastest speed there is none.
+      const skipped = director.compose(
+        { kind: 'play', shown: start + length / 2, time: 0 },
+        frame,
+        atBat,
+        viewport,
+        { replays: false },
+      );
+      assert.equal(skipped.replay, null);
+      assert.notEqual(skipped.shot, 'replay');
+      // Past the replay, the broadcast is back on the field.
+      const after = director.compose(
+        { kind: 'play', shown: start + length + 0.2, time: 0 },
+        frame,
+        atBat,
+        viewport,
+      );
+      assert.equal(after.replay, null);
+      if (frame.result === 'HR' && script.landing) {
+        const landed = onScreen(script, script.landing.t);
+        const show = director.compose(
+          { kind: 'play', shown: landed + 1, time: 0 },
+          frame,
+          atBat,
+          viewport,
+        );
+        if (show.fireworks) fireworks++;
+      }
+    }
+  }
+  for (const kind of ['homeRun', 'doublePlay', 'slide', 'dive'])
+    assert.ok((kinds.get(kind) ?? 0) > 0, `no ${kind} replay in ${JSON.stringify([...kinds])}`);
+  assert.ok(fireworks > 0, 'fireworks after a home run');
 });

@@ -10,10 +10,20 @@ import {
   type Teams,
 } from './broadcastScene';
 import { fitFov, type CameraPose, type Viewport } from './camera';
+import type { Rgb } from './colors';
 import { buildSkeleton, type Kit } from './figures';
-import { CONTACT, batterSpot, type FenceProfile, type P2, type P3 } from './fieldGeometry';
+import { CONTACT, angleOf, batterSpot, type FenceProfile, type P2, type P3 } from './fieldGeometry';
 import { pitchPath } from './pitchFlight';
 import { arrival, pitchScene } from './pitchScene';
+import {
+  WIPE,
+  baseCamera,
+  homeRunCamera,
+  replayCamera,
+  replayLength,
+  replayPlan,
+  type ReplayPlan,
+} from './replay';
 import {
   buildPlayScript,
   hasFieldPlay,
@@ -103,7 +113,7 @@ export function momentFor(
   return { kind: 'pitch', index: previous, tau: arrivalOf(previous) + clock.elapsed, time };
 }
 
-export type ShotKind = 'battery' | 'closeup' | 'wide' | 'establish';
+export type ShotKind = 'battery' | 'closeup' | 'wide' | 'establish' | 'base' | 'replay';
 
 export interface Composition {
   shot: ShotKind;
@@ -116,6 +126,14 @@ export interface Composition {
   script: PlayScript | null;
   /** 0-1: a quick dip between pitches. */
   dip: number;
+  /** The flash where the bat meets the ball (strength 1 → 0). */
+  impact: { at: P3; strength: number } | null;
+  /** Fireworks over the outfield after a home run: seconds since the first went up. */
+  fireworks: { time: number; seed: string; angle: number; reach: number; colors: Rgb[] } | null;
+  /** The replay: its tag on screen, the wipe across (0-1, null between the wipes). */
+  replay: { tag: boolean; wipe: number | null; color: Rgb } | null;
+  /** Changes at every cut (the ball's streak starts again). */
+  cut: string;
 }
 
 export interface DirectorSetup {
@@ -225,6 +243,14 @@ function wideCamera(script: PlayScript, t: number, env: SceneEnv, viewport: View
   };
 }
 
+/** A play's time on screen at 1× (seconds): how long it runs, when its banner comes up,
+ * and when its replay rolls and for how long. */
+export interface PlayTiming {
+  seconds: number;
+  banner: number | null;
+  replay: { start: number; length: number } | null;
+}
+
 interface AtBat {
   batterSide: 'R' | 'L';
   throws: 'R' | 'L';
@@ -234,6 +260,7 @@ interface AtBat {
 /** The broadcast's director for one game: builds and keeps each play's script. */
 export class BroadcastDirector {
   private readonly scripts = new Map<number, PlayScript>();
+  private readonly replays = new Map<number, ReplayPlan | null>();
   constructor(private readonly setup: DirectorSetup) {}
 
   teams(frame: LiveFrame, throws: 'R' | 'L'): Teams {
@@ -266,7 +293,7 @@ export class BroadcastDirector {
    * leaves the park, as the last run crosses, as the last out is called (null when there is
    * no field play to show).
    */
-  playTiming(frame: LiveFrame, side: 'R' | 'L'): { seconds: number; banner: number | null } | null {
+  playTiming(frame: LiveFrame, side: 'R' | 'L'): PlayTiming | null {
     if (!hasFieldPlay(frame)) return null;
     const script = this.script(frame, side);
     const seconds = screenSeconds(script);
@@ -274,7 +301,24 @@ export class BroadcastDirector {
     if (frame.result === 'HR' && script.landing) at = script.landing.t;
     else if (frame.runs > 0 && script.scores.length) at = Math.max(...script.scores);
     else if (script.calls.length) at = Math.max(...script.calls.map((call) => call.t));
-    return { seconds, banner: at === null ? null : Math.min(seconds, onScreen(script, at)) };
+    const banner = at === null ? null : Math.min(seconds, onScreen(script, at));
+    const plan = this.replay(frame, side);
+    // The replay rolls once the play is over and its banner has gone.
+    const replay = plan
+      ? { start: Math.max(seconds + 0.4, (banner ?? 0) + 1.9), length: replayLength(plan) }
+      : null;
+    return { seconds, banner, replay };
+  }
+
+  /** The slow-motion replay of the play's best moment, or null. */
+  replay(frame: LiveFrame, side: 'R' | 'L'): ReplayPlan | null {
+    if (!hasFieldPlay(frame)) return null;
+    let plan = this.replays.get(frame.index);
+    if (plan === undefined) {
+      plan = replayPlan(this.script(frame, side), frame);
+      this.replays.set(frame.index, plan);
+    }
+    return plan;
   }
 
   compose(
@@ -282,6 +326,7 @@ export class BroadcastDirector {
     frame: LiveFrame | undefined,
     atBat: AtBat | null,
     viewport: Viewport,
+    options: { replays?: boolean } = {},
   ): Composition {
     const empty: Composition = {
       shot: 'establish',
@@ -291,6 +336,10 @@ export class BroadcastDirector {
       bat: null,
       script: null,
       dip: 0,
+      impact: null,
+      fireworks: null,
+      replay: null,
+      cut: 'establish',
     };
     if (moment.kind === 'idle' || !frame) return empty;
     const side = atBat?.batterSide ?? 'R';
@@ -330,6 +379,12 @@ export class BroadcastDirector {
       const closeup = moment.index === 0 && moment.tau < -0.15 && moment.time > 0.15;
       const dip =
         moment.index > 0 && moment.tau >= 0 && moment.tau < 0.12 ? 1 - moment.tau / 0.12 : 0;
+      // A foul: the flash off the bat.
+      const since = moment.tau - arrival(scene.path);
+      const impact =
+        pitch.call === 'foul' && since >= 0 && since < 0.14
+          ? { at: scene.path.plate, strength: 1 - since / 0.14 }
+          : null;
       return {
         shot: closeup ? 'closeup' : 'battery',
         camera: closeup ? closeupCamera(side, moment.time, viewport) : batteryCamera(viewport),
@@ -338,12 +393,74 @@ export class BroadcastDirector {
         bat: null,
         script,
         dip: closeup ? 0 : dip,
+        impact,
+        fireworks: null,
+        replay: null,
+        cut: closeup ? `closeup:${frame.index}` : `battery:${frame.index}:${moment.index}`,
       };
     }
 
-    // The play.
-    const t = scriptTime(script, moment.shown);
-    const ball = ballAt(script.ball, t);
+    // The play, or its replay after it.
+    const timing = this.playTiming(frame, side);
+    const plan = this.replay(frame, side);
+    let t = scriptTime(script, moment.shown);
+    let replaying = false;
+    let replay: Composition['replay'] = null;
+    if (
+      plan &&
+      timing?.replay &&
+      options.replays !== false &&
+      moment.shown >= timing.replay.start
+    ) {
+      const into = moment.shown - timing.replay.start;
+      const body = timing.replay.length - WIPE * 2;
+      const color = frame.battingTeam === this.setup.homeKey ? this.setup.home : this.setup.away;
+      if (into < WIPE) {
+        replaying = into >= WIPE / 2;
+        t = replaying ? plan.from : script.duration;
+        replay = { tag: replaying, wipe: into / WIPE, color };
+      } else if (into < WIPE + body) {
+        replaying = true;
+        t = plan.from + (into - WIPE) * plan.pace;
+        replay = { tag: true, wipe: null, color };
+      } else {
+        const out = Math.min(1, (into - WIPE - body) / WIPE);
+        replaying = out < 0.5;
+        t = replaying ? plan.to : script.duration;
+        replay = out < 1 ? { tag: replaying, wipe: out, color } : null;
+      }
+    }
+    // A home run's replay begins as the pitch comes in: the pitch scene, slowed.
+    const lastPitch = atBat?.pitches.at(-1);
+    if (replaying && plan && t < 0 && lastPitch) {
+      const path = pitchPath(lastPitch, throws, true);
+      const scene = pitchScene(
+        {
+          pitch: lastPitch,
+          follows: false,
+          last: true,
+          result: frame.result,
+          bunt,
+          tau: arrival(path) + t,
+        },
+        script.actors,
+        { batterSide: side, throws },
+      );
+      return {
+        shot: 'replay',
+        camera: replayCamera(plan, script, t, env, viewport),
+        figures: dress(scene.figures),
+        ball: scene.ball,
+        bat: null,
+        script,
+        dip: 0,
+        impact: null,
+        fireworks: null,
+        replay,
+        cut: `replay:${frame.index}`,
+      };
+    }
+    const ball = ballAt(script.ball, Math.max(0, t));
     env.ballGround = { x: ball.at.x, y: ball.at.y };
     const figures = script.actors.map((actor) => {
       const figure = figureAt(actor, t, env);
@@ -383,15 +500,72 @@ export class BroadcastDirector {
       };
     }
     const running = isRunning(frame.result);
-    const atContact = !running && moment.shown < CONTACT_SHOT;
+    const atContact = !running && !replaying && moment.shown < CONTACT_SHOT;
+    // A bang-bang play at a base: the low camera there, round the call.
+    const close = replaying
+      ? undefined
+      : script.calls.find((call) => call.close && t > call.t - 0.95 && t < call.t + 0.75);
+    let camera: CameraPose;
+    let shot: ShotKind;
+    let cut: string;
+    if (replaying && plan) {
+      camera = replayCamera(plan, script, t, env, viewport);
+      shot = 'replay';
+      cut = `replay:${frame.index}`;
+    } else if (atContact) {
+      camera = batteryCamera(viewport);
+      shot = 'battery';
+      cut = `battery:${frame.index}:play`;
+    } else if (frame.result === 'HR' && script.landing) {
+      const since = moment.shown - onScreen(script, script.landing.t);
+      const reach = this.setup.fence.at(angleOf(script.landing.at));
+      const homeRun = homeRunCamera(script, t, env, viewport, reach, since);
+      camera = homeRun.camera;
+      shot = 'wide';
+      cut = `hr:${frame.index}:${homeRun.stage}`;
+    } else if (close) {
+      camera = baseCamera(close.at);
+      shot = 'base';
+      cut = `base:${frame.index}:${close.t}`;
+    } else {
+      camera = wideCamera(script, t, env, viewport);
+      shot = 'wide';
+      cut = `wide:${frame.index}`;
+    }
+    const swung = Boolean(frame.ball) && !bunt;
+    const impact =
+      swung && t >= 0 && t < 0.14 && (!running || replaying)
+        ? { at: CONTACT, strength: 1 - t / 0.14 }
+        : null;
+    // Fireworks once the ball is gone, until well after the trot.
+    let fireworks: Composition['fireworks'] = null;
+    if (frame.result === 'HR' && script.landing && !replaying) {
+      const since = moment.shown - onScreen(script, script.landing.t);
+      if (since > 0 && since < 9)
+        fireworks = {
+          time: since,
+          seed: `${this.setup.gameId}:${frame.index}`,
+          angle: angleOf(script.landing.at),
+          reach: this.setup.fence.at(angleOf(script.landing.at)),
+          colors: [
+            frame.battingTeam === this.setup.homeKey ? this.setup.home : this.setup.away,
+            [255, 214, 102],
+            [255, 250, 240],
+          ],
+        };
+    }
     return {
-      shot: atContact ? 'battery' : 'wide',
-      camera: atContact ? batteryCamera(viewport) : wideCamera(script, t, env, viewport),
+      shot,
+      camera,
       figures: dress(figures),
       ball,
       bat,
       script,
       dip: 0,
+      impact,
+      fireworks,
+      replay,
+      cut,
     };
   }
 }
