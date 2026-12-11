@@ -321,21 +321,26 @@
   pointer-events: none;
 }
 
+/* Each piece is one cell of confetti-atlas.webp (pieces cut from a generated sheet), and it
+   falls by transform alone, tumbling as it goes. */
 .confetti i {
   position: absolute;
-  top: -14px;
+  top: calc(var(--size) * -2);
   left: var(--x);
-  width: 8px;
-  height: 13px;
-  border-radius: 2px;
-  background: hsl(var(--hue) 85% 62%);
-  animation: confetti-fall 3.2s var(--delay) linear forwards;
+  width: var(--size);
+  height: var(--size);
+  background: url('../assets/confetti-atlas.webp') var(--piece) 0 / auto 100% no-repeat;
+  animation: confetti-fall var(--fall, 3.2s) var(--delay) cubic-bezier(0.3, 0.15, 0.6, 1) forwards;
+  will-change: transform;
 }
 
 @keyframes confetti-fall {
-  to {
-    top: 105%;
-    transform: translateX(var(--drift)) rotate(620deg);
+  0% {
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg);
+  }
+  100% {
+    transform: translate3d(var(--drift), 112vh, 0) rotateX(calc(var(--spin) * 1.6))
+      rotateZ(var(--spin));
   }
 }
 

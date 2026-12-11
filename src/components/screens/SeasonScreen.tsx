@@ -196,7 +196,11 @@ export function SeasonScreen() {
               aria-pressed={group.id === activeGroup.id}
               onClick={() => openTab(lastInGroup[group.id] ?? group.tabs[0]!.id)}
             >
-              {group.label}
+              <span
+                className={`season-nav__icon season-nav__icon--${group.id}`}
+                aria-hidden="true"
+              />
+              <span className="season-nav__label">{group.label}</span>
             </button>
           ))}
         </div>
@@ -221,6 +225,11 @@ export function SeasonScreen() {
                   onClick={() => openTab(tab.id)}
                   onKeyDown={(event) => void handleTabKeyDown(event, index)}
                 >
+                  {/* One cell of nav-icons.webp, cut from the generated icon sheets. */}
+                  <span
+                    className={`season-nav__icon season-nav__icon--${tab.id}`}
+                    aria-hidden="true"
+                  />
                   {tab.label}
                 </button>
               );

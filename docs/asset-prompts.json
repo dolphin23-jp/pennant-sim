@@ -1,5 +1,5 @@
 {
-  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling. The second set (2026-12, wave 2: screen-*, role-*, cut-*, medal-*, paper-texture) records its own processing, output size and number of candidates per entry.",
+  "about": "The prompts behind the generated images added in 2026-12 (docs/asset-credits.md lists where each is used). Generated through Higgsfield at 2K, 16:9; each was scaled to cover 1376x768, center-cropped and saved as WebP quality 72. blurredSourceBoxes are pixel boxes [left, top, right, bottom] on the 2K source that were Gaussian-blurred before scaling. The second set (2026-12, wave 2: screen-*, role-*, cut-*, medal-*, paper-texture) records its own processing, output size and number of candidates per entry. The fourth set (2026-12, wave 4: celebration-*, draft-stage, sprite-*, ribbon-*, stamp-ring, confetti-atlas, nav-icons, fx-*, frame-gold) was generated whole and then cut, trimmed, re-coloured or packed; each entry says how.",
   "images": [
     {
       "file": "src/assets/park-giants.webp",
@@ -730,6 +730,281 @@
       "candidates": 3,
       "processing": "resized to 1376x774, WebP quality 72",
       "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot for a baseball management game UI. The main subject sits in the center-right; the left third is darker and calm so overlaid UI text stays readable. Broadcast key-art color grading, rich contrast, crisp detail. Late at night after a tied game that ran into extra innings: the empty infield under half-dimmed floodlights with a thin mist, both dugouts quiet, the grounds crew in the far distance starting to unroll a tarp, muted neutral tones, a sense of unfinished business. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/celebration-pennant.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen celebration backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. The moment a fictional Japanese club clinches the league pennant at night: on the infield, players in plain white uniforms without numbers toss their manager high into the air in a tight circle, seen from behind the circle at a distance; floodlights blaze, confetti and gold streamers fill the air, the stands are a roaring blur of raised arms. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/celebration-japan.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen celebration backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. The night a fictional Japanese club wins the national championship series: the team piles up joyfully on the pitcher's mound as distant small figures in plain white uniforms, gold fireworks bursting above the stadium roof, confetti cannons firing, the crowd on its feet under the floodlights. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/celebration-cs.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen celebration backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. A playoff series clinched at night: players in plain grey road uniforms without numbers, seen from behind, sprint out of the dugout onto the field toward a celebration near the mound with arms raised; floodlights and a cheering crowd beyond. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/celebration-final.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 1,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen celebration backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. The night a fictional Japanese club wins the league playoff final and advances to the national championship series: players in plain white uniforms without numbers embrace in a big joyful group hug near home plate, seen from the outfield side at a distance, red and gold streamers raining down, the whole stadium bathed in warm gold light with long beams from the floodlights. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/celebration-farewell.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 2,
+      "processing": "resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen celebration backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. After the last game of a season ends in a playoff elimination: players in plain uniforms without numbers stand in a line along the baseline, seen from behind, holding their caps over their hearts and bowing toward the fans in the stands under the last orange dusk light; a few fans wave towels; bittersweet and grateful. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/draft-stage.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "16:9",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [2720, 1530],
+      "outputSize": [1376, 774],
+      "candidates": 3,
+      "processing": "cropped to the stage (15-85% across, 4-74% down, so the blank screen sits at a known place for the text), resized to 1376x774, WebP quality 72",
+      "prompt": "Photorealistic cinematic sports photography, 16:9 wide shot used as a full-screen celebration backdrop in a baseball management game; the center is the focus and the edges fall off into darkness. Broadcast key-art color grading, rich contrast, crisp detail. A professional baseball draft conference hall seen from the audience: a central lectern with microphones on a stage under a warm gold spotlight, a huge blank glowing screen behind it, rows of round tables with white cloths for club delegations in the dark foreground, the hall hushed and expectant. Absolutely no text, letters, numbers, logos, team names, uniform numbers, advertisements, signage or watermarks anywhere; any screens, boards or papers are blank; no real-world landmarks; nobody identifiable (people only as distant figures, silhouettes, or seen from behind with faces hidden)."
+    },
+    {
+      "file": "src/assets/sprite-trophy.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [234, 440],
+      "candidates": 1,
+      "processing": "cropped to the trophy (alpha above 8, 4 px margin), scaled to 440 px tall, WebP quality 84 with alpha",
+      "prompt": "A magnificent championship trophy for a fictional baseball league: a tall polished gold cup with two elegant handles, a baseball stitch pattern engraved around the bowl, standing on a black ebony base with gold bands and a plain blank gold plate; front view, studio product lighting with crisp reflections. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/sprite-pennant.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [440, 267],
+      "candidates": 1,
+      "processing": "cropped to the pennant, scaled to 440 px wide, WebP quality 84 with alpha",
+      "prompt": "A championship pennant: a long triangular felt pennant flag in deep crimson with a gold fringe border and two gold tassels, hanging from a short polished gold pole with a ball finial, gently waving, front view; the felt is completely plain; studio lighting. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/sprite-ball.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [128, 130],
+      "candidates": 1,
+      "processing": "cropped to the ball, scaled to 128 px wide, WebP quality 86 with alpha",
+      "prompt": "A single brand-new white leather baseball with bright red stitches, seen slightly from above so two seam curves show, crisp studio lighting, photorealistic, centered. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/ribbon-left.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [190, 217],
+      "candidates": 1,
+      "processing": "cropped to the ribbon and scaled to 900 px wide, then cut in three: the left end (x 0-190), an 8 px slice of the plain band (x 444-452, ribbon-mid.webp, repeated by CSS) and the right end (x 710-900, ribbon-right.webp); WebP quality 86 with alpha",
+      "prompt": "A wide horizontal ceremonial ribbon banner for a game title: deep red satin ribbon with thin gold edging, both ends folded back behind and cut in swallow-tail notches, the long central band flat, straight and completely plain, front view. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/stamp-ring.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [400, 400],
+      "candidates": 1,
+      "processing": "cropped to the ring, scaled to 400 px; the red ink was turned into the alpha of a white image, so CSS uses it as a mask and colours it with a token; WebP quality 84",
+      "prompt": "The impression of a Japanese vermilion ink seal: a bold double ring stamped in red ink with rough, slightly uneven ink texture, speckles and small gaps, completely empty inside, flat top-down view. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/confetti-atlas.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [1584, 48],
+      "candidates": 1,
+      "processing": "split into its separate pieces by connected regions of the alpha (on a 4x reduced mask), 33 pieces each trimmed and fitted into a 48 px cell, packed in one row; WebP quality 86 with alpha",
+      "prompt": "About thirty separate pieces of celebration confetti laid flat with clear empty space around every piece: small rectangles, curled paper streamers, five-pointed stars and circles in metallic gold, silver, red, white and blue, some foil pieces with shine; top-down view; no piece touches another. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/nav-icons.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [1368, 72],
+      "candidates": 1,
+      "processing": "groups sheet (2x2) and tabs sheet (4x4, the megaphone left out) cut on their grid, each icon trimmed and fitted into a 72 px cell, 19 cells in one row in menu order; WebP quality 88 with alpha (the tab prompt is the next entry)",
+      "prompt": "A 2 by 2 grid of four separate game menu icons, polished gold metal emblem icons with a deep navy blue enamel inlay and a thin dark outline, slight bevel, front view, soft even lighting, simple bold silhouettes that stay readable at 24 pixels, every icon the same size and the same style, with wide empty space between them. Top left: a baseball home plate. Top right: a baseball cap. Bottom left: a triangular pennant flag on a pole. Bottom right: a trophy cup. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/nav-icons.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [1368, 72],
+      "candidates": 1,
+      "processing": "see the entry above: the tab icons of the same atlas",
+      "prompt": "A 4 by 4 grid of sixteen separate game menu icons, polished gold metal emblem icons with a deep navy blue enamel inlay and a thin dark outline, slight bevel, front view, soft even lighting, simple bold silhouettes that stay readable at 24 pixels, every icon the same size and the same style, with wide empty space between them. Row 1: a stadium scoreboard with a blank panel; a calendar page with a blank grid; a baseball bat crossed with a ball; a batting helmet. Row 2: a baseball glove holding a ball; two jerseys stacked; two curved arrows chasing each other in a circle; a three-step winners podium. Row 3: a stadium building; a plain jersey; a bar chart; a crown. Row 4: a laurel wreath; a rolled newspaper; an open book; a megaphone. Isolated on a fully transparent background: no backdrop, no floor, no cast shadow, no frame. Absolutely no text, letters, numbers, logos or watermarks anywhere."
+    },
+    {
+      "file": "src/assets/fx-firework-gold.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [384, 384],
+      "candidates": 1,
+      "processing": "the black sky turned into transparency (alpha from the brightest channel above a floor of 14, colour divided back out, a soft round edge), scaled to 384 px, WebP quality 62",
+      "prompt": "A single large firework burst of gold willow trails drooping in a pitch-black night sky, centered, the rest of the frame pure black, photorealistic long exposure, no smoke, no ground. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/fx-firework-red.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [384, 384],
+      "candidates": 1,
+      "processing": "as fx-firework-gold",
+      "prompt": "A single large crimson and white peony firework burst exploding in a pitch-black night sky, centered, perfectly round, the rest of the frame pure black, photorealistic long exposure, no smoke, no ground. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/fx-firework-blue.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [384, 384],
+      "candidates": 1,
+      "processing": "as fx-firework-gold",
+      "prompt": "A single large blue and silver chrysanthemum firework burst with glittering tips in a pitch-black night sky, centered, the rest of the frame pure black, photorealistic long exposure, no smoke, no ground. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/fx-rays.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "1K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high"
+      },
+      "sourceSize": [1024, 1024],
+      "outputSize": [512, 512],
+      "candidates": 1,
+      "processing": "as fx-firework-gold (floor 10), scaled to 512 px, WebP quality 60",
+      "prompt": "Radiant golden light rays bursting outward from the exact center on a pure black background, volumetric god rays of uneven length with soft floating sparkles, the outer edges fading to pure black. Absolutely no text, letters, numbers, logos or watermarks."
+    },
+    {
+      "file": "src/assets/frame-gold.webp",
+      "model": "Nano Banana 3",
+      "settings": {
+        "resolution": "2K",
+        "aspectRatio": "1:1",
+        "thinkingLevel": "high",
+        "background": "transparent"
+      },
+      "sourceSize": [2048, 2048],
+      "outputSize": [672, 898],
+      "candidates": 1,
+      "processing": "cropped to the frame; every edge between the corners replaced by one clean line of its band, repeated (the middle ornaments removed), so a CSS border-image with 130 px slices stretches it to any card; scaled to half, WebP quality 86 with alpha",
+      "prompt": "An ornate rectangular picture frame border for a game menu panel: polished gold art-deco frame with stepped corners, fine engraved lines and small diamond ornaments at each corner and the middle of each side, the frame band is thin and even, the whole center inside the frame is completely empty and transparent; perfectly symmetrical, front view, flat on. Isolated on a fully transparent background: no backdrop, no cast shadow. Absolutely no text, letters, numbers, logos or watermarks anywhere."
     }
   ]
 }

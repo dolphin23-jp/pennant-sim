@@ -6,6 +6,11 @@ import { type StandingRecord, type TeamKey } from '../../../engine';
 import { buildPennantClinchDocumentary } from '../../../presentation/prose';
 import { useSettings } from '../../../state/settings';
 import { Button } from '../../ui';
+import {
+  CelebrationSeal,
+  CelebrationStage,
+  CelebrationTrophy,
+} from '../../widgets/CelebrationStage';
 import { Confetti } from '../../widgets/Confetti';
 import { TeamCrest } from '../../widgets/TeamCrest';
 import { useDialog } from '../../widgets/useDialog';
@@ -72,17 +77,20 @@ export function PennantClinchModal({
 
   return (
     <div className="series-celebration pennant-celebration" role="presentation" onClick={onClose}>
+      <CelebrationStage scene="pennant" still={reduceEffects} />
       {!reduceEffects && <Confetti pieces={64} />}
       <div
         ref={cardRef}
         tabIndex={-1}
-        className="series-celebration__card pennant-celebration__card"
+        className="series-celebration__card pennant-celebration__card celebration-card"
         role="dialog"
         aria-modal="true"
         aria-label={`${year}年 ${leagueJa}優勝 ${info.n}`}
         style={{ '--team-color': info.c } as CSSProperties}
         onClick={(event) => event.stopPropagation()}
       >
+        <CelebrationTrophy kind="pennant" />
+        <CelebrationSeal>優勝</CelebrationSeal>
         <div className="pennant-banner" aria-hidden="true">
           <span className="pennant-banner__year">{year}</span>
           <span className="pennant-banner__text">{leagueEn}</span>
@@ -92,7 +100,7 @@ export function PennantClinchModal({
         <p className="series-celebration__eyebrow">
           {year}年 {leagueJa}制覇
         </p>
-        <h2 className="series-celebration__headline">祝・リーグ優勝！</h2>
+        <h2 className="series-celebration__headline celebration-ribbon">祝・リーグ優勝！</h2>
         <p className="series-celebration__team">{info.n}</p>
         <p className="series-celebration__record">
           {record.w}勝{record.l}敗{record.d ? `${record.d}分` : ''}（勝率 {pct}） ・ 歓喜の胴上げ！
