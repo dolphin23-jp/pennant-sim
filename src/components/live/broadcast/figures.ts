@@ -1,7 +1,9 @@
 import { project, type CameraBasis, type Projected } from './camera';
 import { css, mixRgb, shade, withLight, type Rgb } from './colors';
 import type { P2, P3 } from './fieldGeometry';
+import { headPart, type Part } from './heads';
 import type { Pose, V3 } from './poses';
+import { add, cross, dot, length, scale, smoothClosed, smoothOpen, sub, unit } from './vec';
 
 /*
  * The figures of the broadcast: a pose (poses.ts) built into a skeleton in the world, then
@@ -19,7 +21,6 @@ const SHIN = 0.45;
 const SPINE = 0.5;
 const SHOULDER = 0.2;
 const HIP = 0.1;
-const HEAD = 0.115;
 const BAT = 0.86;
 
 export interface Skeleton {
@@ -51,16 +52,6 @@ export interface Skeleton {
   chestRight: P3;
   chestAhead: P3;
 }
-
-const add = (a: P3, b: P3): P3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const sub = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const scale = (a: P3, k: number): P3 => ({ x: a.x * k, y: a.y * k, z: a.z * k });
-const dot = (a: P3, b: P3) => a.x * b.x + a.y * b.y + a.z * b.z;
-const length = (a: P3) => Math.hypot(a.x, a.y, a.z);
-const unit = (a: P3): P3 => {
-  const size = length(a) || 1;
-  return { x: a.x / size, y: a.y / size, z: a.z / size };
-};
 
 /** Two-bone IK: the middle joint for a root, a target and the bone lengths, bending toward
  * `pole`. Returns the middle joint and the (reachable) end. */
@@ -214,6 +205,8 @@ export interface Kit {
   gear: Rgb | null;
   /** The number on the back. */
   number?: string;
+  /** The batting helmet's ear flap (the side toward the pitcher). */
+  flap?: 'L' | 'R';
   glove: 'L' | 'R' | null;
 }
 
@@ -262,14 +255,10 @@ export const UMPIRE_KIT: Omit<Kit, 'skin' | 'headwear' | 'gear' | 'glove'> = {
 // --- Drawing -------------------------------------------------------------------------------
 
 const OUTLINE: Rgb = [16, 18, 24];
-const SHOE: Rgb = [24, 24, 28];
-const GLOVE_COLOR: Rgb = [146, 92, 48];
+const SHOE: Rgb = [26, 26, 30];
+const GLOVE_COLOR: Rgb = [150, 94, 50];
 const BAT_COLOR: Rgb = [214, 178, 122];
-
-interface Part {
-  depth: number;
-  draw(ctx: CanvasRenderingContext2D): void;
-}
+const WHITE: Rgb = [242, 242, 238];
 
 /** A tapered capsule between two screen points. */
 function capsulePath(
@@ -306,7 +295,28 @@ export interface FigureOptions {
   grow?: number;
 }
 
-/** Draw one figure. */
+/** The trunk's cross-sections up the spine: where (0 hips, 1 chest), half-width, half-depth,
+ * and how far the shoulders' turn has taken over from the hips'. */
+type Section = readonly [at: number, across: number, deep: number, turn: number];
+const PANTS: readonly Section[] = [
+  [-0.17, 0.125, 0.1, 0],
+  [0, 0.17, 0.125, 0],
+  [0.3, 0.152, 0.11, 0.35],
+];
+const JERSEY: readonly Section[] = [
+  [0.22, 0.156, 0.112, 0.3],
+  [0.62, 0.184, 0.126, 0.85],
+  [0.9, 0.206, 0.11, 1],
+  [1.06, 0.12, 0.075, 1],
+];
+
+const horizontal = (a: P3): P3 => unit({ x: a.x, y: a.y, z: 0 });
+
+/**
+ * Draw one figure in an illustrated style: flat colours lit from one side, thin lines
+ * inside and a bold line round the whole figure (every part's outline is laid down thick
+ * first, then the parts are painted far to near over it).
+ */
 export function drawFigure(
   ctx: CanvasRenderingContext2D,
   basis: CameraBasis,
@@ -322,260 +332,415 @@ export function drawFigure(
   const px = (metres: number, at: Projected) => Math.max(0.6, metres * grow * at.scale);
   const toCamera = unit(sub(basis.position, s.chest));
   // Lit sides: a part facing the light is its colour, the other side a shade darker.
-  const lightFacing = (normal: P3) => -dot(normal, options.light);
-  const tone = (color: Rgb, normal: P3) => {
-    const lit = lightFacing(normal);
-    return lit > 0.15 ? color : shade(color, -0.16);
-  };
-  const outline = css(OUTLINE, 0.9);
-  const lineWidth = options.outline;
+  const tone = (color: Rgb, normal: P3) =>
+    -dot(normal, options.light) > 0.15 ? color : shade(color, -0.16);
+  const outline = css(OUTLINE, 0.92);
+  const line = Math.max(0.5, options.outline * 0.72);
+  const bold = Math.max(1.1, options.outline * 2.1);
   const parts: Part[] = [];
   const depthOf = (a: P3, b: P3) => p(scale(add(a, b), 0.5)).depth;
+  const piped = kit.trim.some((value, index) => Math.abs(value - kit.jersey[index]!) > 24);
 
-  const limb = (a: P3, b: P3, ra: number, rb: number, color: Rgb, side: number, bias = 0) => {
+  const limb = (
+    a: P3,
+    b: P3,
+    ra: number,
+    rb: number,
+    color: Rgb,
+    side: number,
+    bias = 0,
+    extra?: (c: CanvasRenderingContext2D) => void,
+  ) => {
     const pa = p(a);
     const pb = p(b);
     const normal = scale(s.right, side);
+    const shape = (c: CanvasRenderingContext2D) => capsulePath(c, pa, pb, px(ra, pa), px(rb, pb));
     parts.push({
       depth: depthOf(a, b) + bias,
+      shape,
       draw: (c) => {
-        capsulePath(c, pa, pb, px(ra, pa), px(rb, pb));
+        shape(c);
         c.fillStyle = css(tone(color, normal));
         c.fill();
-        c.lineWidth = lineWidth;
+        c.lineWidth = line;
         c.strokeStyle = outline;
         c.stroke();
+        extra?.(c);
       },
     });
   };
+  /** A line along the outer side of a leg: the uniform's piping. */
+  const stripe = (points: P3[], width: number) => (c: CanvasRenderingContext2D) => {
+    const drawn = points.map(p);
+    c.beginPath();
+    drawn.forEach((point, index) =>
+      index ? c.lineTo(point.x, point.y) : c.moveTo(point.x, point.y),
+    );
+    c.lineWidth = Math.max(0.6, px(width, drawn[0]!));
+    c.strokeStyle = css(kit.trim);
+    c.stroke();
+  };
 
-  // Legs: pants to below the knee, then the socks, then the shoes.
+  // Legs: pants to below the knee, then the socks (or the catcher's guards), then the shoes.
+  const hipRight = horizontal(sub(s.hipR, s.hipL));
   for (const [hip, knee, ankle, toe, sign] of [
     [s.hipL, s.kneeL, s.ankleL, s.toeL, -1],
     [s.hipR, s.kneeR, s.ankleR, s.toeR, 1],
   ] as const) {
     const calf = add(knee, scale(sub(ankle, knee), 0.42));
-    limb(hip, knee, 0.085, 0.068, kit.pants, sign);
-    limb(knee, calf, 0.068, 0.058, kit.gear ?? kit.pants, sign, -0.001);
+    const outward = scale(hipRight, sign * grow);
+    const showStripe = piped && dot(outward, toCamera) > -0.35 * grow;
+    limb(
+      hip,
+      knee,
+      0.088,
+      0.066,
+      kit.pants,
+      sign,
+      0,
+      showStripe
+        ? stripe([add(hip, scale(outward, 0.082)), add(knee, scale(outward, 0.062))], 0.016)
+        : undefined,
+    );
+    limb(
+      knee,
+      calf,
+      0.066,
+      0.058,
+      kit.gear ?? kit.pants,
+      sign,
+      -0.001,
+      kit.gear
+        ? (c) => {
+            // The knee cap of the guard.
+            const at = p(knee);
+            c.beginPath();
+            c.arc(at.x, at.y, px(0.07, at), 0, Math.PI * 2);
+            c.fillStyle = css(shade(kit.gear!, 0.12));
+            c.fill();
+            c.lineWidth = line;
+            c.strokeStyle = outline;
+            c.stroke();
+          }
+        : showStripe
+          ? stripe([add(knee, scale(outward, 0.062)), add(calf, scale(outward, 0.055))], 0.016)
+          : undefined,
+    );
     limb(calf, ankle, 0.058, 0.045, kit.gear ?? kit.socks, sign, -0.002);
-    limb(ankle, toe, 0.05, 0.042, SHOE, sign, -0.003);
+    limb(ankle, toe, 0.054, 0.046, SHOE, sign, -0.003);
   }
 
-  // The trunk: a tapered block from the hips to the shoulders, as wide as it looks.
-  const pPelvis = p(s.pelvis);
-  const pChest = p(s.chest);
-  const across = (a: P3, b: P3, at: Projected) => {
-    const pa = p(a);
-    const pb = p(b);
-    return Math.hypot(pa.x - pb.x, pa.y - pb.y) / 2 / Math.max(1e-3, at.scale);
+  // The trunk: cross-sections up the spine, outlined as they look from the camera.
+  const spine = sub(s.chest, s.pelvis);
+  const spineLength = Math.hypot(spine.x, spine.y, spine.z) || 0.5 * grow;
+  const axis = unit(spine);
+  let across = cross(scale(toCamera, -1), axis);
+  if (Math.hypot(across.x, across.y, across.z) < 1e-3) across = s.chestRight;
+  across = unit(across);
+  const frame = (turn: number) => {
+    const mixed = add(scale(hipRight, 1 - turn), scale(s.chestRight, turn));
+    const right = unit(sub(mixed, scale(axis, dot(mixed, axis))));
+    return { right, ahead: cross(axis, right) };
   };
-  const chestHalf = Math.max(0.15, across(s.shoulderL, s.shoulderR, pChest) / grow + 0.02);
-  const hipHalf = Math.max(0.13, across(s.hipL, s.hipR, pPelvis) / grow + 0.05);
-  const facingCamera = dot(s.chestAhead, toCamera);
+  const levelAt = (at: number) => add(s.pelvis, scale(axis, at * spineLength));
+  const section = ([at, wide, deep, turn]: Section) => {
+    const { right, ahead } = frame(turn);
+    const half = Math.hypot(wide * dot(right, across), deep * dot(ahead, across)) * grow;
+    const middle = levelAt(at);
+    return {
+      middle,
+      half,
+      left: add(middle, scale(across, -half)),
+      right: add(middle, scale(across, half)),
+      ahead,
+      deep,
+    };
+  };
+  const outlineOf = (sections: readonly Section[], bottom: number, top: number | null) => {
+    const cuts = sections.map(section);
+    return [
+      p(levelAt(bottom)),
+      ...cuts.map((cut) => p(cut.left)),
+      ...(top === null ? [] : [p(levelAt(top))]),
+      ...cuts.reverse().map((cut) => p(cut.right)),
+    ];
+  };
+  const pantsShape = outlineOf(PANTS, -0.22, null);
+  const jerseyShape = outlineOf(JERSEY, 0.2, 1.1);
   const trunkDepth = depthOf(s.pelvis, s.chest);
+  const chestFrame = frame(1);
+  const facingCamera = dot(chestFrame.ahead, toCamera);
+  const darkSide = dot(across, options.light) > 0 ? 1 : -1;
+
   parts.push({
-    depth: trunkDepth,
+    depth: trunkDepth + 0.002,
+    shape: (c) => smoothClosed(c, pantsShape),
     draw: (c) => {
-      // Hips and seat in the pants.
-      const belt = add(s.pelvis, scale(sub(s.chest, s.pelvis), 0.22));
-      const pBelt = p(belt);
-      capsulePath(c, pPelvis, pBelt, px(hipHalf, pPelvis), px(hipHalf * 0.98, pBelt));
+      smoothClosed(c, pantsShape);
       c.fillStyle = css(kit.pants);
       c.fill();
-      c.lineWidth = lineWidth;
+      c.lineWidth = line;
       c.strokeStyle = outline;
       c.stroke();
-      // The jersey.
-      const shoulderLine = add(s.chest, scale(sub(s.pelvis, s.chest), 0.08));
-      const pTop = p(shoulderLine);
-      capsulePath(c, pBelt, pTop, px(hipHalf * 0.94, pBelt), px(chestHalf, pTop));
-      c.fillStyle = css(tone(kit.jersey, s.chestAhead));
+    },
+  });
+  parts.push({
+    depth: trunkDepth,
+    shape: (c) => smoothClosed(c, jerseyShape),
+    draw: (c) => {
+      smoothClosed(c, jerseyShape);
+      c.fillStyle = css(tone(kit.jersey, chestFrame.ahead));
       c.fill();
-      c.stroke();
       // A shade down the side away from the light.
       c.save();
       c.clip();
-      const lit = dot(s.chestRight, options.light) > 0 ? -1 : 1;
-      const edge = p(add(s.chest, scale(s.chestRight, lit * chestHalf * grow)));
-      c.fillStyle = css(shade(kit.jersey, -0.22), 0.55);
-      c.beginPath();
-      c.arc(edge.x, edge.y, px(chestHalf * 0.9, pTop), 0, Math.PI * 2);
+      const cuts = JERSEY.map(section);
+      const band = [
+        ...cuts.map((cut) => p(add(cut.middle, scale(across, darkSide * cut.half * 1.3)))),
+        ...[...cuts]
+          .reverse()
+          .map((cut) => p(add(cut.middle, scale(across, darkSide * cut.half * 0.38)))),
+      ];
+      smoothClosed(c, band);
+      c.fillStyle = css(shade(kit.jersey, -0.22), 0.6);
       c.fill();
       c.restore();
+      smoothClosed(c, jerseyShape);
+      c.lineWidth = line;
+      c.strokeStyle = outline;
+      c.stroke();
+
       // The belt.
+      const waist = section(JERSEY[0]!);
+      const beltL = p(waist.left);
+      const beltR = p(waist.right);
       c.beginPath();
-      const beltL = p(add(belt, scale(s.chestRight, -hipHalf * grow)));
-      const beltR = p(add(belt, scale(s.chestRight, hipHalf * grow)));
       c.moveTo(beltL.x, beltL.y);
       c.lineTo(beltR.x, beltR.y);
-      c.lineWidth = Math.max(1, px(0.035, pBelt));
+      c.lineWidth = Math.max(1, px(0.034, beltL));
       c.strokeStyle = css(shade(kit.trim, -0.35));
       c.stroke();
-      // The catcher's or the umpire's chest protector, seen from the front.
+
+      const onFront = (at: number, offset: number, lift = 0) => {
+        const cut = section([at, 0.18, 0.125, at > 0.5 ? 1 : 0.5]);
+        const sideways = Math.max(-0.95, Math.min(0.95, offset / 0.18));
+        return add(
+          add(cut.middle, scale(axis, lift * grow)),
+          add(
+            scale(frame(1).right, offset * grow),
+            scale(cut.ahead, 0.125 * grow * Math.sqrt(1 - sideways * sideways)),
+          ),
+        );
+      };
       if (kit.gear && facingCamera > 0.1) {
-        const top = p(add(s.chest, scale(sub(s.pelvis, s.chest), 0.05)));
-        const bottom = p(add(s.chest, scale(sub(s.pelvis, s.chest), 0.62)));
-        capsulePath(c, top, bottom, px(chestHalf * 0.72, top), px(hipHalf * 0.6, bottom));
+        // The catcher's or the umpire's chest protector, seen from the front.
+        const plate = [
+          onFront(1.0, -0.15),
+          onFront(1.0, 0.15),
+          onFront(0.62, 0.17),
+          onFront(0.32, 0.12),
+          onFront(0.28, 0),
+          onFront(0.32, -0.12),
+          onFront(0.62, -0.17),
+        ].map(p);
+        smoothClosed(c, plate);
         c.fillStyle = css(kit.gear);
         c.fill();
-        c.lineWidth = lineWidth;
+        c.lineWidth = line;
         c.strokeStyle = outline;
         c.stroke();
+      } else if (facingCamera > 0.22 && piped) {
+        // The placket's piping, and a club script across the chest (no letters: a swash).
+        const placket = [onFront(1.02, 0), onFront(0.62, 0), onFront(0.26, 0)].map(p);
+        c.beginPath();
+        placket.forEach((point, index) =>
+          index ? c.lineTo(point.x, point.y) : c.moveTo(point.x, point.y),
+        );
+        c.lineWidth = Math.max(0.6, px(0.012, placket[0]!));
+        c.strokeStyle = css(kit.trim, 0.85);
+        c.stroke();
+        const size = px(0.03, placket[1]!);
+        if (size >= 1.2) {
+          const script = [
+            onFront(0.72, -0.13, 0),
+            onFront(0.72, -0.07, 0.05),
+            onFront(0.72, -0.01, -0.01),
+            onFront(0.72, 0.05, 0.045),
+            onFront(0.72, 0.12, 0.01),
+          ].map(p);
+          smoothOpen(c, script);
+          c.lineWidth = size;
+          c.strokeStyle = css(kit.trim);
+          c.stroke();
+          const swash = [onFront(0.62, -0.1), onFront(0.6, 0.02, 0.0), onFront(0.65, 0.14)].map(p);
+          smoothOpen(c, swash);
+          c.lineWidth = size * 0.45;
+          c.stroke();
+        }
       }
       // The number on the back.
       if (kit.number && facingCamera < -0.35) {
-        const at = p(add(s.chest, scale(sub(s.pelvis, s.chest), 0.4)));
+        const at = p(add(levelAt(0.6), scale(chestFrame.ahead, -0.126 * grow)));
         const size = px(0.2, at);
         if (size >= 7) {
           c.font = `900 ${size.toFixed(1)}px system-ui, sans-serif`;
           c.textAlign = 'center';
           c.textBaseline = 'middle';
-          c.lineWidth = Math.max(1, size * 0.12);
-          c.strokeStyle = css(kit.jersey[0] > 200 ? kit.trim : [240, 240, 236]);
-          c.fillStyle = css(kit.jersey[0] > 200 ? shade(kit.trim, -0.2) : [250, 250, 246]);
+          c.lineWidth = Math.max(1, size * 0.06);
+          const light = kit.jersey[0] > 200;
+          c.strokeStyle = css(light ? kit.trim : WHITE);
+          c.fillStyle = css(light ? shade(kit.trim, -0.2) : WHITE);
+          c.strokeText(kit.number, at.x, at.y);
           c.fillText(kit.number, at.x, at.y);
         }
       }
     },
   });
 
-  // Arms: a short sleeve, the undershirt, the hand or the glove.
+  // Arms: the sleeve, the undershirt, the hand (in a batting glove) or the glove.
+  const hands = kit.headwear === 'helmet' ? mixRgb(kit.trim, WHITE, 0.45) : kit.skin;
   for (const [shoulder, elbow, hand, sign, isGlove] of [
     [s.shoulderL, s.elbowL, s.handL, -1, kit.glove === 'L'],
     [s.shoulderR, s.elbowR, s.handR, 1, kit.glove === 'R'],
   ] as const) {
-    const sleeve = add(shoulder, scale(sub(elbow, shoulder), 0.55));
-    limb(shoulder, sleeve, 0.068, 0.058, kit.jersey, sign, -0.004);
-    limb(sleeve, elbow, 0.055, 0.05, kit.trim, sign, -0.004);
-    limb(elbow, hand, 0.05, 0.04, kit.trim, sign, -0.005);
+    const sleeve = add(shoulder, scale(sub(elbow, shoulder), 0.5));
+    limb(shoulder, sleeve, 0.076, 0.068, kit.jersey, sign, -0.004);
+    limb(sleeve, elbow, 0.052, 0.048, kit.trim, sign, -0.0035);
+    limb(elbow, hand, 0.048, 0.038, kit.trim, sign, -0.005);
     const ph = p(hand);
-    parts.push({
-      depth: ph.depth - 0.01,
-      draw: (c) => {
+    const pe = p(elbow);
+    if (isGlove) {
+      const big = kit.headwear === 'catcher';
+      const radius = px(big ? 0.13 : 0.106, ph);
+      const run = Math.hypot(ph.x - pe.x, ph.y - pe.y) || 1;
+      const along = { x: (ph.x - pe.x) / run, y: (ph.y - pe.y) / run };
+      const middle = { x: ph.x + along.x * radius * 0.35, y: ph.y + along.y * radius * 0.35 };
+      const angle = Math.atan2(along.y, along.x);
+      const thumbSide = sign * (dot(s.chestAhead, toCamera) > 0 ? -1 : 1);
+      const thumb = {
+        x: middle.x - along.y * radius * 0.66 * thumbSide - along.x * radius * 0.2,
+        y: middle.y + along.x * radius * 0.66 * thumbSide - along.y * radius * 0.2,
+      };
+      const shape = (c: CanvasRenderingContext2D) => {
         c.beginPath();
-        if (isGlove) {
-          const r = px(0.1, ph);
-          c.ellipse(ph.x, ph.y, r, r * 0.82, 0, 0, Math.PI * 2);
+        c.ellipse(
+          middle.x,
+          middle.y,
+          radius * (big ? 1 : 1.06),
+          radius * (big ? 0.96 : 0.8),
+          angle,
+          0,
+          Math.PI * 2,
+        );
+        c.moveTo(thumb.x + radius * 0.42, thumb.y);
+        c.ellipse(
+          thumb.x,
+          thumb.y,
+          radius * 0.42,
+          radius * 0.27,
+          angle + 0.6 * thumbSide,
+          0,
+          Math.PI * 2,
+        );
+      };
+      parts.push({
+        depth: ph.depth - 0.01,
+        shape,
+        draw: (c) => {
+          shape(c);
           c.fillStyle = css(GLOVE_COLOR);
-        } else {
-          c.arc(ph.x, ph.y, px(0.045, ph), 0, Math.PI * 2);
-          c.fillStyle = css(kit.skin);
-        }
-        c.fill();
-        c.lineWidth = lineWidth;
-        c.strokeStyle = outline;
-        c.stroke();
-      },
-    });
+          c.fill();
+          c.lineWidth = line;
+          c.strokeStyle = outline;
+          c.stroke();
+          if (radius >= 4) {
+            // The web and the pocket.
+            c.beginPath();
+            c.ellipse(middle.x, middle.y, radius * 0.55, radius * 0.42, angle, 0, Math.PI * 2);
+            c.fillStyle = css(shade(GLOVE_COLOR, -0.22));
+            c.fill();
+            c.beginPath();
+            c.moveTo(
+              middle.x + along.x * radius * 0.7 - along.y * radius * 0.4,
+              middle.y + along.y * radius * 0.7 + along.x * radius * 0.4,
+            );
+            c.lineTo(
+              middle.x + along.x * radius * 0.7 + along.y * radius * 0.4,
+              middle.y + along.y * radius * 0.7 - along.x * radius * 0.4,
+            );
+            c.lineWidth = Math.max(0.6, radius * 0.1);
+            c.strokeStyle = css(shade(GLOVE_COLOR, -0.4));
+            c.stroke();
+          }
+        },
+      });
+    } else {
+      const shape = (c: CanvasRenderingContext2D) => {
+        c.beginPath();
+        c.arc(ph.x, ph.y, px(0.05, ph), 0, Math.PI * 2);
+      };
+      parts.push({
+        depth: ph.depth - 0.01,
+        shape,
+        draw: (c) => {
+          shape(c);
+          c.fillStyle = css(hands);
+          c.fill();
+          c.lineWidth = line;
+          c.strokeStyle = outline;
+          c.stroke();
+        },
+      });
+    }
   }
 
   // The bat.
   if (s.bat) {
     const knob = p(s.bat.knob);
     const tip = p(s.bat.tip);
+    const shape = (c: CanvasRenderingContext2D) =>
+      capsulePath(c, knob, tip, px(0.018, knob), px(0.034, tip));
     parts.push({
       depth: Math.min(knob.depth, tip.depth) + 0.02,
+      shape,
       draw: (c) => {
-        capsulePath(c, knob, tip, px(0.018, knob), px(0.034, tip));
+        shape(c);
         c.fillStyle = css(BAT_COLOR);
         c.fill();
-        c.lineWidth = lineWidth;
+        c.lineWidth = line;
         c.strokeStyle = outline;
         c.stroke();
       },
     });
   }
 
-  // The head, the cap or helmet and its brim, the mask.
-  const pHead = p(s.head);
-  const faceToCamera = dot(s.face, toCamera);
-  parts.push({
-    depth: pHead.depth - 0.05,
-    draw: (c) => {
-      const r = px(HEAD, pHead);
-      const brimEnd = p(
-        add(s.head, add(scale(s.face, HEAD * 1.55 * grow), { x: 0, y: 0, z: 0.035 * grow })),
-      );
-      const brimSide = brimEnd.depth > pHead.depth;
-      const crown = kit.headwear === 'helmet' || kit.headwear === 'catcher' ? 0.62 : 0.5;
-      const drawBrim = () => {
-        if (kit.headwear === 'catcher') return;
-        const bx = (brimEnd.x - pHead.x) * 0.72 + pHead.x;
-        const by = (brimEnd.y - pHead.y) * 0.72 + pHead.y - r * 0.28;
-        c.beginPath();
-        c.ellipse(
-          bx,
-          by,
-          r * 0.72,
-          r * 0.3,
-          Math.atan2(brimEnd.y - pHead.y, brimEnd.x - pHead.x),
-          0,
-          Math.PI * 2,
-        );
-        c.fillStyle = css(shade(kit.cap, -0.12));
-        c.fill();
-        c.lineWidth = lineWidth;
-        c.strokeStyle = outline;
-        c.stroke();
-      };
-      if (brimSide) drawBrim();
-      // Neck.
-      const pNeck = p(s.neck);
-      capsulePath(c, pNeck, pHead, px(0.05, pNeck), px(0.05, pHead));
-      c.fillStyle = css(shade(kit.skin, -0.08));
-      c.fill();
-      // The head: face toward the camera, hair from behind.
-      c.beginPath();
-      c.arc(pHead.x, pHead.y, r, 0, Math.PI * 2);
-      c.fillStyle = css(faceToCamera > -0.2 ? kit.skin : mixRgb([34, 28, 26], kit.skin, 0.15));
-      c.fill();
-      c.lineWidth = lineWidth;
-      c.strokeStyle = outline;
-      c.stroke();
-      // The cap's crown over the top of the head.
-      c.save();
-      c.beginPath();
-      c.arc(pHead.x, pHead.y, r, 0, Math.PI * 2);
-      c.clip();
-      c.fillStyle = css(kit.cap);
-      c.fillRect(pHead.x - r * 1.2, pHead.y - r * 1.2, r * 2.4, r * 1.2 * crown * 1.6);
-      if (kit.headwear === 'helmet' || kit.headwear === 'catcher') {
-        // A gloss on the helmet.
-        c.fillStyle = 'rgb(255 255 255 / 22%)';
-        c.beginPath();
-        c.ellipse(pHead.x - r * 0.3, pHead.y - r * 0.55, r * 0.38, r * 0.16, -0.4, 0, Math.PI * 2);
-        c.fill();
-      }
-      if (kit.headwear === 'catcher' && faceToCamera > 0) {
-        // The mask's bars over the face.
-        c.strokeStyle = css([28, 30, 34]);
-        c.lineWidth = Math.max(1, r * 0.14);
-        for (const k of [0.05, 0.38, 0.7]) {
-          c.beginPath();
-          c.moveTo(pHead.x - r, pHead.y + r * k);
-          c.lineTo(pHead.x + r, pHead.y + r * k);
-          c.stroke();
-        }
-      } else if (faceToCamera > 0.15 && r >= 6) {
-        // Under the brim, a band of shade over the eyes.
-        c.fillStyle = 'rgb(0 0 0 / 22%)';
-        c.fillRect(pHead.x - r, pHead.y - r * 0.1, r * 2, r * 0.32);
-      }
-      c.restore();
-      // The cap's edge.
-      c.beginPath();
-      c.arc(pHead.x, pHead.y, r, 0, Math.PI * 2);
-      c.lineWidth = lineWidth;
-      c.strokeStyle = outline;
-      c.stroke();
-      if (!brimSide) drawBrim();
-    },
-  });
+  parts.push(
+    headPart({
+      basis,
+      head: s.head,
+      neck: s.neck,
+      face: s.face,
+      kit,
+      grow,
+      light: options.light,
+      line,
+      outline,
+    }),
+  );
 
   parts.sort((a, b) => b.depth - a.depth);
   ctx.save();
   ctx.globalAlpha = options.alpha;
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // The bold line round the figure: every part's outline, thick, under all the paint.
+  ctx.lineWidth = bold;
+  ctx.strokeStyle = outline;
+  for (const part of parts) {
+    if (!part.shape) continue;
+    part.shape(ctx);
+    ctx.stroke();
+  }
   for (const part of parts) part.draw(ctx);
   ctx.restore();
 }

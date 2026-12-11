@@ -79,6 +79,7 @@ export function pitchScene(
     let at = actor.start;
     let facing: P2 = { x: 0, y: -1 };
     let pose: Pose = STAND;
+    let smear: Pose[] | undefined;
     if (actor.slot === '投手') {
       at = RUBBER;
       facing = TO_PLATE;
@@ -147,6 +148,14 @@ export function pitchScene(
             : takePose(clamp01(phase));
       else pose = takePose(clamp01(phase));
       if (batterLeft) pose = mirrorPose(pose);
+      const swinging =
+        !moment.bunt &&
+        (pitch.call === 'swingingStrike' || pitch.call === 'foul' || pitch.call === 'inPlay');
+      if (swinging && phase > 0.36 && phase < 0.8)
+        smear = [0.15, 0.1, 0.05].map((back) => {
+          const earlier = swingPose(Math.max(0.3, phase - back));
+          return batterLeft ? mirrorPose(earlier) : earlier;
+        });
     } else if (actor.role === 'runner') {
       // A secondary lead as the pitch goes in, then back.
       const out = clamp01((tau - RELEASE_TIME + 0.2) / 0.5) * (1 - clamp01((since - 0.2) / 0.6));
@@ -170,7 +179,7 @@ export function pitchScene(
           ? { ...READY, lean: 0.35, pelvis: { u: 0, v: 0, w: 0.86 } }
           : STAND;
     }
-    figures.push({ id: actor.id, at, facing, pose, alpha: 1, ballInHand: false });
+    figures.push({ id: actor.id, at, facing, pose, alpha: 1, ballInHand: false, smear });
   }
 
   // The ball: in the pitcher's hand, on its way, then where the pitch ends up.

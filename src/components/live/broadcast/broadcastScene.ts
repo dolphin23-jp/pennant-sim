@@ -96,6 +96,8 @@ export interface FigureFrame {
   alpha: number;
   /** The ball is in this figure's throwing hand rather than the glove. */
   ballInHand: boolean;
+  /** A fast swing: the poses a moment before, for the bat's smear. */
+  smear?: Pose[];
 }
 
 export interface SceneEnv {

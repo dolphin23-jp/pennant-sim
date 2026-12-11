@@ -167,6 +167,30 @@ function drawOverlay(
     }
   }
 
+  // A fast swing leaves a smear behind the bat.
+  for (const { figure } of drawn) {
+    const smear = figure.figure.smear;
+    if (!smear?.length) continue;
+    const bats = [...smear, figure.figure.pose]
+      .map((pose) => buildSkeleton(pose, figure.figure.at, figure.figure.facing, grow).bat)
+      .filter((bat): bat is NonNullable<typeof bat> => bat !== null)
+      .map((bat) => ({ knob: project(basis, bat.knob), tip: project(basis, bat.tip) }));
+    if (bats.length < 2) continue;
+    const wedge = [...bats.map((bat) => bat.tip), ...[...bats].reverse().map((bat) => bat.knob)];
+    const last = bats.at(-1)!;
+    const first = bats[0]!;
+    const sweep = ctx.createLinearGradient(first.tip.x, first.tip.y, last.tip.x, last.tip.y);
+    sweep.addColorStop(0, 'rgb(255 255 255 / 0)');
+    sweep.addColorStop(1, 'rgb(255 255 255 / 42%)');
+    ctx.fillStyle = sweep;
+    ctx.beginPath();
+    wedge.forEach((point, index) =>
+      index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y),
+    );
+    ctx.closePath();
+    ctx.fill();
+  }
+
   drawn.sort((a, b) => b.depth - a.depth);
   const outline = Math.max(0.55, Math.min(2.2, pxPerMetre * grow * 0.018));
   for (const { figure, skeleton } of drawn)
