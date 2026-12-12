@@ -1,5 +1,6 @@
 import { project, type CameraBasis } from './camera';
 import { css, mixRgb, type Rgb } from './colors';
+import type { BattedBall } from './battedBall';
 import type { Composition } from './director';
 import { BURST_LIFE, burstsFor } from './fireworks';
 import {
@@ -241,6 +242,71 @@ export function drawOverlay(
     ctx.fillRect(0, 0, width, height);
   }
   if (composition.replay) drawReplay(ctx, width, height, composition.replay);
+  // Over the replay's darkened edges, but gone while a wipe goes across.
+  if (composition.stats && (composition.replay?.wipe ?? null) === null)
+    drawStats(ctx, width, height, composition.stats);
+}
+
+const NUMBER_FONT = `'Big Shoulders Display', 'Zen Kaku Gothic New', system-ui, sans-serif`;
+const LABEL_FONT = `'Zen Kaku Gothic New', system-ui, sans-serif`;
+
+/** The batted ball's numbers as rows of label and value (a ball on the ground has two). */
+export function statRows(ball: BattedBall): Array<{ label: string; value: string; unit: string }> {
+  const rows = [
+    { label: '打球速度', value: Math.round(ball.exitKmh).toString(), unit: 'km/h' },
+    { label: '打球角度', value: Math.round(ball.launch).toString(), unit: '°' },
+  ];
+  if (ball.carry !== null)
+    rows.push({ label: '飛距離', value: Math.round(ball.carry).toString(), unit: 'm' });
+  if (ball.hang !== null && ball.kind !== 'liner')
+    rows.push({ label: '滞空時間', value: ball.hang.toFixed(1), unit: '秒' });
+  return rows;
+}
+
+/** The panel of the batted ball's numbers, low on the left, sliding in as it fades up. */
+function drawStats(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  stats: NonNullable<Composition['stats']>,
+) {
+  const rows = statRows(stats.ball);
+  const size = Math.max(9, Math.min(stats.big ? 21 : 17, height * (stats.big ? 0.042 : 0.034)));
+  const rowHeight = size * 1.5;
+  const header = size * 1.25;
+  const panelWidth = size * 9.6;
+  const panelHeight = header + rows.length * rowHeight + size * 0.45;
+  const x = size * 0.8 - (1 - stats.alpha) * size * 1.5;
+  const y = height - size * 0.8 - panelHeight;
+  if (y < 0 || panelWidth > width * 0.6) return;
+  const gold: Rgb = [255, 206, 92];
+  ctx.save();
+  ctx.globalAlpha = stats.alpha;
+  ctx.fillStyle = 'rgb(10 14 26 / 84%)';
+  ctx.fillRect(x, y, panelWidth, panelHeight);
+  ctx.fillStyle = css(gold);
+  ctx.fillRect(x, y, size * 0.22, panelHeight);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${(size * 0.7).toFixed(1)}px ${LABEL_FONT}`;
+  ctx.fillStyle = css(gold);
+  ctx.fillText('打球データ', x + size * 0.7, y + header * 0.6);
+  rows.forEach((row, index) => {
+    const middle = y + header + rowHeight * (index + 0.5);
+    ctx.font = `500 ${(size * 0.72).toFixed(1)}px ${LABEL_FONT}`;
+    ctx.fillStyle = 'rgb(214 222 238)';
+    ctx.textAlign = 'left';
+    ctx.fillText(row.label, x + size * 0.7, middle);
+    const right = x + panelWidth - size * 0.6;
+    ctx.font = `600 ${(size * 0.66).toFixed(1)}px ${LABEL_FONT}`;
+    ctx.textAlign = 'right';
+    const unitWidth = ctx.measureText(row.unit).width;
+    ctx.fillText(row.unit, right, middle + size * 0.08);
+    ctx.font = `900 ${(size * 1.08).toFixed(1)}px ${NUMBER_FONT}`;
+    ctx.fillStyle = 'rgb(255 255 255)';
+    ctx.fillText(row.value, right - unitWidth - size * 0.22, middle);
+  });
+  ctx.restore();
 }
 
 /** The flash off the bat: a white star that shrinks away. */

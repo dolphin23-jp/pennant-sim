@@ -186,7 +186,7 @@ export type ScriptFrame = Pick<
 
 // --- Speeds (metres per second) and times (seconds) --------------------------------------
 
-const RUNNER_SPEED = 7.6;
+export const RUNNER_SPEED = 7.6;
 const FIELDER_SPEED = 7.2;
 const TROT_SPEED = 6.4;
 const INFIELD_THROW = 31;
@@ -196,7 +196,7 @@ const REACTION = 0.18;
 /** A diving stop: how far the body goes through the air, and how long it takes. */
 const DIVE_REACH = 2.6;
 const DIVE_TIME = 0.42;
-const TRANSFER = 0.5;
+export const TRANSFER = 0.5;
 const GLOVE = 1.25;
 const HAND = 1.75;
 /** The batter finishes the swing, drops the bat and goes. */

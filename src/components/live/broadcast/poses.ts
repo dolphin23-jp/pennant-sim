@@ -595,14 +595,20 @@ export function swingPose(phase: number, checked = false): Pose {
   return track(
     [
       [0, STANCE],
-      [0.3, LOAD],
-      [0.5, CONTACT_POSE],
+      [SWING_LOAD, LOAD],
+      [SWING_CONTACT, CONTACT_POSE],
       [0.75, FOLLOW],
       [1, FOLLOW],
     ],
     phase,
   );
 }
+
+/** The swing's clock: a whole swing (phase 0-1) takes SWING_SECONDS; loaded at SWING_LOAD,
+ * the bat meets the ball at SWING_CONTACT. */
+export const SWING_SECONDS = 0.9;
+export const SWING_LOAD = 0.3;
+export const SWING_CONTACT = 0.5;
 
 /** Taking a pitch: a stride and a look, the bat staying back. */
 export const takePose = (phase: number) =>
@@ -699,13 +705,15 @@ const FIELDING = pose({
 /** The delivery from the set (phase 0-1): the leg kick by 0.35, the stride by 0.66, the
  * release at RELEASE_PHASE, the follow-through and the fielding position. */
 export const RELEASE_PHASE = 0.74;
+/** Where in the delivery the stride foot comes down. */
+export const PLANT_PHASE = 0.64;
 export const pitchPose = (phase: number) =>
   track(
     [
       [0, SET],
       [0.12, SET],
       [0.38, KICK],
-      [0.64, STRIDE],
+      [PLANT_PHASE, STRIDE],
       [RELEASE_PHASE, RELEASE],
       [0.86, FINISH],
       [1, FIELDING],

@@ -30,6 +30,7 @@ import {
 } from './replay';
 import { fitContacts } from './contacts';
 import { castStyle, type StyleCast } from './style';
+import { battedBall, type BattedBall } from './battedBall';
 import {
   buildPlayScript,
   hasFieldPlay,
@@ -204,6 +205,9 @@ export interface Composition {
   replay: { tag: boolean; wipe: number | null; color: Rgb } | null;
   /** Changes at every cut (the ball's streak starts again). */
   cut: string;
+  /** The batted ball's numbers on screen (after a home run lands, and in the replay):
+   * how much of the panel shows (0-1), and whether it is the big one. */
+  stats: { ball: BattedBall; alpha: number; big: boolean } | null;
 }
 
 export interface DirectorSetup {
@@ -218,6 +222,9 @@ export interface DirectorSetup {
 }
 
 const BATTERY_DISTANCE = 124;
+
+/** How long after a home run comes down its numbers stay up (seconds on screen). */
+const STATS_HOLD = 6.5;
 
 /** How much each shot sways in the operator's hands (the long lens behind the pitcher the
  * least: it is on a heavy head; the crane over the park not at all). */
@@ -531,6 +538,7 @@ export class BroadcastDirector {
       fireworks: null,
       replay: null,
       cut: 'establish',
+      stats: null,
     };
     if (moment.kind === 'idle' || !frame) return empty;
     const side = atBat?.batterSide ?? 'R';
@@ -588,6 +596,7 @@ export class BroadcastDirector {
         fireworks: null,
         replay: null,
         cut: closeup ? `closeup:${frame.index}` : `battery:${frame.index}:${moment.index}`,
+        stats: null,
       };
     }
 
@@ -649,6 +658,7 @@ export class BroadcastDirector {
         fireworks: null,
         replay,
         cut: `replay:${frame.index}`,
+        stats: null,
       };
     }
     const { figures, ball } = playFrame(script, t, env);
@@ -717,6 +727,20 @@ export class BroadcastDirector {
           ],
         };
     }
+    // The batted ball's numbers: as a home run comes down, and through the replay.
+    let stats: Composition['stats'] = null;
+    const measured = frame.ball && !bunt ? battedBall(script) : null;
+    if (measured) {
+      const fade = (k: number) => Math.min(1, Math.max(0, k));
+      if (replaying) {
+        const alpha = fade((t - 0.5) / 0.3);
+        if (alpha > 0) stats = { ball: measured, alpha, big: false };
+      } else if (frame.result === 'HR' && script.landing) {
+        const since = moment.shown - onScreen(script, script.landing.t);
+        const alpha = fade((since - 0.3) / 0.35) * fade((STATS_HOLD - since) / 0.4);
+        if (alpha > 0) stats = { ball: measured, alpha, big: true };
+      }
+    }
     return {
       shot,
       camera,
@@ -729,6 +753,7 @@ export class BroadcastDirector {
       fireworks,
       replay,
       cut,
+      stats,
     };
   }
 }

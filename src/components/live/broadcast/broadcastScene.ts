@@ -161,7 +161,12 @@ function eased(ease: Ease | undefined, p: number): number {
   }
 }
 
-const STRIDE: Partial<Record<Action, number>> = { run: 3.6, trot: 2.7, jog: 2.2, shuffle: 1.4 };
+export const STRIDE: Partial<Record<Action, number>> = {
+  run: 3.6,
+  trot: 2.7,
+  jog: 2.2,
+  shuffle: 1.4,
+};
 const EFFORT: Partial<Record<Action, number>> = { run: 1, trot: 0.45, jog: 0.3 };
 
 /** A move with no easing given: a run gets up to speed, a shuffle starts and stops; a dive

@@ -22,6 +22,8 @@ import {
   READY,
   READY_OUTFIELD,
   STAND,
+  SWING_CONTACT,
+  SWING_SECONDS,
   UMPIRE_SET,
   callOutPose,
   mirrorPose,
@@ -129,7 +131,7 @@ export function pitchScene(
       } else if (since > 0.35) pose = mixPose(UMPIRE_SET, STAND, clamp01((since - 0.35) / 0.4));
     } else if (actor.role === 'batter') {
       facing = { x: batterLeft ? -1 : 1, y: 0 };
-      const phase = 0.5 + since / 0.9;
+      const phase = SWING_CONTACT + since / SWING_SECONDS;
       // How much of the batter's own stance shows: all of it set, none in the swing.
       let stance = 1;
       if (moment.bunt) {
