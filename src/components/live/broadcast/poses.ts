@@ -899,7 +899,7 @@ const STRIDE_LOW: Four<number> = [0.8, STRIDE.pelvis.w, 0.74, 0.64];
 const STRIDE_LEAN: Four<number> = [0.12, STRIDE.lean, 0.12, 0.3];
 const STRIDE_SIDE: Four<number> = [-0.08, STRIDE.side, 0.1, 0.25];
 const RELEASE_ARM: Four<V3> = [
-  v(0.02, 1.2, 1.9),
+  v(0, 1.13, 1.78),
   RELEASE.handR,
   v(0.7, 1.08, 1.3),
   v(0.66, 1.08, 0.6),

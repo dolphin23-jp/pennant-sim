@@ -140,10 +140,10 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** One of `weights`' keys, by a draw (0-1). */
 function choose<K extends string>(weights: Record<K, number>, draw: number): K {
   const entries = Object.entries(weights) as Array<[K, number]>;
-  const total = entries.reduce((sum, [, weight]) => sum + Math.max(0.02, weight), 0);
+  const total = entries.reduce((sum, [, weight]) => sum + Math.max(0.005, weight), 0);
   let left = draw * total;
   for (const [key, weight] of entries) {
-    left -= Math.max(0.02, weight);
+    left -= Math.max(0.005, weight);
     if (left < 0) return key;
   }
   return entries.at(-1)![0];
@@ -279,8 +279,8 @@ export function styleFor(key: string, look?: PlayerLook): Style {
     {
       over: 0.24 + overhand * 0.35,
       three: 0.55,
-      side: (0.16 + sinkers * 0.3) * (lefty ? 0.75 : 1) * (hard ? 0.7 : 1),
-      under: (0.05 + sinkers * 0.1) * (lefty ? 0.4 : 1) * (hard ? 0.3 : 1),
+      side: (0.15 + sinkers * 0.25) * (lefty ? 0.75 : 1) * (hard ? 0.7 : 1),
+      under: (0.012 + sinkers * 0.035) * (lefty ? 0.4 : 1) * (hard ? 0.3 : 1),
     },
     draw('armSlot'),
   );

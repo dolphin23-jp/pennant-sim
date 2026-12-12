@@ -7,7 +7,9 @@
  *   (`scripts/broadcast-contact-sheet.mjs` takes a screenshot of it.)
  *
  * Parameters: seed and games (the games played, as the tests play them), game (which of
- * them), frame (the play; none lists the field plays), n (pictures), cols, width.
+ * them), frame (the play; none lists the field plays), n (pictures), cols, width, and
+ * from / to (seconds: a part of the play), or pitch (that pitch of the at-bat, -1 the last:
+ * its delivery, from / to seconds from the start of the delivery).
  */
 import { BALLPARKS } from '../../src/data/ballparks';
 import type { TeamKey } from '../../src/engine';
@@ -19,13 +21,16 @@ import { parkSetup } from '../../src/components/live/broadcast/parkSetup';
 import { hasFieldPlay } from '../../src/components/live/broadcast/playScript';
 import { liveTeam } from '../../src/components/live/liveTimeline';
 import { replayAtBat } from '../../src/components/live/pitchReplay';
-import { playedGames } from '../../tests/helpers/playedGames';
+import { lookOf, styleFor } from '../../src/components/live/broadcast/style';
+import { playedRecords } from '../../tests/helpers/playedGames';
 
 const params = new URLSearchParams(location.search);
 const number = (key: string, fallback: number) => Number(params.get(key) ?? fallback);
 const seed = number('seed', 7);
-const games = playedGames(number('games', 3), seed);
-const game = games[number('game', 0)] ?? games[0]!;
+const records = playedRecords(number('games', 3), seed);
+const record = records[number('game', 0)] ?? records[0]!;
+const game = record.game;
+const look = (id: string) => lookOf(record.players.get(id));
 const width = number('width', 480);
 const height = Math.round((width * 9) / 16);
 const count = number('n', 12);
@@ -46,7 +51,11 @@ for (const frame of game.frames) {
   const item = document.createElement('div');
   const anchor = document.createElement('a');
   anchor.href = link(frame.index);
-  anchor.textContent = `#${frame.index} ${frame.result} ${frame.desc}`;
+  // Whose form is in the play: the pitcher's arm slot and the batter's leg kick.
+  const forms = [frame.pitcherId, frame.batterId].map((id) =>
+    id ? styleFor(id, look(id)).kind : null,
+  );
+  anchor.textContent = `#${frame.index} ${frame.result} ${frame.desc} [${forms[0]?.arm ?? '?'} / ${forms[1]?.legKick ?? '?'}]`;
   item.append(anchor);
   list.append(item);
 }
@@ -67,14 +76,22 @@ if (frame) {
     home: setup.home,
     away: setup.away,
     homeKey: game.homeKey,
+    awayKey: game.awayKey,
+    look,
+    people: record.people,
   });
   const atBat = replayAtBat(game.gameId, frame, null, null);
   const timing = director.playTiming(frame, atBat.batterSide);
-  const end = timing
+  const whole = timing
     ? timing.replay
       ? timing.replay.start + timing.replay.length
       : timing.seconds
     : 2;
+  // pitch=-1: the at-bat's last pitch (the one put in play).
+  const asked = params.has('pitch') ? number('pitch', 0) : null;
+  const pitchIndex = asked !== null && asked < 0 ? atBat.pitches.length + asked : asked;
+  const start = number('from', pitchIndex === null ? 0 : -0.2);
+  const end = pitchIndex === null ? Math.min(whole, number('to', whole)) : number('to', 1.5);
 
   const glCanvas = document.createElement('canvas');
   glCanvas.width = width;
@@ -90,13 +107,15 @@ if (frame) {
   const shadowCtx = shadow.getContext('2d')!;
   const scene = gl ? createParkScene(gl, setup) : null;
   sheet.style.gridTemplateColumns = `repeat(${columns}, 1fr)`;
-  title.textContent += ` — #${frame.index} ${frame.result} ${frame.desc}, ${end.toFixed(1)} s`;
+  title.textContent += ` — #${frame.index} ${frame.result} ${frame.desc}, ${whole.toFixed(1)} s`;
   const viewport = { width, height };
   for (let index = 0; index < count; index++) {
-    const shown = (end * index) / Math.max(1, count - 1);
-    const picture = director.compose({ kind: 'play', shown, time: shown }, frame, atBat, viewport, {
-      replays: true,
-    });
+    const shown = start + ((end - start) * index) / Math.max(1, count - 1);
+    const moment =
+      pitchIndex === null
+        ? { kind: 'play' as const, shown, time: shown }
+        : { kind: 'pitch' as const, index: pitchIndex, tau: shown, time: shown };
+    const picture = director.compose(moment, frame, atBat, viewport, { replays: true });
     const basis = cameraBasis(picture.camera, viewport);
     scene?.draw(basis);
     drawOverlay(ctx, shadowCtx, basis, picture, setup, []);
