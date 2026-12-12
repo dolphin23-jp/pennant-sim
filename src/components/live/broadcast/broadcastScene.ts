@@ -2,7 +2,8 @@ import { hashSeed } from '../../../engine/random';
 import { mixRgb, shade, type Rgb } from './colors';
 import { flightAt, solveFlight } from './ballFlight';
 import { styledReady, styledRun } from './style';
-import { CONTACT, MOUND, OUTFIELD_SLOTS, type P2, type P3 } from './fieldGeometry';
+import { BASES, CONTACT, MOUND, OUTFIELD_SLOTS, type P2, type P3 } from './fieldGeometry';
+import { homePlatePose, trotGesture } from './celebrate';
 import { UMPIRE_KIT, skinTone, teamKit, type Kit } from './figures';
 import {
   RUNNER_SPEED,
@@ -60,9 +61,21 @@ export interface Teams {
   home: Rgb;
   away: Rgb;
   battingHome: boolean;
-  /** The pitcher's arm (the fielders all throw right-handed). */
+  /** The pitcher's arm (the other fielders' own: throwsOf). */
   throws: 'R' | 'L';
   seed: string;
+}
+
+/** The hand a fielder throws with: the pitcher's from the at-bat, the others' their own
+ * (style.ts); right for anyone the broadcast does not know, and for the batting side. */
+export function throwsOf(
+  actor: Pick<Actor, 'role' | 'slot' | 'style'> | undefined,
+  pitcherThrows: 'R' | 'L',
+): 'R' | 'L' {
+  // A catcher catches with the left hand whatever the data says (the mitt, the throws).
+  if (!actor || actor.role !== 'fielder' || actor.slot === '捕手') return 'R';
+  if (actor.slot === '投手') return pitcherThrows;
+  return actor.style?.throws ?? 'R';
 }
 
 export function kitFor(
@@ -93,16 +106,16 @@ export function kitFor(
     const runner = actor.role === 'batter' || actor.role === 'runner';
     return { ...kit, skin, headwear: runner ? 'helmet' : 'cap', gear: null, glove: null, number };
   }
+  const glove = throwsOf(actor, teams.throws) === 'L' ? 'R' : 'L';
   if (actor.slot === '捕手')
     return {
       ...kit,
       skin,
       headwear: 'catcher',
       gear: mixRgb(kit.cap, [30, 32, 40], 0.55),
-      glove: 'L',
+      glove,
       number,
     };
-  const glove = actor.slot === '投手' && teams.throws === 'L' ? 'R' : 'L';
   return { ...kit, skin, headwear: 'cap', gear: null, glove, number };
 }
 
@@ -240,14 +253,23 @@ function actionPose(
   move: Move,
   t: number,
   cycle: number,
-  actor?: Pick<Actor, 'style' | 'slot'>,
+  actor?: Pick<Actor, 'style' | 'slot' | 'role'>,
 ): Pose {
   const { progress } = moveAt(move, t);
   switch (action) {
+    case 'trot': {
+      const trot = runPose(cycle, EFFORT.trot ?? 1, strideOf(action, actor));
+      // A home-run hitter coming in from third: the hitter's own gesture (celebrate.ts).
+      const comingHome = Math.hypot(move.to.x - BASES[0].x, move.to.y - BASES[0].y) < 0.5;
+      return actor?.role === 'batter' && actor.style && comingHome
+        ? trotGesture(trot, actor.style.celebrate.first, progress)
+        : trot;
+    }
     case 'run':
-    case 'trot':
     case 'jog':
       return runPose(cycle, EFFORT[action] ?? 1, strideOf(action, actor));
+    case 'homePlate':
+      return homePlatePose(actor?.style?.celebrate.home ?? 'step', progress);
     case 'shuffle':
       return shufflePose(cycle);
     case 'field':
@@ -719,9 +741,9 @@ export function figureAt(actor: Actor, t: number, env: SceneEnv): FigureFrame {
   const moves = actor.moves;
   let index = -1;
   for (let k = 0; k < moves.length; k++) if (moves[k]!.t0 <= t) index = k;
+  // A left-handed batter, and a left-handed fielder (the glove on the right hand).
   const mirrored =
-    (actor.role === 'batter' && env.batterSide === 'L') ||
-    (actor.slot === '投手' && env.throws === 'L');
+    (actor.role === 'batter' && env.batterSide === 'L') || throwsOf(actor, env.throws) === 'L';
   const alpha =
     actor.exit !== undefined && t > actor.exit ? Math.max(0, 1 - (t - actor.exit) / 0.5) : 1;
   const shown = shownAt(actor, index, t, env);

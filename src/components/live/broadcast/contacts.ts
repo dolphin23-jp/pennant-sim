@@ -124,7 +124,9 @@ export function fitContacts(script: PlayScript, env: SceneEnv): PlayScript {
       if (barrel) first.from = barrel;
     }
   }
-  const throwing = (id: string) => (gloveSide(id, env.throws) === 'L' ? 'R' : 'L');
+  const actorOf = (id: string) => fitted.actors.find((actor) => actor.id === id);
+  const glove = (id: string) => gloveSide(actorOf(id), env.throws);
+  const throwing = (id: string) => (glove(id) === 'L' ? 'R' : 'L');
 
   // Each throw's arm on time with its ball.
   for (let index = 1; index < fitted.ball.length; index++) {
@@ -151,7 +153,7 @@ export function fitContacts(script: PlayScript, env: SceneEnv): PlayScript {
       endAt(
         fitted.ball,
         index - 1,
-        handAt(fitted, segment.by, segment.t0, look, gloveSide(segment.by, env.throws)),
+        handAt(fitted, segment.by, segment.t0, look, glove(segment.by)),
       );
   }
   return fitted;

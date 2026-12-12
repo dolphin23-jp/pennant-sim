@@ -16,7 +16,7 @@ import type { Kit } from './figures';
 import { CONTACT, angleOf, batterSpot, type FenceProfile, type P2, type P3 } from './fieldGeometry';
 import { fireworkBursts } from './fireworks';
 import { pitchPath } from './pitchFlight';
-import { arrival, pitchScene } from './pitchScene';
+import { arrival, pitchScene, pitcherOf } from './pitchScene';
 import {
   WIPE,
   baseCamera,
@@ -28,6 +28,8 @@ import {
   type ReplayPlan,
 } from './replay';
 import { fitContacts } from './contacts';
+import { ROUTINE_LEAD } from './routine';
+import { batAfterSwing } from './celebrate';
 import { castStyle, type PlayerLook, type StyleCast } from './style';
 import type { PlayPeople } from './onField';
 import { battedBall, type BattedBall } from './battedBall';
@@ -53,8 +55,9 @@ import { playFrame } from './playFrame';
 
 /** The replay's timing with the broadcast on (milliseconds at 1×). */
 export const BROADCAST_TIMING = {
-  /** From a new batter to the first pitch reaching the plate. */
-  firstPitchMs: 2600,
+  /** From a new batter to the first pitch reaching the plate (the batter's close-up and
+   * habits, then the pitcher's: routine.ts). */
+  firstPitchMs: 3000,
   /** From one pitch reaching the plate to the next. */
   pitchMs: 1850,
   /** A play stays up this long after it ends. */
@@ -577,7 +580,7 @@ export class BroadcastDirector {
         { batterSide: side, throws },
       );
       // The batter stepping in: a close-up before the first pitch's delivery.
-      const closeup = moment.index === 0 && moment.tau < -0.15;
+      const closeup = moment.index === 0 && moment.tau < -ROUTINE_LEAD;
       const dip =
         moment.index > 0 && moment.tau >= 0 && moment.tau < 0.12 ? 1 - moment.tau / 0.12 : 0;
       // A foul: the flash off the bat.
@@ -635,7 +638,7 @@ export class BroadcastDirector {
     // A home run's replay begins as the pitch comes in: the pitch scene, slowed.
     const lastPitch = atBat?.pitches.at(-1);
     if (replaying && plan && t < 0 && lastPitch) {
-      const path = pitchPath(lastPitch, throws, true);
+      const path = pitchPath(lastPitch, throws, true, pitcherOf(script.actors));
       const scene = pitchScene(
         {
           pitch: lastPitch,
@@ -665,14 +668,13 @@ export class BroadcastDirector {
     }
     const { figures, ball } = playFrame(script, t, env);
     env.ballGround = { x: ball.at.x, y: ball.at.y };
+    // The bat after the swing: dropped, or on a home run tossed or flipped, the hitter's
+    // own way (celebrate.ts).
     let bat: Composition['bat'] = null;
-    if (frame.ball && !bunt && t > 0.42) {
-      const box = batterSpot(side);
-      const toward = side === 'R' ? 1 : -1;
-      bat = {
-        knob: { x: box.x + toward * 0.6, y: box.y - 0.9, z: 0.035 },
-        tip: { x: box.x + toward * 0.15, y: box.y - 1.7, z: 0.035 },
-      };
+    if (frame.ball && !bunt) {
+      const hitter = script.actors.find((actor) => actor.role === 'batter')?.style;
+      const kind = frame.result === 'HR' ? (hitter?.celebrate.bat ?? 'drop') : 'drop';
+      bat = batAfterSwing(kind, side, t);
     }
     const running = isRunning(frame.result);
     const atContact = !running && !replaying && moment.shown < CONTACT_SHOT;

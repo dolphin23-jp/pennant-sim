@@ -9,7 +9,8 @@
  * Parameters: seed and games (the games played, as the tests play them), game (which of
  * them), frame (the play; none lists the field plays), n (pictures), cols, width, and
  * from / to (seconds: a part of the play), or pitch (that pitch of the at-bat, -1 the last:
- * its delivery, from / to seconds from the start of the delivery).
+ * its delivery, from / to seconds from the start of the delivery), batterMotion (a form set by
+ * hand for the play's batter, as JSON: {"homeRunBat":"flip"}).
  */
 import { BALLPARKS } from '../../src/data/ballparks';
 import type { TeamKey } from '../../src/engine';
@@ -30,7 +31,14 @@ const seed = number('seed', 7);
 const records = playedRecords(number('games', 3), seed);
 const record = records[number('game', 0)] ?? records[0]!;
 const game = record.game;
-const look = (id: string) => lookOf(record.players.get(id));
+const motion = params.get('batterMotion');
+const frameAsked = params.has('frame') ? game.frames[number('frame', 0)] : undefined;
+const look = (id: string) => {
+  const own = lookOf(record.players.get(id));
+  return motion && own && id === frameAsked?.batterId
+    ? { ...own, motion: { ...own.motion, ...JSON.parse(motion) } }
+    : own;
+};
 const width = number('width', 480);
 const height = Math.round((width * 9) / 16);
 const count = number('n', 12);

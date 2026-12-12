@@ -1,6 +1,7 @@
 import type { ReplayPitch } from '../pitchReplay';
-import type { BallFrame, FigureFrame, SceneEnv } from './broadcastScene';
+import { throwsOf, type BallFrame, type FigureFrame, type SceneEnv } from './broadcastScene';
 import { buildSkeleton } from './figures';
+import { batterRoutine, pitcherRoutine } from './routine';
 import { styledReady, styledStance, type Style } from './style';
 import { BASES, OUTFIELD_SLOTS, toward, type P2, type P3 } from './fieldGeometry';
 import {
@@ -99,7 +100,12 @@ export function pitchScene(
       facing = TO_PLATE;
       const form = actor.style?.delivery ?? DELIVERY_PLAIN;
       const quick = runnersOn ? (actor.style?.quick ?? 1) : 1;
-      if (tau < 0) pose = pitcherSet(form);
+      // Before the at-bat's first pitch, the pitcher's own habits on the rubber.
+      if (tau < 0)
+        pose =
+          actor.style && !moment.follows
+            ? pitcherRoutine(actor.style.routine, tau, pitcherSet(form))
+            : pitcherSet(form);
       else if (tau < DELIVERY) {
         pose = deliveryPose(tau / DELIVERY, form, quick);
         // Back from the last pitch's follow-through: a quick reset into the delivery.
@@ -175,10 +181,18 @@ export function pitchScene(
         pose = takePose(clamp01(phase), form);
         stance = phase < 0.5 ? 1 - clamp01(phase / 0.3) : clamp01((phase - 0.5) / 0.5);
       }
+      // Stepping in: the batter's own habits first (routine.ts).
+      let busy = 0;
+      if (actor.style && !moment.follows && tau < 0) {
+        const habits = batterRoutine(actor.style.routine, tau, pose, swing);
+        pose = habits.pose;
+        busy = habits.busy;
+      }
       // The bat waggles while the batter waits, and goes still as the pitcher comes set
       // and lifts the leg.
       const waiting = moment.bunt ? 0 : 1 - clamp01((tau - 0.05) / 0.35);
-      if (actor.style) pose = styledStance(pose, actor.style, stance, tau, waiting);
+      if (actor.style)
+        pose = styledStance(pose, actor.style, stance * (1 - busy), tau, waiting * (1 - busy));
       if (batterLeft) pose = mirrorPose(pose);
       const swinging =
         !moment.bunt &&
@@ -203,6 +217,7 @@ export function pitchScene(
       const plain = actor.slot && OUTFIELD_SLOTS.has(actor.slot) ? READY_OUTFIELD : READY;
       const set = actor.style ? styledReady(plain, actor.style) : plain;
       pose = live ? set : mixPose(STAND, set, 0.35);
+      if (throwsOf(actor, env.throws) === 'L') pose = mirrorPose(pose);
     } else {
       // Coaches and the base umpires watch the plate.
       const toHome = Math.hypot(at.x, at.y) || 1;

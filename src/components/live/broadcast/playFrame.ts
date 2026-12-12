@@ -1,13 +1,14 @@
 import {
   ballAt,
   figureAt,
+  throwsOf,
   type BallFrame,
   type FigureFrame,
   type SceneEnv,
 } from './broadcastScene';
 import { bodyOf, type Skeleton } from './figures';
 import type { P3 } from './fieldGeometry';
-import type { PlayScript } from './playScript';
+import type { Actor, PlayScript } from './playScript';
 
 /*
  * The play at a moment as the broadcast draws it: every figure's place and pose, and the
@@ -20,9 +21,13 @@ export interface PlayPicture {
   ball: BallFrame;
 }
 
-/** Which hand wears the glove: the left, but the right for a left-handed pitcher. */
-export function gloveSide(actorId: string, throws: 'R' | 'L'): 'L' | 'R' {
-  return actorId === 'f:投手' && throws === 'L' ? 'R' : 'L';
+/** Which hand wears the glove: the left, but the right for a left-hander (`throws`: the
+ * pitcher's arm; the other fielders' their own). */
+export function gloveSide(
+  actor: Pick<Actor, 'role' | 'slot' | 'style'> | undefined,
+  throws: 'R' | 'L',
+): 'L' | 'R' {
+  return throwsOf(actor, throws) === 'L' ? 'R' : 'L';
 }
 
 const mix3 = (a: P3, b: P3, k: number): P3 => ({
@@ -33,9 +38,9 @@ const mix3 = (a: P3, b: P3, k: number): P3 => ({
 
 /** Where a figure holds the ball: the glove, or the throwing hand as it throws (taken out
  * of the glove as the arm goes back). */
-export function holdingPoint(figure: FigureFrame, skeleton: Skeleton, throws: 'R' | 'L'): P3 {
-  const glove = gloveSide(figure.id, throws) === 'L' ? skeleton.handL : skeleton.handR;
-  const hand = gloveSide(figure.id, throws) === 'L' ? skeleton.handR : skeleton.handL;
+export function holdingPoint(figure: FigureFrame, skeleton: Skeleton, side: 'L' | 'R'): P3 {
+  const glove = side === 'L' ? skeleton.handL : skeleton.handR;
+  const hand = side === 'L' ? skeleton.handR : skeleton.handL;
   if (!figure.ballInHand) return glove;
   return mix3(glove, hand, figure.transfer ?? 1);
 }
@@ -101,7 +106,7 @@ function reachForTags(
       smoothStep((t - (move.t0 - 0.2)) / 0.22) *
       (1 - smoothStep((t - move.t1) / 0.25)) *
       (1 - smoothStep((nearest - (TAG_REACH - 0.8)) / 0.8));
-    const key = gloveSide(actor.id, throws) === 'L' ? 'handL' : 'handR';
+    const key = gloveSide(actor, throws) === 'L' ? 'handL' : 'handR';
     const hand = tagger.pose[key];
     tagger.pose = {
       ...tagger.pose,
@@ -123,11 +128,13 @@ export function playFrame(script: PlayScript, t: number, env: SceneEnv): PlayPic
     ball: script.ball,
   };
   const figures = script.actors.map((actor) => figureAt(actor, t, sceneEnv));
+  const actorOf = (id: string) => script.actors.find((actor) => actor.id === id);
   const skeletonOf = (figure: FigureFrame) => bodyOf(figure);
   reachForTags(script, figures, t, env.throws, skeletonOf);
   if (ball.holder) {
     const holder = figures.find((figure) => figure.id === ball.holder);
-    if (holder) ball.at = holdingPoint(holder, skeletonOf(holder), env.throws);
+    if (holder)
+      ball.at = holdingPoint(holder, skeletonOf(holder), gloveSide(actorOf(holder.id), env.throws));
   } else {
     // Coming into a glove (over the last bounce too: a short hop is still on its way in).
     const index = script.ball.findIndex((segment) => segment.t0 <= t && t <= segment.t1);
@@ -138,7 +145,8 @@ export function playFrame(script: PlayScript, t: number, env: SceneEnv): PlayPic
       const catcher = figures.find((figure) => figure.id === next.by);
       if (catcher) {
         const skeleton = skeletonOf(catcher);
-        const glove = gloveSide(catcher.id, env.throws) === 'L' ? skeleton.handL : skeleton.handR;
+        const glove =
+          gloveSide(actorOf(catcher.id), env.throws) === 'L' ? skeleton.handL : skeleton.handR;
         const k = 1 - (next.t0 - t) / INTO_GLOVE;
         ball.at = mix3(ball.at, glove, k * k * (3 - 2 * k));
       }

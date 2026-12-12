@@ -1,4 +1,5 @@
 import { hashSeed, seededRandom } from '../../../engine/random';
+import { ADMIRE } from './celebrate';
 import type { Style } from './style';
 import type { LiveFrame } from '../liveTimeline';
 import {
@@ -65,8 +66,9 @@ export type Action =
   | 'callSafe'
   | 'signalHomeRun'
   | 'wave'
-  /** A run in, or a big play made. */
-  | 'celebrate';
+  /** A run in, or a big play made; a home-run hitter at the plate (the hitter's own way). */
+  | 'celebrate'
+  | 'homePlate';
 
 /** How a move covers its ground: steady, getting up to speed, slowing to a stop, both; and
  * `stop`/`inStop`, the same as steady/`in` but braking over the last strides. */
@@ -781,10 +783,11 @@ export function buildPlayScript(
   const scoreRun = (id: string, at: number) => {
     scores.push(at);
     const builder = actor(id);
-    builder.go(toward(BASES[0], dugout, 3), at, at + 0.6, 'jog', { ease: 'out' });
+    const from = Math.max(at, builder.clock);
+    builder.go(toward(BASES[0], dugout, 3), from, from + 0.6, 'jog', { ease: 'out' });
     builder.pose('celebrate', builder.clock, builder.clock + 0.6);
     builder.go(toward(BASES[0], dugout, 9), builder.clock, builder.clock + 1.4, 'jog');
-    builder.actor.exit = at + 1.6;
+    builder.actor.exit = from + 1.6;
   };
 
   /** Out: the runner pulls up and jogs off. */
@@ -1038,12 +1041,19 @@ export function buildPlayScript(
     chaser.runTo(wallPoint, REACTION, 'run', landingPoint);
     chaser.pose('watch', chaser.clock, hang + 1, landingPoint);
     actor('u:second').pose('signalHomeRun', hang + 0.2, hang + 1.8);
+    // The hitter's own way (celebrate.ts): a flipped bat and a long look at the ball first,
+    // then the trot; at the plate, the hitter's moment there before the run counts down.
+    const hitter = actor('batter').actor.style?.celebrate;
+    const admire = hitter ? ADMIRE[hitter.bat] : 0;
+    if (admire > 0) actor('batter').pose('watch', 0.3, leave + 0.3 + admire, landingPoint);
     let crossing = 0;
     for (const runner of [...others, ...(batterPlan ? [batterPlan] : [])]) {
-      const start = runner.from === 0 ? leave + 0.5 : 0.7 + (3 - runner.from) * 0.15;
+      const start = runner.from === 0 ? leave + 0.5 + admire : 0.7 + (3 - runner.from) * 0.15;
       const arrivals = runBases(runner.id, runner.from, 4, start, { action: 'trot' });
-      crossing = Math.max(crossing, arrivals.at(-1)!);
-      scoreRun(runner.id, arrivals.at(-1)!);
+      const home = arrivals.at(-1)!;
+      crossing = Math.max(crossing, home);
+      if (runner.from === 0 && hitter) actor(runner.id).pose('homePlate', home, home + 0.6);
+      scoreRun(runner.id, home);
     }
     actor('c:third').pose('celebrate', Math.max(hang, crossing - 4.5), crossing - 3.6, BASES[3]);
     // The plate cleared for the trot: the catcher and the umpire step off to the first-base

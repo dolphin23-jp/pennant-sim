@@ -1,5 +1,5 @@
 import { hashSeed, seededRandom } from '../../../engine/random';
-import type { PitchDefinition, Player, PlayerParams } from '../../../engine';
+import type { MotionOverride, PitchDefinition, Player, PlayerParams } from '../../../engine';
 import type { FieldSlot } from './fieldGeometry';
 import type { PlayPeople } from './onField';
 import { RUNNER_SPEED, TROT_SPEED } from './playScript';
@@ -33,28 +33,66 @@ import {
 /** What the broadcast knows of a player, for how the player moves and looks. */
 export interface PlayerLook {
   p?: Partial<PlayerParams>;
-  /** The throwing hand. */
+  /** The throwing hand (a pitcher's; a position player's data has none). */
   th?: '右' | '左';
+  /** The batting side. */
+  bat?: '右' | '左' | '両';
+  /** A position player's own position (where a left-hander can play). */
+  pos?: string;
   /** Special abilities, by id (盗塁○ is 'sb', 強肩 'strong_arm'…). */
   specials?: readonly string[];
   /** Uniform number. */
   number?: number;
+  /** Age, and 調子 (-10 絶不調 to 10 絶好調). */
+  age?: number;
+  condition?: number;
+  /** The form as the user set it (選手詳細). */
+  motion?: MotionOverride;
 }
 
-/** What the broadcast shows of a player: the ratings, the throwing hand, the special
- * abilities and the uniform number. */
+/** What the broadcast shows of a player: the ratings, the hands, the position, the special
+ * abilities, the uniform number, the age and the 調子, and the form the user set. */
 export function lookOf(player: Player | undefined): PlayerLook | undefined {
   if (!player) return undefined;
+  const motion = player.motion && Object.keys(player.motion).length ? player.motion : undefined;
   return {
     p: player.p,
     ...(player.hand?.th ? { th: player.hand.th } : {}),
+    ...(player.hand?.bat ? { bat: player.hand.bat } : {}),
+    ...(!player.isP && player.pos ? { pos: player.pos } : {}),
     ...(player.specials?.length ? { specials: player.specials.map((special) => special.id) } : {}),
     ...(player.jerseyNumber === undefined ? {} : { number: player.jerseyNumber }),
+    ...(typeof player.age === 'number' ? { age: player.age } : {}),
+    ...(typeof player.form === 'number' && player.form !== 0 ? { condition: player.form } : {}),
+    ...(motion ? { motion } : {}),
   };
 }
 
-export type ArmSlot = 'over' | 'three' | 'side' | 'under';
-export type LegKick = 'high' | 'lift' | 'toe' | 'slide';
+export type ArmSlot = NonNullable<MotionOverride['arm']>;
+export type LegKick = NonNullable<MotionOverride['legKick']>;
+export type BatAngle = NonNullable<MotionOverride['bat']>;
+export type HomeRunBat = NonNullable<MotionOverride['homeRunBat']>;
+
+/** Habits before the pitch: the batter's as the batter steps in (practice swings, a tap of
+ * the plate with the bat, a hand to the helmet or the batting gloves), the pitcher's on the
+ * rubber before an at-bat's first pitch (a hand to the cap, a wipe of the brow, a tug at
+ * the sleeve, a nod at the catcher's sign). */
+export interface Routine {
+  swings: number;
+  tap: boolean;
+  touch: 'helmet' | 'gloves' | null;
+  gesture: 'cap' | 'brow' | 'sleeve' | null;
+  nod: boolean;
+}
+
+/** After a home run: what the batter does with the bat, rounding first (a fist pump, an
+ * arm pointed up), and at the plate (a step on it, a jump on it, a point to the sky, a
+ * clap). */
+export interface Celebration {
+  bat: HomeRunBat;
+  first: 'none' | 'pump' | 'point';
+  home: 'step' | 'jump' | 'point' | 'clap';
+}
 
 export interface Stance {
   /** Feet apart (+ wider, metres), hips lower (metres), hands higher (metres), hips turned
@@ -100,7 +138,11 @@ export interface Style {
   /** The player, when the broadcast knows who it is: the same face and number every game. */
   who?: { id: string; number?: number };
   /** The forms in words. */
-  kind: { legKick: LegKick; arm: ArmSlot };
+  kind: { legKick: LegKick; arm: ArmSlot; bat: BatAngle };
+  /** The throwing hand (a left-hander wears the glove on the right and throws mirrored). */
+  throws: 'R' | 'L';
+  /** How the player feels today (-1 絶不調 to 1 絶好調): a livelier waggle, a fist pump. */
+  mood: number;
   stance: Stance;
   swing: SwingForm;
   run: Running;
@@ -108,11 +150,15 @@ export interface Style {
   delivery: DeliveryForm;
   /** How much of the leg lift the pitcher keeps with runners on (0-1). */
   quick: number;
+  routine: Routine;
+  celebrate: Celebration;
 }
 
 export const PLAIN: Style = {
   size: 1,
-  kind: { legKick: 'lift', arm: 'three' },
+  kind: { legKick: 'lift', arm: 'three', bat: 'angled' },
+  throws: 'R',
+  mood: 0,
   stance: {
     width: 0,
     crouch: 0,
@@ -129,6 +175,8 @@ export const PLAIN: Style = {
   field: { ready: 0, arm: 1, throwSlot: 0, range: 1 },
   delivery: DELIVERY_PLAIN,
   quick: 0.55,
+  routine: { swings: 0, tap: false, touch: null, gesture: null, nod: false },
+  celebrate: { bat: 'drop', first: 'none', home: 'step' },
 };
 
 /** 0-1 from a rating (ratings run about 1-100), 0.5 without one. */
@@ -202,42 +250,57 @@ export function styleFor(key: string, look?: PlayerLook): Style {
   const speed = share(p?.sp);
   const contact = (share(p?.cf) + share(p?.cb)) / 2;
   const eye = share(p?.dc);
+  const set = look?.motion;
+  // The years and the day: a veteran's moves get smaller, a young player's livelier; on a
+  // good day the bat waggles more and a home run gets a fist pump.
+  const old = look?.age === undefined ? 0 : clamp((look.age - 31) / 7, 0, 1);
+  const young = look?.age === undefined ? 0 : clamp((24 - look.age) / 6, 0, 1);
+  const mood = look?.condition === undefined ? 0 : clamp(look.condition / 10, -1, 1);
 
   // The bat: most hold it at an angle, some lay it flat, a few hold it straight up.
   const angle = draw('batAngle');
+  const bat: BatAngle = set?.bat ?? (angle < 0.22 ? 'flat' : angle > 0.86 ? 'tall' : 'angled');
   const stance: Stance = {
     width: spread('width', -0.06, 0.06) + (power - 0.5) * 0.08,
     crouch: Math.max(0, spread('crouch', -0.02, 0.07) + (power - 0.5) * 0.04),
     hands: spread('hands', -0.07, 0.09),
     open: spread('open', -0.12, 0.2),
-    flat: angle < 0.22 ? 0.3 + 0.5 * (angle / 0.22) : 0,
-    tall: angle > 0.86 ? 0.4 + 0.6 * ((angle - 0.86) / 0.14) : 0,
-    waggle: spread('waggle', 0.15, 1),
-    waggleRate: spread('waggleRate', 0.6, 1.5),
+    // Where in its range the bat is held (the draw's own, or anywhere when set by hand).
+    flat: bat !== 'flat' ? 0 : angle < 0.22 ? 0.3 + 0.5 * (angle / 0.22) : 0.3 + 0.5 * angle,
+    tall:
+      bat !== 'tall' ? 0 : angle > 0.86 ? 0.4 + 0.6 * ((angle - 0.86) / 0.14) : 0.4 + 0.6 * angle,
+    waggle: clamp(
+      spread('waggle', 0.15, 1) * (1 + 0.4 * mood) * (1 - 0.3 * old) * (1 + 0.15 * young),
+      0,
+      1.3,
+    ),
+    waggleRate: spread('waggleRate', 0.6, 1.5) * (1 + 0.15 * mood),
     wagglePhase: draw('wagglePhase') * Math.PI * 2,
   };
 
   const contactHitter = has('avg', 'avg_gold', 'spray', 'spray_gold', 'oppo');
-  const legKick = choose<LegKick>(
-    {
-      high:
-        0.16 + (power - 0.5) * 0.5 + (has('slugger_gold') ? 0.15 : 0) + (has('pull') ? 0.08 : 0),
-      lift: 0.42,
-      toe: 0.26 + (contact - 0.5) * 0.3 + (contactHitter ? 0.08 : 0),
-      slide: 0.16 + (eye - 0.5) * 0.3 + (contactHitter ? 0.05 : 0),
-    },
-    draw('legKick'),
-  );
+  const legKick =
+    set?.legKick ??
+    choose<LegKick>(
+      {
+        high:
+          0.16 + (power - 0.5) * 0.5 + (has('slugger_gold') ? 0.15 : 0) + (has('pull') ? 0.08 : 0),
+        lift: 0.42,
+        toe: 0.26 + (contact - 0.5) * 0.3 + (contactHitter ? 0.08 : 0),
+        slide: 0.16 + (eye - 0.5) * 0.3 + (contactHitter ? 0.05 : 0),
+      },
+      draw('legKick'),
+    );
   const swing: SwingForm = {
-    lift: within('lift', KICK_RANGE[legKick].lift),
-    stride: within('stride', KICK_RANGE[legKick].stride),
+    lift: Math.max(0.05, within('lift', KICK_RANGE[legKick].lift) * (1 - 0.25 * old)),
+    stride: within('stride', KICK_RANGE[legKick].stride) * (1 - 0.05 * old),
     load: spread('load', 0.85, 1.2),
-    oneHand: draw('oneHand') < 0.32 + (power - 0.5) * 0.2,
+    oneHand: set?.oneHand ?? draw('oneHand') < 0.32 + (power - 0.5) * 0.2,
   };
 
   // Running: the standard speeds for a runner the broadcast cannot rate.
   const run: Running = {
-    arms: spread('arms', 0.85, 1.15) + (speed - 0.5) * 0.2,
+    arms: (spread('arms', 0.85, 1.15) + (speed - 0.5) * 0.2) * (1 - 0.12 * old + 0.06 * young),
     lean: spread('lean', -0.04, 0.06) + (speed - 0.5) * 0.04,
     speed:
       p?.sp === undefined
@@ -275,18 +338,20 @@ export function styleFor(key: string, look?: PlayerLook): Style {
   const overhand = arsenalShare(p?.pitches, OVERHAND);
   const lefty = look?.th === '左';
   const hard = (p?.vel ?? 0) >= 150;
-  const arm = choose<ArmSlot>(
-    {
-      over: 0.24 + overhand * 0.35,
-      three: 0.55,
-      side: (0.15 + sinkers * 0.25) * (lefty ? 0.75 : 1) * (hard ? 0.7 : 1),
-      under: (0.012 + sinkers * 0.035) * (lefty ? 0.4 : 1) * (hard ? 0.3 : 1),
-    },
-    draw('armSlot'),
-  );
+  const arm =
+    set?.arm ??
+    choose<ArmSlot>(
+      {
+        over: 0.24 + overhand * 0.35,
+        three: 0.55,
+        side: (0.15 + sinkers * 0.25) * (lefty ? 0.75 : 1) * (hard ? 0.7 : 1),
+        under: (0.012 + sinkers * 0.035) * (lefty ? 0.4 : 1) * (hard ? 0.3 : 1),
+      },
+      draw('armSlot'),
+    );
   const delivery: DeliveryForm = {
     slot: within('slot', SLOT_RANGE[arm]),
-    kick: spread('kick', 0.8, 1.2),
+    kick: spread('kick', 0.8, 1.2) * (1 - 0.15 * old + 0.05 * young),
     kickAt: spread('kickAt', 0.32, 0.43),
     hold: draw('hold') < 0.3 ? spread('holdLength', 0.02, 0.06) : 0,
     setEnd: spread('setEnd', 0.06, 0.16),
@@ -297,15 +362,77 @@ export function styleFor(key: string, look?: PlayerLook): Style {
     backKick: spread('backKick', 0.3, 0.75),
   };
 
+  // A left-handed position player plays first or the outfield; most of them bat left too.
+  // (A pitcher's hand is in the data; the pitcher in the field throws with it.)
+  const outfieldOrFirst = ['一塁手', '左翼手', '中堅手', '右翼手'].includes(look?.pos ?? '');
+  const leftyChance = !outfieldOrFirst
+    ? 0
+    : look?.bat === '左'
+      ? 0.5
+      : look?.bat === '両'
+        ? 0.2
+        : 0.06;
+  const hand = look?.th ?? set?.throws;
+  const throws: 'R' | 'L' = hand
+    ? hand === '左'
+      ? 'L'
+      : 'R'
+    : draw('throws') < leftyChance
+      ? 'L'
+      : 'R';
+
+  const routine: Routine = {
+    // A batter in a slump takes an extra practice swing.
+    swings: Math.min(
+      2,
+      (draw('swings') < 0.3 ? 0 : draw('swings') < 0.75 ? 1 : 2) + (mood < -0.4 ? 1 : 0),
+    ),
+    tap: draw('tap') < 0.45,
+    touch: draw('touch') < 0.35 ? 'helmet' : draw('touch') < 0.6 ? 'gloves' : null,
+    gesture:
+      draw('gesture') < 0.3
+        ? 'cap'
+        : draw('gesture') < 0.5
+          ? 'brow'
+          : draw('gesture') < 0.65
+            ? 'sleeve'
+            : null,
+    nod: draw('nod') < 0.6,
+  };
+  const celebrate: Celebration = {
+    bat:
+      set?.homeRunBat ??
+      choose<HomeRunBat>(
+        {
+          drop: 0.45,
+          toss: 0.35 + power * 0.1,
+          flip: 0.08 + (power - 0.5) * 0.2 + mood * 0.05,
+        },
+        draw('homeRunBat'),
+      ),
+    first: choose(
+      { none: 0.4 - mood * 0.15, pump: 0.4 + mood * 0.15, point: 0.2 },
+      draw('firstBase'),
+    ),
+    home: choose(
+      { step: 0.45, jump: 0.2 + young * 0.1, point: 0.2, clap: 0.15 },
+      draw('homePlate'),
+    ),
+  };
+
   const style: Style = {
     size: spread('size', 0.95, 1.06) + (power - 0.5) * 0.03,
-    kind: { legKick, arm },
+    kind: { legKick, arm, bat },
+    throws,
+    mood,
     stance,
     swing,
     run,
     field,
     delivery,
     quick: spread('quick', 0.35, 0.7),
+    routine,
+    celebrate,
   };
   if (memo.size > 4000) memo.clear();
   memo.set(signature, style);
