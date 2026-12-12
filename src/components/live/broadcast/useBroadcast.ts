@@ -27,6 +27,10 @@ export function useBroadcast({
   reduceEffects: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  // The players as the game is opened: how each moves (style.ts) is read from their ratings,
+  // and the director (with every play's script) is kept for the whole game, not rebuilt when
+  // the season's rosters change underneath.
+  const [roster] = useState(players);
   const on = !reduceEffects && !failed && broadcastSupported();
   const director = useMemo(
     () =>
@@ -37,9 +41,9 @@ export function useBroadcast({
         away: parseColor(liveTeam(game, game.awayKey).c),
         homeKey: game.homeKey,
         awayKey: game.awayKey,
-        ratings: (id) => players?.get(id)?.p,
+        ratings: (id) => roster?.get(id)?.p,
       }),
-    [game, park, players],
+    [game, park, roster],
   );
   /** The batter's side of the plate in a play (as the pitch-by-pitch replay has it). */
   const sideOf = useCallback(
