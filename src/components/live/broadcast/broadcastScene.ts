@@ -262,7 +262,7 @@ function actionPose(
       // A home-run hitter coming in from third: the hitter's own gesture (celebrate.ts).
       const comingHome = Math.hypot(move.to.x - BASES[0].x, move.to.y - BASES[0].y) < 0.5;
       return actor?.role === 'batter' && actor.style && comingHome
-        ? trotGesture(trot, actor.style.celebrate.first, progress)
+        ? trotGesture(trot, actor.style.celebrate.trot, progress)
         : trot;
     }
     case 'run':

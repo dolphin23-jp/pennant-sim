@@ -82,7 +82,7 @@ export function batAfterSwing(
 
 /** The trot's last stretch, from third to the plate (`k` 0-1 along it): a fist pumped or a
  * finger pointed to the sky, with the arm that is free. */
-export function trotGesture(pose: Pose, kind: Celebration['first'], k: number): Pose {
+export function trotGesture(pose: Pose, kind: Celebration['trot'], k: number): Pose {
   if (kind === 'none') return pose;
   const weight = bump((k - 0.3) / 0.6, 0.25, 0.25);
   if (weight <= 0) return pose;

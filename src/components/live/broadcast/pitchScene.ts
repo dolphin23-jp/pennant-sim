@@ -54,6 +54,9 @@ export interface PitchMoment {
   result: string;
   bunt: boolean;
   tau: number;
+  /** Which at-bat (the play's index): a batter with more habits than the close-up has time
+   * for shows a different few each at-bat (routine.ts). */
+  turn?: number;
 }
 
 export const arrival = (path: PitchPath) => RELEASE_TIME + path.flight;
@@ -184,7 +187,7 @@ export function pitchScene(
       // Stepping in: the batter's own habits first (routine.ts).
       let busy = 0;
       if (actor.style && !moment.follows && tau < 0) {
-        const habits = batterRoutine(actor.style.routine, tau, pose, swing);
+        const habits = batterRoutine(actor.style.routine, tau, pose, swing, moment.turn);
         pose = habits.pose;
         busy = habits.busy;
       }

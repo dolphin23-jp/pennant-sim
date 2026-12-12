@@ -57,7 +57,7 @@ import { playFrame } from './playFrame';
 export const BROADCAST_TIMING = {
   /** From a new batter to the first pitch reaching the plate (the batter's close-up and
    * habits, then the pitcher's: routine.ts). */
-  firstPitchMs: 3000,
+  firstPitchMs: 3300,
   /** From one pitch reaching the plate to the next. */
   pitchMs: 1850,
   /** A play stays up this long after it ends. */
@@ -575,6 +575,7 @@ export class BroadcastDirector {
           result: frame.result,
           bunt,
           tau: moment.tau,
+          turn: frame.index,
         },
         script.actors,
         { batterSide: side, throws },

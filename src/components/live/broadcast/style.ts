@@ -50,11 +50,46 @@ export interface PlayerLook {
   motion?: MotionOverride;
 }
 
+/** The forms a player's `motion` can pin, each kind's values. */
+export const MOTION_CHOICES = {
+  arm: ['over', 'three', 'side', 'under'],
+  legKick: ['high', 'lift', 'toe', 'slide'],
+  bat: ['flat', 'angled', 'tall'],
+  throws: ['右', '左'],
+  homeRunBat: ['drop', 'toss', 'flip'],
+} as const satisfies {
+  [K in Exclude<keyof MotionOverride, 'oneHand'>]: readonly NonNullable<MotionOverride[K]>[];
+};
+
+const pick = <T extends string>(value: unknown, choices: readonly T[]): T | undefined =>
+  typeof value === 'string' && (choices as readonly string[]).includes(value)
+    ? (value as T)
+    : undefined;
+
+/** A player's pinned forms, only those the broadcast knows (a save written by hand, or by a
+ * later version, may hold others): undefined when none is left. */
+export function motionOf(raw: unknown): MotionOverride | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const source = raw as Record<string, unknown>;
+  const motion: MotionOverride = {
+    arm: pick(source.arm, MOTION_CHOICES.arm),
+    legKick: pick(source.legKick, MOTION_CHOICES.legKick),
+    bat: pick(source.bat, MOTION_CHOICES.bat),
+    oneHand: typeof source.oneHand === 'boolean' ? source.oneHand : undefined,
+    throws: pick(source.throws, MOTION_CHOICES.throws),
+    homeRunBat: pick(source.homeRunBat, MOTION_CHOICES.homeRunBat),
+  };
+  const kept = Object.fromEntries(
+    Object.entries(motion).filter(([, value]) => value !== undefined),
+  ) as MotionOverride;
+  return Object.keys(kept).length ? kept : undefined;
+}
+
 /** What the broadcast shows of a player: the ratings, the hands, the position, the special
  * abilities, the uniform number, the age and the 調子, and the form the user set. */
 export function lookOf(player: Player | undefined): PlayerLook | undefined {
   if (!player) return undefined;
-  const motion = player.motion && Object.keys(player.motion).length ? player.motion : undefined;
+  const motion = motionOf(player.motion);
   return {
     p: player.p,
     ...(player.hand?.th ? { th: player.hand.th } : {}),
@@ -85,12 +120,12 @@ export interface Routine {
   nod: boolean;
 }
 
-/** After a home run: what the batter does with the bat, rounding first (a fist pump, an
+/** After a home run: what the batter does with the bat, on the way in from third (a fist pump, an
  * arm pointed up), and at the plate (a step on it, a jump on it, a point to the sky, a
  * clap). */
 export interface Celebration {
   bat: HomeRunBat;
-  first: 'none' | 'pump' | 'point';
+  trot: 'none' | 'pump' | 'point';
   home: 'step' | 'jump' | 'point' | 'clap';
 }
 
@@ -176,7 +211,7 @@ export const PLAIN: Style = {
   delivery: DELIVERY_PLAIN,
   quick: 0.55,
   routine: { swings: 0, tap: false, touch: null, gesture: null, nod: false },
-  celebrate: { bat: 'drop', first: 'none', home: 'step' },
+  celebrate: { bat: 'drop', trot: 'none', home: 'step' },
 };
 
 /** 0-1 from a rating (ratings run about 1-100), 0.5 without one. */
@@ -406,14 +441,11 @@ export function styleFor(key: string, look?: PlayerLook): Style {
         {
           drop: 0.45,
           toss: 0.35 + power * 0.1,
-          flip: 0.08 + (power - 0.5) * 0.2 + mood * 0.05,
+          flip: 0.08 + (power - 0.5) * 0.2,
         },
         draw('homeRunBat'),
       ),
-    first: choose(
-      { none: 0.4 - mood * 0.15, pump: 0.4 + mood * 0.15, point: 0.2 },
-      draw('firstBase'),
-    ),
+    trot: choose({ none: 0.4 - mood * 0.15, pump: 0.4 + mood * 0.15, point: 0.2 }, draw('trot')),
     home: choose(
       { step: 0.45, jump: 0.2 + young * 0.1, point: 0.2, clap: 0.15 },
       draw('homePlate'),

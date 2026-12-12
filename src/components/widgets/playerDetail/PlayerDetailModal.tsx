@@ -296,6 +296,8 @@ export function PlayerDetailModal({
                 retiredJerseySet={retiredJerseySet}
                 onAssignJersey={game.assignJerseyNumber}
                 onUpdatePlayer={isOwnTeam && !scouting ? onUpdatePlayer : undefined}
+                onUpdateForm={scouting ? undefined : onUpdatePlayer}
+                formLockedReason={busyReason}
                 scouting={scouting}
               />
             )}
