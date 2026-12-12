@@ -129,6 +129,21 @@ export interface ContractExtension {
 /** 調子 in words: 絶好調 / 好調 / 普通 / 不調 / 絶不調 (engine/form.ts formLevel). */
 export type FormLevel = 'hot' | 'good' | 'even' | 'bad' | 'cold';
 
+/**
+ * A player's form on the broadcast set by hand (each field optional; the rest stays the
+ * player's own): the pitching arm's angle, the batter's leg kick, how the bat is held, a
+ * one-handed finish, the throwing hand of a position player (whose data has none), and
+ * what the batter does with the bat after a home run.
+ */
+export interface MotionOverride {
+  arm?: 'over' | 'three' | 'side' | 'under';
+  legKick?: 'high' | 'lift' | 'toe' | 'slide';
+  bat?: 'flat' | 'angled' | 'tall';
+  oneHand?: boolean;
+  throws?: '右' | '左';
+  homeRunBat?: 'drop' | 'toss' | 'flip';
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -241,6 +256,9 @@ export interface Player {
   catcherStreak?: number;
   /** Uniform jersey number (0-99). Backfilled deterministically when missing. */
   jerseyNumber?: number;
+  /** The player's form on the broadcast, as the user set it (選手詳細のフォーム): what is
+   * missing is the player's own, drawn from the id and the ratings. */
+  motion?: MotionOverride;
   /** Offseason veteran-apprentice joint training history (#2). */
   mentorHistory?: MentorHistoryEntry[];
   /** Offseason new-pitch / batting-form remodel history (#3). */

@@ -1,5 +1,6 @@
 /*
- * 違和感メーター over many plays: `npx tsx scripts/broadcast-fidelity.ts [games] [seed]`.
+ * 違和感メーター over many plays: `npx tsx scripts/broadcast-fidelity.ts [games] [seed]`
+ * (`--plain`: every figure the standard one, as without a box score).
  * Prints how far the ball jumps at catches and throws, how well the throws match the arm,
  * the fastest figure, the joints that pop or jolt and the feet that skate, worst first.
  */
@@ -10,14 +11,16 @@ import { fenceProfile } from '../src/components/live/broadcast/fieldGeometry';
 import { measurePlay, type Fidelity } from '../src/components/live/broadcast/fidelity';
 import { fittedScript } from '../src/components/live/broadcast/director';
 import { hasFieldPlay } from '../src/components/live/broadcast/playScript';
-import { playedGames } from '../tests/helpers/playedGames';
+import { castOf, playedRecords } from '../tests/helpers/playedGames';
 
 const games = Number(process.argv[2] ?? 6);
 const seed = Number(process.argv[3] ?? 7);
 const detail = process.argv.includes('--detail');
+const plain = process.argv.includes('--plain');
 
 const all: Array<{ tag: string; result: Fidelity }> = [];
-for (const game of playedGames(games, seed)) {
+for (const played of playedRecords(games, seed)) {
+  const game = played.game;
   const fence = fenceProfile(BALLPARKS[game.homeKey as TeamKey]);
   for (const frame of game.frames) {
     if (!hasFieldPlay(frame)) continue;
@@ -26,6 +29,7 @@ for (const game of playedGames(games, seed)) {
     const script = fittedScript(game.gameId, frame, side, fence, {
       battingHome: frame.battingTeam === game.homeKey,
       throws,
+      ...(plain ? {} : { cast: castOf(played, frame) }),
     });
     const env: SceneEnv = {
       batterSide: side,

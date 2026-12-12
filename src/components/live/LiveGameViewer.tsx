@@ -170,7 +170,7 @@ export function LiveGameViewer({
 
   const park = ballparkFor(game.homeKey);
   // The animated broadcast (WebGL), unless effects are reduced or the browser cannot.
-  const broadcast = useBroadcast({ game, players, park, reduceEffects });
+  const broadcast = useBroadcast({ game, log, box: record.box, players, park, reduceEffects });
 
   const {
     stage,

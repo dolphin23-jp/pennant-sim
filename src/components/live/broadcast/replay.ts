@@ -317,10 +317,11 @@ function facingCamera(
       if (distance(figure.at, focus) < 7)
         points.push({ ...figure.at, z: 0 }, { ...figure.at, z: 2.1 });
     }
-    // The ball once it is near enough to see.
-    const coming = distance(ground, focus) < 24 && ball.z < 9;
+    // The ball once it is near enough to see (a catcher's throw to second from its
+    // release: the replay starts with it on its way).
+    const coming = distance(ground, focus) < 34 && ball.z < 9;
     if (coming) points.push(ball);
-    const pull = coming ? Math.min(1, distance(ground, focus) / 24) * 0.3 : 0;
+    const pull = coming ? Math.min(1, distance(ground, focus) / 34) * 0.3 : 0;
     const target: P3 = {
       x: focus.x - from.x * 1.5 + (ball.x - focus.x) * pull,
       y: focus.y - from.y * 1.5 + (ball.y - focus.y) * pull,

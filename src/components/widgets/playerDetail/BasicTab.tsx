@@ -29,6 +29,7 @@ import { PitchArsenalCard } from '../PitchArsenalCard';
 import { handText } from '../playerLines';
 import { TrainingPolicyControls } from '../TrainingPolicyControls';
 import { ConversionControls } from './ConversionControls';
+import { FormCard } from './FormCard';
 import { GrowthChart } from './GrowthChart';
 
 const ABILITY_DISPLAY_MAX = PLAYER_DEVELOPMENT_BALANCE.annualRandomVariation.maximumRating;
@@ -79,6 +80,8 @@ export function BasicTab({
   retiredJerseySet,
   onAssignJersey,
   onUpdatePlayer,
+  onUpdateForm,
+  formLockedReason,
   scouting,
 }: {
   player: Player;
@@ -90,6 +93,11 @@ export function BasicTab({
   retiredJerseySet?: ReadonlySet<number>;
   onAssignJersey?(playerId: string, newNumber: number): void;
   onUpdatePlayer?(player: Player): void;
+  /** Writes the player's pinned form (フォーム) back: any player the user can see as they
+   * are, since it changes only the broadcast. */
+  onUpdateForm?(player: Player): void;
+  /** Why the form cannot be changed now (games being played), if it cannot. */
+  formLockedReason?: string | null;
   /** The club's scouting report, for a player it can only estimate: shown in place of the
    * true abilities, OVR, ceiling and adaptation. */
   scouting?: ClubProspectScoutView | null;
@@ -447,6 +455,9 @@ export function BasicTab({
             <TrainingPolicyControls player={player} onUpdatePlayer={onUpdatePlayer} />
           )}
         </Card>
+      )}
+      {!scouting && (
+        <FormCard player={player} onUpdatePlayer={onUpdateForm} lockedReason={formLockedReason} />
       )}
       {onUpdatePlayer && (
         <ContractExtensionCard key={player.id} player={player} onUpdatePlayer={onUpdatePlayer} />

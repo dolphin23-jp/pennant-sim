@@ -2,16 +2,24 @@ import { hashSeed } from '../../../engine/random';
 import { mixRgb, shade, type Rgb } from './colors';
 import { flightAt, solveFlight } from './ballFlight';
 import { styledReady, styledRun } from './style';
-import { CONTACT, MOUND, OUTFIELD_SLOTS, type P2, type P3 } from './fieldGeometry';
+import { BASES, CONTACT, MOUND, OUTFIELD_SLOTS, type P2, type P3 } from './fieldGeometry';
+import { homePlatePose, trotGesture } from './celebrate';
 import { UMPIRE_KIT, skinTone, teamKit, type Kit } from './figures';
-import type { Action, Actor, BallSegment, Ease, Move } from './playScript';
+import {
+  RUNNER_SPEED,
+  type Action,
+  type Actor,
+  type BallSegment,
+  type Ease,
+  type Move,
+} from './playScript';
 import {
   BUNT,
   CATCH,
   CATCH_HIGH,
   CROUCH,
+  DELIVERY_PLAIN,
   LEAD,
-  PITCHER_FIELDING,
   READY,
   READY_OUTFIELD,
   STAND,
@@ -23,19 +31,21 @@ import {
   callOutPose,
   callSafePose,
   celebratePose,
+  deliveryPose,
   divePose,
   fieldPose,
   getUpPose,
   homeRunSignPose,
   mirrorPose,
   mixPose,
-  pitchPose,
+  pitcherFielding,
   runPose,
   shufflePose,
   slidePose,
   swingPose,
   throwPose,
   wavePose,
+  type DeliveryForm,
   type Pose,
 } from './poses';
 
@@ -51,13 +61,30 @@ export interface Teams {
   home: Rgb;
   away: Rgb;
   battingHome: boolean;
-  /** The pitcher's arm (the fielders all throw right-handed). */
+  /** The pitcher's arm (the other fielders' own: throwsOf). */
   throws: 'R' | 'L';
   seed: string;
 }
 
-export function kitFor(actor: Pick<Actor, 'id' | 'role' | 'side' | 'slot'>, teams: Teams): Kit {
-  const skin = skinTone(hashSeed(`${teams.seed}:${actor.id}`));
+/** The hand a fielder throws with: the pitcher's from the at-bat, the others' their own
+ * (style.ts); right for anyone the broadcast does not know, and for the batting side. */
+export function throwsOf(
+  actor: Pick<Actor, 'role' | 'slot' | 'style'> | undefined,
+  pitcherThrows: 'R' | 'L',
+): 'R' | 'L' {
+  // A catcher catches with the left hand whatever the data says (the mitt, the throws).
+  if (!actor || actor.role !== 'fielder' || actor.slot === '捕手') return 'R';
+  if (actor.slot === '投手') return pitcherThrows;
+  return actor.style?.throws ?? 'R';
+}
+
+export function kitFor(
+  actor: Pick<Actor, 'id' | 'role' | 'side' | 'slot' | 'style'>,
+  teams: Teams,
+): Kit {
+  // The player's own face and number when the broadcast knows who it is.
+  const who = actor.style?.who;
+  const skin = skinTone(hashSeed(who ? `player:${who.id}` : `${teams.seed}:${actor.id}`));
   if (actor.side === 'ump') {
     const home = actor.id === 'u:home';
     return {
@@ -71,21 +98,24 @@ export function kitFor(actor: Pick<Actor, 'id' | 'role' | 'side' | 'slot'>, team
   const batting = actor.side === 'bat';
   const homeSide = batting === teams.battingHome;
   const kit = teamKit(homeSide ? teams.home : teams.away, homeSide);
-  const number = String(1 + (hashSeed(`${teams.seed}:no:${actor.id}`) % 66));
+  const number =
+    who?.number !== undefined
+      ? String(who.number)
+      : String(1 + (hashSeed(`${teams.seed}:no:${who?.id ?? actor.id}`) % 66));
   if (batting) {
     const runner = actor.role === 'batter' || actor.role === 'runner';
     return { ...kit, skin, headwear: runner ? 'helmet' : 'cap', gear: null, glove: null, number };
   }
+  const glove = throwsOf(actor, teams.throws) === 'L' ? 'R' : 'L';
   if (actor.slot === '捕手')
     return {
       ...kit,
       skin,
       headwear: 'catcher',
       gear: mixRgb(kit.cap, [30, 32, 40], 0.55),
-      glove: 'L',
+      glove,
       number,
     };
-  const glove = actor.slot === '投手' && teams.throws === 'L' ? 'R' : 'L';
   return { ...kit, skin, headwear: 'cap', gear: null, glove, number };
 }
 
@@ -199,14 +229,47 @@ function facingFor(move: Move, at: P2, fallback: P2): P2 {
   return fallback;
 }
 
-/** The pose of an action at a moment of its move. */
-function actionPose(action: Action, move: Move, t: number, cycle: number): Pose {
+/** The length of a player's stride in a run (metres for a whole cycle, two steps): longer
+ * for a bigger body, a longer-striding player, and a faster runner at full speed. */
+function strideOf(action: Action, actor: Pick<Actor, 'style'> | undefined): number {
+  const standard = STRIDE[action] ?? 0;
+  const style = actor?.style;
+  if (!style) return standard;
+  const faster = action === 'run' ? Math.sqrt(style.run.speed / RUNNER_SPEED) : 1;
+  return standard * style.run.gait * faster;
+}
+
+/** A fielder's throwing arm: the player's own angle, an outfielder's more over the top. */
+function throwSlotOf(actor: Pick<Actor, 'style' | 'slot'> | undefined): number {
+  if (!actor?.style) return 0;
+  const outfield = actor.slot !== undefined && OUTFIELD_SLOTS.has(actor.slot);
+  return Math.max(-1, Math.min(1, actor.style.field.throwSlot + (outfield ? 0.4 : 0)));
+}
+
+/** The pose of an action at a moment of its move (`actor`: whose, for the player's own
+ * swing, delivery, throw and stride). */
+function actionPose(
+  action: Action,
+  move: Move,
+  t: number,
+  cycle: number,
+  actor?: Pick<Actor, 'style' | 'slot' | 'role'>,
+): Pose {
   const { progress } = moveAt(move, t);
   switch (action) {
+    case 'trot': {
+      const trot = runPose(cycle, EFFORT.trot ?? 1, strideOf(action, actor));
+      // A home-run hitter coming in from third: the hitter's own gesture (celebrate.ts).
+      const comingHome = Math.hypot(move.to.x - BASES[0].x, move.to.y - BASES[0].y) < 0.5;
+      return actor?.role === 'batter' && actor.style && comingHome
+        ? trotGesture(trot, actor.style.celebrate.trot, progress)
+        : trot;
+    }
     case 'run':
-    case 'trot':
     case 'jog':
-      return runPose(cycle, EFFORT[action] ?? 1, STRIDE[action]);
+      return runPose(cycle, EFFORT[action] ?? 1, strideOf(action, actor));
+    case 'homePlate':
+      return homePlatePose(actor?.style?.celebrate.home ?? 'step', progress);
     case 'shuffle':
       return shufflePose(cycle);
     case 'field':
@@ -216,13 +279,13 @@ function actionPose(action: Action, move: Move, t: number, cycle: number): Pose 
     case 'dive':
       return divePose(progress);
     case 'throw':
-      return throwPose(progress);
+      return throwPose(progress, throwSlotOf(actor));
     case 'slide':
       return slidePose(progress);
     case 'swing':
-      return swingPose(0.5 + progress * 0.5);
+      return swingPose(0.5 + progress * 0.5, false, actor?.style?.swing);
     case 'pitch':
-      return pitchPose(progress);
+      return deliveryPose(progress, actor?.style?.delivery);
     case 'callOut':
       return callOutPose(progress);
     case 'callSafe':
@@ -332,20 +395,30 @@ function shiftAhead(pose: Pose, by: number): Pose {
 /** The delivery's finish, about where the pitcher stands in the play (the pitch scene keeps
  * the body's mark on the rubber and lands the stride a metre ahead of it; the play puts the
  * mark off the mound, so the finish is drawn around it rather than a metre on). */
-const PITCHER_FINISH = shiftAhead(PITCHER_FIELDING, -PITCHER_FIELDING.pelvis.v);
+const finishes = new WeakMap<DeliveryForm, Pose>();
+function pitcherFinish(form: DeliveryForm = DELIVERY_PLAIN): Pose {
+  let finish = finishes.get(form);
+  if (!finish) {
+    const fielding = pitcherFielding(form);
+    finish = shiftAhead(fielding, -fielding.pelvis.v);
+    finishes.set(form, finish);
+  }
+  return finish;
+}
 
 /** The pitcher holds the delivery's finish a moment before standing. */
-function pitcherAfterDelivery(t: number): Pose {
-  return mixPose(PITCHER_FINISH, STAND, smooth((t - 0.3) / 0.5));
+function pitcherAfterDelivery(t: number, form?: DeliveryForm): Pose {
+  return mixPose(pitcherFinish(form), STAND, smooth((t - 0.3) / 0.5));
 }
 
 function idlePose(actor: Actor, t: number, env: SceneEnv): Pose {
   if (actor.role === 'batter') {
     if (env.bunt) return BUNT;
-    if (env.batted) return swingPose(Math.min(1, 0.5 + (t / 0.42) * 0.5));
-    return swingPose(0);
+    const form = actor.style?.swing;
+    if (env.batted) return swingPose(Math.min(1, 0.5 + (t / 0.42) * 0.5), false, form);
+    return swingPose(0, false, form);
   }
-  if (actor.slot === '投手' && env.batted) return pitcherAfterDelivery(t);
+  if (actor.slot === '投手' && env.batted) return pitcherAfterDelivery(t, actor.style?.delivery);
   switch (actor.idle) {
     case 'ready': {
       // Up out of the crouch once the ball is past.
@@ -443,10 +516,9 @@ interface Base {
 function cycleOf(actor: Actor, index: number, t: number): number {
   const moves = actor.moves;
   const move = moves[index]!;
-  const standard = STRIDE[move.action];
-  if (!standard) return 0;
-  // A bigger body takes longer strides.
-  const stride = standard * (actor.style?.size ?? 1);
+  if (!STRIDE[move.action]) return 0;
+  // A bigger body takes longer strides (and the player's own: strideOf).
+  const stride = strideOf(move.action, actor) * (actor.style?.size ?? 1);
   const state = moveAt(move, t);
   const offset = (hashSeed(actor.id) % 100) / 100;
   if (state.length <= 0.05) return ((t - move.t0) * 2.2 + offset) % 1;
@@ -498,7 +570,7 @@ function baseOf(actor: Actor, index: number, t: number, env: SceneEnv): Base {
   // (Up to the move's start itself: the hand-over to it measures from there.)
   if (!next || !lead || t > next.t0 || next.t0 - t > lead) return base;
   const k = smooth(1 - (next.t0 - t) / lead);
-  const coming = actionPose(next.action, next, next.t0, 0);
+  const coming = actionPose(next.action, next, next.t0, 0, actor);
   return { ...base, pose: mixUpper(base.pose, coming, k) };
 }
 
@@ -514,7 +586,7 @@ function ownBaseOf(actor: Actor, index: number, t: number, env: SceneEnv): Base 
   const lookAt = idleFacing(actor, state.at, env, t);
   const cycle = cycleOf(actor, index, Math.min(t, move.t1));
   if (t <= move.t1) {
-    const pose = actionPose(move.action, move, t, cycle);
+    const pose = actionPose(move.action, move, t, cycle, actor);
     const looking = angleOf2(facingFor(move, state.at, lookAt));
     const length = state.length;
     if (LOCOMOTION.has(move.action) && length > 0.8) {
@@ -538,7 +610,7 @@ function ownBaseOf(actor: Actor, index: number, t: number, env: SceneEnv): Base 
     held ??
     (settling < 0.35
       ? mixPose(
-          last ?? actionPose(move.action, move, move.t1, cycle),
+          last ?? actionPose(move.action, move, move.t1, cycle, actor),
           STAND,
           smooth(settling / 0.35),
         )
@@ -669,9 +741,9 @@ export function figureAt(actor: Actor, t: number, env: SceneEnv): FigureFrame {
   const moves = actor.moves;
   let index = -1;
   for (let k = 0; k < moves.length; k++) if (moves[k]!.t0 <= t) index = k;
+  // A left-handed batter, and a left-handed fielder (the glove on the right hand).
   const mirrored =
-    (actor.role === 'batter' && env.batterSide === 'L') ||
-    (actor.slot === '投手' && env.throws === 'L');
+    (actor.role === 'batter' && env.batterSide === 'L') || throwsOf(actor, env.throws) === 'L';
   const alpha =
     actor.exit !== undefined && t > actor.exit ? Math.max(0, 1 - (t - actor.exit) / 0.5) : 1;
   const shown = shownAt(actor, index, t, env);

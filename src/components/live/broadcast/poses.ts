@@ -31,6 +31,8 @@ export interface Pose {
   footR: V3;
   /** Which way the bat points from the hands (a batter); null without one. */
   bat: V3 | null;
+  /** Which hand holds the bat: −1 the left alone, 1 the right alone, 0 (or none) both. */
+  grip?: number;
 }
 
 const v = (u: number, vv: number, w: number): V3 => ({ u, v: vv, w });
@@ -76,6 +78,7 @@ export function mixPose(a: Pose, b: Pose, t: number): Pose {
     footL: mixV(a.footL, b.footL, t),
     footR: mixV(a.footR, b.footR, t),
     bat,
+    ...(a.grip || b.grip ? { grip: mix(a.grip ?? 0, b.grip ?? 0, t) } : {}),
   };
 }
 
@@ -94,6 +97,7 @@ export function mirrorPose(p: Pose): Pose {
     footL: flip(p.footR),
     footR: flip(p.footL),
     bat: p.bat ? flip(p.bat) : null,
+    ...(p.grip ? { grip: -p.grip } : {}),
   };
 }
 
@@ -395,8 +399,56 @@ export const getUpPose = (from: Pose, phase: number) =>
 export const THROW_RELEASE = 0.55;
 
 /** The throw, glove side to the target (phase 0-1: gather, stride, release at
- * THROW_RELEASE, follow-through). */
-export const throwPose = (phase: number) =>
+ * THROW_RELEASE, follow-through), the arm coming through at the thrower's own angle
+ * (`slot`: −1 a low three-quarter, 0 standard, 1 over the top). */
+export function throwPose(phase: number, slot = 0): Pose {
+  const pose = plainThrow(phase);
+  if (slot === 0) return pose;
+  // Into the arm's own angle as it is cocked (0.3), through the release, gone by 0.8.
+  const [cocked, release] = slot > 0 ? [OVER_COCKED, OVER_RELEASE] : [LOW_COCKED, LOW_RELEASE];
+  const along = (part: (shift: typeof cocked) => number) =>
+    Math.abs(slot) *
+    keyed(
+      [
+        [0, 0],
+        [0.3, part(cocked)],
+        [THROW_RELEASE, part(release)],
+        [0.8, 0],
+      ],
+      phase,
+    );
+  return {
+    ...pose,
+    side: pose.side + along((shift) => shift.side),
+    handR: {
+      u: pose.handR.u + along((shift) => shift.hand.u),
+      v: pose.handR.v + along((shift) => shift.hand.v),
+      w: pose.handR.w + along((shift) => shift.hand.w),
+    },
+  };
+}
+
+/** The throwing hand's way from the standard one: over the top and a low three-quarter. */
+const OVER_COCKED = { hand: v(-0.06, 0, 0.12), side: -0.1 };
+const OVER_RELEASE = { hand: v(-0.1, -0.02, 0.22), side: -0.14 };
+const LOW_COCKED = { hand: v(0.14, 0.04, -0.24), side: 0.1 };
+const LOW_RELEASE = { hand: v(0.36, -0.08, -0.34), side: 0.14 };
+
+/** A number along keyframes [phase, value], eased as poses are. */
+function keyed(keys: ReadonlyArray<readonly [number, number]>, phase: number): number {
+  const first = keys[0]!;
+  if (phase <= first[0]) return first[1];
+  for (let index = 1; index < keys.length; index++) {
+    const [at, next] = keys[index]!;
+    if (phase <= at) {
+      const [from, previous] = keys[index - 1]!;
+      return mix(previous, next, gentle((phase - from) / Math.max(1e-6, at - from)));
+    }
+  }
+  return keys.at(-1)![1];
+}
+
+const plainThrow = (phase: number) =>
   track(
     [
       [0, CATCH],
@@ -569,25 +621,98 @@ const FOLLOW = pose({
   bat: v(0.45, -0.72, 0.52),
 });
 
-/** The swing: stance (0), load (0.3), contact (0.5), follow-through (0.75 to 1). A check
- * swing (`checked`) stops short. */
-export function swingPose(phase: number, checked = false): Pose {
+/** How a batter swings their own way: how high the front foot comes up in the load
+ * (metres: a high leg kick, a lift, a toe tap, a slide), how long the stride and how far
+ * back the hands load (1 standard), and a finish with the top hand let go. */
+export interface SwingForm {
+  lift: number;
+  stride: number;
+  load: number;
+  oneHand: boolean;
+}
+
+export const SWING_PLAIN: SwingForm = { lift: LOAD.footL.w, stride: 1, load: 1, oneHand: false };
+
+interface SwingKeys {
+  load: Pose;
+  contact: Pose;
+  follow: Pose;
+  /** Taking a pitch: the stride down, the bat back. */
+  step: Pose;
+  /** A check swing stopped short. */
+  check: Pose;
+}
+
+const PLAIN_SWING: SwingKeys = {
+  load: LOAD,
+  contact: CONTACT_POSE,
+  follow: FOLLOW,
+  step: pose({ ...LOAD, footL: v(-0.55, 0.06, 0.07), pelvis: v(-0.04, -0.02, 0.88) }),
+  check: pose({
+    ...LOAD,
+    hipYaw: 0.35,
+    footL: v(-0.58, 0.06, 0.07),
+    handL: v(0.05, 0.3, 1.25),
+    handR: v(0.1, 0.28, 1.22),
+    bat: v(-0.1, 0.25, 0.95),
+  }),
+};
+
+const swingKeyCache = new WeakMap<SwingForm, SwingKeys>();
+
+function swingKeys(form: SwingForm): SwingKeys {
+  if (form === SWING_PLAIN) return PLAIN_SWING;
+  const cached = swingKeyCache.get(form);
+  if (cached) return cached;
+  const back = (from: V3, to: V3) => mixV(from, to, form.load);
+  // The stride from the stance's front foot, longer or shorter.
+  const reach = (foot: V3): V3 => ({
+    ...foot,
+    u: STANCE.footL.u + (foot.u - STANCE.footL.u) * form.stride,
+  });
+  const load = pose({
+    ...LOAD,
+    handL: back(STANCE.handL, LOAD.handL),
+    handR: back(STANCE.handR, LOAD.handR),
+    bat: back(STANCE.bat!, LOAD.bat!),
+    // A higher lift draws the foot in under the body.
+    footL: v(LOAD.footL.u + 0.5 * (form.lift - SWING_PLAIN.lift), LOAD.footL.v, form.lift),
+  });
+  const contact = { ...CONTACT_POSE, footL: reach(CONTACT_POSE.footL) };
+  const follow = form.oneHand
+    ? {
+        ...FOLLOW,
+        footL: reach(FOLLOW.footL),
+        handL: v(-0.44, 0.06, 1.34),
+        handR: v(-0.04, 0.3, 1.02),
+        bat: v(0.36, -0.8, 0.28),
+        grip: -1,
+      }
+    : { ...FOLLOW, footL: reach(FOLLOW.footL) };
+  const keys: SwingKeys = {
+    load,
+    contact,
+    follow,
+    step: { ...PLAIN_SWING.step, ...pick(load), footL: reach(PLAIN_SWING.step.footL) },
+    check: { ...PLAIN_SWING.check, footL: reach(PLAIN_SWING.check.footL) },
+  };
+  swingKeyCache.set(form, keys);
+  return keys;
+}
+
+/** The load's hands and bat, for the poses built on it. */
+const pick = (load: Pose) => ({ handL: load.handL, handR: load.handR, bat: load.bat });
+
+/** The swing: stance (0), load (0.3), contact (0.5), follow-through (0.75 to 1), the
+ * batter's own way (`form`). A check swing (`checked`) stops short. */
+export function swingPose(phase: number, checked = false, form: SwingForm = SWING_PLAIN): Pose {
+  const keys = swingKeys(form);
   if (checked)
     return track(
       [
         [0, STANCE],
-        [0.3, LOAD],
-        [
-          0.45,
-          pose({
-            ...LOAD,
-            hipYaw: 0.35,
-            footL: v(-0.58, 0.06, 0.07),
-            handL: v(0.05, 0.3, 1.25),
-            handR: v(0.1, 0.28, 1.22),
-            bat: v(-0.1, 0.25, 0.95),
-          }),
-        ],
+        [0.3, keys.load],
+        [0.45, keys.check],
         [1, STANCE],
       ],
       phase,
@@ -595,10 +720,10 @@ export function swingPose(phase: number, checked = false): Pose {
   return track(
     [
       [0, STANCE],
-      [SWING_LOAD, LOAD],
-      [SWING_CONTACT, CONTACT_POSE],
-      [0.75, FOLLOW],
-      [1, FOLLOW],
+      [SWING_LOAD, keys.load],
+      [SWING_CONTACT, keys.contact],
+      [0.75, keys.follow],
+      [1, keys.follow],
     ],
     phase,
   );
@@ -611,16 +736,18 @@ export const SWING_LOAD = 0.3;
 export const SWING_CONTACT = 0.5;
 
 /** Taking a pitch: a stride and a look, the bat staying back. */
-export const takePose = (phase: number) =>
-  track(
+export function takePose(phase: number, form: SwingForm = SWING_PLAIN): Pose {
+  const keys = swingKeys(form);
+  return track(
     [
       [0, STANCE],
-      [0.3, LOAD],
-      [0.5, pose({ ...LOAD, footL: v(-0.55, 0.06, 0.07), pelvis: v(-0.04, -0.02, 0.88) })],
+      [0.3, keys.load],
+      [0.5, keys.step],
       [1, STANCE],
     ],
     phase,
   );
+}
 
 /** Squared around to bunt. */
 export const BUNT = pose({
@@ -707,19 +834,225 @@ const FIELDING = pose({
 export const RELEASE_PHASE = 0.74;
 /** Where in the delivery the stride foot comes down. */
 export const PLANT_PHASE = 0.64;
-export const pitchPose = (phase: number) =>
-  track(
-    [
-      [0, SET],
-      [0.12, SET],
-      [0.38, KICK],
-      [PLANT_PHASE, STRIDE],
-      [RELEASE_PHASE, RELEASE],
-      [0.86, FINISH],
-      [1, FIELDING],
-    ],
-    phase,
+
+/**
+ * How a pitcher delivers their own way. The arm slot runs from over the top (0) through
+ * three-quarter (1) and sidearm (2) to submarine (3), the body going lower and tipping to
+ * the arm's side with it. The leg lift (1 standard) tops out at `kickAt` (a phase), held
+ * there a moment (`hold`); the set ends at `setEnd`; the hands come set at `setHands`
+ * (metres). The stride is `stride` times the standard; the glove arm is tucked in at the
+ * release (`tuck`, 0-1); the body falls off to the glove side after it (`fall`, 0-1); the
+ * back foot kicks up to `backKick` (metres) in the finish. The plant and the release stay
+ * where they are (the pitch is timed to them).
+ */
+export interface DeliveryForm {
+  slot: number;
+  kick: number;
+  kickAt: number;
+  hold: number;
+  setEnd: number;
+  setHands: number;
+  stride: number;
+  tuck: number;
+  fall: number;
+  backKick: number;
+}
+
+export const DELIVERY_PLAIN: DeliveryForm = {
+  slot: 1,
+  kick: 1,
+  kickAt: 0.38,
+  hold: 0,
+  setEnd: 0.12,
+  setHands: 1.21,
+  stride: 1,
+  tuck: 0,
+  fall: 0,
+  backKick: FINISH.footR.w,
+};
+
+type Four<T> = readonly [T, T, T, T];
+
+/** A value by the arm slot, between over the top, three-quarter, sidearm and submarine. */
+function bySlot(values: Four<number>, slot: number): number {
+  const s = Math.min(3, Math.max(0, slot));
+  const index = Math.min(2, Math.floor(s));
+  return mix(values[index]!, values[index + 1]!, s - index);
+}
+
+const bySlotV = (values: Four<V3>, slot: number): V3 => ({
+  u: bySlot([values[0].u, values[1].u, values[2].u, values[3].u], slot),
+  v: bySlot([values[0].v, values[1].v, values[2].v, values[3].v], slot),
+  w: bySlot([values[0].w, values[1].w, values[2].w, values[3].w], slot),
+});
+
+// The arm cocked as the stride lands, at the release and in the finish, and the body with
+// it: how low the hips, the lean forward and the tip to the arm's side (three-quarter as
+// the standard poses have it).
+const STRIDE_ARM: Four<V3> = [
+  v(0.36, -0.5, 1.62),
+  STRIDE.handR,
+  v(0.62, -0.42, 1.22),
+  v(0.56, -0.36, 0.86),
+];
+const STRIDE_LOW: Four<number> = [0.8, STRIDE.pelvis.w, 0.74, 0.64];
+const STRIDE_LEAN: Four<number> = [0.12, STRIDE.lean, 0.12, 0.3];
+const STRIDE_SIDE: Four<number> = [-0.08, STRIDE.side, 0.1, 0.25];
+const RELEASE_ARM: Four<V3> = [
+  v(0, 1.13, 1.78),
+  RELEASE.handR,
+  v(0.7, 1.08, 1.3),
+  v(0.66, 1.08, 0.6),
+];
+const RELEASE_LOW: Four<number> = [0.8, RELEASE.pelvis.w, 0.72, 0.56];
+const RELEASE_LEAN: Four<number> = [0.62, RELEASE.lean, 0.42, 0.7];
+const RELEASE_SIDE: Four<number> = [-0.16, RELEASE.side, 0.18, 0.36];
+const RELEASE_BACK: Four<number> = [0.12, RELEASE.footR.w, 0.1, 0.08];
+const FINISH_ARM: Four<V3> = [
+  v(-0.38, 1.05, 0.5),
+  FINISH.handR,
+  v(-0.22, 1.08, 0.85),
+  v(-0.02, 1.12, 1.2),
+];
+const FINISH_LOW: Four<number> = [0.74, FINISH.pelvis.w, 0.7, 0.62];
+/** The glove arm tucked in at the release and in the finish. */
+const RELEASE_TUCK = v(-0.2, 0.5, 1.14);
+const FINISH_TUCK = v(-0.3, 0.55, 1.0);
+
+const PLAIN_DELIVERY: ReadonlyArray<readonly [number, Pose]> = [
+  [0, SET],
+  [0.12, SET],
+  [0.38, KICK],
+  [PLANT_PHASE, STRIDE],
+  [RELEASE_PHASE, RELEASE],
+  [0.86, FINISH],
+  [1, FIELDING],
+];
+
+const deliveryCache = new WeakMap<
+  DeliveryForm,
+  Map<number, ReadonlyArray<readonly [number, Pose]>>
+>();
+
+/** The delivery's key poses for a form; `quick` (0-1) is how much of the leg lift is left
+ * with runners on (a quicker step toward the plate). */
+function deliveryKeys(form: DeliveryForm, quick: number): ReadonlyArray<readonly [number, Pose]> {
+  if (form === DELIVERY_PLAIN && quick === 1) return PLAIN_DELIVERY;
+  let byQuick = deliveryCache.get(form);
+  if (!byQuick) deliveryCache.set(form, (byQuick = new Map()));
+  const cached = byQuick.get(quick);
+  if (cached) return cached;
+  const { slot } = form;
+  const up = form.setHands - DELIVERY_PLAIN.setHands;
+  const raise = (hand: V3, by: number): V3 => ({ ...hand, w: hand.w + by });
+  const set: Pose = { ...SET, handL: raise(SET.handL, up), handR: raise(SET.handR, up) };
+  const lift = form.kick * quick;
+  const kick: Pose = {
+    ...KICK,
+    handL: raise(KICK.handL, up * 0.5),
+    handR: raise(KICK.handR, up * 0.5),
+    footL: {
+      ...KICK.footL,
+      v: KICK.footL.v + 0.25 * (1 - quick),
+      w: 0.07 + (KICK.footL.w - 0.07) * lift,
+    },
+  };
+  // A longer or shorter stride carries the body with it (the back foot stays on the rubber
+  // until the finish).
+  const stretch = (p: Pose, backFoot: boolean): Pose => {
+    const by = (form.stride - 1) * p.pelvis.v;
+    const on = (point: V3): V3 => ({ ...point, v: point.v + by });
+    return {
+      ...p,
+      pelvis: on(p.pelvis),
+      handL: on(p.handL),
+      handR: on(p.handR),
+      footL: { ...p.footL, v: p.footL.v * form.stride },
+      footR: backFoot ? on(p.footR) : p.footR,
+    };
+  };
+  // Falling off to the glove side after the release.
+  const fallOff = (p: Pose, fall: number): Pose => {
+    if (fall <= 0) return p;
+    const left = (point: V3, by: number): V3 => ({ ...point, u: point.u - by * fall });
+    return {
+      ...p,
+      pelvis: left(p.pelvis, 0.25),
+      hipYaw: p.hipYaw + 0.35 * fall,
+      handL: left(p.handL, 0.2),
+      handR: left(p.handR, 0.2),
+      footL: left(p.footL, 0.1),
+      footR: left(p.footR, 0.35),
+    };
+  };
+  const stride = stretch(
+    {
+      ...STRIDE,
+      pelvis: { ...STRIDE.pelvis, w: bySlot(STRIDE_LOW, slot) },
+      lean: bySlot(STRIDE_LEAN, slot),
+      side: bySlot(STRIDE_SIDE, slot),
+      handR: bySlotV(STRIDE_ARM, slot),
+    },
+    false,
   );
+  const release = stretch(
+    {
+      ...RELEASE,
+      pelvis: { ...RELEASE.pelvis, w: bySlot(RELEASE_LOW, slot) },
+      lean: bySlot(RELEASE_LEAN, slot),
+      side: bySlot(RELEASE_SIDE, slot),
+      handR: bySlotV(RELEASE_ARM, slot),
+      handL: mixV(RELEASE.handL, RELEASE_TUCK, form.tuck),
+      footR: { ...RELEASE.footR, w: bySlot(RELEASE_BACK, slot) },
+    },
+    false,
+  );
+  const finish = fallOff(
+    stretch(
+      {
+        ...FINISH,
+        pelvis: { ...FINISH.pelvis, w: bySlot(FINISH_LOW, slot) },
+        handR: bySlotV(FINISH_ARM, slot),
+        handL: mixV(FINISH.handL, FINISH_TUCK, form.tuck),
+        footR: { ...FINISH.footR, w: form.backKick },
+      },
+      true,
+    ),
+    form.fall,
+  );
+  const fielding = fallOff(stretch(FIELDING, true), form.fall * 0.8);
+  const top: ReadonlyArray<readonly [number, Pose]> =
+    form.hold > 0
+      ? [
+          [form.kickAt - form.hold / 2, kick],
+          [form.kickAt + form.hold / 2, { ...kick, footL: raise(kick.footL, 0.03 * lift) }],
+        ]
+      : [[form.kickAt, kick]];
+  const keys: ReadonlyArray<readonly [number, Pose]> = [
+    [0, set],
+    [form.setEnd, set],
+    ...top,
+    [PLANT_PHASE, stride],
+    [RELEASE_PHASE, release],
+    [0.86, finish],
+    [1, fielding],
+  ];
+  byQuick.set(quick, keys);
+  return keys;
+}
+
+/** The delivery (phase 0-1) by a form, `quick` of the leg lift left with runners on. */
+export function deliveryPose(phase: number, form: DeliveryForm = DELIVERY_PLAIN, quick = 1): Pose {
+  return track(deliveryKeys(form, quick), phase);
+}
+
+/** The standard delivery. */
+export const pitchPose = (phase: number) => deliveryPose(phase);
+
+/** A form's set, and its fielding position after the pitch. */
+export const pitcherSet = (form: DeliveryForm = DELIVERY_PLAIN) => deliveryKeys(form, 1)[0]![1];
+export const pitcherFielding = (form: DeliveryForm = DELIVERY_PLAIN) =>
+  deliveryKeys(form, 1).at(-1)![1];
 
 export const PITCHER_SET = SET;
 export const PITCHER_FIELDING = FIELDING;

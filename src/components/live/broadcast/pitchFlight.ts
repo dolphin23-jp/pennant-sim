@@ -1,7 +1,13 @@
 import type { ReplayPitch } from '../pitchReplay';
 import { buildSkeleton } from './figures';
 import { MOUND, type P2, type P3 } from './fieldGeometry';
-import { RELEASE_PHASE, mirrorPose, pitchPose } from './poses';
+import {
+  DELIVERY_PLAIN,
+  RELEASE_PHASE,
+  deliveryPose,
+  mirrorPose,
+  type DeliveryForm,
+} from './poses';
 
 /*
  * One pitch of the broadcast, start to finish: the delivery from the set, the ball out of
@@ -18,10 +24,24 @@ export const RELEASE_TIME = DELIVERY * RELEASE_PHASE;
 export const RUBBER: P2 = { x: 0, y: MOUND.y - 0.3 };
 export const TO_PLATE: P2 = { x: 0, y: -1 };
 
-/** Where the ball leaves the hand (the delivery's own hand at release). */
-export function releasePoint(throws: 'R' | 'L'): P3 {
-  const pose = pitchPose(RELEASE_PHASE);
-  const skeleton = buildSkeleton(throws === 'L' ? mirrorPose(pose) : pose, RUBBER, TO_PLATE);
+/** Who is throwing: the delivery's form and the body's size (style.ts). */
+export interface Pitcher {
+  form: DeliveryForm;
+  size: number;
+}
+
+export const PLAIN_PITCHER: Pitcher = { form: DELIVERY_PLAIN, size: 1 };
+
+/** Where the ball leaves the hand (the delivery's own hand at release, at the pitcher's own
+ * arm slot and size). */
+export function releasePoint(throws: 'R' | 'L', pitcher: Pitcher = PLAIN_PITCHER): P3 {
+  const pose = deliveryPose(RELEASE_PHASE, pitcher.form);
+  const skeleton = buildSkeleton(
+    throws === 'L' ? mirrorPose(pose) : pose,
+    RUBBER,
+    TO_PLATE,
+    pitcher.size,
+  );
   const hand = throws === 'L' ? skeleton.handL : skeleton.handR;
   return { x: hand.x, y: hand.y - 0.1, z: hand.z + 0.05 };
 }
@@ -57,10 +77,23 @@ export interface PitchPath {
   bow: P3;
 }
 
-export function pitchPath(pitch: ReplayPitch, throws: 'R' | 'L', inPlay = false): PitchPath {
-  const release = releasePoint(throws);
+export function pitchPath(
+  pitch: ReplayPitch,
+  throws: 'R' | 'L',
+  inPlay = false,
+  pitcher: Pitcher = PLAIN_PITCHER,
+): PitchPath {
+  const release = releasePoint(throws, pitcher);
   const plate = platePoint(pitch, inPlay ? 0.7 : 0.2);
-  const shape = BREAK[pitch.type] ?? { side: 0.1, drop: 0.1 };
+  const plain = BREAK[pitch.type] ?? { side: 0.1, drop: 0.1 };
+  // From a lower arm the pitches run more sideways, and the submarine's sink less (they
+  // come up from below); from over the top they drop more.
+  const low = Math.max(0, pitcher.form.slot - 1);
+  const over = Math.max(0, 1 - pitcher.form.slot);
+  const shape = {
+    side: plain.side * (1 + 0.2 * low),
+    drop: plain.drop - 0.06 * Math.max(0, low - 1) + 0.05 * over,
+  };
   const flight = flightTime(pitch.kmh);
   // The glove side of a right-hander is toward first base (+x from the catcher's view).
   const glove = throws === 'R' ? 1 : -1;

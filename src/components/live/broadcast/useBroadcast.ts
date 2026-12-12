@@ -1,13 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import type { BallparkSpec } from '../../../data/ballparks';
-import type { Player } from '../../../engine';
+import type { GameBoxScore, GamePlayLog, Player } from '../../../engine';
 import { liveTeam, type LiveFrame, type LiveGame } from '../liveTimeline';
 import { replayAtBat } from '../pitchReplay';
 import type { BroadcastPacing } from '../useLivePlayback';
 import { parseColor } from './colors';
 import { BROADCAST_TIMING, BroadcastDirector } from './director';
 import { fenceProfile } from './fieldGeometry';
+import { peopleOnField } from './onField';
+import { lookOf } from './style';
 import { broadcastSupported } from './support';
 
 /**
@@ -17,11 +19,16 @@ import { broadcastSupported } from './support';
  */
 export function useBroadcast({
   game,
+  log,
+  box,
   players,
   park,
   reduceEffects,
 }: {
   game: LiveGame;
+  /** The game's record and box score: who fielded and who ran in each play (onField.ts). */
+  log?: GamePlayLog;
+  box?: GameBoxScore | null;
   players: ReadonlyMap<string, Player> | undefined;
   park: BallparkSpec;
   reduceEffects: boolean;
@@ -31,6 +38,12 @@ export function useBroadcast({
   // and the director (with every play's script) is kept for the whole game, not rebuilt when
   // the season's rosters change underneath.
   const [roster] = useState(players);
+  const [record] = useState(() => ({ log, box }));
+  // Who fielded and who ran in each play, from the record as the game is opened.
+  const people = useMemo(
+    () => (record.log ? peopleOnField(record.log, game, record.box ?? null) : undefined),
+    [record, game],
+  );
   const on = !reduceEffects && !failed && broadcastSupported();
   const director = useMemo(
     () =>
@@ -41,9 +54,10 @@ export function useBroadcast({
         away: parseColor(liveTeam(game, game.awayKey).c),
         homeKey: game.homeKey,
         awayKey: game.awayKey,
-        ratings: (id) => roster?.get(id)?.p,
+        look: (id) => lookOf(roster?.get(id)),
+        people,
       }),
-    [game, park, roster],
+    [game, park, roster, people],
   );
   /** The batter's side of the plate in a play (as the pitch-by-pitch replay has it). */
   const sideOf = useCallback(

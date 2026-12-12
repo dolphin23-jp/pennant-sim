@@ -25,6 +25,8 @@ import {
 import type { LiveGame, TeamTally } from './liveTimeline';
 
 export interface LiveGameRecord {
+  /** The game's box score, when the season kept it (who played where). */
+  box: GameBoxScore | null;
   lineups: Lineups;
   /** Everyone's season as it stood before the game (null when it is not known). */
   season: SeasonBefore | null;
@@ -177,6 +179,7 @@ export function useLiveGameRecord(
   }, [schedule, ownTeam, log.gameId]);
 
   return {
+    box,
     lineups,
     season,
     end,

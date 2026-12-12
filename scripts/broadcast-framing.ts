@@ -1,5 +1,6 @@
 /*
- * The broadcast's framing over many plays: `npx tsx scripts/broadcast-framing.ts [games] [seed]`.
+ * The broadcast's framing over many plays: `npx tsx scripts/broadcast-framing.ts [games] [seed]`
+ * (`--plain`: every figure the standard one, as without a box score).
  * Walks every play (and its replay) at 15 pictures a second and counts, by shot: the
  * pictures where the ball in play is off the screen, where the one with the ball is off it,
  * and where someone nearer the camera covers most of who the shot is about.
@@ -11,11 +12,13 @@ import { BroadcastDirector } from '../src/components/live/broadcast/director';
 import { fenceProfile } from '../src/components/live/broadcast/fieldGeometry';
 import { hasFieldPlay } from '../src/components/live/broadcast/playScript';
 import { replayAtBat } from '../src/components/live/pitchReplay';
-import { playedGames } from '../tests/helpers/playedGames';
+import { lookOf } from '../src/components/live/broadcast/style';
+import { playedRecords } from '../tests/helpers/playedGames';
 
 const games = Number(process.argv[2] ?? 6);
 const seed = Number(process.argv[3] ?? 7);
 const detail = process.argv.includes('--detail');
+const plain = process.argv.includes('--plain');
 const viewport = { width: 960, height: 540 };
 
 interface Tally {
@@ -27,13 +30,18 @@ interface Tally {
 const tallies = new Map<string, Tally>();
 const worst: Array<{ tag: string; shot: string; problem: string; shown: number }> = [];
 
-for (const game of playedGames(games, seed)) {
+for (const played of playedRecords(games, seed)) {
+  const game = played.game;
   const director = new BroadcastDirector({
     gameId: game.gameId,
     fence: fenceProfile(BALLPARKS[game.homeKey as TeamKey]),
     home: [240, 240, 240],
     away: [200, 30, 40],
     homeKey: game.homeKey,
+    awayKey: game.awayKey,
+    ...(plain
+      ? {}
+      : { look: (id: string) => lookOf(played.players.get(id)), people: played.people }),
   });
   for (const frame of game.frames) {
     if (!hasFieldPlay(frame)) continue;
