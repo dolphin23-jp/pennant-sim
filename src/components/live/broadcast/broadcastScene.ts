@@ -311,9 +311,27 @@ function afterPose(move: Move, since: number): Pose | null {
   }
 }
 
+/** A pose moved along the body's own forward line (metres; negative moves it back). */
+function shiftAhead(pose: Pose, by: number): Pose {
+  const move = (point: Pose['pelvis']) => ({ ...point, v: point.v + by });
+  return {
+    ...pose,
+    pelvis: move(pose.pelvis),
+    handL: move(pose.handL),
+    handR: move(pose.handR),
+    footL: move(pose.footL),
+    footR: move(pose.footR),
+  };
+}
+
+/** The delivery's finish, about where the pitcher stands in the play (the pitch scene keeps
+ * the body's mark on the rubber and lands the stride a metre ahead of it; the play puts the
+ * mark off the mound, so the finish is drawn around it rather than a metre on). */
+const PITCHER_FINISH = shiftAhead(PITCHER_FIELDING, -PITCHER_FIELDING.pelvis.v);
+
 /** The pitcher holds the delivery's finish a moment before standing. */
 function pitcherAfterDelivery(t: number): Pose {
-  return mixPose(PITCHER_FIELDING, STAND, smooth((t - 0.3) / 0.5));
+  return mixPose(PITCHER_FINISH, STAND, smooth((t - 0.3) / 0.5));
 }
 
 function idlePose(actor: Actor, t: number, env: SceneEnv): Pose {

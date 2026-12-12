@@ -798,6 +798,53 @@ export function buildPlayScript(
     }
   };
 
+  /**
+   * Backing up a throw to first. With nobody on, the catcher runs down the line in foul
+   * ground behind the bag; the right fielder comes in behind it in line with a throw from
+   * the left side; on a ball to the right side the pitcher breaks for the line and pulls up
+   * short when someone else has the bag. `arrive`: when the throw gets there.
+   */
+  const backUpFirst = (from: P2, arrive: number, fielded: FieldSlot) => {
+    const bag = BASES[1];
+    const catcher = fielder('捕手');
+    if (!busy.has(catcher.actor.id) && others.length === 0) {
+      busy.add(catcher.actor.id);
+      const spot = { x: bag.x * 0.72 + 1.8, y: bag.y * 0.72 - 1.8 };
+      const start = REACTION + 0.3;
+      catcher.go(spot, start, start + reachTime(distance(catcher.at, spot)) + 0.2, 'run', {
+        ease: 'inStop',
+        face: bag,
+      });
+    }
+    const right = fielder('右翼手');
+    if (!busy.has(right.actor.id) && from.x < 6) {
+      busy.add(right.actor.id);
+      const behind = toward(bag, { x: 2 * bag.x - from.x, y: 2 * bag.y - from.y }, 13);
+      // As far toward it as the play gives time for.
+      const time = Math.max(0.6, arrive + 0.4 - REACTION - ACCELERATION);
+      const spot = toward(right.at, behind, Math.min(distance(right.at, behind), time * 6.4));
+      right.go(spot, REACTION, REACTION + reachTime(distance(right.at, spot)), 'run', {
+        ease: 'inStop',
+        face: bag,
+      });
+    }
+    const pitcher = fielder('投手');
+    if (!busy.has(pitcher.actor.id) && (fielded === '一塁手' || fielded === '二塁手')) {
+      busy.add(pitcher.actor.id);
+      const spot = toward(bag, pitcher.at, 4.5);
+      pitcher.go(
+        spot,
+        REACTION + 0.1,
+        REACTION + 0.1 + reachTime(distance(pitcher.at, spot)),
+        'run',
+        {
+          ease: 'inStop',
+          face: bag,
+        },
+      );
+    }
+  };
+
   const runnerPlan = (id: string) => plans.find((runner) => runner.id === id);
   const batterPlan = runnerPlan('batter');
   const others = plans.filter((runner) => runner.from > 0);
@@ -1295,6 +1342,7 @@ export function buildPlayScript(
       highlights.add('slide');
       end = Math.max(arrive, reached) + 1.3;
     }
+    backUpFirst(meetPoint, arrive, slot);
     cover(meetPoint, 0.25);
     return finish();
   }
