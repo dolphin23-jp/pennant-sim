@@ -76,6 +76,14 @@ function bend(root: P3, target: P3, upper: number, lower: number, pole: P3): [P3
  * the ground), `grow` times life size (the wide shots draw the players a little larger, to
  * read).
  */
+/** A figure's body as drawn: its pose where it stands, at its size (and `grow` more). */
+export function bodyOf(
+  figure: { pose: Pose; at: P2; facing: P2; size?: number },
+  grow = 1,
+): Skeleton {
+  return buildSkeleton(figure.pose, figure.at, figure.facing, grow * (figure.size ?? 1));
+}
+
 export function buildSkeleton(pose: Pose, at: P2, facing: P2, grow = 1): Skeleton {
   const skeleton = lifeSize(pose, at, facing);
   if (grow === 1) return skeleton;

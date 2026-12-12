@@ -5,7 +5,7 @@ import {
   type FigureFrame,
   type SceneEnv,
 } from './broadcastScene';
-import { buildSkeleton, type Skeleton } from './figures';
+import { bodyOf, type Skeleton } from './figures';
 import type { P3 } from './fieldGeometry';
 import type { PlayScript } from './playScript';
 
@@ -113,7 +113,7 @@ export function playFrame(script: PlayScript, t: number, env: SceneEnv): PlayPic
     ball: script.ball,
   };
   const figures = script.actors.map((actor) => figureAt(actor, t, sceneEnv));
-  const skeletonOf = (figure: FigureFrame) => buildSkeleton(figure.pose, figure.at, figure.facing);
+  const skeletonOf = (figure: FigureFrame) => bodyOf(figure);
   reachForTags(script, figures, t, env.throws, skeletonOf);
   if (ball.holder) {
     const holder = figures.find((figure) => figure.id === ball.holder);

@@ -36,8 +36,10 @@ export function useBroadcast({
         home: parseColor(liveTeam(game, game.homeKey).c),
         away: parseColor(liveTeam(game, game.awayKey).c),
         homeKey: game.homeKey,
+        awayKey: game.awayKey,
+        ratings: (id) => players?.get(id)?.p,
       }),
-    [game, park],
+    [game, park, players],
   );
   /** The batter's side of the plate in a play (as the pitch-by-pitch replay has it). */
   const sideOf = useCallback(

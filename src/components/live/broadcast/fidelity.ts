@@ -1,5 +1,5 @@
 import type { SceneEnv } from './broadcastScene';
-import { buildSkeleton, type Skeleton } from './figures';
+import { bodyOf, type Skeleton } from './figures';
 import type { P3 } from './fieldGeometry';
 import { playFrame } from './playFrame';
 import type { PlayScript } from './playScript';
@@ -49,7 +49,7 @@ function batGap(script: PlayScript, env: SceneEnv): number | null {
   const picture = playFrame(script, 0, env);
   const batter = picture.figures.find((figure) => figure.id === 'batter');
   if (!batter) return null;
-  const bat = buildSkeleton(batter.pose, batter.at, batter.facing).bat;
+  const bat = bodyOf(batter).bat;
   if (!bat) return null;
   const ball = picture.ball.at;
   const along = { x: bat.tip.x - bat.knob.x, y: bat.tip.y - bat.knob.y, z: bat.tip.z - bat.knob.z };
@@ -155,7 +155,7 @@ export function measurePlay(script: PlayScript, env: SceneEnv): Fidelity {
         speeds.delete(figure.id);
         continue;
       }
-      const skeleton = buildSkeleton(figure.pose, figure.at, figure.facing);
+      const skeleton = bodyOf(figure);
       const last = previous.get(figure.id);
       if (last) {
         const speed = Math.hypot(figure.at.x - last.at.x, figure.at.y - last.at.y) / STEP;

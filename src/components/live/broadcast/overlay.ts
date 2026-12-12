@@ -3,7 +3,7 @@ import { css, mixRgb, type Rgb } from './colors';
 import type { Composition } from './director';
 import { BURST_LIFE, burstsFor } from './fireworks';
 import {
-  buildSkeleton,
+  bodyOf,
   drawContactShadow,
   drawFigure,
   drawShadow,
@@ -101,7 +101,7 @@ export function drawOverlay(
   const drawn: Drawn[] = [];
   for (const entry of composition.figures) {
     if (entry.figure.alpha <= 0.01) continue;
-    const skeleton = buildSkeleton(entry.figure.pose, entry.figure.at, entry.figure.facing, grow);
+    const skeleton = bodyOf(entry.figure, grow);
     const depth = project(basis, { x: entry.figure.at.x, y: entry.figure.at.y, z: 1 }).depth;
     if (depth <= 1) continue;
     drawn.push({ figure: entry, skeleton, depth });
@@ -152,7 +152,7 @@ export function drawOverlay(
     const smear = figure.figure.smear;
     if (!smear?.length) continue;
     const bats = [...smear, figure.figure.pose]
-      .map((pose) => buildSkeleton(pose, figure.figure.at, figure.figure.facing, grow).bat)
+      .map((pose) => bodyOf({ ...figure.figure, pose }, grow).bat)
       .filter((bat): bat is NonNullable<typeof bat> => bat !== null)
       .map((bat) => ({ knob: project(basis, bat.knob), tip: project(basis, bat.tip) }));
     if (bats.length < 2) continue;

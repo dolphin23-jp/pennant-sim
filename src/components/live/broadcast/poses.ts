@@ -97,7 +97,9 @@ export function mirrorPose(p: Pose): Pose {
   };
 }
 
-const smooth = (t: number) => t * t * (3 - 2 * t);
+/** Between two key poses: starting and stopping without a jerk (the speed comes up from
+ * nothing and goes back down to it gently, not only to a stop). */
+const gentle = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 /** A pose along keyframes [phase, pose], eased between them. */
 export function track(keys: ReadonlyArray<readonly [number, Pose]>, phase: number): Pose {
@@ -107,7 +109,7 @@ export function track(keys: ReadonlyArray<readonly [number, Pose]>, phase: numbe
     const [at, next] = keys[index]!;
     if (phase <= at) {
       const [from, previous] = keys[index - 1]!;
-      return mixPose(previous, next, smooth((phase - from) / Math.max(1e-6, at - from)));
+      return mixPose(previous, next, gentle((phase - from) / Math.max(1e-6, at - from)));
     }
   }
   return keys.at(-1)![1];
@@ -204,6 +206,14 @@ function footAlong(phase: number, reach: number, stance: number, lift: number) {
   return { v, w: 0.07 + lift * arc * arc };
 }
 
+/** `x` up to ±0.6 as it is, then eased toward ±1 without a corner. */
+function softLimit(x: number): number {
+  const knee = 0.6;
+  const size = Math.abs(x);
+  if (size <= knee) return x;
+  return Math.sign(x) * (knee + (1 - knee) * Math.tanh((size - knee) / (1 - knee)));
+}
+
 /**
  * The run cycle at `cycle` (0-1, one stride of each leg): `effort` 1 for a full run, less
  * for a trot or a jog; `metres` the ground a whole cycle covers, so the planted foot keeps
@@ -216,7 +226,9 @@ export function runPose(cycle: number, effort: number, metres = 3.6): Pose {
   const left = footAlong(cycle, reach, stance, lift);
   const right = footAlong(cycle + 0.5, reach, stance, lift);
   // The arms swing against the legs: the right hand forward with the left foot.
-  const arm = Math.max(-1, Math.min(1, left.v / Math.max(0.05, reach)));
+  // (Eased toward its ends rather than cut off: the foot's swing goes past `reach`, and a
+  // hard stop there would jerk the hands.)
+  const arm = softLimit(left.v / Math.max(0.05, reach));
   const swing = 0.16 + 0.24 * effort;
   // Lowest as each foot takes the weight, highest in the air between.
   const bob = Math.cos(Math.PI * 4 * (cycle - stance / 2));
@@ -230,8 +242,9 @@ export function runPose(cycle: number, effort: number, metres = 3.6): Pose {
     headUp: 0.1 * effort,
     footL: v(-0.11, left.v, left.w),
     footR: v(0.11, right.v, right.w),
-    handL: v(-0.24, 0.12 - arm * swing, 1.04 + Math.max(0, -arm) * 0.14 * effort),
-    handR: v(0.24, 0.12 + arm * swing, 1.04 + Math.max(0, arm) * 0.14 * effort),
+    // Each hand rises as it comes forward (squared, so it leaves the bottom smoothly).
+    handL: v(-0.24, 0.12 - arm * swing, 1.04 + Math.max(0, -arm) ** 2 * 0.14 * effort),
+    handR: v(0.24, 0.12 + arm * swing, 1.04 + Math.max(0, arm) ** 2 * 0.14 * effort),
     bat: null,
   };
 }

@@ -1,5 +1,5 @@
 import { figureAt, type SceneEnv } from './broadcastScene';
-import { buildSkeleton } from './figures';
+import { bodyOf } from './figures';
 import type { P2, P3 } from './fieldGeometry';
 import { gloveSide } from './playFrame';
 import type { Actor, BallSegment, Move, PlayScript } from './playScript';
@@ -53,7 +53,7 @@ function handAt(script: PlayScript, id: string, t: number, env: SceneEnv, hand: 
   const actor = script.actors.find((candidate) => candidate.id === id);
   if (!actor) return { x: 0, y: 0, z: 0 };
   const figure = figureAt(actor, t, env);
-  const skeleton = buildSkeleton(figure.pose, figure.at, figure.facing);
+  const skeleton = bodyOf(figure);
   return hand === 'L' ? skeleton.handL : skeleton.handR;
 }
 

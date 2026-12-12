@@ -1,3 +1,4 @@
+import type { PlayerParams } from '../../../engine';
 import type { LiveFrame } from '../liveTimeline';
 import type { ReplayPitch } from '../pitchReplay';
 import {
@@ -27,6 +28,7 @@ import {
   type ReplayPlan,
 } from './replay';
 import { fitContacts } from './contacts';
+import { castStyle, type StyleCast } from './style';
 import {
   buildPlayScript,
   hasFieldPlay,
@@ -84,9 +86,25 @@ export function fittedScript(
   frame: ScriptFrame,
   side: 'R' | 'L',
   fence: FenceProfile,
-  { battingHome, throws }: { battingHome: boolean; throws: 'R' | 'L' },
+  {
+    battingHome,
+    throws,
+    cast,
+  }: { battingHome: boolean; throws: 'R' | 'L'; cast?: Omit<StyleCast, 'gameId' | 'index'> },
 ): PlayScript {
-  const script = buildPlayScript(gameId, frame, side, fence, battingHome);
+  const built = buildPlayScript(gameId, frame, side, fence, battingHome);
+  // Each figure moves its own way: styled before the contacts are fitted to the bodies.
+  const who: StyleCast = {
+    gameId,
+    index: frame.index,
+    batting: battingHome ? 'home' : 'away',
+    fielding: battingHome ? 'away' : 'home',
+    ...cast,
+  };
+  const script: PlayScript = {
+    ...built,
+    actors: built.actors.map((actor) => ({ ...actor, style: castStyle(who, actor) })),
+  };
   return fitContacts(script, {
     batterSide: side,
     throws,
@@ -193,6 +211,9 @@ export interface DirectorSetup {
   home: Teams['home'];
   away: Teams['away'];
   homeKey: string;
+  awayKey?: string;
+  /** A player's ratings, for how the player moves (style.ts). */
+  ratings?: (id: string) => Partial<PlayerParams> | undefined;
 }
 
 const BATTERY_DISTANCE = 124;
@@ -332,9 +353,17 @@ export class BroadcastDirector {
     const key = `${frame.index}:${side}:${throws}`;
     let script = this.scripts.get(key);
     if (!script) {
+      const battingHome = frame.battingTeam === this.setup.homeKey;
       script = fittedScript(this.setup.gameId, frame, side, this.setup.fence, {
-        battingHome: frame.battingTeam === this.setup.homeKey,
+        battingHome,
         throws,
+        cast: {
+          batterId: frame.batterId,
+          pitcherId: frame.pitcherId,
+          batting: frame.battingTeam,
+          fielding: battingHome ? (this.setup.awayKey ?? 'away') : this.setup.homeKey,
+          ratings: this.setup.ratings,
+        },
       });
       this.scripts.set(key, script);
     }

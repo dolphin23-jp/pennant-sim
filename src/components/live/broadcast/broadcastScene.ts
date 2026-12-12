@@ -1,6 +1,7 @@
 import { hashSeed } from '../../../engine/random';
 import { mixRgb, shade, type Rgb } from './colors';
 import { flightAt, solveFlight } from './ballFlight';
+import { styledReady, styledRun } from './style';
 import { CONTACT, MOUND, OUTFIELD_SLOTS, type P2, type P3 } from './fieldGeometry';
 import { UMPIRE_KIT, skinTone, teamKit, type Kit } from './figures';
 import type { Action, Actor, BallSegment, Ease, Move } from './playScript';
@@ -103,6 +104,8 @@ export interface FigureFrame {
   transfer?: number;
   /** A fast swing: the poses a moment before, for the bat's smear. */
   smear?: Pose[];
+  /** Body size (style.ts; 1 without). */
+  size?: number;
 }
 
 export interface SceneEnv {
@@ -323,7 +326,8 @@ function idlePose(actor: Actor, t: number, env: SceneEnv): Pose {
   switch (actor.idle) {
     case 'ready': {
       // Up out of the crouch once the ball is past.
-      const set = actor.slot && OUTFIELD_SLOTS.has(actor.slot) ? READY_OUTFIELD : READY;
+      const plain = actor.slot && OUTFIELD_SLOTS.has(actor.slot) ? READY_OUTFIELD : READY;
+      const set = actor.style ? styledReady(plain, actor.style) : plain;
       return mixPose(set, STAND, smooth((t - 0.45) / 0.55));
     }
     case 'crouch':
@@ -338,14 +342,31 @@ function idlePose(actor: Actor, t: number, env: SceneEnv): Pose {
 /** Where the ball has been over the last half second: a body turns after a quick ball more
  * slowly than the eyes do. */
 function watchedBall(segments: readonly BallSegment[], t: number): P2 {
+  // Many close looks rather than a few far apart, along a path without the jumps where a
+  // glove takes the ball: the eyes, and the body after them, follow it smoothly.
+  const LOOKS = 13;
   let x = 0;
   let y = 0;
-  for (let k = 0; k < 5; k++) {
-    const at = ballAt(segments, Math.max(0, t - k * 0.12)).at;
-    x += at.x / 5;
-    y += at.y / 5;
+  for (let k = 0; k < LOOKS; k++) {
+    const at = seamlessBall(segments, Math.max(0, t - k * 0.04));
+    x += at.x / LOOKS;
+    y += at.y / LOOKS;
   }
   return { x, y };
+}
+
+/** The ball's path for the eyes to follow: in a glove or a hand it goes from where it came
+ * in to where it will leave from (the script's held point is the body's, not the glove's). */
+function seamlessBall(segments: readonly BallSegment[], t: number): P2 {
+  const index = segments.findIndex((segment) => segment.t0 <= t && t <= segment.t1);
+  const segment = segments[index];
+  if (!segment || segment.kind !== 'held') return ballAt(segments, t).at;
+  const before = segments[index - 1];
+  const after = segments[index + 1];
+  const from = before && before.kind !== 'held' ? segmentAt(before, before.t1) : segment.at;
+  const to = after && after.kind !== 'held' ? segmentAt(after, after.t0) : segment.at;
+  const k = segment.t1 > segment.t0 ? smooth((t - segment.t0) / (segment.t1 - segment.t0)) : 0;
+  return { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
 }
 
 function idleFacing(actor: Actor, at: P2, env: SceneEnv, t: number): P2 {
@@ -399,8 +420,10 @@ interface Base {
 function cycleOf(actor: Actor, index: number, t: number): number {
   const moves = actor.moves;
   const move = moves[index]!;
-  const stride = STRIDE[move.action];
-  if (!stride) return 0;
+  const standard = STRIDE[move.action];
+  if (!standard) return 0;
+  // A bigger body takes longer strides.
+  const stride = standard * (actor.style?.size ?? 1);
   const state = moveAt(move, t);
   const offset = (hashSeed(actor.id) % 100) / 100;
   if (state.length <= 0.05) return ((t - move.t0) * 2.2 + offset) % 1;
@@ -578,6 +601,23 @@ function shownAt(actor: Actor, index: number, t: number, env: SceneEnv): Shown {
   };
 }
 
+/** How much of a run a moment is (the style's run comes in and out with it). */
+function runWeight(moves: readonly Move[], index: number, t: number): number {
+  const move = moves[index];
+  if (!move || !LOCOMOTION.has(move.action)) return 0;
+  const joined = (a: Move | undefined, b: Move | undefined) =>
+    a !== undefined &&
+    b !== undefined &&
+    LOCOMOTION.has(a.action) &&
+    LOCOMOTION.has(b.action) &&
+    b.t0 - a.t1 < 0.06;
+  // Between two runs that join up, the run goes on.
+  if (t > move.t1) return joined(move, moves[index + 1]) ? 1 : 0;
+  const rampIn = joined(moves[index - 1], move) ? 1 : smooth((t - move.t0) / 0.3);
+  const rampOut = joined(move, moves[index + 1]) ? 1 : smooth((move.t1 - t) / 0.3);
+  return Math.min(rampIn, rampOut);
+}
+
 /**
  * Leaning into a turn: a runner rounding a bag leans in toward the middle of the turn, the
  * harder the turn and the faster the run (radians to the right; negative to the left).
@@ -616,6 +656,7 @@ export function figureAt(actor: Actor, t: number, env: SceneEnv): FigureFrame {
   if (shown.look) pose = { ...pose, headTurn: pose.headTurn + shown.look };
   const lean = turnLean(moves, index, t);
   if (lean) pose = { ...pose, side: pose.side + lean };
+  if (actor.style) pose = styledRun(pose, actor.style, runWeight(moves, index, t));
   const at = index < 0 ? actor.start : moveAt(moves[index]!, t).at;
   const move = index < 0 ? null : moves[index]!;
   const throwing = move !== null && move.action === 'throw' && t <= move.t1;
@@ -627,6 +668,7 @@ export function figureAt(actor: Actor, t: number, env: SceneEnv): FigureFrame {
     facing: fromAngle(shown.heading),
     pose,
     alpha,
+    ...(actor.style && actor.style.size !== 1 ? { size: actor.style.size } : {}),
     ballInHand,
     // The hand takes the ball out of the glove as the arm goes back.
     ...(ballInHand ? { transfer: smooth(progress / 0.25) } : {}),

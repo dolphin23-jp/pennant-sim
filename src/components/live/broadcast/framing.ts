@@ -1,7 +1,7 @@
 import { cameraBasis, NEAR, project, type CameraBasis, type Viewport } from './camera';
 import type { Composition } from './director';
 import type { FigureFrame } from './broadcastScene';
-import { buildSkeleton } from './figures';
+import { bodyOf } from './figures';
 
 /*
  * How well a picture frames its play (for the framing check and its test): whether the
@@ -44,9 +44,9 @@ const JOINTS = [
 /** A figure's box on the screen: round its body as posed (a slide is low, a stretch long). */
 export function figureBox(
   basis: CameraBasis,
-  figure: Pick<FigureFrame, 'at' | 'pose' | 'facing'>,
+  figure: Pick<FigureFrame, 'at' | 'pose' | 'facing' | 'size'>,
 ): Box | null {
-  const skeleton = buildSkeleton(figure.pose, figure.at, figure.facing);
+  const skeleton = bodyOf(figure);
   let left = Infinity;
   let right = -Infinity;
   let top = Infinity;
@@ -92,8 +92,8 @@ function subjectOf(picture: Composition): FigureFrame | undefined {
 /** Who covers more than half of a subject's box from nearer the camera. */
 export function coveringFigure(
   basis: CameraBasis,
-  subject: Pick<FigureFrame, 'id' | 'at' | 'pose' | 'facing'>,
-  figures: ReadonlyArray<Pick<FigureFrame, 'id' | 'at' | 'pose' | 'facing' | 'alpha'>>,
+  subject: Pick<FigureFrame, 'id' | 'at' | 'pose' | 'facing' | 'size'>,
+  figures: ReadonlyArray<Pick<FigureFrame, 'id' | 'at' | 'pose' | 'facing' | 'alpha' | 'size'>>,
 ): string | null {
   const box = figureBox(basis, subject);
   if (!box || area(box) < 4) return null;

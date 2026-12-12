@@ -1,4 +1,5 @@
 import { hashSeed, seededRandom } from '../../../engine/random';
+import type { Style } from './style';
 import type { LiveFrame } from '../liveTimeline';
 import {
   BASES,
@@ -95,6 +96,8 @@ export interface Actor {
   moves: Move[];
   /** Leaves the field from this time (out, or a run in): fades away. */
   exit?: number;
+  /** How this player moves (style.ts); the standard figure without one. */
+  style?: Style;
 }
 
 export type BallSegment =

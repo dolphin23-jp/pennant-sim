@@ -1,6 +1,7 @@
 import type { ReplayPitch } from '../pitchReplay';
 import type { BallFrame, FigureFrame, SceneEnv } from './broadcastScene';
 import { buildSkeleton } from './figures';
+import { styledKick, styledReady, styledStance } from './style';
 import { BASES, OUTFIELD_SLOTS, toward, type P2, type P3 } from './fieldGeometry';
 import {
   DELIVERY,
@@ -89,6 +90,7 @@ export function pitchScene(
         // Back from the last pitch's follow-through: a quick reset to the set.
         if (moment.follows && tau < 0.14) pose = mixPose(PITCHER_FIELDING, PITCHER_SET, tau / 0.14);
       } else pose = PITCHER_FIELDING;
+      if (actor.style && tau >= 0 && tau < DELIVERY) pose = styledKick(pose, actor.style);
       if (lefty) pose = mirrorPose(pose);
       const skeleton = buildSkeleton(pose, at, facing);
       pitcherHand = lefty ? skeleton.handL : skeleton.handR;
@@ -128,16 +130,27 @@ export function pitchScene(
     } else if (actor.role === 'batter') {
       facing = { x: batterLeft ? -1 : 1, y: 0 };
       const phase = 0.5 + since / 0.9;
-      if (moment.bunt)
-        pose = mixPose(swingPose(0), BUNT, clamp01((tau - RELEASE_TIME + 0.5) / 0.3));
-      else if (pitch.call === 'swingingStrike' || pitch.call === 'foul' || pitch.call === 'inPlay')
+      // How much of the batter's own stance shows: all of it set, none in the swing.
+      let stance = 1;
+      if (moment.bunt) {
+        const square = clamp01((tau - RELEASE_TIME + 0.5) / 0.3);
+        pose = mixPose(swingPose(0), BUNT, square);
+        stance = 1 - square;
+      } else if (
+        pitch.call === 'swingingStrike' ||
+        pitch.call === 'foul' ||
+        pitch.call === 'inPlay'
+      ) {
+        const back = clamp01((since - 0.45) / 0.5);
         pose =
           phase <= 0
             ? swingPose(0)
             : phase >= 1
-              ? mixPose(swingPose(1), swingPose(0), clamp01((since - 0.45) / 0.5))
+              ? mixPose(swingPose(1), swingPose(0), back)
               : swingPose(phase);
-      else if (pitch.call === 'hitByPitch')
+        stance = phase >= 1 ? back : 1 - clamp01(phase / 0.3);
+      } else if (pitch.call === 'hitByPitch') {
+        stance = since > 0 ? 0 : 1 - clamp01(phase / 0.3);
         pose =
           since > 0
             ? mixPose(
@@ -146,7 +159,11 @@ export function pitchScene(
                 clamp01(since / 0.15),
               )
             : takePose(clamp01(phase));
-      else pose = takePose(clamp01(phase));
+      } else {
+        pose = takePose(clamp01(phase));
+        stance = phase < 0.5 ? 1 - clamp01(phase / 0.3) : clamp01((phase - 0.5) / 0.5);
+      }
+      if (actor.style) pose = styledStance(pose, actor.style, stance);
       if (batterLeft) pose = mirrorPose(pose);
       const swinging =
         !moment.bunt &&
@@ -168,7 +185,8 @@ export function pitchScene(
     } else if (actor.role === 'fielder') {
       const toHome = Math.hypot(at.x, at.y) || 1;
       facing = { x: -at.x / toHome, y: -at.y / toHome };
-      const set = actor.slot && OUTFIELD_SLOTS.has(actor.slot) ? READY_OUTFIELD : READY;
+      const plain = actor.slot && OUTFIELD_SLOTS.has(actor.slot) ? READY_OUTFIELD : READY;
+      const set = actor.style ? styledReady(plain, actor.style) : plain;
       pose = live ? set : mixPose(STAND, set, 0.35);
     } else {
       // Coaches and the base umpires watch the plate.
@@ -179,7 +197,17 @@ export function pitchScene(
           ? { ...READY, lean: 0.35, pelvis: { u: 0, v: 0, w: 0.86 } }
           : STAND;
     }
-    figures.push({ id: actor.id, at, facing, pose, alpha: 1, ballInHand: false, smear });
+    const size = actor.style?.size ?? 1;
+    figures.push({
+      id: actor.id,
+      at,
+      facing,
+      pose,
+      alpha: 1,
+      ballInHand: false,
+      smear,
+      ...(size !== 1 ? { size } : {}),
+    });
   }
 
   // The ball: in the pitcher's hand, on its way, then where the pitch ends up.
