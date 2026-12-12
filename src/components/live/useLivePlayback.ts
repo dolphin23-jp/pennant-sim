@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
-import { sound } from '../../audio/sound';
+import { sound, type SoundCue } from '../../audio/sound';
 import type { GamePlayLog, ManagerChoice, ManagerMoment, Player, TeamKey } from '../../engine';
 import { isRunningPlay, type LiveFrame, type LiveGame, type LiveMoment } from './liveTimeline';
 import { reliefAt } from './liveStage';
 import { readLiveSpeed, storeLiveSpeed } from './livePreferences';
 import { replayAtBat, type ReplayPitch } from './pitchReplay';
+import type { PlayCue } from './broadcast/director';
 
 export type Speed = 1 | 2 | 4;
 
@@ -116,6 +117,17 @@ function holdMs(frame: LiveFrame): number {
 export const onField = (frame: LiveFrame) =>
   Boolean(frame.ball) || frame.result === 'SB' || frame.result === 'CS';
 
+/** The crowd's answer to a play: a roar or a groan for runs and big moments (for the own
+ * team or against it), a cheer for a hit, the home run's own roar. */
+function crowdSound(frame: LiveFrame, ownTeam: TeamKey | null): SoundCue | null {
+  if (frame.result === 'HR') return 'homeRunCrowd';
+  const own = frame.battingTeam === ownTeam;
+  if (frame.runs > 0 || frame.moments.some((moment) => moment !== 'final'))
+    return own || !ownTeam ? 'roar' : 'groan';
+  if (['1B', '2B', '3B', 'E', 'SB'].includes(frame.result)) return 'cheer';
+  return null;
+}
+
 function pitchSound(pitch: ReplayPitch | undefined) {
   if (!pitch) return;
   if (pitch.call === 'swingingStrike') sound.play('whiff');
@@ -202,6 +214,7 @@ export function useLivePlayback({
     },
     [decidedThrough, momentFrame],
   );
+  const broadcastOn = broadcast !== null;
   const [stage, setStage] = useState<Stage>({ frame: -1, pitch: 0, resolved: false });
   const [playing, setPlaying] = useState(true);
   // The speed last chosen carries over to the next game.
@@ -272,13 +285,14 @@ export function useLivePlayback({
       } else pitchSound(pitches[stage.pitch - 1]);
       return;
     }
-    if (frame.ball) sound.play(frame.result === 'HR' ? 'homeRun' : 'bat');
+    // With the broadcast on, the crowd answers when the picture gets there (its 'reaction'
+    // cue); the bat cracks now, at contact.
+    const shown = broadcastOn && onField(frame);
+    if (frame.ball) sound.play(frame.result === 'HR' && !shown ? 'homeRun' : 'bat');
     else pitchSound(pitches.at(-1));
-    const own = frame.battingTeam === ownTeam;
-    if (frame.result !== 'HR') {
-      if (frame.runs > 0 || frame.moments.some((moment) => moment !== 'final'))
-        sound.play(own || !ownTeam ? 'roar' : 'groan');
-      else if (['1B', '2B', '3B', 'E', 'SB'].includes(frame.result)) sound.play('cheer');
+    if (!shown) {
+      const crowd = crowdSound(frame, ownTeam);
+      if (crowd && crowd !== 'homeRunCrowd') sound.play(crowd);
     }
     if (frame.moments.includes('final')) {
       const ownWon =
@@ -290,7 +304,20 @@ export function useLivePlayback({
         if (ownTeam) sound.play(ownWon ? 'win' : 'lose');
       }, 900);
     }
-  }, [frame, stage.frame, stage.pitch, stage.resolved, ownTeam, game, pitches]);
+  }, [frame, stage.frame, stage.pitch, stage.resolved, ownTeam, game, pitches, broadcastOn]);
+
+  /** A sound of the play on the broadcast, when the picture reaches it. */
+  const onBroadcastCue = useCallback(
+    (cue: PlayCue, played: LiveFrame) => {
+      if (cue !== 'reaction') {
+        sound.play(cue);
+        return;
+      }
+      const crowd = crowdSound(played, ownTeam);
+      if (crowd) sound.play(crowd);
+    },
+    [ownTeam],
+  );
 
   // Cut to the field a moment after contact, and back to the plate for the next batter.
   // A steal has no pitches to show: it is on the field from the start.
@@ -378,6 +405,26 @@ export function useLivePlayback({
     dialogRef.current?.focus();
   };
 
+  // A hidden tab stops drawing the broadcast (no animation frames), so the replay waits for
+  // it: it pauses while the page is away and goes on when it is back.
+  const pausedAway = useRef(false);
+  useEffect(() => {
+    if (!broadcastOn) return;
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (playing) {
+          pausedAway.current = true;
+          setPlaying(false);
+        }
+      } else if (pausedAway.current) {
+        pausedAway.current = false;
+        setPlaying(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [broadcastOn, playing]);
+
   // After the last out the end panel comes up, once the final play has had its moment; at
   // once when the user jumped to the result.
   useEffect(() => {
@@ -450,5 +497,6 @@ export function useLivePlayback({
     nextHalf,
     toEnd,
     stageDelay,
+    onBroadcastCue,
   };
 }

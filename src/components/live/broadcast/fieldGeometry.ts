@@ -83,7 +83,8 @@ export const COACH_SPOTS = {
 } as const satisfies Record<string, P2>;
 
 /** Where a batter stands: a right-handed batter on the third-base side of the plate. */
-export const batterSpot = (side: 'R' | 'L'): P2 => ({ x: side === 'R' ? -0.95 : 0.95, y: 0.25 });
+/** Where the batter stands: placed so the swing's sweet spot meets the ball at CONTACT. */
+export const batterSpot = (side: 'R' | 'L'): P2 => ({ x: side === 'R' ? -0.88 : 0.88, y: 0.16 });
 
 /** The point in front of the plate where bat meets ball. */
 export const CONTACT: P3 = { x: 0, y: 0.7, z: 0.95 };

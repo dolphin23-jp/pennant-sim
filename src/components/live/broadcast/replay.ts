@@ -1,7 +1,16 @@
 import type { LiveFrame } from '../liveTimeline';
-import { ballAt, figureAt, type SceneEnv } from './broadcastScene';
-import { fitFov, type CameraPose, type Viewport } from './camera';
-import { BASES, distance, type P2, type P3 } from './fieldGeometry';
+import { ballAt, figureAt, type FigureFrame, type SceneEnv } from './broadcastScene';
+import { cameraBasis, fitFov, NEAR, project, type CameraPose, type Viewport } from './camera';
+import { coveringFigure } from './framing';
+import {
+  BASES,
+  angleOf,
+  batterSpot,
+  distance,
+  type FenceProfile,
+  type P2,
+  type P3,
+} from './fieldGeometry';
 import type { Highlight, PlayScript } from './playScript';
 
 /*
@@ -21,6 +30,8 @@ export interface ReplayPlan {
   /** Where it looks next, moving over between two moments of the play (a double play's
    * second out). */
   then?: { at: P2; from: number; to: number };
+  /** Which way the low camera stands from the spot (chosen once, by `chooseLens`). */
+  lens?: P2;
 }
 
 /** Seconds on screen of each wipe, in and out of the replay. */
@@ -103,9 +114,139 @@ const turn = (p: P2, angle: number): P2 => ({
   y: p.x * Math.sin(angle) + p.y * Math.cos(angle),
 });
 
-/** The low camera on a base for a bang-bang play there: off to the side, from foul ground
- * at first and third, from behind second, from the first-base side at home. */
-export function baseCamera(base: P2): CameraPose {
+/**
+ * Where the ball comes into a spot from: the start of the last throw (or hit) that ends
+ * there by `by`, or null when none does (a tag with the ball already there).
+ */
+export function incomingTo(script: PlayScript, at: P2, by: number): P2 | null {
+  let found: P2 | null = null;
+  let latest = -Infinity;
+  for (const segment of script.ball) {
+    if (segment.kind !== 'fly' && segment.kind !== 'roll') continue;
+    if (segment.t1 > by + 0.35 || segment.t1 <= latest) continue;
+    if (distance({ x: segment.to.x, y: segment.to.y }, at) > 4) continue;
+    latest = segment.t1;
+    found = { x: segment.from.x, y: segment.from.y };
+  }
+  return found && distance(found, at) > 3 ? found : null;
+}
+
+/** The base a runner comes into a bag from (null off the bags). */
+function previousBase(at: P2): P2 | null {
+  const index = BASES.findIndex((base) => near(base, at, 2.5));
+  if (index < 0) return null;
+  return BASES[(index + 3) % 4]!;
+}
+
+/**
+ * Which way a low camera on a spot looks from: facing where the ball comes from, so the
+ * throw flies in toward the lens; turned off the runner's line, so the runner and the one
+ * waiting for them do not stand in a row.
+ */
+function facingFrom(at: P2, source: P2, runnerFrom: P2 | null): P2 {
+  let from = unit2({ x: at.x - source.x, y: at.y - source.y });
+  if (runnerFrom) {
+    const path = unit2({ x: runnerFrom.x - at.x, y: runnerFrom.y - at.y });
+    const along = (p: P2) => Math.abs(p.x * path.x + p.y * path.y);
+    if (along(from) > 0.72) {
+      const left = turn(from, 0.65);
+      const right = turn(from, -0.65);
+      from = along(left) < along(right) ? left : right;
+    }
+  }
+  return from;
+}
+
+const LENS_TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2];
+const SCORE_VIEW = { width: 960, height: 540 };
+
+/**
+ * The way a low camera on a spot stands from it, for a stretch of the play: of the
+ * directions round the one facing the ball's way in, the one where the ones at the spot
+ * cover each other least, the ball stays in the picture as it comes, and the lens has
+ * turned least. Chosen once for the shot, so the camera does not swing about.
+ */
+export function chooseLens(
+  script: PlayScript,
+  spot: P2,
+  window: { from: number; to: number },
+  env: SceneEnv,
+  fence?: FenceProfile,
+): P2 {
+  const source = incomingTo(script, spot, window.to);
+  const runnerFrom = previousBase(spot);
+  const base = source
+    ? facingFrom(spot, source, runnerFrom)
+    : near(spot, HOME, 1)
+      ? { x: 0, y: -1 }
+      : turn(unit2({ x: spot.x, y: spot.y - 18.44 }), spot.x < -1 ? 0.7 : -0.7);
+  // The play round the spot, once: who is near it, and the ball.
+  const samples: Array<{ figures: FigureFrame[]; ball: P3 }> = [];
+  for (let t = window.from; t <= window.to + 1e-9; t += 0.1) {
+    const ball = ballAt(script.ball, Math.max(0, t)).at;
+    const ground = { x: ball.x, y: ball.y };
+    const figures = script.actors
+      .map((actor) => figureAt(actor, Math.max(0, t), { ...env, ballGround: ground }))
+      .filter((figure) => figure.alpha > 0.5 && distance(figure.at, spot) < 5);
+    samples.push({ figures, ball });
+  }
+  let best = base;
+  let bestScore = Infinity;
+  for (const angle of LENS_TURNS) {
+    const from = turn(base, angle);
+    const length = insidePark(spot, from, 12, fence);
+    const pose: CameraPose = {
+      position: { x: spot.x + from.x * length, y: spot.y + from.y * length, z: 2.4 },
+      target: { x: spot.x, y: spot.y, z: 0.9 },
+      fov: 26,
+    };
+    const basis = cameraBasis(pose, SCORE_VIEW);
+    let score = Math.abs(angle) * 1.5 + (12 - length) * 0.3;
+    for (const { figures, ball } of samples) {
+      for (const figure of figures) if (coveringFigure(basis, figure, figures)) score += 1;
+      const seen = project(basis, ball);
+      if (
+        distance({ x: ball.x, y: ball.y }, spot) < 20 &&
+        (seen.depth <= NEAR ||
+          seen.x < 0 ||
+          seen.x > SCORE_VIEW.width ||
+          seen.y < 0 ||
+          seen.y > SCORE_VIEW.height)
+      )
+        score += 1;
+    }
+    if (score < bestScore - 1e-9) {
+      bestScore = score;
+      best = from;
+    }
+  }
+  return best;
+}
+
+/** Pull a camera in from beyond the fence (it would see the back of the wall). */
+function insidePark(at: P2, from: P2, length: number, fence?: FenceProfile): number {
+  if (!fence) return length;
+  let out = length;
+  for (; out > 6; out -= 1) {
+    const spot = { x: at.x + from.x * out, y: at.y + from.y * out };
+    if (spot.y < 0 || Math.hypot(spot.x, spot.y) < fence.at(angleOf(spot)) - 3) break;
+  }
+  return out;
+}
+
+/** The low camera on a base for a bang-bang play there: facing the throw coming in (when
+ * there is one); otherwise off to the side, from foul ground at first and third, from
+ * behind second, from the first-base side at home. */
+export function baseCamera(base: P2, lens: P2 | null = null, fence?: FenceProfile): CameraPose {
+  if (lens) {
+    const from = lens;
+    const length = insidePark(base, from, 12, fence);
+    return {
+      position: { x: base.x + from.x * length, y: base.y + from.y * length, z: 2.4 },
+      target: { x: base.x - from.x * 1.5, y: base.y - from.y * 1.5, z: 0.8 },
+      fov: 24 * (12 / length) ** 0.5,
+    };
+  }
   const out =
     base === HOME || near(base, HOME, 1)
       ? { x: 0, y: -1 }
@@ -133,8 +274,69 @@ function focusAt(plan: ReplayPlan, script: PlayScript, t: number): P2 {
     y: plan.focus.y + (plan.then.at.y - plan.focus.y) * ease,
   };
   const ball = ballAt(script.ball, t).at;
-  const ride = Math.sin(Math.PI * k);
+  // Half-way to the ball: the throw is followed, the ones throwing and catching it kept.
+  const ride = Math.sin(Math.PI * k) * 0.55;
   return { x: along.x + (ball.x - along.x) * ride, y: along.y + (ball.y - along.y) * ride };
+}
+
+/**
+ * A replay low on a spot the ball is thrown or hit into (a dive, a play at the plate, a
+ * slide): facing where it comes from, so it flies in toward the lens, with the ones at the
+ * spot big in the frame and the ball taken in as it comes near.
+ */
+function facingCamera(
+  plan: ReplayPlan,
+  script: PlayScript,
+  source: P2,
+  t: number,
+  env: SceneEnv,
+  viewport: Viewport,
+  fence?: FenceProfile,
+): CameraPose {
+  const focus = plan.focus;
+  const from =
+    plan.lens ?? facingFrom(focus, source, plan.kind === 'dive' ? null : previousBase(focus));
+  const length = insidePark(focus, from, near(focus, HOME, 3) ? 11 : 13, fence);
+  const position: P3 = { x: focus.x + from.x * length, y: focus.y + from.y * length, z: 2.2 };
+  // The lens holds steady: the frame is fitted over a moment either side.
+  let fov = 0;
+  let tx = 0;
+  let ty = 0;
+  let tz = 0;
+  const offsets = [-0.3, 0, 0.3];
+  for (const offset of offsets) {
+    const time = Math.max(plan.from, Math.min(plan.to, t + offset));
+    const ball = ballAt(script.ball, Math.max(0, time)).at;
+    const ground = { x: ball.x, y: ball.y };
+    const points: P3[] = [
+      { ...focus, z: 0 },
+      { ...focus, z: 2.1 },
+    ];
+    for (const actor of script.actors) {
+      const figure = figureAt(actor, time, { ...env, ballGround: ground });
+      if (distance(figure.at, focus) < 7)
+        points.push({ ...figure.at, z: 0 }, { ...figure.at, z: 2.1 });
+    }
+    // The ball once it is near enough to see.
+    const coming = distance(ground, focus) < 24 && ball.z < 9;
+    if (coming) points.push(ball);
+    const pull = coming ? Math.min(1, distance(ground, focus) / 24) * 0.3 : 0;
+    const target: P3 = {
+      x: focus.x - from.x * 1.5 + (ball.x - focus.x) * pull,
+      y: focus.y - from.y * 1.5 + (ball.y - focus.y) * pull,
+      z: 0.9 + Math.min(4, ball.z) * pull,
+    };
+    tx += target.x;
+    ty += target.y;
+    tz += target.z;
+    fov += fitFov({ position, target }, viewport, points, 0.74);
+  }
+  const n = offsets.length;
+  return {
+    position,
+    target: { x: tx / n, y: ty / n, z: tz / n },
+    fov: Math.max(16, Math.min(44, fov / n)),
+  };
 }
 
 /** The replay's camera at a moment of the replayed stretch. */
@@ -144,12 +346,13 @@ export function replayCamera(
   t: number,
   env: SceneEnv,
   viewport: Viewport,
+  fence?: FenceProfile,
 ): CameraPose {
   const ball = ballAt(script.ball, Math.max(0, t));
   if (plan.kind === 'homeRun') {
     // Low on the side the batter faces: the swing, then the lens swings after the ball.
     const from = env.batterSide === 'R' ? 1 : -1;
-    const batter = { x: env.batterSide === 'R' ? -0.95 : 0.95, y: 0.25 };
+    const batter = batterSpot(env.batterSide);
     const position: P3 = { x: batter.x + from * 8.5, y: -3.2, z: 1.3 };
     const follow = Math.min(1, Math.max(0, (t - 0.08) / 0.55));
     const ease = follow * follow * (3 - 2 * follow) * 0.6;
@@ -165,6 +368,10 @@ export function replayCamera(
     return { position, target, fov: 26 + 8 * ease };
   }
   if (plan.kind === 'wall') return wallCamera(plan, script, t, env, viewport);
+  if (plan.kind === 'dive' || plan.kind === 'homeThrow' || plan.kind === 'slide') {
+    const source = incomingTo(script, plan.focus, plan.to);
+    if (source) return facingCamera(plan, script, source, t, env, viewport, fence);
+  }
   // Elsewhere: low and close on the spot, from the infield's side, following the ball a
   // little.
   const focus = focusAt(plan, script, t);
@@ -183,25 +390,38 @@ export function replayCamera(
     y: focus.y + (ball.at.y - focus.y) * pull,
     z: 0.9 + Math.min(4, ball.at.z) * pull,
   };
-  // Keep whoever is near the spot in the frame.
+  // Keep whoever is near the spot in the frame, and the ball (and who has it) once near.
   const points: P3[] = [
     { ...focus, z: 0 },
     { ...focus, z: 2.1 },
   ];
+  const holder = ball.holder;
+  // A double play's throw between its outs: the pivot and the one at the next bag too.
+  const ends =
+    plan.then && t > plan.then.from && t < plan.then.to ? [plan.focus, plan.then.at] : [];
   for (const actor of script.actors) {
     const figure = figureAt(actor, t, { ...env, ballGround: ground });
-    if (distance(figure.at, focus) < 6)
+    if (
+      distance(figure.at, focus) < 6 ||
+      (actor.id === holder && distance(figure.at, focus) < 30) ||
+      (actor.role === 'fielder' && ends.some((end) => distance(figure.at, end) < 3))
+    )
       points.push({ ...figure.at, z: 0 }, { ...figure.at, z: 2.1 });
   }
+  if (!holder && distance(ground, focus) < 30)
+    points.push({ ...ball.at, z: Math.min(ball.at.z, 6) });
   return {
     position,
     target,
-    fov: Math.max(16, Math.min(36, fitFov({ position, target }, viewport, points, 0.72))),
+    fov: Math.max(16, Math.min(44, fitFov({ position, target }, viewport, points, 0.72))),
   };
 }
 
-/** Off the wall: a camera running with the fielder who chases it down, looking past them
- * at the ball. */
+/**
+ * Off the wall: a camera out on the grass short of where the ball comes down and off to the
+ * side, so the ball drops in ahead of it and the fielder chasing it runs across the frame;
+ * the lens pans after the two of them as the ball runs on to the wall.
+ */
 function wallCamera(
   plan: ReplayPlan,
   script: PlayScript,
@@ -209,42 +429,56 @@ function wallCamera(
   env: SceneEnv,
   viewport: Viewport,
 ): CameraPose {
-  const ball = ballAt(script.ball, t).at;
-  const ground = { x: ball.x, y: ball.y };
   const settled = { ...env, ballGround: plan.focus };
   let chaser = script.actors[0];
   for (const actor of script.actors)
     if (
+      actor.role === 'fielder' &&
       distance(figureAt(actor, plan.to, settled).at, plan.focus) <
-      distance(figureAt(chaser!, plan.to, settled).at, plan.focus)
+        distance(figureAt(chaser!, plan.to, settled).at, plan.focus)
     )
       chaser = actor;
-  const runner = chaser ? figureAt(chaser, t, { ...env, ballGround: ground }).at : plan.focus;
   const out = unit2(plan.focus);
-  const side = turn(out, Math.PI / 2);
+  // Off toward the middle of the field (a ball down the line has the line on its other side).
+  const middle = plan.focus.x < 0 ? -1 : 1;
+  const side = turn(out, (middle * Math.PI) / 2);
+  const back = Math.min(36, Math.hypot(plan.focus.x, plan.focus.y) * 0.45);
   const position: P3 = {
-    x: runner.x - out.x * 12 + side.x * 4,
-    y: runner.y - out.y * 12 + side.y * 4,
-    z: 2.4,
+    x: plan.focus.x - out.x * back + side.x * 9,
+    y: plan.focus.y - out.y * back + side.y * 9,
+    z: 4,
   };
-  // Look out past the fielder toward the ball, never back over the camera's shoulder.
-  const ahead = (p: P2) => (p.x - position.x) * out.x + (p.y - position.y) * out.y;
-  const middle = { x: (runner.x + ground.x) / 2, y: (runner.y + ground.y) / 2 };
-  const short = Math.max(0, 10 - ahead(middle));
-  const target: P3 = {
-    x: middle.x + out.x * short,
-    y: middle.y + out.y * short,
-    z: 1.2 + Math.min(5, ball.z) * 0.3,
-  };
-  const points: P3[] = [
-    { ...runner, z: 0 },
-    { ...runner, z: 2.1 },
-  ];
-  if (ahead(ground) > 5) points.push({ ...ground, z: Math.min(8, ball.z) }, { ...ground, z: 0 });
+  let fov = 0;
+  let tx = 0;
+  let ty = 0;
+  let tz = 0;
+  const offsets = [-0.3, 0, 0.3];
+  for (const offset of offsets) {
+    const time = Math.max(plan.from, Math.min(plan.to + 0.6, t + offset));
+    const ball = ballAt(script.ball, time).at;
+    const ground = { x: ball.x, y: ball.y };
+    const runner = chaser ? figureAt(chaser, time, { ...env, ballGround: ground }).at : plan.focus;
+    const points: P3[] = [
+      { ...runner, z: 0 },
+      { ...runner, z: 2.1 },
+      { ...ground, z: 0 },
+      { ...ball, z: Math.min(ball.z, 14) },
+    ];
+    const target: P3 = {
+      x: (runner.x + ball.x * 2) / 3,
+      y: (runner.y + ball.y * 2) / 3,
+      z: 1 + Math.min(ball.z, 10) * 0.4,
+    };
+    tx += target.x;
+    ty += target.y;
+    tz += target.z;
+    fov += fitFov({ position, target }, viewport, points, 0.72);
+  }
+  const n = offsets.length;
   return {
     position,
-    target,
-    fov: Math.max(14, Math.min(36, fitFov({ position, target }, viewport, points, 0.72))),
+    target: { x: tx / n, y: ty / n, z: tz / n },
+    fov: Math.max(10, Math.min(46, fov / n)),
   };
 }
 

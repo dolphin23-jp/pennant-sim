@@ -1,16 +1,17 @@
-import { hashSeed, seededRandom } from '../../../engine/random';
 import { project, type CameraBasis } from './camera';
 import { css, mixRgb, type Rgb } from './colors';
+import type { BattedBall } from './battedBall';
 import type { Composition } from './director';
+import { BURST_LIFE, burstsFor } from './fireworks';
 import {
-  buildSkeleton,
+  bodyOf,
   drawContactShadow,
   drawFigure,
   drawShadow,
   type Kit,
   type Skeleton,
 } from './figures';
-import { polar, type P3 } from './fieldGeometry';
+import type { P3 } from './fieldGeometry';
 import { SCENE_LIGHT, type ParkSetup } from './parkScene';
 
 /*
@@ -57,7 +58,11 @@ interface Drawn {
   depth: number;
 }
 
-/** Draw the overlay: shadows, the figures far to near, the ball and its trail. */
+/** How much nearer the camera (metres) a player must be than the ball to hide it. */
+const BALL_CLEARANCE = 0.45;
+
+/** Draw the overlay: shadows, the figures far to near, the ball and its trail (among the
+ * figures, at its own depth). */
 export function drawOverlay(
   ctx: CanvasRenderingContext2D,
   shadowCtx: CanvasRenderingContext2D,
@@ -101,7 +106,7 @@ export function drawOverlay(
   const drawn: Drawn[] = [];
   for (const entry of composition.figures) {
     if (entry.figure.alpha <= 0.01) continue;
-    const skeleton = buildSkeleton(entry.figure.pose, entry.figure.at, entry.figure.facing, grow);
+    const skeleton = bodyOf(entry.figure, grow);
     const depth = project(basis, { x: entry.figure.at.x, y: entry.figure.at.y, z: 1 }).depth;
     if (depth <= 1) continue;
     drawn.push({ figure: entry, skeleton, depth });
@@ -152,7 +157,7 @@ export function drawOverlay(
     const smear = figure.figure.smear;
     if (!smear?.length) continue;
     const bats = [...smear, figure.figure.pose]
-      .map((pose) => buildSkeleton(pose, figure.figure.at, figure.figure.facing, grow).bat)
+      .map((pose) => bodyOf({ ...figure.figure, pose }, grow).bat)
       .filter((bat): bat is NonNullable<typeof bat> => bat !== null)
       .map((bat) => ({ knob: project(basis, bat.knob), tip: project(basis, bat.tip) }));
     if (bats.length < 2) continue;
@@ -173,13 +178,19 @@ export function drawOverlay(
 
   drawn.sort((a, b) => b.depth - a.depth);
   const outline = Math.max(0.55, Math.min(2.2, pxPerMetre * grow * 0.018));
-  for (const { figure, skeleton } of drawn)
+  const drawOne = ({ figure, skeleton }: (typeof drawn)[number]) =>
     drawFigure(ctx, basis, skeleton, tintKit(figure.kit, lighting), {
       outline,
       alpha: figure.figure.alpha,
       light,
       grow,
     });
+  // A player nearer the camera than the ball hides it (the ball goes behind the runner at
+  // the bag, the fielder in front of the throw); the one holding it never does.
+  const ballDepth = ball.visible ? project(basis, ball.at).depth : Number.NEGATIVE_INFINITY;
+  const inFront = (entry: (typeof drawn)[number]) =>
+    entry.figure.figure.id !== ball.holder && entry.depth < ballDepth - BALL_CLEARANCE;
+  for (const entry of drawn) if (!inFront(entry)) drawOne(entry);
 
   // The ball, with a streak behind it when it is moving fast.
   if (ball.visible) {
@@ -221,6 +232,7 @@ export function drawOverlay(
       if (trail.length > 7) trail.shift();
     }
   } else trail.length = 0;
+  for (const entry of drawn) if (inFront(entry)) drawOne(entry);
 
   if (composition.impact) drawImpact(ctx, basis, composition.impact, pxPerMetre);
   if (composition.fireworks) drawFireworks(ctx, basis, composition.fireworks);
@@ -230,6 +242,71 @@ export function drawOverlay(
     ctx.fillRect(0, 0, width, height);
   }
   if (composition.replay) drawReplay(ctx, width, height, composition.replay);
+  // Over the replay's darkened edges, but gone while a wipe goes across.
+  if (composition.stats && (composition.replay?.wipe ?? null) === null)
+    drawStats(ctx, width, height, composition.stats);
+}
+
+const NUMBER_FONT = `'Big Shoulders Display', 'Zen Kaku Gothic New', system-ui, sans-serif`;
+const LABEL_FONT = `'Zen Kaku Gothic New', system-ui, sans-serif`;
+
+/** The batted ball's numbers as rows of label and value (a ball on the ground has two). */
+export function statRows(ball: BattedBall): Array<{ label: string; value: string; unit: string }> {
+  const rows = [
+    { label: '打球速度', value: Math.round(ball.exitKmh).toString(), unit: 'km/h' },
+    { label: '打球角度', value: Math.round(ball.launch).toString(), unit: '°' },
+  ];
+  if (ball.carry !== null)
+    rows.push({ label: '飛距離', value: Math.round(ball.carry).toString(), unit: 'm' });
+  if (ball.hang !== null && ball.kind !== 'liner')
+    rows.push({ label: '滞空時間', value: ball.hang.toFixed(1), unit: '秒' });
+  return rows;
+}
+
+/** The panel of the batted ball's numbers, low on the left, sliding in as it fades up. */
+function drawStats(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  stats: NonNullable<Composition['stats']>,
+) {
+  const rows = statRows(stats.ball);
+  const size = Math.max(9, Math.min(stats.big ? 21 : 17, height * (stats.big ? 0.042 : 0.034)));
+  const rowHeight = size * 1.5;
+  const header = size * 1.25;
+  const panelWidth = size * 9.6;
+  const panelHeight = header + rows.length * rowHeight + size * 0.45;
+  const x = size * 0.8 - (1 - stats.alpha) * size * 1.5;
+  const y = height - size * 0.8 - panelHeight;
+  if (y < 0 || panelWidth > width * 0.6) return;
+  const gold: Rgb = [255, 206, 92];
+  ctx.save();
+  ctx.globalAlpha = stats.alpha;
+  ctx.fillStyle = 'rgb(10 14 26 / 84%)';
+  ctx.fillRect(x, y, panelWidth, panelHeight);
+  ctx.fillStyle = css(gold);
+  ctx.fillRect(x, y, size * 0.22, panelHeight);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${(size * 0.7).toFixed(1)}px ${LABEL_FONT}`;
+  ctx.fillStyle = css(gold);
+  ctx.fillText('打球データ', x + size * 0.7, y + header * 0.6);
+  rows.forEach((row, index) => {
+    const middle = y + header + rowHeight * (index + 0.5);
+    ctx.font = `500 ${(size * 0.72).toFixed(1)}px ${LABEL_FONT}`;
+    ctx.fillStyle = 'rgb(214 222 238)';
+    ctx.textAlign = 'left';
+    ctx.fillText(row.label, x + size * 0.7, middle);
+    const right = x + panelWidth - size * 0.6;
+    ctx.font = `600 ${(size * 0.66).toFixed(1)}px ${LABEL_FONT}`;
+    ctx.textAlign = 'right';
+    const unitWidth = ctx.measureText(row.unit).width;
+    ctx.fillText(row.unit, right, middle + size * 0.08);
+    ctx.font = `900 ${(size * 1.08).toFixed(1)}px ${NUMBER_FONT}`;
+    ctx.fillStyle = 'rgb(255 255 255)';
+    ctx.fillText(row.value, right - unitWidth - size * 0.22, middle);
+  });
+  ctx.restore();
 }
 
 /** The flash off the bat: a white star that shrinks away. */
@@ -264,52 +341,6 @@ function drawImpact(
     ctx.stroke();
   }
   ctx.restore();
-}
-
-interface Burst {
-  launch: number;
-  center: P3;
-  color: Rgb;
-  sparks: Array<{ x: number; y: number; z: number; speed: number }>;
-}
-
-const BURST_LIFE = 1.9;
-const bursts = new Map<string, Burst[]>();
-
-/** The fireworks of a home run: a few bursts over the stands beyond where it landed. */
-function burstsFor(fireworks: NonNullable<Composition['fireworks']>): Burst[] {
-  const key = `${fireworks.seed}:${fireworks.angle.toFixed(1)}`;
-  const known = bursts.get(key);
-  if (known) return known;
-  const random = seededRandom(hashSeed(key));
-  const made: Burst[] = [];
-  for (let k = 0; k < 7; k++) {
-    const angle = Math.max(-46, Math.min(46, fireworks.angle + (random() - 0.5) * 56));
-    const ground = polar(angle, fireworks.reach + 14 + random() * 22);
-    const sparks = [];
-    const count = 56;
-    for (let index = 0; index < count; index++) {
-      // Spread evenly over a sphere, a little at random.
-      const z = 1 - (2 * (index + 0.5)) / count;
-      const ring = Math.sqrt(1 - z * z);
-      const turn = index * 2.39996 + random() * 0.3;
-      sparks.push({
-        x: Math.cos(turn) * ring,
-        y: Math.sin(turn) * ring,
-        z,
-        speed: 14 + random() * 5,
-      });
-    }
-    made.push({
-      launch: k * 0.55 + random() * 0.25,
-      center: { x: ground.x, y: ground.y, z: 28 + random() * 18 },
-      color: fireworks.colors[k % fireworks.colors.length]!,
-      sparks,
-    });
-  }
-  if (bursts.size > 24) bursts.clear();
-  bursts.set(key, made);
-  return made;
 }
 
 function drawFireworks(

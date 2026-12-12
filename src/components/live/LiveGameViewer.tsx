@@ -193,6 +193,7 @@ export function LiveGameViewer({
     replay,
     nextHalf,
     toEnd,
+    onBroadcastCue,
   } = useLivePlayback({
     log,
     game,
@@ -628,6 +629,7 @@ export function LiveGameViewer({
               speed={speed}
               running={running}
               onUnavailable={broadcast.onUnavailable}
+              onCue={onBroadcastCue}
             />
             <ParkSkyLayers light={null} shower={shower} />
             {shownFrame && atBat && (

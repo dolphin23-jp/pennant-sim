@@ -97,7 +97,9 @@ export function mirrorPose(p: Pose): Pose {
   };
 }
 
-const smooth = (t: number) => t * t * (3 - 2 * t);
+/** Between two key poses: starting and stopping without a jerk (the speed comes up from
+ * nothing and goes back down to it gently, not only to a stop). */
+const gentle = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 /** A pose along keyframes [phase, pose], eased between them. */
 export function track(keys: ReadonlyArray<readonly [number, Pose]>, phase: number): Pose {
@@ -107,7 +109,7 @@ export function track(keys: ReadonlyArray<readonly [number, Pose]>, phase: numbe
     const [at, next] = keys[index]!;
     if (phase <= at) {
       const [from, previous] = keys[index - 1]!;
-      return mixPose(previous, next, smooth((phase - from) / Math.max(1e-6, at - from)));
+      return mixPose(previous, next, gentle((phase - from) / Math.max(1e-6, at - from)));
     }
   }
   return keys.at(-1)![1];
@@ -172,27 +174,77 @@ export const WATCH = pose({ headUp: 0.35, handL: v(-0.22, 0.1, 1.0), handR: v(0.
 
 // --- Moving -------------------------------------------------------------------------------
 
-/** The run cycle at `cycle` (0-1, one stride of each leg): `effort` 1 for a full run, less
- * for a trot or a jog. */
-export function runPose(cycle: number, effort: number): Pose {
-  const angle = cycle * Math.PI * 2;
-  const s = Math.sin(angle);
-  const c = Math.cos(angle);
-  const stride = 0.22 + 0.36 * effort;
-  const lift = 0.12 + 0.24 * effort;
+/** A cubic between two values with the given slopes at either end (t 0-1). */
+function hermite(t: number, from: number, to: number, slopeFrom: number, slopeTo: number) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    (2 * t3 - 3 * t2 + 1) * from +
+    (t3 - 2 * t2 + t) * slopeFrom +
+    (-2 * t3 + 3 * t2) * to +
+    (t3 - t2) * slopeTo
+  );
+}
+
+/** The share of a stride each foot spends on the ground: less the faster the run. */
+export const stanceShare = (effort: number) => 0.36 - 0.09 * effort;
+
+/**
+ * Where a foot is along the way (v) and how high (w) at `phase` (0-1) of its own cycle. It
+ * lands at the front at phase 0 and stays planted (sliding back under the body exactly as
+ * far as the body goes) until `stance`, then swings forward again, picking up from the
+ * ground and putting down at the speed it moves on it, so it never jerks.
+ */
+function footAlong(phase: number, reach: number, stance: number, lift: number) {
+  const p = phase - Math.floor(phase);
+  // Moving back on the ground: 2·reach in `stance` of a cycle.
+  const slope = (-2 * reach) / stance;
+  if (p < stance) return { v: reach + slope * p, w: 0.07 };
+  const u = (p - stance) / (1 - stance);
+  const v = hermite(u, -reach, reach, slope * (1 - stance), slope * (1 - stance));
+  const arc = Math.sin(Math.PI * Math.pow(u, 0.8));
+  return { v, w: 0.07 + lift * arc * arc };
+}
+
+/** `x` up to ±0.6 as it is, then eased toward ±1 without a corner. */
+function softLimit(x: number): number {
+  const knee = 0.6;
+  const size = Math.abs(x);
+  if (size <= knee) return x;
+  return Math.sign(x) * (knee + (1 - knee) * Math.tanh((size - knee) / (1 - knee)));
+}
+
+/**
+ * The run cycle at `cycle` (0-1, one stride of each leg): `effort` 1 for a full run, less
+ * for a trot or a jog; `metres` the ground a whole cycle covers, so the planted foot keeps
+ * its place on the ground while the body goes over it.
+ */
+export function runPose(cycle: number, effort: number, metres = 3.6): Pose {
+  const stance = stanceShare(effort);
+  const reach = (stance * metres) / 2;
+  const lift = 0.12 + 0.26 * effort;
+  const left = footAlong(cycle, reach, stance, lift);
+  const right = footAlong(cycle + 0.5, reach, stance, lift);
+  // The arms swing against the legs: the right hand forward with the left foot.
+  // (Eased toward its ends rather than cut off: the foot's swing goes past `reach`, and a
+  // hard stop there would jerk the hands.)
+  const arm = softLimit(left.v / Math.max(0.05, reach));
   const swing = 0.16 + 0.24 * effort;
+  // Lowest as each foot takes the weight, highest in the air between.
+  const bob = Math.cos(Math.PI * 4 * (cycle - stance / 2));
   return {
-    pelvis: v(0, 0.04 * effort, 0.9 + 0.05 * Math.cos(angle * 2) * effort - 0.03 * effort),
+    pelvis: v(0, 0.04 * effort, 0.88 - 0.05 * effort - 0.04 * bob * effort),
     lean: 0.08 + 0.24 * effort,
     side: 0,
-    hipYaw: -0.12 * s * effort,
-    twist: 0.24 * s * effort,
+    hipYaw: -0.12 * arm * effort,
+    twist: 0.24 * arm * effort,
     headTurn: 0,
     headUp: 0.1 * effort,
-    footL: v(-0.11, s * stride, 0.07 + Math.max(0, c) * lift),
-    footR: v(0.11, -s * stride, 0.07 + Math.max(0, -c) * lift),
-    handL: v(-0.24, 0.12 - s * swing, 1.04 + Math.max(0, -s) * 0.14 * effort),
-    handR: v(0.24, 0.12 + s * swing, 1.04 + Math.max(0, s) * 0.14 * effort),
+    footL: v(-0.11, left.v, left.w),
+    footR: v(0.11, right.v, right.w),
+    // Each hand rises as it comes forward (squared, so it leaves the bottom smoothly).
+    handL: v(-0.24, 0.12 - arm * swing, 1.04 + Math.max(0, -arm) ** 2 * 0.14 * effort),
+    handR: v(0.24, 0.12 + arm * swing, 1.04 + Math.max(0, arm) ** 2 * 0.14 * effort),
     bat: null,
   };
 }
@@ -229,13 +281,13 @@ const FIELD_UP = pose({
   footR: v(0.28, -0.08, 0.07),
 });
 
-/** Down for a ground ball and up with it (phase 0-1). */
+/** Down for a ground ball as it comes in (the glove is down as the move starts: the last
+ * steps bring it there) and up with it (phase 0-1). */
 export const fieldPose = (phase: number) =>
   track(
     [
-      [0, READY],
-      [0.55, FIELD_LOW],
-      [0.75, FIELD_LOW],
+      [0, FIELD_LOW],
+      [0.4, FIELD_LOW],
       [1, FIELD_UP],
     ],
     phase,
@@ -339,8 +391,11 @@ export const getUpPose = (from: Pose, phase: number) =>
     phase,
   );
 
-/** The throw, glove side to the target (phase 0-1: gather, stride, release at 0.55,
- * follow-through). */
+/** Where in the throw (0-1) the ball leaves the hand. */
+export const THROW_RELEASE = 0.55;
+
+/** The throw, glove side to the target (phase 0-1: gather, stride, release at
+ * THROW_RELEASE, follow-through). */
 export const throwPose = (phase: number) =>
   track(
     [
@@ -360,7 +415,7 @@ export const throwPose = (phase: number) =>
         }),
       ],
       [
-        0.55,
+        THROW_RELEASE,
         pose({
           pelvis: v(0, 0.3, 0.84),
           lean: 0.35,
@@ -540,14 +595,20 @@ export function swingPose(phase: number, checked = false): Pose {
   return track(
     [
       [0, STANCE],
-      [0.3, LOAD],
-      [0.5, CONTACT_POSE],
+      [SWING_LOAD, LOAD],
+      [SWING_CONTACT, CONTACT_POSE],
       [0.75, FOLLOW],
       [1, FOLLOW],
     ],
     phase,
   );
 }
+
+/** The swing's clock: a whole swing (phase 0-1) takes SWING_SECONDS; loaded at SWING_LOAD,
+ * the bat meets the ball at SWING_CONTACT. */
+export const SWING_SECONDS = 0.9;
+export const SWING_LOAD = 0.3;
+export const SWING_CONTACT = 0.5;
 
 /** Taking a pitch: a stride and a look, the bat staying back. */
 export const takePose = (phase: number) =>
@@ -644,13 +705,15 @@ const FIELDING = pose({
 /** The delivery from the set (phase 0-1): the leg kick by 0.35, the stride by 0.66, the
  * release at RELEASE_PHASE, the follow-through and the fielding position. */
 export const RELEASE_PHASE = 0.74;
+/** Where in the delivery the stride foot comes down. */
+export const PLANT_PHASE = 0.64;
 export const pitchPose = (phase: number) =>
   track(
     [
       [0, SET],
       [0.12, SET],
       [0.38, KICK],
-      [0.64, STRIDE],
+      [PLANT_PHASE, STRIDE],
       [RELEASE_PHASE, RELEASE],
       [0.86, FINISH],
       [1, FIELDING],
