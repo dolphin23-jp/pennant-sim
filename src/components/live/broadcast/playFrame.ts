@@ -40,6 +40,9 @@ export function holdingPoint(figure: FigureFrame, skeleton: Skeleton, throws: 'R
   return mix3(glove, hand, figure.transfer ?? 1);
 }
 
+/** How far from the tagger a runner can be tagged (metres). */
+const TAG_REACH = 2.8;
+
 /** The last stretch of a flight bends into the glove waiting for it (what the fitted script
  * leaves over: a few centimetres where a reach falls short). */
 const INTO_GLOVE = 0.1;
@@ -68,20 +71,22 @@ function reachForTags(
     if (!move) return;
     const tagger = figures[index]!;
     let runner: FigureFrame | undefined;
+    let nearest = Number.POSITIVE_INFINITY;
     for (const [other, figure] of figures.entries()) {
       const role = script.actors[other]!.role;
       if (role !== 'runner' && role !== 'batter') continue;
       const gap = Math.hypot(figure.at.x - tagger.at.x, figure.at.y - tagger.at.y);
-      if (
-        gap < 2.8 &&
-        (!runner || gap < Math.hypot(runner.at.x - tagger.at.x, runner.at.y - tagger.at.y))
-      )
+      if (gap < TAG_REACH && gap < nearest) {
         runner = figure;
+        nearest = gap;
+      }
     }
     if (!runner) return;
     const body = skeletonOf(runner);
     const near = (p: P3) => Math.hypot(p.x - tagger.at.x, p.y - tagger.at.y);
-    const foot = near(body.toeL) < near(body.toeR) ? body.toeL : body.toeR;
+    // The nearer foot, going over from one to the other as they pass (not in a jump).
+    const toward = smoothStep((near(body.toeL) - near(body.toeR)) / 0.3 + 0.5);
+    const foot = mix3(body.toeL, body.toeR, toward);
     const ahead = tagger.facing;
     const right = { x: ahead.y, y: -ahead.x };
     const rel = { x: foot.x - tagger.at.x, y: foot.y - tagger.at.y };
@@ -90,7 +95,12 @@ function reachForTags(
       v: rel.x * ahead.x + rel.y * ahead.y,
       w: Math.max(0.1, foot.z + 0.06),
     };
-    const k = smoothStep((t - (move.t0 - 0.2)) / 0.22) * (1 - smoothStep((t - move.t1) / 0.25));
+    // Reached for as the tag begins, drawn back after it, and let go as the runner gets
+    // out of reach.
+    const k =
+      smoothStep((t - (move.t0 - 0.2)) / 0.22) *
+      (1 - smoothStep((t - move.t1) / 0.25)) *
+      (1 - smoothStep((nearest - (TAG_REACH - 0.8)) / 0.8));
     const key = gloveSide(actor.id, throws) === 'L' ? 'handL' : 'handR';
     const hand = tagger.pose[key];
     tagger.pose = {

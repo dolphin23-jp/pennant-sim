@@ -13,9 +13,16 @@ import type {
   GameBoxScore,
   GamePlayLog,
   GameState,
+  Player,
   TeamKey,
 } from '../../src/engine';
-import { buildLiveGame, type LiveGame } from '../../src/components/live/liveTimeline';
+import {
+  buildLiveGame,
+  type LiveFrame,
+  type LiveGame,
+} from '../../src/components/live/liveTimeline';
+import { peopleOnField, type PlayPeople } from '../../src/components/live/broadcast/onField';
+import { lookOf, type StyleCast } from '../../src/components/live/broadcast/style';
 
 /** Games played from a fixed seed, as the live viewer gets them (for the broadcast's tests). */
 
@@ -36,6 +43,24 @@ export interface PlayedGame {
   game: LiveGame;
   /** The engine's own record of the game (who really scored, who made each error). */
   state: GameState;
+  /** Everyone in the league, by id. */
+  players: ReadonlyMap<string, Player>;
+  /** Each play's fielders and runners (onField.ts). */
+  people: PlayPeople[];
+}
+
+/** Who is who in a play, as the live viewer gives it to the broadcast (the players' own
+ * styles: style.ts). */
+export function castOf(played: PlayedGame, frame: LiveFrame): Omit<StyleCast, 'gameId' | 'index'> {
+  const battingHome = frame.battingTeam === played.game.homeKey;
+  return {
+    batterId: frame.batterId,
+    ...(frame.pitcherId ? { pitcherId: frame.pitcherId } : {}),
+    batting: frame.battingTeam,
+    fielding: battingHome ? played.game.awayKey : played.game.homeKey,
+    ...(played.people[frame.index] ? { people: played.people[frame.index] } : {}),
+    look: (id) => lookOf(played.players.get(id)),
+  };
 }
 
 export function playedGames(count: number, seed: number): LiveGame[] {
@@ -47,6 +72,11 @@ export function playedRecords(count: number, seed: number): PlayedGame[] {
   configureRandom(mulberry32(seed), () => Date.UTC(2026, 0, 1));
   try {
     const teams = initTeams();
+    const players = new Map(
+      Object.values(teams).flatMap((team) =>
+        [...team.pitchers, ...team.fielders].map((player) => [player.id, player] as const),
+      ),
+    );
     const schedule = generateSchedule(2026, { rainoutRate: 0, maxRainouts: 0 });
     const rotations = Object.fromEntries(Object.keys(teams).map((key) => [key, 0])) as Record<
       TeamKey,
@@ -72,7 +102,15 @@ export function playedRecords(count: number, seed: number): PlayedGame[] {
       rotations[game.homeKey] += 1;
       rotations[game.awayKey] += 1;
       const log = buildPlayLog(game.id, game.date, result);
-      return { log, box, game: buildLiveGame(log), state: result };
+      const live = buildLiveGame(log);
+      return {
+        log,
+        box,
+        game: live,
+        state: result,
+        players,
+        people: peopleOnField(log, live, box),
+      };
     });
   } finally {
     resetRandom();

@@ -1,4 +1,3 @@
-import type { PlayerParams } from '../../../engine';
 import { hashSeed } from '../../../engine/random';
 import type { LiveFrame } from '../liveTimeline';
 import type { ReplayPitch } from '../pitchReplay';
@@ -29,7 +28,8 @@ import {
   type ReplayPlan,
 } from './replay';
 import { fitContacts } from './contacts';
-import { castStyle, type StyleCast } from './style';
+import { castStyle, type PlayerLook, type StyleCast } from './style';
+import type { PlayPeople } from './onField';
 import { battedBall, type BattedBall } from './battedBall';
 import {
   buildPlayScript,
@@ -94,8 +94,8 @@ export function fittedScript(
     cast,
   }: { battingHome: boolean; throws: 'R' | 'L'; cast?: Omit<StyleCast, 'gameId' | 'index'> },
 ): PlayScript {
-  const built = buildPlayScript(gameId, frame, side, fence, battingHome);
-  // Each figure moves its own way: styled before the contacts are fitted to the bodies.
+  // Each figure moves its own way (how fast, how hard the throws: the script is built to
+  // them), styled before the contacts are fitted to the bodies.
   const who: StyleCast = {
     gameId,
     index: frame.index,
@@ -103,10 +103,9 @@ export function fittedScript(
     fielding: battingHome ? 'away' : 'home',
     ...cast,
   };
-  const script: PlayScript = {
-    ...built,
-    actors: built.actors.map((actor) => ({ ...actor, style: castStyle(who, actor) })),
-  };
+  const script = buildPlayScript(gameId, frame, side, fence, battingHome, (actor) =>
+    castStyle(who, actor),
+  );
   return fitContacts(script, {
     batterSide: side,
     throws,
@@ -217,8 +216,10 @@ export interface DirectorSetup {
   away: Teams['away'];
   homeKey: string;
   awayKey?: string;
-  /** A player's ratings, for how the player moves (style.ts). */
-  ratings?: (id: string) => Partial<PlayerParams> | undefined;
+  /** What is known of a player, for how the player moves and looks (style.ts). */
+  look?: (id: string) => PlayerLook | undefined;
+  /** Each play's fielders and runners (onField.ts), by the frame's index. */
+  people?: readonly PlayPeople[];
 }
 
 const BATTERY_DISTANCE = 124;
@@ -381,7 +382,8 @@ export class BroadcastDirector {
           pitcherId: frame.pitcherId,
           batting: frame.battingTeam,
           fielding: battingHome ? (this.setup.awayKey ?? 'away') : this.setup.homeKey,
-          ratings: this.setup.ratings,
+          look: this.setup.look,
+          people: this.setup.people?.[frame.index],
         },
       });
       this.scripts.set(key, script);

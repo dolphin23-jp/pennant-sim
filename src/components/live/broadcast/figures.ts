@@ -55,6 +55,12 @@ export interface Skeleton {
 
 /** Two-bone IK: the middle joint for a root, a target and the bone lengths, bending toward
  * `pole`. Returns the middle joint and the (reachable) end. */
+const lerp3 = (a: P3, b: P3, k: number): P3 => ({
+  x: a.x + (b.x - a.x) * k,
+  y: a.y + (b.y - a.y) * k,
+  z: a.z + (b.z - a.z) * k,
+});
+
 function bend(root: P3, target: P3, upper: number, lower: number, pole: P3): [P3, P3] {
   const toTarget = sub(target, root);
   const reach = Math.min(
@@ -165,7 +171,11 @@ function lifeSize(pose: Pose, at: P2, facing: P2): Skeleton {
       y: right.y * pose.bat.u + ahead.y * pose.bat.v,
       z: pose.bat.w,
     });
-    const grip = scale(add(handL, handR), 0.5);
+    // Both hands on the bat, or one let go (−1 held in the left alone, 1 the right).
+    const middle = scale(add(handL, handR), 0.5);
+    const one = pose.grip ?? 0;
+    const grip =
+      one < 0 ? lerp3(middle, handL, -one) : one > 0 ? lerp3(middle, handR, one) : middle;
     bat = { knob: add(grip, scale(direction, -0.08)), tip: add(grip, scale(direction, BAT)) };
   }
   return {

@@ -9,7 +9,8 @@ import { THROW_RELEASE } from './poses';
  * The ball meets the hands: a play's script fitted to the bodies that act it out. The
  * script (playScript.ts) knows where the ball goes and when, but not where a hand is in a
  * pose; here each throw's arm is timed to come through as the ball leaves, each throw leaves
- * from the throwing hand, and each ball caught or picked up ends in the glove that takes it.
+ * from the throwing hand, each ball caught or picked up ends in the glove that takes it, and
+ * the batted ball leaves from the bat's barrel (the batter's own size and swing).
  * Only the ends of the ball's flights move (a metre or so); every time stays as it was.
  */
 
@@ -86,10 +87,43 @@ function endAt(ball: BallSegment[], index: number, point: P3) {
   segment.to = ground;
 }
 
+/** Where on the bat (from the knob, as a share of its length) the ball can be met. */
+const BARREL: readonly [number, number] = [0.62, 0.92];
+
+/** The point of the batter's barrel nearest `point`, at contact. */
+function barrelAt(script: PlayScript, env: SceneEnv, point: P3): P3 | null {
+  const batter = script.actors.find((actor) => actor.role === 'batter');
+  if (!batter) return null;
+  const bat = bodyOf(figureAt(batter, 0, env)).bat;
+  if (!bat) return null;
+  const along = { x: bat.tip.x - bat.knob.x, y: bat.tip.y - bat.knob.y, z: bat.tip.z - bat.knob.z };
+  const length = along.x ** 2 + along.y ** 2 + along.z ** 2;
+  const k =
+    ((point.x - bat.knob.x) * along.x +
+      (point.y - bat.knob.y) * along.y +
+      (point.z - bat.knob.z) * along.z) /
+    Math.max(1e-6, length);
+  const on = Math.min(BARREL[1], Math.max(BARREL[0], k));
+  return {
+    x: bat.knob.x + along.x * on,
+    y: bat.knob.y + along.y * on,
+    z: bat.knob.z + along.z * on,
+  };
+}
+
 /** The script with the ball fitted to the hands (pure: a new script). */
 export function fitContacts(script: PlayScript, env: SceneEnv): PlayScript {
   const fitted = copyScript(script);
   const look: SceneEnv = { ...env, ball: script.ball };
+
+  // Off the bat: the batted ball starts on the barrel as the swing meets it.
+  const first = fitted.ball[0];
+  if (env.batted && !env.bunt && first && first.t0 <= 0.01) {
+    if (first.kind === 'fly' || first.kind === 'roll') {
+      const barrel = barrelAt(fitted, look, first.from);
+      if (barrel) first.from = barrel;
+    }
+  }
   const throwing = (id: string) => (gloveSide(id, env.throws) === 'L' ? 'R' : 'L');
 
   // Each throw's arm on time with its ball.

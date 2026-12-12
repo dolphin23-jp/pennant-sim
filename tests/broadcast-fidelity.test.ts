@@ -10,7 +10,8 @@ import { measurePlay, type Fidelity } from '../src/components/live/broadcast/fid
 import { framingOf } from '../src/components/live/broadcast/framing';
 import { hasFieldPlay } from '../src/components/live/broadcast/playScript';
 import { replayAtBat } from '../src/components/live/pitchReplay';
-import { playedGames } from './helpers/playedGames';
+import { castOf, playedRecords } from './helpers/playedGames';
+import { lookOf } from '../src/components/live/broadcast/style';
 
 /*
  * The 違和感メーター as a test: the ball meets the hands it goes into and out of, throws leave
@@ -19,10 +20,12 @@ import { playedGames } from './helpers/playedGames';
  * `scripts/broadcast-framing.ts` print the same over more games.
  */
 
-const GAMES = playedGames(4, 11);
+// The players as the viewer shows them: who each figure is, and how each of them moves.
+const PLAYED = playedRecords(4, 11);
 
 const measured: Fidelity[] = [];
-for (const game of GAMES) {
+for (const played of PLAYED) {
+  const game = played.game;
   const fence = fenceProfile(BALLPARKS[game.homeKey as TeamKey]);
   for (const frame of game.frames) {
     if (!hasFieldPlay(frame)) continue;
@@ -31,6 +34,7 @@ for (const game of GAMES) {
     const script = fittedScript(game.gameId, frame, side, fence, {
       battingHome: frame.battingTeam === game.homeKey,
       throws,
+      cast: castOf(played, frame),
     });
     const env: SceneEnv = {
       batterSide: side,
@@ -92,13 +96,17 @@ test('nobody moves faster than a body can, and joints do not pop', () => {
 test('the cameras keep the ball and who has it in the picture', () => {
   const viewport = { width: 960, height: 540 };
   const tally = new Map<string, { pictures: number; ballOff: number; holderOff: number }>();
-  for (const game of GAMES.slice(0, 3)) {
+  for (const played of PLAYED.slice(0, 3)) {
+    const game = played.game;
     const director = new BroadcastDirector({
       gameId: game.gameId,
       fence: fenceProfile(BALLPARKS[game.homeKey as TeamKey]),
       home: [240, 240, 240],
       away: [200, 30, 40],
       homeKey: game.homeKey,
+      awayKey: game.awayKey,
+      look: (id) => lookOf(played.players.get(id)),
+      people: played.people,
     });
     for (const frame of game.frames) {
       if (!hasFieldPlay(frame)) continue;

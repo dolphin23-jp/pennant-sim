@@ -188,7 +188,7 @@ export type ScriptFrame = Pick<
 
 export const RUNNER_SPEED = 7.6;
 const FIELDER_SPEED = 7.2;
-const TROT_SPEED = 6.4;
+export const TROT_SPEED = 6.4;
 const INFIELD_THROW = 31;
 const OUTFIELD_THROW = 33;
 const TOSS_SPEED = 13;
@@ -201,23 +201,29 @@ const GLOVE = 1.25;
 const HAND = 1.75;
 /** The batter finishes the swing, drops the bat and goes. */
 const BATTER_START = 0.42;
+/** How much sooner a left-handed batter is on the way. */
+const LEFTY_HEAD_START = 0.1;
 /** What getting up to speed costs a runner starting from a standstill. */
 const ACCELERATION = 0.32;
 /** The lead a runner takes off first and second, and off third. */
 const LEAD = 3.5;
 const LEAD_THIRD = 2.5;
+/** How far behind the runner a throw home can come and still make a play of it. */
+const HOME_THROW_LATE = 0.5;
 
 const fielderId = (slot: FieldSlot) => `f:${slot}`;
 const onGround = (point: P2, z = 0.04): P3 => ({ x: point.x, y: point.y, z });
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-/** Seconds for a throw over a distance: an underhand toss when close. */
-export const throwTime = (metres: number, speed = INFIELD_THROW) =>
-  metres < 9 ? 0.22 + metres / TOSS_SPEED : 0.1 + metres / speed;
+/** Seconds for a throw over a distance (`arm`: the thrower's, 1 standard): an underhand
+ * toss when close. */
+export const throwTime = (metres: number, speed = INFIELD_THROW, arm = 1) =>
+  metres < 9 ? 0.22 + metres / TOSS_SPEED : 0.1 + metres / (speed * arm);
 
-/** A fielder's time to cover a distance after reacting. */
-const reachTime = (metres: number) =>
-  REACTION + metres / FIELDER_SPEED + (metres > 1.5 ? ACCELERATION : 0);
+/** A fielder's time to cover a distance after reacting (`range`: the fielder's, 1
+ * standard). */
+const reachTime = (metres: number, range = 1) =>
+  REACTION + metres / (FIELDER_SPEED * range) + (metres > 1.5 ? ACCELERATION : 0);
 
 /** The lead off a base. */
 const leadOff = (base: number) => (base === 3 ? LEAD_THIRD : base > 0 ? LEAD : 0);
@@ -338,6 +344,20 @@ class ActorBuilder {
     this.actor = actor;
     this.at = actor.start;
   }
+  /** The player's own: how quickly to a ball, how hard the throws, how fast round the
+   * bases and in the trot (style.ts; the standard without a style). */
+  get range() {
+    return this.actor.style?.field.range ?? 1;
+  }
+  get arm() {
+    return this.actor.style?.field.arm ?? 1;
+  }
+  get speed() {
+    return this.actor.style?.run.speed ?? RUNNER_SPEED;
+  }
+  get trot() {
+    return this.actor.style?.run.trot ?? TROT_SPEED;
+  }
   /** Move to `to` from t0 (or when free) until t1. */
   go(to: P2, t0: number, t1: number, action: Action, options: { ease?: Ease; face?: P2 } = {}) {
     const start = Math.max(t0, this.clock);
@@ -362,10 +382,16 @@ class ActorBuilder {
   /** Run to a point at the fielders' speed from t0; returns the arrival. */
   runTo(to: P2, t0: number, action: Action = 'run', face?: P2) {
     const start = Math.max(t0, this.clock);
-    return this.go(to, start, start + reachTime(distance(this.at, to)) - REACTION, action, {
-      ease: 'in',
-      ...(face ? { face } : {}),
-    });
+    return this.go(
+      to,
+      start,
+      start + reachTime(distance(this.at, to), this.range) - REACTION,
+      action,
+      {
+        ease: 'in',
+        ...(face ? { face } : {}),
+      },
+    );
   }
 }
 
@@ -646,6 +672,7 @@ export function buildPlayScript(
   side: 'R' | 'L',
   fence: FenceProfile,
   battingHome: boolean,
+  styleOf?: (actor: Omit<Actor, 'moves' | 'style'>) => Style | undefined,
 ): PlayScript {
   const rng = seededRandom(hashSeed(`${gameId}:${frame.index}:play`));
   const between = (low: number, high: number) => low + (high - low) * rng();
@@ -657,7 +684,8 @@ export function buildPlayScript(
   // ---- The cast ----
   const actors = new Map<string, ActorBuilder>();
   const add = (actor: Omit<Actor, 'moves'>) => {
-    const builder = new ActorBuilder({ ...actor, moves: [] });
+    const style = styleOf?.(actor);
+    const builder = new ActorBuilder({ ...actor, moves: [], ...(style ? { style } : {}) });
     actors.set(actor.id, builder);
     return builder;
   };
@@ -727,7 +755,7 @@ export function buildPlayScript(
     const route = basePath(from, to, lead);
     const path = route.map((point) => point.at);
     const length = pathLength(path);
-    let speed = options.speed ?? (options.action === 'trot' ? TROT_SPEED : RUNNER_SPEED);
+    let speed = options.speed ?? (options.action === 'trot' ? builder.trot : builder.speed);
     if (options.arriveAt !== undefined)
       speed = clamp(length / Math.max(0.3, options.arriveAt - start - ACCELERATION), 3.2, speed);
     const arrivals: number[] = [];
@@ -792,9 +820,15 @@ export function buildPlayScript(
           : slot === '三塁手'
             ? { x: BASES[3].x - 0.9, y: BASES[3].y + 0.4 }
             : toward(point, toBall, 3);
-      actor(id).go(target, at, at + reachTime(distance(point, target)), 'shuffle', {
-        face: toBall,
-      });
+      actor(id).go(
+        target,
+        at,
+        at + reachTime(distance(point, target), actor(id).range),
+        'shuffle',
+        {
+          face: toBall,
+        },
+      );
     }
   };
 
@@ -811,10 +845,16 @@ export function buildPlayScript(
       busy.add(catcher.actor.id);
       const spot = { x: bag.x * 0.72 + 1.8, y: bag.y * 0.72 - 1.8 };
       const start = REACTION + 0.3;
-      catcher.go(spot, start, start + reachTime(distance(catcher.at, spot)) + 0.2, 'run', {
-        ease: 'inStop',
-        face: bag,
-      });
+      catcher.go(
+        spot,
+        start,
+        start + reachTime(distance(catcher.at, spot), catcher.range) + 0.2,
+        'run',
+        {
+          ease: 'inStop',
+          face: bag,
+        },
+      );
     }
     const right = fielder('右翼手');
     if (!busy.has(right.actor.id) && from.x < 6) {
@@ -823,7 +863,7 @@ export function buildPlayScript(
       // As far toward it as the play gives time for.
       const time = Math.max(0.6, arrive + 0.4 - REACTION - ACCELERATION);
       const spot = toward(right.at, behind, Math.min(distance(right.at, behind), time * 6.4));
-      right.go(spot, REACTION, REACTION + reachTime(distance(right.at, spot)), 'run', {
+      right.go(spot, REACTION, REACTION + reachTime(distance(right.at, spot), right.range), 'run', {
         ease: 'inStop',
         face: bag,
       });
@@ -835,7 +875,7 @@ export function buildPlayScript(
       pitcher.go(
         spot,
         REACTION + 0.1,
-        REACTION + 0.1 + reachTime(distance(pitcher.at, spot)),
+        REACTION + 0.1 + reachTime(distance(pitcher.at, spot), pitcher.range),
         'run',
         {
           ease: 'inStop',
@@ -930,7 +970,7 @@ export function buildPlayScript(
     const release = caughtPitch + 0.7;
     ball.held('f:捕手', release, { x: 0, y: -0.9 }, 1.5);
     catcher.pose('throw', caughtPitch, release + 0.25, bag);
-    const flight = throwTime(distance(BASES[0], bag));
+    const flight = throwTime(distance(BASES[0], bag), undefined, catcher.arm);
     const caught = result === 'CS';
     const arrive = caught
       ? Math.min(release + flight, natural - 0.3)
@@ -950,7 +990,10 @@ export function buildPlayScript(
       ball.held(backer.actor.id, backer.clock + 0.3, past, 0.8);
       const next = baseAt(stealer.to ?? target + 1);
       backer.pose('throw', ball.clock - 0.2, ball.clock + 0.3, next);
-      ball.fly({ ...next, z: GLOVE }, ball.clock + throwTime(distance(past, next), OUTFIELD_THROW));
+      ball.fly(
+        { ...next, z: GLOVE },
+        ball.clock + throwTime(distance(past, next), OUTFIELD_THROW, backer.arm),
+      );
       call(natural + 0.1, target, 'safe', true);
       const onward = runBases(stealer.id, target, stealer.to ?? target, natural + 0.6, {
         slide: true,
@@ -975,7 +1018,8 @@ export function buildPlayScript(
   const bunt = result === 'SH' || /バント/.test(frame.desc);
   const infieldHit = result === '1B' && /内野/.test(frame.desc);
   actor('batter').pose(bunt ? 'bunt' : 'swing', 0, 0.3);
-  const leave = BATTER_START;
+  // A left-handed batter is a step nearer first and swings toward it: out of the box sooner.
+  const leave = BATTER_START - (side === 'L' ? LEFTY_HEAD_START : 0);
   busy.add(fielderId(slot));
 
   // ---- Home run ----
@@ -1038,7 +1082,7 @@ export function buildPlayScript(
     const rolled = grounderTime(grounder, roll);
     ball.roll(spot, Number.isFinite(rolled) ? Math.max(0.8, rolled) : 1.8);
     const charger = fielder(slot);
-    const fielded = Math.max(ball.clock, reachTime(distance(charger.at, spot)));
+    const fielded = Math.max(ball.clock, reachTime(distance(charger.at, spot), charger.range));
     ball.holdUntil(fielded);
     charger.go(spot, REACTION, fielded, 'run', { face: spot });
     charger.pose('field', fielded, fielded + 0.3, spot);
@@ -1062,7 +1106,7 @@ export function buildPlayScript(
     const release = fielded + 0.55;
     ball.held(charger.actor.id, release, spot, 0.6);
     charger.pose('throw', release - 0.25, release + 0.25, bag);
-    const arrive = release + throwTime(distance(spot, bag));
+    const arrive = release + throwTime(distance(spot, bag), undefined, charger.arm);
     ball.fly({ ...bag, z: GLOVE }, arrive);
     receiver.pose('stretch', Math.min(receiver.clock, arrive - 0.3), arrive + 0.5, spot);
     ball.held(receiver.actor.id, arrive + 1, bag);
@@ -1150,7 +1194,10 @@ export function buildPlayScript(
       const pickupAt = Math.min(grounderReach(grounder) - 1, between(56, 64));
       const picked = hopGrounder(ball, grounder, pickupAt, rng);
       const outfielder = fielder(outfieldPick);
-      const pickupTime = Math.max(picked.t, reachTime(distance(outfielder.at, picked.at)));
+      const pickupTime = Math.max(
+        picked.t,
+        reachTime(distance(outfielder.at, picked.at), outfielder.range),
+      );
       ball.holdUntil(pickupTime);
       outfielder.go(toward(picked.at, BASES[0], 0.7), REACTION + 0.15, pickupTime, 'run', {
         face: BASES[0],
@@ -1163,13 +1210,14 @@ export function buildPlayScript(
     // last DIVE_REACH of it, in DIVE_TIME): a few steps further along the ball's way if need
     // be. A ball no one could get to is hit a little softer, so the fielder can.
     const from = fielder(slot).at;
+    const range = fielder(slot).range;
     const inTime = (metres: number) => {
       const arrives = grounderTime(grounder, metres);
       if (!Number.isFinite(arrives)) return false;
       const gap = distance(from, polar(angle, metres));
       return diving
-        ? reachTime(Math.max(0, gap - DIVE_REACH)) + DIVE_TIME <= arrives + 0.1
-        : reachTime(Math.max(0, gap - 1)) <= arrives + 0.05;
+        ? reachTime(Math.max(0, gap - DIVE_REACH), range) + DIVE_TIME <= arrives + 0.1
+        : reachTime(Math.max(0, gap - 1), range) <= arrives + 0.05;
     };
     let meetAt = meetBase;
     for (let softer = 0; softer < 12; softer++) {
@@ -1190,7 +1238,7 @@ export function buildPlayScript(
     hopGrounder(ball, grounder, meetAt, rng);
     const chargeEnd = Math.max(REACTION + 0.25, fieldTime - (diving ? DIVE_TIME - 0.1 : 0.04));
     // As far as a fielder can get by then (the glove reaching out for the rest).
-    const within = FIELDER_SPEED * Math.max(0.1, chargeEnd - REACTION - ACCELERATION * 0.5);
+    const within = FIELDER_SPEED * range * Math.max(0.1, chargeEnd - REACTION - ACCELERATION * 0.5);
     const wanted = diving
       ? Math.max(0, distance(glove.at, meetPoint) - DIVE_REACH)
       : distance(glove.at, meetPoint);
@@ -1253,7 +1301,7 @@ export function buildPlayScript(
       const receiver = fielder(receiverSlot);
       busy.add(receiver.actor.id);
       receiver.runTo(toward(bag, BASES[0], 0.4), REACTION + 0.05, 'run', meetPoint);
-      const flight = throwTime(distance(meetPoint, bag));
+      const flight = throwTime(distance(meetPoint, bag), undefined, glove.arm);
       const release = Math.max(release0, receiver.clock - flight + 0.1);
       const arrive = release + flight;
       ball.holdUntil(release);
@@ -1274,7 +1322,7 @@ export function buildPlayScript(
         const first = fielder(coverSlot);
         busy.add(first.actor.id);
         first.runTo(toward(BASES[1], BASES[0], 0.4), REACTION, 'run', bag);
-        const relayArrive = relay + throwTime(distance(bag, BASES[1]));
+        const relayArrive = relay + throwTime(distance(bag, BASES[1]), undefined, receiver.arm);
         first.pose('stretch', Math.min(first.clock, relayArrive - 0.3), relayArrive + 0.4, bag);
         ball.fly({ ...BASES[1], z: GLOVE }, relayArrive);
         ball.held(first.actor.id, relayArrive + 1, BASES[1]);
@@ -1300,11 +1348,13 @@ export function buildPlayScript(
     const batterOut = batterPlan?.outAt === 1;
     const unassisted = slot === '一塁手' && distance(meetPoint, BASES[1]) < 7;
     const natural =
-      leave + ACCELERATION + pathLength(basePath(0, 1, 0).map((point) => point.at)) / RUNNER_SPEED;
+      leave +
+      ACCELERATION +
+      pathLength(basePath(0, 1, 0).map((point) => point.at)) / actor('batter').speed;
     let arrive: number;
     if (unassisted) {
       const setOff = Math.max(release0 - 0.3, glove.clock);
-      const toBag = setOff + distance(glove.at, BASES[1]) / FIELDER_SPEED + 0.25;
+      const toBag = setOff + distance(glove.at, BASES[1]) / (FIELDER_SPEED * glove.range) + 0.25;
       arrive = toBag;
       glove.go(BASES[1], setOff, toBag, 'run', { face: BASES[1] });
       ball.holdUntil(toBag);
@@ -1314,7 +1364,7 @@ export function buildPlayScript(
       const receiver = fielder(receiverSlot);
       busy.add(receiver.actor.id);
       receiver.runTo(toward(BASES[1], BASES[0], 0.4), REACTION, 'run', meetPoint);
-      const flight = throwTime(distance(meetPoint, BASES[1]));
+      const flight = throwTime(distance(meetPoint, BASES[1]), undefined, glove.arm);
       let release = Math.max(release0, receiver.clock - flight + 0.05);
       // An infield hit beats the throw by a step.
       if (!batterOut && release + flight < natural + 0.08)
@@ -1366,7 +1416,7 @@ export function buildPlayScript(
     const metres = Math.hypot(spot.x - CONTACT.x, spot.y - CONTACT.y);
     let hang = hangTime(airKind, metres, rng);
     const catcherBuilder = fielder(slot);
-    const need = reachTime(distance(catcherBuilder.at, spot));
+    const need = reachTime(distance(catcherBuilder.at, spot), catcherBuilder.range);
     let dive = outfieldSlot && result !== 'E' && rng() < 0.08;
     if (need > hang - 0.12) {
       if (outfieldSlot && need - hang < 0.7 && result !== 'E') dive = true;
@@ -1435,7 +1485,7 @@ export function buildPlayScript(
         actor(runner.id).go(BASES[3], 0.15, 0.7, 'jog', { face: spot });
         const home = runBases(runner.id, 3, 4, hang + 0.04, { slide: true })[0]!;
         const release = hang + 0.75;
-        const flight = throwTime(distance(spot, BASES[0]), OUTFIELD_THROW);
+        const flight = throwTime(distance(spot, BASES[0]), OUTFIELD_THROW, catcherBuilder.arm);
         const arrive = Math.max(release + flight, home + 0.12);
         catcherBuilder.pose('throw', release - 0.3, release + 0.2, BASES[0]);
         ball.holdUntil(arrive - flight);
@@ -1511,7 +1561,10 @@ export function buildPlayScript(
   ball.roll(rollTo, hang + (extra ? between(1.6, 2.4) : between(0.9, 1.4)));
   landing = { t: hang, at: touch, gone: false };
   const outfielder = fielder(fieldSlot);
-  const pickupTime = Math.max(ball.clock, reachTime(distance(outfielder.at, rollTo)));
+  const pickupTime = Math.max(
+    ball.clock,
+    reachTime(distance(outfielder.at, rollTo), outfielder.range),
+  );
   ball.holdUntil(pickupTime);
   outfielder.go(toward(rollTo, BASES[0], 0.8), REACTION, pickupTime, 'run', { face: rollTo });
   if (extra && distance(rollTo, polar(angle, wall)) < 4) highlights.add('wall');
@@ -1565,9 +1618,16 @@ export function buildPlayScript(
         BASES[0],
       );
     outfielder.pose('throw', release - 0.3, release + 0.25, BASES[2]);
-    if (homeRunner && homeRunner.home - release < 2.6) {
+    const homeFlight = throwTime(distance(pickup, BASES[0]), OUTFIELD_THROW, outfielder.arm);
+    // A play at the plate when the throw comes in close behind the runner (a fast runner who
+    // is in well before it sees the ball go to the cut-off man).
+    if (
+      homeRunner &&
+      homeRunner.home - release < 2.6 &&
+      release + homeFlight < homeRunner.home + HOME_THROW_LATE
+    ) {
       // A play at the plate: the throw home is a step late.
-      const flight = throwTime(distance(pickup, BASES[0]), OUTFIELD_THROW);
+      const flight = homeFlight;
       const arrive = Math.max(release + flight, homeRunner.home + 0.12);
       ball.holdUntil(arrive - flight);
       ball.fly({ x: 0.6, y: 0.8, z: 0.9 }, arrive, 0.12);
@@ -1591,7 +1651,7 @@ export function buildPlayScript(
       const cutter = fielder(cutSlot);
       busy.add(cutter.actor.id);
       cutter.runTo(cut, REACTION + 0.3, 'run', pickup);
-      const arrive = release + throwTime(distance(pickup, cut), OUTFIELD_THROW);
+      const arrive = release + throwTime(distance(pickup, cut), OUTFIELD_THROW, outfielder.arm);
       ball.fly({ ...cut, z: 1.6 }, arrive, 0.08);
       cutter.pose('catch', Math.min(cutter.clock, arrive - 0.1), arrive + 0.4, pickup);
       ball.held(cutter.actor.id, arrive + 1.4, cut, 1.4);
