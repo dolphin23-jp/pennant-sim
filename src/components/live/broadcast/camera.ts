@@ -164,3 +164,42 @@ export function fitFov(
   }
   return Math.max(1, Math.min(80, (Math.atan(need / margin) * 360) / Math.PI));
 }
+
+/**
+ * An operator's hands on the camera: the aim sways a touch and the zoom breathes, slowly
+ * (well under a degree; `amount` 1 for the high camera behind the plate). Seeded by the
+ * shot and read off the clock, so the same moment always looks the same: the broadcast
+ * can be scrubbed, paused and replayed.
+ */
+export function handHeld(pose: CameraPose, seed: number, time: number, amount: number): CameraPose {
+  if (amount <= 0) return pose;
+  const phase = (k: number) => ((seed >>> (k * 4)) & 0xff) / 40.7;
+  const wave = (a: number, b: number, k: number) =>
+    0.62 * Math.sin(time * a + phase(k)) + 0.38 * Math.sin(time * b + phase(k + 1));
+  const yaw = 0.0011 * amount * wave(1.9, 4.7, 0);
+  const pitch = 0.0008 * amount * wave(2.3, 5.9, 2);
+  const ahead = {
+    x: pose.target.x - pose.position.x,
+    y: pose.target.y - pose.position.y,
+    z: pose.target.z - pose.position.z,
+  };
+  const reach = Math.hypot(ahead.x, ahead.y, ahead.z);
+  const flat = Math.hypot(ahead.x, ahead.y);
+  if (reach < 1e-6 || flat < 1e-6) return pose;
+  // Right across the picture, and up it.
+  const right = { x: ahead.y / flat, y: -ahead.x / flat };
+  const up = {
+    x: (-ahead.x / reach) * (ahead.z / flat),
+    y: (-ahead.y / reach) * (ahead.z / flat),
+    z: flat / reach,
+  };
+  return {
+    position: pose.position,
+    target: {
+      x: pose.target.x + (right.x * yaw + up.x * pitch) * reach,
+      y: pose.target.y + (right.y * yaw + up.y * pitch) * reach,
+      z: pose.target.z + up.z * pitch * reach,
+    },
+    fov: pose.fov * (1 + 0.004 * amount * Math.sin(time * 1.1 + phase(4))),
+  };
+}

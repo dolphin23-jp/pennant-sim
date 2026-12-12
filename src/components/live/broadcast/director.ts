@@ -1,4 +1,5 @@
 import type { PlayerParams } from '../../../engine';
+import { hashSeed } from '../../../engine/random';
 import type { LiveFrame } from '../liveTimeline';
 import type { ReplayPitch } from '../pitchReplay';
 import {
@@ -10,7 +11,7 @@ import {
   type SceneEnv,
   type Teams,
 } from './broadcastScene';
-import { fitFov, type CameraPose, type Viewport } from './camera';
+import { fitFov, handHeld, type CameraPose, type Viewport } from './camera';
 import type { Rgb } from './colors';
 import type { Kit } from './figures';
 import { CONTACT, angleOf, batterSpot, type FenceProfile, type P2, type P3 } from './fieldGeometry';
@@ -217,6 +218,17 @@ export interface DirectorSetup {
 }
 
 const BATTERY_DISTANCE = 124;
+
+/** How much each shot sways in the operator's hands (the long lens behind the pitcher the
+ * least: it is on a heavy head; the crane over the park not at all). */
+const HANDS: Record<ShotKind, number> = {
+  battery: 0.2,
+  closeup: 0.6,
+  wide: 1,
+  base: 1.2,
+  replay: 0.8,
+  establish: 0,
+};
 
 const WIDE_ONE: ReplayPitch = {
   n: 1,
@@ -483,7 +495,24 @@ export class BroadcastDirector {
     return plan;
   }
 
+  /** The picture at a moment, as the camera operator holds it (see handHeld). */
   compose(
+    moment: Moment,
+    frame: LiveFrame | undefined,
+    atBat: AtBat | null,
+    viewport: Viewport,
+    options: { replays?: boolean } = {},
+  ): Composition {
+    const picture = this.shoot(moment, frame, atBat, viewport, options);
+    const amount = HANDS[picture.shot];
+    if (!amount) return picture;
+    return {
+      ...picture,
+      camera: handHeld(picture.camera, hashSeed(picture.cut), moment.time, amount),
+    };
+  }
+
+  private shoot(
     moment: Moment,
     frame: LiveFrame | undefined,
     atBat: AtBat | null,

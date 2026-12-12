@@ -57,7 +57,11 @@ interface Drawn {
   depth: number;
 }
 
-/** Draw the overlay: shadows, the figures far to near, the ball and its trail. */
+/** How much nearer the camera (metres) a player must be than the ball to hide it. */
+const BALL_CLEARANCE = 0.45;
+
+/** Draw the overlay: shadows, the figures far to near, the ball and its trail (among the
+ * figures, at its own depth). */
 export function drawOverlay(
   ctx: CanvasRenderingContext2D,
   shadowCtx: CanvasRenderingContext2D,
@@ -173,13 +177,19 @@ export function drawOverlay(
 
   drawn.sort((a, b) => b.depth - a.depth);
   const outline = Math.max(0.55, Math.min(2.2, pxPerMetre * grow * 0.018));
-  for (const { figure, skeleton } of drawn)
+  const drawOne = ({ figure, skeleton }: (typeof drawn)[number]) =>
     drawFigure(ctx, basis, skeleton, tintKit(figure.kit, lighting), {
       outline,
       alpha: figure.figure.alpha,
       light,
       grow,
     });
+  // A player nearer the camera than the ball hides it (the ball goes behind the runner at
+  // the bag, the fielder in front of the throw); the one holding it never does.
+  const ballDepth = ball.visible ? project(basis, ball.at).depth : Number.NEGATIVE_INFINITY;
+  const inFront = (entry: (typeof drawn)[number]) =>
+    entry.figure.figure.id !== ball.holder && entry.depth < ballDepth - BALL_CLEARANCE;
+  for (const entry of drawn) if (!inFront(entry)) drawOne(entry);
 
   // The ball, with a streak behind it when it is moving fast.
   if (ball.visible) {
@@ -221,6 +231,7 @@ export function drawOverlay(
       if (trail.length > 7) trail.shift();
     }
   } else trail.length = 0;
+  for (const entry of drawn) if (inFront(entry)) drawOne(entry);
 
   if (composition.impact) drawImpact(ctx, basis, composition.impact, pxPerMetre);
   if (composition.fireworks) drawFireworks(ctx, basis, composition.fireworks);
