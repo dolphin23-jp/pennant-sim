@@ -63,6 +63,15 @@ test('the ball meets the glove it goes into and the hand it leaves', () => {
   assert.ok(Math.max(0, ...bounces) < 0.25, `bounce max ${Math.max(...bounces)}`);
 });
 
+test('the bat meets the ball, and a ball along the ground is met low', () => {
+  const bats = measured.flatMap((play) => (play.bat === null ? [] : [play.bat]));
+  assert.ok(bats.length > 100);
+  for (const gap of bats) assert.ok(gap < 0.08, `bat ${gap} m from the ball`);
+  const pickups = measured.flatMap((play) => play.pickups.map((pickup) => pickup.height));
+  assert.ok(pickups.length > 40);
+  assert.ok(quantile(pickups, 0.5) < 0.5, `glove at pick-ups ${quantile(pickups, 0.5)} m`);
+});
+
 test('a throw leaves the hand as the arm comes through', () => {
   const offsets = measured.flatMap((play) => play.releases.map((release) => release.offset));
   assert.ok(offsets.length > 50);

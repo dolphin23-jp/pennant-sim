@@ -37,6 +37,38 @@ export interface Fidelity {
   ballPops: Array<{ t: number; by: string; size: number }>;
   /** The planted foot's speed over the ground while running (metres per second, mean). */
   skate: Array<{ id: string; speed: number }>;
+  /** How high the glove is where a ball along the ground goes into it (metres). */
+  pickups: Array<{ by: string; t: number; height: number }>;
+  /** How far the bat passes from the ball at contact (metres; null without a swing). */
+  bat: number | null;
+}
+
+/** The ball's distance from the bat (as a segment from the knob to the tip). */
+function batGap(script: PlayScript, env: SceneEnv): number | null {
+  if (!env.batted || env.bunt) return null;
+  const picture = playFrame(script, 0, env);
+  const batter = picture.figures.find((figure) => figure.id === 'batter');
+  if (!batter) return null;
+  const bat = buildSkeleton(batter.pose, batter.at, batter.facing).bat;
+  if (!bat) return null;
+  const ball = picture.ball.at;
+  const along = { x: bat.tip.x - bat.knob.x, y: bat.tip.y - bat.knob.y, z: bat.tip.z - bat.knob.z };
+  const length = along.x ** 2 + along.y ** 2 + along.z ** 2;
+  const k = Math.max(
+    0,
+    Math.min(
+      1,
+      ((ball.x - bat.knob.x) * along.x +
+        (ball.y - bat.knob.y) * along.y +
+        (ball.z - bat.knob.z) * along.z) /
+        length,
+    ),
+  );
+  return gap3(ball, {
+    x: bat.knob.x + along.x * k,
+    y: bat.knob.y + along.y * k,
+    z: bat.knob.z + along.z * k,
+  });
 }
 
 /** A body part this far in 1/120 s (36 m/s) has popped. */
@@ -75,6 +107,16 @@ export function measurePlay(script: PlayScript, env: SceneEnv): Fidelity {
       gap: gap3(a.at, b.at),
       by: after.kind === 'held' ? after.by : before.kind === 'held' ? before.by : null,
     });
+  }
+
+  // A ball along the ground is met low.
+  const pickups: Fidelity['pickups'] = [];
+  for (let index = 1; index < segments.length; index++) {
+    const before = segments[index - 1]!;
+    const after = segments[index]!;
+    if (before.kind !== 'roll' || after.kind !== 'held') continue;
+    const at = playFrame(script, after.t0, env).ball.at;
+    pickups.push({ by: after.by, t: after.t0, height: at.z });
   }
 
   const releases: Fidelity['releases'] = [];
@@ -168,5 +210,15 @@ export function measurePlay(script: PlayScript, env: SceneEnv): Fidelity {
   const skate = [...skating.entries()]
     .filter(([, entry]) => entry.count >= 12)
     .map(([id, entry]) => ({ id, speed: entry.sum / entry.count }));
-  return { contacts, releases, fastest, pops, jolts, ballPops, skate };
+  return {
+    contacts,
+    releases,
+    fastest,
+    pops,
+    jolts,
+    ballPops,
+    skate,
+    pickups,
+    bat: batGap(script, env),
+  };
 }

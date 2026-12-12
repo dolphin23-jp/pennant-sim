@@ -98,8 +98,9 @@ export interface Actor {
 }
 
 export type BallSegment =
-  /** Through the air under gravity; `drag` slows it along the ground. */
-  | { kind: 'fly'; t0: number; t1: number; from: P3; to: P3; drag?: number }
+  /** Through the air under gravity; `drag` slows it along the ground. A batted ball in the
+   * air (`carry`) flies through the air as a ball does (ballFlight.ts). */
+  | { kind: 'fly'; t0: number; t1: number; from: P3; to: P3; drag?: number; carry?: true }
   /** Rolling, slowing down. */
   | { kind: 'roll'; t0: number; t1: number; from: P3; to: P2 }
   /** In someone's glove or hand. */
@@ -382,6 +383,13 @@ class BallBuilder {
     this.at = to;
     this.clock = end;
   }
+  /** A batted ball in the air, off the bat to where it comes down. */
+  carry(to: P3, t1: number) {
+    const end = Math.max(this.clock + 0.02, t1);
+    this.segments.push({ kind: 'fly', t0: this.clock, t1: end, from: this.at, to, carry: true });
+    this.at = to;
+    this.clock = end;
+  }
   roll(to: P2, t1: number) {
     const end = Math.max(this.clock + 0.02, t1);
     this.segments.push({ kind: 'roll', t0: this.clock, t1: end, from: this.at, to });
@@ -455,11 +463,32 @@ function hangTime(kind: 'line' | 'fly' | 'popup', metres: number, rng: () => num
   return 2.7 + metres / 60 + rng() * 0.7;
 }
 
-/** A runner's way from one base to another, rounding the bags. */
-function basePath(from: number, to: number, lead: number): P2[] {
+/** Out from the diamond at a bag (the way a runner swings wide to round it). */
+const outward = (bag: P2): P2 => {
+  const dx = bag.x;
+  const dy = bag.y - 19.4;
+  const size = Math.hypot(dx, dy) || 1;
+  return { x: dx / size, y: dy / size };
+};
+
+/**
+ * A runner's way from one base to another: a bag that is only rounded is taken on a curve
+ * (out wide a few strides before it, the inside corner of the bag, and on), so the runner
+ * does not turn on the spot. Each point says whether it is a bag.
+ */
+function basePath(from: number, to: number, lead: number): Array<{ at: P2; bag: boolean }> {
   const start = baseAt(from);
-  const points = [lead > 0 ? toward(start, baseAt(from + 1), lead) : start];
-  for (let base = from + 1; base <= to; base++) points.push(baseAt(base));
+  const points = [{ at: lead > 0 ? toward(start, baseAt(from + 1), lead) : start, bag: false }];
+  for (let base = from + 1; base <= to; base++) {
+    const bag = baseAt(base);
+    if (base < to) {
+      const before = points.at(-1)!.at;
+      const out = outward(bag);
+      const back = toward(bag, before, Math.min(4.5, distance(bag, before) * 0.4));
+      points.push({ at: { x: back.x + out.x * 1.4, y: back.y + out.y * 1.4 }, bag: false });
+    }
+    points.push({ at: bag, bag: true });
+  }
   return points;
 }
 
@@ -508,6 +537,73 @@ function brakeRuns(actor: Actor) {
       (LOCOMOTION.has(next.action) || next.action === 'slide' || next.action === 'dive');
     if (carriesOn || move.ease === 'out' || move.ease === 'inOut') return;
     move.ease = move.ease === 'linear' ? 'stop' : 'inStop';
+  });
+}
+
+/**
+ * Past first base at full speed: a runner who stops at first runs through the bag down the
+ * line (or takes a turn toward second on a hit to the outfield), slows, and comes back to
+ * the bag, unless already on the way off.
+ */
+function overrunFirst(actor: Actor, turn: boolean) {
+  const first = BASES[1];
+  const index = actor.moves.findIndex(
+    (move) =>
+      move.action === 'run' &&
+      distance(move.to, first) < 0.05 &&
+      move.from.y < first.y - 1 &&
+      distance(move.from, first) > 3,
+  );
+  if (index < 0) return;
+  const run = actor.moves[index]!;
+  const next = actor.moves[index + 1];
+  // Going on toward second, or sliding: nothing to add.
+  if (
+    next &&
+    next.t0 - run.t1 < 0.4 &&
+    (next.action === 'slide' || distance(next.to, BASES[2]) < distance(first, BASES[2]) - 1)
+  )
+    return;
+  const speed = distance(run.from, run.to) / Math.max(0.1, run.t1 - run.t0);
+  const line = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
+  const second = { x: (BASES[2].x - first.x) / 27.43, y: (BASES[2].y - first.y) / 27.43 };
+  const reach = turn ? 4 : 4.6;
+  const spot = turn
+    ? { x: first.x + second.x * reach + 1.1, y: first.y + second.y * reach }
+    : { x: first.x + line.x * reach, y: first.y + line.y * reach };
+  // Slowing from full speed to a stop: twice the time at full speed.
+  const length = (2 * reach) / Math.max(4, speed);
+  const overrun: Move = {
+    t0: run.t1,
+    t1: run.t1 + length,
+    from: first,
+    to: spot,
+    action: 'run',
+    ease: 'out',
+    face: turn ? BASES[2] : spot,
+  };
+  actor.moves.splice(index + 1, 0, overrun);
+  if (next) {
+    // The next move (off the field, or back for the next play) starts from out there.
+    const shift = Math.max(0, overrun.t1 + 0.15 - next.t0);
+    next.from = spot;
+    next.t0 += shift;
+    next.t1 += shift;
+    for (const later of actor.moves.slice(index + 3)) {
+      later.t0 += shift;
+      later.t1 += shift;
+    }
+    if (actor.exit !== undefined && actor.exit > run.t1) actor.exit += shift;
+    return;
+  }
+  actor.moves.push({
+    t0: overrun.t1 + 0.45,
+    t1: overrun.t1 + 0.45 + 0.5 + reach / 2.4,
+    from: spot,
+    to: first,
+    action: 'jog',
+    ease: 'inStop',
+    face: BASES[2],
   });
 }
 
@@ -625,7 +721,8 @@ export function buildPlayScript(
     if (to <= from) return [];
     const builder = actor(id);
     const lead = builder.at === baseAt(from) || from === 0 ? 0 : leadOff(from);
-    const path = basePath(from, to, lead);
+    const route = basePath(from, to, lead);
+    const path = route.map((point) => point.at);
     const length = pathLength(path);
     let speed = options.speed ?? (options.action === 'trot' ? TROT_SPEED : RUNNER_SPEED);
     if (options.arriveAt !== undefined)
@@ -644,7 +741,7 @@ export function buildPlayScript(
           ease: index === 0 ? 'in' : 'linear',
         },
       );
-      arrivals.push(t);
+      if (route[index + 1]!.bag) arrivals.push(t);
     });
     return arrivals;
   };
@@ -712,6 +809,10 @@ export function buildPlayScript(
   const cuts: PlayScript['cuts'] = [];
   const finish = (): PlayScript => {
     const list = [...actors.values()].map((builder) => builder.actor);
+    const batter = actors.get('batter')?.actor;
+    // On a hit to the outfield the batter takes a turn toward second; otherwise runs through.
+    if (batter)
+      overrunFirst(batter, landing !== null && Math.hypot(landing.at.x, landing.at.y) > 45);
     for (const item of list) {
       splitSlides(item);
       brakeRuns(item);
@@ -834,7 +935,7 @@ export function buildPlayScript(
     const carry = wall + 6 + rng() * 24;
     const landingPoint = polar(angle, carry);
     const hang = 3.7 + carry / 120 + rng() * 0.6;
-    ball.fly({ ...landingPoint, z: 4.5 + (carry - wall) * 0.42 }, hang, 0.45);
+    ball.carry({ ...landingPoint, z: 4.5 + (carry - wall) * 0.42 }, hang);
     ball.gone(hang + 2);
     landing = { t: hang, at: landingPoint, gone: true };
     highlights.add('homeRun');
@@ -1148,7 +1249,8 @@ export function buildPlayScript(
     // ---- To first ----
     const batterOut = batterPlan?.outAt === 1;
     const unassisted = slot === '一塁手' && distance(meetPoint, BASES[1]) < 7;
-    const natural = leave + ACCELERATION + pathLength(basePath(0, 1, 0)) / RUNNER_SPEED;
+    const natural =
+      leave + ACCELERATION + pathLength(basePath(0, 1, 0).map((point) => point.at)) / RUNNER_SPEED;
     let arrive: number;
     if (unassisted) {
       const setOff = Math.max(release0 - 0.3, glove.clock);
@@ -1220,7 +1322,7 @@ export function buildPlayScript(
       else hang = need + 0.2;
     }
     const catchHeight = dive ? 0.45 : airKind === 'line' ? GLOVE : 2.1;
-    ball.fly({ ...spot, z: catchHeight }, hang, airKind === 'line' ? 0.15 : 0.35);
+    ball.carry({ ...spot, z: catchHeight }, hang);
     landing = { t: hang, at: spot, gone: false };
     if (dive) {
       highlights.add('dive');
@@ -1350,7 +1452,7 @@ export function buildPlayScript(
   const rollTo = extra
     ? polar(angle, wall - between(1.2, 2.6))
     : polar(angle, carry + between(6, 12));
-  ball.fly(onGround(touch), hang, 0.3);
+  ball.carry(onGround(touch), hang);
   ball.fly(
     onGround(toward(touch, rollTo, Math.min(7, distance(touch, rollTo) * 0.5))),
     hang + 0.45,

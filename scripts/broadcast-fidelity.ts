@@ -71,6 +71,10 @@ console.log(
 );
 const skate = all.flatMap(({ result }) => result.skate.map((entry) => entry.speed));
 console.log(`planted foot speed (m/s):   ${quantiles(skate)}`);
+const pickups = all.flatMap(({ result }) => result.pickups.map((pickup) => pickup.height));
+console.log(`glove height at pick-ups (m): ${quantiles(pickups)}`);
+const bats = all.flatMap(({ result }) => (result.bat === null ? [] : [result.bat]));
+console.log(`bat to ball at contact (m):  ${quantiles(bats)}`);
 
 if (detail) {
   const count = (items: Array<{ id: string; joint: string }>) => {

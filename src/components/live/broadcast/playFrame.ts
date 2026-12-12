@@ -44,6 +44,66 @@ export function holdingPoint(figure: FigureFrame, skeleton: Skeleton, throws: 'R
  * leaves over: a few centimetres where a reach falls short). */
 const INTO_GLOVE = 0.1;
 
+const smoothStep = (k: number) => {
+  const c = Math.min(1, Math.max(0, k));
+  return c * c * (3 - 2 * c);
+};
+
+/**
+ * A tag goes where the runner is: the glove down to the foot coming into the bag (the one
+ * nearer), reached for as the tag begins and drawn back after it.
+ */
+function reachForTags(
+  script: PlayScript,
+  figures: FigureFrame[],
+  t: number,
+  throws: 'R' | 'L',
+  skeletonOf: (figure: FigureFrame) => Skeleton,
+) {
+  script.actors.forEach((actor, index) => {
+    const move = actor.moves.find(
+      (candidate) =>
+        candidate.action === 'tag' && t > candidate.t0 - 0.2 && t < candidate.t1 + 0.25,
+    );
+    if (!move) return;
+    const tagger = figures[index]!;
+    let runner: FigureFrame | undefined;
+    for (const [other, figure] of figures.entries()) {
+      const role = script.actors[other]!.role;
+      if (role !== 'runner' && role !== 'batter') continue;
+      const gap = Math.hypot(figure.at.x - tagger.at.x, figure.at.y - tagger.at.y);
+      if (
+        gap < 2.8 &&
+        (!runner || gap < Math.hypot(runner.at.x - tagger.at.x, runner.at.y - tagger.at.y))
+      )
+        runner = figure;
+    }
+    if (!runner) return;
+    const body = skeletonOf(runner);
+    const near = (p: P3) => Math.hypot(p.x - tagger.at.x, p.y - tagger.at.y);
+    const foot = near(body.toeL) < near(body.toeR) ? body.toeL : body.toeR;
+    const ahead = tagger.facing;
+    const right = { x: ahead.y, y: -ahead.x };
+    const rel = { x: foot.x - tagger.at.x, y: foot.y - tagger.at.y };
+    const target = {
+      u: rel.x * right.x + rel.y * right.y,
+      v: rel.x * ahead.x + rel.y * ahead.y,
+      w: Math.max(0.1, foot.z + 0.06),
+    };
+    const k = smoothStep((t - (move.t0 - 0.2)) / 0.22) * (1 - smoothStep((t - move.t1) / 0.25));
+    const key = gloveSide(actor.id, throws) === 'L' ? 'handL' : 'handR';
+    const hand = tagger.pose[key];
+    tagger.pose = {
+      ...tagger.pose,
+      [key]: {
+        u: hand.u + (target.u - hand.u) * k,
+        v: hand.v + (target.v - hand.v) * k,
+        w: hand.w + (target.w - hand.w) * k,
+      },
+    };
+  });
+}
+
 /** The play at time `t` (seconds of the play). */
 export function playFrame(script: PlayScript, t: number, env: SceneEnv): PlayPicture {
   const ball = ballAt(script.ball, Math.max(0, t));
@@ -54,6 +114,7 @@ export function playFrame(script: PlayScript, t: number, env: SceneEnv): PlayPic
   };
   const figures = script.actors.map((actor) => figureAt(actor, t, sceneEnv));
   const skeletonOf = (figure: FigureFrame) => buildSkeleton(figure.pose, figure.at, figure.facing);
+  reachForTags(script, figures, t, env.throws, skeletonOf);
   if (ball.holder) {
     const holder = figures.find((figure) => figure.id === ball.holder);
     if (holder) ball.at = holdingPoint(holder, skeletonOf(holder), env.throws);

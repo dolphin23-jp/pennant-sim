@@ -268,13 +268,13 @@ const FIELD_UP = pose({
   footR: v(0.28, -0.08, 0.07),
 });
 
-/** Down for a ground ball and up with it (phase 0-1). */
+/** Down for a ground ball as it comes in (the glove is down as the move starts: the last
+ * steps bring it there) and up with it (phase 0-1). */
 export const fieldPose = (phase: number) =>
   track(
     [
-      [0, READY],
-      [0.55, FIELD_LOW],
-      [0.75, FIELD_LOW],
+      [0, FIELD_LOW],
+      [0.4, FIELD_LOW],
       [1, FIELD_UP],
     ],
     phase,

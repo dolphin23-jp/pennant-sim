@@ -2,7 +2,15 @@ import type { LiveFrame } from '../liveTimeline';
 import { ballAt, figureAt, type FigureFrame, type SceneEnv } from './broadcastScene';
 import { cameraBasis, fitFov, NEAR, project, type CameraPose, type Viewport } from './camera';
 import { coveringFigure } from './framing';
-import { BASES, angleOf, distance, type FenceProfile, type P2, type P3 } from './fieldGeometry';
+import {
+  BASES,
+  angleOf,
+  batterSpot,
+  distance,
+  type FenceProfile,
+  type P2,
+  type P3,
+} from './fieldGeometry';
 import type { Highlight, PlayScript } from './playScript';
 
 /*
@@ -344,7 +352,7 @@ export function replayCamera(
   if (plan.kind === 'homeRun') {
     // Low on the side the batter faces: the swing, then the lens swings after the ball.
     const from = env.batterSide === 'R' ? 1 : -1;
-    const batter = { x: env.batterSide === 'R' ? -0.95 : 0.95, y: 0.25 };
+    const batter = batterSpot(env.batterSide);
     const position: P3 = { x: batter.x + from * 8.5, y: -3.2, z: 1.3 };
     const follow = Math.min(1, Math.max(0, (t - 0.08) / 0.55));
     const ease = follow * follow * (3 - 2 * follow) * 0.6;

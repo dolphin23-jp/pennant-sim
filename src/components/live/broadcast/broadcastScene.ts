@@ -1,5 +1,6 @@
 import { hashSeed } from '../../../engine/random';
 import { mixRgb, shade, type Rgb } from './colors';
+import { flightAt, solveFlight } from './ballFlight';
 import { CONTACT, MOUND, OUTFIELD_SLOTS, type P2, type P3 } from './fieldGeometry';
 import { UMPIRE_KIT, skinTone, teamKit, type Kit } from './figures';
 import type { Action, Actor, BallSegment, Ease, Move } from './playScript';
@@ -412,7 +413,50 @@ function cycleOf(actor: Actor, index: number, t: number): number {
   return (travelled / stride + offset) % 1;
 }
 
+/** How long before a move its pose starts to come in (the glove down for the ball as the
+ * last steps come in, the arms up for a catch), seconds. */
+const ANTICIPATE: Partial<Record<Action, number>> = {
+  field: 0.32,
+  bobble: 0.32,
+  catch: 0.3,
+  catchHigh: 0.36,
+  tag: 0.3,
+};
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const lerpV = (a: Pose['handL'], b: Pose['handL'], k: number) => ({
+  u: lerp(a.u, b.u, k),
+  v: lerp(a.v, b.v, k),
+  w: lerp(a.w, b.w, k),
+});
+
+/** The upper body (and how low the hips are) of `b` over `a`: the feet keep their step. */
+function mixUpper(a: Pose, b: Pose, k: number): Pose {
+  return {
+    ...a,
+    pelvis: { ...a.pelvis, w: lerp(a.pelvis.w, b.pelvis.w, k) },
+    lean: lerp(a.lean, b.lean, k),
+    side: lerp(a.side, b.side, k),
+    twist: lerp(a.twist, b.twist, k),
+    headUp: lerp(a.headUp, b.headUp, k),
+    handL: lerpV(a.handL, b.handL, k),
+    handR: lerpV(a.handR, b.handR, k),
+  };
+}
+
+/** A move's base, with the next move's pose coming in ahead of it. */
 function baseOf(actor: Actor, index: number, t: number, env: SceneEnv): Base {
+  const base = ownBaseOf(actor, index, t, env);
+  const next = actor.moves[index + 1];
+  const lead = next ? ANTICIPATE[next.action] : undefined;
+  // (Up to the move's start itself: the hand-over to it measures from there.)
+  if (!next || !lead || t > next.t0 || next.t0 - t > lead) return base;
+  const k = smooth(1 - (next.t0 - t) / lead);
+  const coming = actionPose(next.action, next, next.t0, 0);
+  return { ...base, pose: mixUpper(base.pose, coming, k) };
+}
+
+function ownBaseOf(actor: Actor, index: number, t: number, env: SceneEnv): Base {
   if (index < 0)
     return {
       pose: idlePose(actor, t, env),
@@ -534,6 +578,29 @@ function shownAt(actor: Actor, index: number, t: number, env: SceneEnv): Shown {
   };
 }
 
+/**
+ * Leaning into a turn: a runner rounding a bag leans in toward the middle of the turn, the
+ * harder the turn and the faster the run (radians to the right; negative to the left).
+ */
+function turnLean(moves: readonly Move[], index: number, t: number): number {
+  const move = moves[index];
+  if (!move || !LOCOMOTION.has(move.action) || t > move.t1) return 0;
+  const length = (m: Move) => Math.hypot(m.to.x - m.from.x, m.to.y - m.from.y);
+  const way = (m: Move) => angleOf2(unit2(m.to.x - m.from.x, m.to.y - m.from.y));
+  if (length(move) < 0.5) return 0;
+  const joined = (a: Move, b: Move) =>
+    LOCOMOTION.has(b.action) && length(b) > 0.5 && b.t0 - a.t1 < 0.06;
+  let turn = 0;
+  const previous = moves[index - 1];
+  if (previous && LOCOMOTION.has(previous.action) && joined(previous, move))
+    turn += turnBetween(way(previous), way(move)) * (1 - smooth((t - move.t0) / 0.35));
+  const next = moves[index + 1];
+  if (next && joined(move, next))
+    turn += turnBetween(way(move), way(next)) * smooth(1 - (move.t1 - t) / 0.35);
+  const speed = length(move) / Math.max(0.05, move.t1 - move.t0);
+  return Math.max(-0.3, Math.min(0.3, turn * 0.45 * Math.min(1, speed / 7)));
+}
+
 /** One figure of the play at time `t` (seconds of the play). */
 export function figureAt(actor: Actor, t: number, env: SceneEnv): FigureFrame {
   const moves = actor.moves;
@@ -547,6 +614,8 @@ export function figureAt(actor: Actor, t: number, env: SceneEnv): FigureFrame {
   const shown = shownAt(actor, index, t, env);
   let pose = mirrored ? mirrorPose(shown.pose) : shown.pose;
   if (shown.look) pose = { ...pose, headTurn: pose.headTurn + shown.look };
+  const lean = turnLean(moves, index, t);
+  if (lean) pose = { ...pose, side: pose.side + lean };
   const at = index < 0 ? actor.start : moveAt(moves[index]!, t).at;
   const move = index < 0 ? null : moves[index]!;
   const throwing = move !== null && move.action === 'throw' && t <= move.t1;
@@ -583,6 +652,19 @@ function segmentAt(segment: BallSegment, t: number): P3 {
   const s = Math.min(1, Math.max(0, (t - segment.t0) / span));
   switch (segment.kind) {
     case 'fly': {
+      const flight = segment.carry
+        ? solveFlight(segment, segment.from, segment.to, segment.t1 - segment.t0)
+        : null;
+      if (flight) {
+        const { along, height } = flightAt(flight, s);
+        const range = Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y);
+        const share = range > 0 ? along / range : 0;
+        return {
+          x: segment.from.x + (segment.to.x - segment.from.x) * share,
+          y: segment.from.y + (segment.to.y - segment.from.y) * share,
+          z: Math.max(BALL_RADIUS, height),
+        };
+      }
       const k = segment.drag ?? 0;
       const h = k > 0 ? (1 - Math.exp(-k * s)) / (1 - Math.exp(-k)) : s;
       const z =
